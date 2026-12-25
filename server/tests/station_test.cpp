@@ -296,6 +296,7 @@ struct EventRun {
   std::string out;
   std::vector<std::pair<int, double>> events;  // (which, t)
   std::map<double, std::vector<double>> x, d;  // at each target, and at 0
+  std::string ended;                           // what it ended with before the last target
   bool at(int which, double when, double margin = 1e-9) const {
     return std::any_of(events.begin(), events.end(),
                        [&](const auto& e) { return e.first == which && std::abs(e.second - when) < margin; });
@@ -314,8 +315,9 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
   std::string list;
   for (const double t : targets) list += (list.empty() ? "" : ", ") + std::to_string(t);
   std::ofstream(dir / "run.cpp")
-      << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include \"" << id << ".hpp\"\n"
-      << "using State = paperboat::solve::State;\nint main() {\n  paperboat::Registry registry;\n  " << id
+      << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <exception>\n#include \"" << id
+      << ".hpp\"\n"
+      << "using State = paperboat::solve::State;\nstatic void run() {\n  paperboat::Registry registry;\n  " << id
       << "::register_" << id << "(registry);\n  auto m = registry.make({" << props << "});\n"
       << "  const double targets[] = {" << list << "};\n  const double dt = " << dt << ";\n"
       << R"(
@@ -373,6 +375,13 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
     show(target);
   }
 }
+int main() {
+  try {
+    run();
+  } catch (const std::exception& e) {
+    std::printf("ended %s\n", e.what());
+  }
+}
 )";
   const std::string q = "'" + dir.string() + "'";
   REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + " -o " + q +
@@ -383,6 +392,10 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
   r.out = read_text(dir / "out.txt");
   std::istringstream lines(r.out);
   for (std::string line; std::getline(lines, line);) {
+    if (line.starts_with("ended ")) {
+      r.ended = line.substr(6);
+      continue;
+    }
     std::istringstream words(line);
     std::string kind;
     double a = 0;
@@ -827,6 +840,131 @@ TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre a
                     Catch::Matchers::ContainsSubstring("assigns no discrete variable"));
   CHECK_NOTHROW(mo::ode_from_dae(xml, "Ball2",
                                  refused("    hit = time;\n", "    hit = time;\n    assert(h > -1.0, \"below\");\n")));
+}
+
+// A tank that empties, h = exp(-t): omc's dump of it, whose asserts are only in its flat model.
+static std::string tank_flat(const std::string& asserts) {
+  return "class Tank\n  parameter Real area = 1.0;\n  Real h(start = 1.0, fixed = true);\n  input Real u;\n"
+         "  output Real y = h;\nequation\n  area * der(h) = u - h;\n" +
+         asserts + "end Tank;\n";
+}
+
+TEST_CASE("a station ends its run where the model asserts, and says which asserts it leaves out", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "tank.xml");  // omc's dump of Tank
+  const auto left_out = [&](const std::string& asserts) { return mo::ode_left_out(xml, "Tank", tank_flat(asserts)); };
+  // one of the parameters alone is checked as the station is made; those of the run in its events
+  const std::string asserts =
+      "  assert(area > 0.0, \"the area must be positive\");\n"
+      "  assert(h < 2.0, \"the tank overflows\");\n"
+      "  assert(h > 0.5, \"the tank is nearly empty: \" + String(h, 6, 0, true) + \" m\");\n";
+  const std::string code = mo::ode_from_dae(xml, "Tank", tank_flat(asserts));
+  INFO(code);
+  CHECK(left_out(asserts).empty());
+  // a station of a model without asserts has none of it
+  CHECK(mo::ode_from_dae(xml, "Tank", tank_flat("")).find("end_run") == std::string::npos);
+#ifndef _WIN32
+  const std::string props = R"({"area", 1.0}, {"h_start", 1.0})";
+  if (const auto run = run_events("tank", code, props, {0.5, 2.0})) {
+    INFO(run->out);
+    CHECK(run->x.at(0.5)[0] == Catch::Approx(std::exp(-0.5)).margin(1e-9));
+    CHECK_FALSE(run->x.contains(2.0));
+    CHECK(run->ended == "the tank is nearly empty: 0.5 m (at 0.693147 s)");  // ln 2
+  }
+  if (const auto run = run_events("tank", code, R"({"area", -1.0}, {"h_start", 1.0})", {0.5})) {
+    INFO(run->out);
+    CHECK_FALSE(run->x.contains(0.0));
+    CHECK(run->ended == "the area must be positive");
+  }
+  // one that doesn't hold at the start ends the run there, not in a comparison that never turns
+  if (const auto run = run_events("tank", code, R"({"area", 1.0}, {"h_start", 3.0})", {0.5})) {
+    INFO(run->out);
+    CHECK_FALSE(run->x.contains(0.5));
+    CHECK(run->ended == "the tank overflows (at 0 s)");
+  }
+  // one that holds all along is only a check
+  if (const auto run = run_events("tank", mo::ode_from_dae(xml, "Tank", tank_flat("  assert(h > 0.0, \"empty\");\n")),
+                                  props, {2.0})) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    CHECK(run->events.empty());
+    CHECK(run->x.at(2.0)[0] == Catch::Approx(std::exp(-2.0)).margin(1e-9));
+  }
+#endif
+  // what a station can't keep is left out and said; the rest of the model still runs
+  const std::string warning = "assert(h > 0.1, \"nearly empty\", AssertionLevel.warning)";
+  const std::string unknown = "assert(nowhere > 0.0, \"nowhere\")";
+  const std::string inside = "assert(h > 0.2, \"too low\")";
+  const std::string some = "  " + warning + ";\n  " + unknown + ";\n  if area > 2.0 then\n    " + inside +
+                           ";\n  end if;\ninitial equation\n  assert(h > 0.3, \"starts too low\");\n";
+  const auto left = left_out(some);
+  REQUIRE(left.size() == 4);
+  CHECK(left[0] == warning + ": a station shows no warnings");
+  CHECK(left[1].starts_with(unknown + ": "));
+  CHECK(left[1].find("nowhere", unknown.size()) != std::string::npos);
+  CHECK(left[2] == inside + ": it is inside an if or a for");
+  CHECK(left[3] == "assert(h > 0.3, \"starts too low\"): it is about the start only");
+  CHECK(mo::ode_from_dae(xml, "Tank", tank_flat(some)).find("end_run") == std::string::npos);
+}
+
+TEST_CASE("a station's asserts read its events: a discrete variable, and a when-clause's own", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "ball.xml");
+  const auto flat = [](const std::string& from, const std::string& to) {
+    std::string f = kBallFlat;
+    f.replace(f.find(from), from.size(), to);
+    return f;
+  };
+  const std::string props = R"({"e", 0.8}, {"g", 9.81}, {"h_start", 1.0}, {"v_start", 0.0})";
+  const double g = 9.81, e = 0.8, v1 = std::sqrt(2 * g);
+  std::vector<double> impact = {v1 / g};
+  for (int k = 1; k < 4; ++k) impact.push_back(impact.back() + 2 * std::pow(e, k) * v1 / g);
+  const auto at = [](double t) {
+    char text[32];
+    std::snprintf(text, sizeof text, " (at %.6g s)", t);
+    return std::string(text);
+  };
+  // n changes at an event only, so the assert is checked once the event is done
+  const std::string counted = mo::ode_from_dae(
+      xml, "Ball2", flat("  y = h + /*Real*/(n);\n", "  y = h + /*Real*/(n);\n  assert(n < 3, \"three bounces\");\n"));
+  INFO(counted);
+  // one of the clause's own is checked where the clause runs, at the third bounce too, before n is counted up
+  const std::string bounced =
+      mo::ode_from_dae(xml, "Ball2",
+                       flat("    hit = time;\n",
+                            "    hit = time;\n    assert(v < -3.0, \"a weak bounce: \" + String(v, 6, 0, true));\n"));
+  INFO(bounced);
+#ifndef _WIN32
+  if (const auto run = run_events("ball2", counted, props, {1.0, 3.0})) {
+    INFO(run->out);
+    CHECK(run->x.contains(1.0));
+    CHECK_FALSE(run->x.contains(3.0));
+    CHECK(run->ended == "three bounces" + at(impact[2]));
+  }
+  if (const auto run = run_events("ball2", bounced, props, {1.0, 3.0})) {
+    INFO(run->out);
+    // |v| at the k-th bounce is e^k·v1: 4.43, 3.54, 2.83
+    CHECK_FALSE(run->x.contains(3.0));
+    CHECK(run->ended == "a weak bounce: -2.83485" + at(impact[2]));
+  }
+#endif
+}
+
+TEST_CASE("an assert is found in the model's file by its message", "[articula]") {
+  const std::string source =
+      "model Tank\n"
+      "  // assert(h < 3, \"the tank overflows\");\n"
+      "  /* assert(h < 4,\n     \"the tank overflows\"); */\n"
+      "  parameter String told = \"assert(h < 5, \\\"the tank overflows\\\");\";\n"
+      "equation\n"
+      "  assert(h < 2,\n    \"the tank overflows\");\n"
+      "  my_assert(h, \"by a function\");\n"
+      "  assert(h > 0, \"empty: \" + String(h));\n"
+      "end Tank;\n";
+  CHECK(mo::assert_line(source, "assert(h < 2.0, \"the tank overflows\")") == 7);
+  CHECK(mo::assert_line(source, "assert(h > 0.0, \"empty: \" + String(h, 6, 0, true))") == 10);
+  CHECK(mo::assert_line(source, "assert(h > 0.0, \"by a function\")") == 0);
+  CHECK(mo::assert_line(source, "assert(r.R > 0.0, \"in another file\")") == 0);
+  CHECK(mo::assert_line(source, "assert(h > 0.0, told)") == 0);
+  CHECK(mo::assert_line("", "assert(h > 0.0, \"empty\")") == 0);
 }
 
 // The damped Newton a station solves its nonlinear torn sets with (F2, #182), compiled as the station compiles it.

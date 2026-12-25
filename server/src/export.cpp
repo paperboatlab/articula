@@ -416,6 +416,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const json r = op_export(omc, g, session);
     copy(r.at("pst_path").get<std::string>());
     notes.push_back(r.value("reason", ""));
+    for (const auto& one : r.at("left_out")) notes.push_back(one);
     notes.push_back("with its station module (station.wasm)");
   } else if (kind == "linear") {
     stage("linearizing");

@@ -765,7 +765,8 @@ std::string sh_word(const std::string& s) {
   return out + "'";
 }
 
-json simulate_run(Omc& omc, const json& in);  // below
+// `gone`: whoever asked for it is, so what a stopped one has calculated isn't read. Below.
+json simulate_run(Omc& omc, const json& in, const std::atomic<bool>& gone);
 
 // The time that the run which goes has reached, by the result it writes.
 std::optional<double> reached_now() {
@@ -818,12 +819,20 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& kept = server_state().kept;
   const int folder = kept.folder();
   const Stops::Going going(server_state().stops, session.person, std::nullopt);
+  std::atomic<bool> gone = false;  // its page
   // While omc works, say whether it compiles or simulates, and up to which time (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
     std::string said;
     std::optional<double> at;
-    for (int turn = 0; !stop.stop_requested(); ++turn) {
+    for (int turn = 1; !stop.stop_requested(); ++turn) {
+      // Its page was closed or loaded again: nobody can see this run any more, nor stop it, and a new page would wait
+      // for it (articula#415). It ends, and nothing of it is read. A shared hub's goes on, as the others watch it.
+      if (!shared && session.there && turn % 7 == 0 && !session.there()) {
+        gone = true;
+        op_cancel(omc, going.stop());
+        return;
+      }
       const auto procs = run_processes(omc);
       const bool simulator = std::ranges::any_of(procs, &RunProc::simulator);
       // the time twice a second; rows in the file are a simulation also where no process shows (a podman machine)
@@ -847,7 +856,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     }
     const auto began = std::chrono::steady_clock::now();
     const auto at = std::chrono::system_clock::now();
-    json result = simulate_run(omc, in);
+    json result = simulate_run(omc, in, gone);
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394). What it had calculated is a run that was stopped.
     const bool cancelled = going.stopped() && result.contains("failure");
@@ -881,7 +890,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
 
 namespace {
 
-json simulate_run(Omc& omc, const json& in) {
+json simulate_run(Omc& omc, const json& in, const std::atomic<bool>& gone) {
   const std::string model = user_model(in);
   const double stop = in.value("stop", 1.0);
   if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
@@ -1067,7 +1076,9 @@ json simulate_run(Omc& omc, const json& in) {
       if (fs::exists(partial)) mat = partial.string();
     }
   }
-  const Omc::Rest rest;                              // of a run that was stopped
+  // of a run that was stopped, unless nobody is there for it
+  std::optional<Omc::Rest> rest;
+  if (!gone) rest.emplace();
   if (!failed.empty() && !mat.empty()) finish(mat);  // one that was killed left it open
   // the scopes read CSV: the run's variables (parameters can't be CSV columns)
   const bool csv_out = mat.ends_with(".csv");

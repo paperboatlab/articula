@@ -56,6 +56,8 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
     const sim = page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true });
     assert.equal(await sim.isDisabled(), true);
     assert.match((await sim.getAttribute("title"))!, /The text doesn't parse: Simulate waits for it/);
+    // and so does the open row, in the short words where the long ones have no room
+    assert.equal(await page.locator(".notch-full .run-waits").innerText(), "text doesn't parse");
     await page.keyboard.press("ControlOrMeta+.");
     await editor.click();
     await shot(page, "text-error");

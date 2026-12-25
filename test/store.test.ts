@@ -36,6 +36,7 @@ import {
   setParamExprs,
 } from "../src/store/plans.ts";
 import type { Change } from "../src/store/journal.ts";
+import { classLook } from "../src/store/looks.ts";
 import { bendsOf, forgetClasses, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { wireError } from "../src/store/wires.ts";
@@ -1042,6 +1043,17 @@ test("drawn as declared: an array keeps its size, a conditional its condition, e
     [-40, 40, 120],
   );
   assert.deepEqual(m.undrawn, { hidden: 1 });
+});
+
+test("a connector standing in a model has one port, its own: a bus (an expandable connector) too", async () => {
+  const omc = {
+    call: async (expr: string) => (expr.includes("Bus") ? '"expandable connector"' : '"model"'),
+    op: async () => ({ icon: { g: [] }, connectors: {} }),
+  } as unknown as OmcCalls;
+  const bus = await classLook(omc, new Map(), "Lab.Bus", "bus");
+  assert.deepEqual(bus.icon?.ports, [{ id: "bus", class: "Bus", side: "right", at: 50 }]);
+  assert.equal(bus.connectors.Bus?.kind, "expandable");
+  assert.equal((await classLook(omc, new Map(), "Lab.Tank", "tank")).icon?.ports, undefined);
 });
 
 test("the top bar's chip says the omc version and state", () => {

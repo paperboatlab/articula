@@ -31,7 +31,8 @@ std::optional<Line> line_of(std::string_view line) {
   Line out{trim(line.substr(0, first)), trim(line.substr(first + 1, second - first - 1)), ""};
   std::string_view text = line.substr(second + 1);
   if (out.stream.empty() && out.level.empty()) {
-    if (const auto third = text.find('|'); third == text.npos || !trim(text.substr(0, third)).empty()) return std::nullopt;
+    if (const auto third = text.find('|'); third == text.npos || !trim(text.substr(0, third)).empty())
+      return std::nullopt;
     text.remove_prefix(std::min(text.find_first_not_of(" |"), text.size()));
   } else if (!levels.contains(out.level) || out.stream.empty() || !std::ranges::all_of(out.stream, word_byte)) {
     return std::nullopt;
@@ -60,7 +61,9 @@ json run_messages(const std::string& log) {
     const std::string text = line ? line->text : trim(whole), level = line ? line->level : "info";
     kept = !text.empty() && !(line && line->stream == "LOG_SUCCESS");
     if (kept)
-      out.push_back({{"level", level == "error" || level == "warning" ? level : level == "assert" ? "error" : "info"},
+      out.push_back({{"level", level == "error" || level == "warning" ? level
+                               : level == "assert"                    ? "error"
+                                                                      : "info"},
                      {"text", text}});
   }
   return out;

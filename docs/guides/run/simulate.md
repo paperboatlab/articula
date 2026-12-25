@@ -9,7 +9,7 @@ A simulation computes every variable of a model from a start time to a stop time
 > **Crop:** the notch, and the plot beside it.
 > **Place:** Also in `reference/interface.md`, section *The notch*, after its first paragraph.
 > **Alt:** The open notch with Simulate, the stop time and the solver, beside a plot.
-> **Caption:** The notch after a run: the time it took, and the keys for the next one.
+> **Caption:** The notch after a run, ready for the next one. The line above the plot says how long this run took.
 
 ## Run a model
 
@@ -23,6 +23,8 @@ The mass in the picture hangs on a spring and is let go 10 cm from rest. After f
 
 When a model says how long it wants to run, the notch starts with that time. Otherwise it starts with 1 second.
 
+The solver beside it (3) opens the [[guides/run/set-up-a-simulation|simulation setup]]. The two numbers (4) count the equations and the unknowns of the model: when they differ, it can't run. The menu **⋮** (5) has **Check model**, which names what is missing, and **Export station…** to use the model [[guides/share/export-a-station|in Simplicial]].
+
 ## Know what takes the time
 
 Nearly all of a first run goes into building a program from the model: a second or two for a small one, much longer for one with thousands of equations. The run itself takes a fraction of a second for most models. When you only change a number, the build can be left out: [[guides/run/change-parameters|Run again with other values]].
@@ -31,7 +33,7 @@ A run may take as long as it needs. **Stop** in the notch ends it at any time, a
 
 ## Choose what runs
 
-Only a model or a block can be simulated. A connector, a record, a function or a package has no behaviour of its own. When several models are open in tabs, the notch has a list, and runs the one you choose.
+Only a model or a block can be simulated. A connector, a record, a function or a package has no behaviour of its own. When several models are open in tabs, the notch has a list, and runs the one you choose. Two models of the same name stand there with their folders, such as *Tank (one)* and *Tank (two)*. Each has its own runs, plots and setup.
 
 In a hub that you share, one model runs at a time and everyone sees the result: [[guides/share/work-in-a-shared-hub|Work in a shared hub]].
 

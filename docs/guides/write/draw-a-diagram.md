@@ -50,7 +50,7 @@ Select a wire, press {kbd}`/` and type the name of the part. The line under the 
 
 ## Arrange the diagram
 
-Drag a part to move it. To work on several parts at once, hold {kbd}`Shift` and drag a box around them, or hold {kbd}`Ctrl` and click one after the other. They then move together, and these keys work on all of them:
+Drag a part (2) to move it. To work on several parts at once, hold {kbd}`Shift` and drag a box around them, or hold {kbd}`Ctrl` and click one after the other. They then move together, and these keys work on all of them:
 
 | Key | What it does |
 | --- | --- |
@@ -60,7 +60,7 @@ Drag a part to move it. To work on several parts at once, hold {kbd}`Shift` and 
 | {kbd}`Delete` | Removes the part and its wires, the selected wire, or the selected drawing |
 | {kbd}`Ctrl Z`, {kbd}`Ctrl Shift Z` | Takes back the last change, and makes it again |
 
-The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view. {kbd}`?` lists what the mouse and the keys do on a diagram.
+The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view. The map at the right (5) shows the whole diagram; click in it to go to another place. {kbd}`?` lists what the mouse and the keys do on a diagram.
 
 Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` still takes back what you did there before.
 

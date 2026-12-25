@@ -14,7 +14,7 @@ The icon is the picture of a class when it is a part of something else: on a dia
 
 1. Open the class and choose **Icon** at the top right.
 2. Choose a tool in the panel at the right (1), for example the rectangle. Its name shows when you point at it.
-3. Drag on the plate, the tile that stands for the part.
+3. Drag on the plate, the tile that stands for the part. **Grid** and **Snap** (2) show the points on which corners lie, and keep the pointer to them.
 4. Press **Save**.
 
 The tank in the picture has two rectangles: one for its wall, and one with a blue fill for the water. The name of the part isn't drawn; it stands under every icon by itself.

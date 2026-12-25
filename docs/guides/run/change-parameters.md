@@ -14,7 +14,7 @@ After a first run you can try other parameter values without building the model 
 
 Run the example *02 Mass-spring-damper* once. Then give it four times the damping:
 
-1. In the list below the plot, click `d` under **Parameters**.
+1. In the list below the plot, click `d` under **Parameters** (2).
 2. Type `2` in place of `0.5` and press {kbd}`Enter`.
 3. Press **Re-simulate** in the notch.
 

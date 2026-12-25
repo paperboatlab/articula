@@ -14,11 +14,12 @@ The model stands in the middle, and what you need for it around it.
 
 | Part | What it is for | Show and hide |
 | --- | --- | --- |
-| [Files](#files) | The models of your folder or hub | {kbd}`Ctrl B` |
-| [Library](#library) | The parts that you build with | {kbd}`Ctrl B`, then the tab |
-| [The model](#the-model) | The open model as a diagram, an icon, in 3D or as text | |
-| [The notch](#the-notch) | Simulate, the stop time, the solver and the check | {kbd}`Ctrl .` |
-| [Source and Simulate](#source-and-simulate) | The equations, the plots, the parameters and the variables | {kbd}`Ctrl Alt B` |
+| The bar | The menus (1), the folder or hub (2), and at its right end a few keys (8) | |
+| [Files](#files) (3) | The models of your folder or hub | {kbd}`Ctrl B` |
+| [Library](#library) (3) | The parts that you build with | {kbd}`Ctrl B`, then the tab |
+| [The model](#the-model) (5) | The open model as a diagram, an icon, in 3D or as text (4) | |
+| [The notch](#the-notch) (6) | Simulate, the stop time, the solver and the check | {kbd}`Ctrl .` |
+| [Source and Simulate](#source-and-simulate) (7) | The equations, the plots, the parameters and the variables | {kbd}`Ctrl Alt B` |
 | [Variables sheet](#variables-sheet) | What the model declares, and how it looks as a station | {kbd}`Alt V` |
 | [Console](#console) | What OpenModelica says, and what is wrong with the model | {kbd}`` Ctrl ` `` |
 
@@ -34,7 +35,7 @@ A hidden part leaves a slim bar at its side, which brings it back. In a narrow w
 > **Alt:** The bar with the menus, the hub, and the keys at its right end.
 > **Caption:** The bar.
 
-The bar has the menus and the folder or hub at the left, as [in every app](pb:paperboat/reference/interface#the-bar). At its right end are these keys:
+The bar has the menus (1) and the folder or hub (2) at the left, as [in every app](pb:paperboat/reference/interface#the-bar). At its right end are these keys:
 
 | Key | What it does |
 | --- | --- |
@@ -121,7 +122,7 @@ Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
 ## The model
 
-The middle of the window. Every open model has a tab with the letter of its kind, as in Files, and the views stand at the right of the tabs. A class offers those that fit its kind.
+The middle of the window. Every open model has a tab with the letter of its kind, as in Files, and the views (1) stand at the right of the tabs. A class offers those that fit its kind.
 
 | View | What it shows | For |
 | --- | --- | --- |
@@ -135,9 +136,11 @@ A name in italics marks a preview, whose place the next model takes, and a dot m
 | On the diagram | What it does |
 | --- | --- |
 | **?** {kbd}`?` | Lists what the pointer and the keys do |
+| A part (2) | Click it to see its values, and double-click it for all of them. Drag it to move it |
+| A wire (3) | Click it to select it, and drag one of its squares to move a stretch. A new one starts at a connector |
 | Zoom out, zoom in, fit | Change how much of the diagram you see |
-| **T**, **▭**, **╱** | Put a text, a rectangle or a line on the diagram: choose one, then click the place. Drag it to move it and its squares to change its size, and double-click a text to change its words |
-| The map | Shows the whole diagram. Click in it to go there |
+| **T**, **▭**, **╱** (4) | Put a text, a rectangle or a line on the diagram: choose one, then click the place. Drag it to move it and its squares to change its size, and double-click a text to change its words |
+| The map (5) | Shows the whole diagram. Click in it to go there |
 | {kbd}`/`, or a double click on an empty place | Finds a part and places it |
 
 | In 3D | What it does |
@@ -163,7 +166,7 @@ The small panel at the foot of the model. It opens when you point at it or press
 | --- | --- |
 | **Simulate** (1), **Stop** | Starts a run, as {kbd}`Ctrl R` does, and ends it |
 | **Re-simulate**, **Revert** | After you changed a parameter: runs with the new value without building again, or goes back to the values of the run you see |
-| The name of a model | With several models open: which of them runs |
+| The name of a model | With several models open: which of them runs. Two of the same name show their folders too, such as *Tank (one)* |
 | **stop** (2) | The time at which the run ends, in seconds. {kbd}`Enter` starts the run |
 | The solver and its tolerance (3) | Opens [Simulation setup](#simulation-setup) |
 | **23 / 23** (4) | The number of equations and of unknowns, or what is wrong with them. Both must be equal |

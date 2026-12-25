@@ -71,10 +71,10 @@ OpenModelica turns the model into a program and runs it. When it is done, the pl
 
 A thermos cup loses its heat three times more slowly.
 
-1. In the list below the plot, under **Parameters**, click `tau` and change its value to `1800`.
+1. In the list below the plot, under **Parameters**, click `tau` (2) and change its value to `1800`.
 2. Press **Re-simulate** in the notch.
 
-The program is built already, so the second run takes a moment. The plot shows both cups: the new run solid, the one before dashed. In the thermos cup the coffee still has 70 °C after ten minutes.
+The program is built already, so the second run takes a moment. The plot shows both cups: the new run solid, the one before dashed (1). In the thermos cup the coffee still has 70 °C after ten minutes.
 
 > [!note] Picture: articula-getting-started-result
 > **Shows:** two cooling curves in one plot, and the parameters under it.
@@ -89,7 +89,7 @@ To make the new value part of the model, click `tau` again and press **Keep in m
 ## Save the result
 
 - Press {kbd}`Ctrl S` to save the model. It is one text file, `Coffee.mo`, in your folder.
-- Press **CSV** above the plot to save the curves as a table that a spreadsheet, Julia or Python can read.
+- Press **CSV** above the plot (3) to save the curves as a table that a spreadsheet, Julia or Python can read.
 
 ## Next steps
 

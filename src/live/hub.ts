@@ -4,7 +4,7 @@ import { connect } from "@paperboatlab/collab/client";
 import type { HubData } from "@paperboatlab/ui/hub";
 import { useEffect, useState } from "react";
 import type { OmcCalls } from "../omc/omc.ts";
-import { connectWith, leaveLive, showLive, unwritten } from "./open.ts";
+import { connectWith, leaveLive, refused, resumeLive, showLive, unwritten } from "./open.ts";
 import type { LiveFile } from "./types.ts";
 
 /** The shared hub's own address (`/h/<id>/`) on a page of it; undefined on the desktop. */
@@ -39,11 +39,17 @@ export function inHub(root: string, file: string) {
   if (!path.split("/").some((part) => part.startsWith("."))) return path;
 }
 
-/** Connects the window's live texts as the person signed in, and says where the hub is. */
-async function reach(omc: OmcCalls) {
+/** The person signed in, as the hub knows them: another sign-in may make a new one. */
+let actor = "";
+async function askWho() {
   const response = await fetch("live/access");
   if (!response.ok) throw new Error(`live/access answered ${response.status}`);
-  const { actor } = (await response.json()) as { actor: string };
+  ({ actor } = (await response.json()) as { actor: string });
+}
+
+/** Connects the window's live texts as the person signed in, and says where the hub is. */
+async function reach(omc: OmcCalls) {
+  await askWho();
   const { root } = await omc.op<{ root?: string }>("workspace");
   connectWith((path) => {
     let revoked = () => {};
@@ -57,6 +63,7 @@ async function reach(omc: OmcCalls) {
       onRevoked: (fn) => {
         revoked = fn;
       },
+      resume: c.resume,
     };
   });
   window.addEventListener("beforeunload", (e) => {
@@ -94,6 +101,23 @@ export function useLiveFile(
       window.clearTimeout(again);
     };
   }, [omc, shared]);
+  // signed in again in another tab: back in this one, its texts go on with what was typed
+  useEffect(() => {
+    if (!shared) return;
+    const back = () => {
+      if (document.visibilityState !== "visible" || !refused()) return;
+      void askWho().then(
+        () => resumeLive(actor),
+        () => {}, // still signed out
+      );
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
+  }, [shared]);
   const path = root !== undefined && file ? inHub(root, file) : undefined;
   useEffect(() => {
     if (path === undefined) return;

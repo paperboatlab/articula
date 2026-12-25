@@ -23,6 +23,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
 import { csvField } from "../simulate/plots.ts";
+import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
 
@@ -471,7 +472,8 @@ export function ArticulaTransfer({
   };
   const importRun = async (k: string) => {
     if (!api || !model) throw new Error("open a model first");
-    const at = { x: -160, y: -160, rotation: 0 as const };
+    // on free room, as a part from the Library is: an import after an import would lie on the first
+    const at = freeSpot(model, { x: -160, y: -160 });
     const file = pick(k, importKinds(model).find((x) => x.id === k)!.types as string[]);
     const got = await reading.current; // a long file may still be on its way
     if (!got?.text || got.file !== file) throw new Error(got?.error ?? `couldn't read ${file || "the file"}`);

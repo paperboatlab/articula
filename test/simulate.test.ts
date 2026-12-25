@@ -168,7 +168,7 @@ test("the values OpenModelica left out (#633): not among a run's own, and said a
   assert.deepEqual(runSaid(null), []);
 });
 
-test("an output set by an equation, not a wire, isn't called unwired once Check balanced the model (QA 0.3.1)", () => {
+test("an output set by an equation, not a wire, isn't called unwired unless a check found the model unbalanced (QA 0.3.1)", () => {
   const ball = {
     name: "BouncingBall",
     components: [],
@@ -177,6 +177,6 @@ test("an output set by an equation, not a wire, isn't called unwired once Check 
     connectors: {},
     entries: [{ name: "y", kind: "output", target: "" }],
   } as unknown as StudioModel;
-  assert.equal(outputWarnings(ball).length, 1); // no Check yet: it may be unbalanced
-  assert.deepEqual(outputWarnings(ball, true), []); // `y = h`: the last Check balanced it
+  assert.equal(outputWarnings(ball, true).length, 1); // a check found an equation missing
+  assert.deepEqual(outputWarnings(ball, false), []); // `y = h`: balanced, or not checked yet
 });

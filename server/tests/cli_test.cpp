@@ -136,7 +136,61 @@ TEST_CASE("export --from-pst exports a station again from the Modelica inside it
   fs::remove_all(dir);
 }
 
-TEST_CASE("export and check take the file of a class in a package, and check fails for too few equations",
+// Every export of a model's name worked in the same folder, where a station's descriptor stays as it is: after an input
+// was renamed, the station still started with a wire to the old one.
+TEST_CASE("an export as a station takes nothing from an earlier one", "[cli][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-export-apart-test", tmp = dir / "tmp";
+  fs::remove_all(dir);
+  fs::create_directories(tmp);
+  const auto paperboat = [&](const std::string& pack) {
+    std::ofstream(dir / "paperboat")
+        << "#!/bin/sh\ncase \"$1 $2\" in\n"
+           "\"module build\") mkdir -p \"$3/build-wasm\"\n"
+           "  : > \"$3/build-wasm/station.wasm\"; : > \"$3/build-wasm/station.wasm.json\" ;;\n"
+           "pack*) "
+        << pack << " ;;\nesac\n";
+    fs::permissions(dir / "paperboat", fs::perms::owner_all);
+  };
+  paperboat("{ ls -ld \"$2/..\"; cat \"$2/descriptor.toml\"; } > \"$4\"");
+  const SetEnv bin("PAPERBOAT_BIN", (dir / "paperboat").string()), temp("TMPDIR", tmp.string());
+  const auto exported = [&](const std::string& input) {
+    std::ofstream(dir / "Tank.mo") << "model Tank\n  Real h(start = 1, fixed = true);\n  input Real " << input
+                                   << ";\n  output Real y = h;\nequation\n  der(h) = " << input << " - h;\nend Tank;\n";
+    return run("export Tank.mo --model Tank --as station --out tank.pst --replace", dir);
+  };
+  const auto left = [&] {
+    return std::ranges::count_if(fs::directory_iterator(tmp), [](const fs::directory_entry& e) {
+      return e.path().filename().string().starts_with("articula");
+    });
+  };
+  const auto [code, said] = exported("u");
+  INFO(said);
+  CHECK(code == 0);
+  REQUIRE(fs::exists(dir / "tank.pst"));
+  CHECK_THAT(read_text(dir / "tank.pst"), Catch::Matchers::ContainsSubstring("[\"tank-1\", \"u\"]"));
+  const auto [again, then] = exported("inflow");
+  INFO(then);
+  CHECK(again == 0);
+  const std::string packed = read_text(dir / "tank.pst");
+  CHECK_THAT(packed, Catch::Matchers::ContainsSubstring("[\"tank-1\", \"inflow\"]"));
+  CHECK_THAT(packed, !Catch::Matchers::ContainsSubstring("\"u\""));
+  CHECK_THAT(packed, Catch::Matchers::StartsWith("drwx------"));  // for its user alone
+  CHECK(left() == 0);                                             // and it went with the export
+
+  // one that fails leaves nothing either, and says what paperboat said without naming a file that is gone
+  paperboat("echo 'no room left'; exit 3");
+  const auto [failed, why] = exported("inflow");
+  INFO(why);
+  CHECK(failed == 1);
+  CHECK_THAT(why, Catch::Matchers::ContainsSubstring("no room left"));
+  CHECK_THAT(why, !Catch::Matchers::ContainsSubstring(tmp.string()));
+  CHECK(left() == 0);
+  CHECK(read_text(dir / "tank.pst") == packed);
+  fs::remove_all(dir);
+}
+
+TEST_CASE("export and check take the file of a class in a package, and check fails for too few equations or too many",
           "[cli][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-cli-package-test";
@@ -161,12 +215,30 @@ TEST_CASE("export and check take the file of a class in a package, and check fai
   CHECK(few == 1);
   CHECK_THAT(why,
              Catch::Matchers::StartsWith("Tanks.Short can't be simulated: it has 2 equation(s) for 3 variable(s)"));
+  std::ofstream(dir / "Tanks" / "Long.mo") << "within Tanks;\nmodel Long\n  Part a;\n  Real x;\nequation\n"
+                                              "  x = a.h;\n  x = 2*a.h;\nend Long;\n";
+  const auto [many, over] = run("check Tanks/Long.mo", dir);
+  INFO(over);
+  CHECK(many == 1);
+  CHECK_THAT(over,
+             Catch::Matchers::StartsWith("Tanks.Long can't be simulated: it has 3 equation(s) for 2 variable(s)"));
   // a mechanical part has fewer as well: the rest comes from what it is connected to
   std::ofstream(dir / "Hinge.mo")
       << "model Hinge\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend Hinge;\n";
   const auto [part, hinge] = run("check Hinge.mo", dir);
   INFO(hinge);
   CHECK(part == 0);
+  // and a composite step more: some are of the graph it is put into
+  std::ofstream(dir / "Step.mo")
+      << "model Step\n  extends Modelica.StateGraph.Examples.Utilities.MakeProduct;\nend Step;\n";
+  const auto [inner, step] = run("check Step.mo", dir);
+  INFO(step);
+  CHECK(inner == 0);
+  // a connector is no model: its counts say nothing
+  std::ofstream(dir / "Port.mo") << "connector Port\n  Real v;\n  flow Real i;\nend Port;\n";
+  const auto [plain, port] = run("check Port.mo", dir);
+  INFO(port);
+  CHECK(plain == 0);
   fs::remove_all(dir);
 }
 #endif

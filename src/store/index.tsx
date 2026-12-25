@@ -18,7 +18,9 @@ import type {
   Placement,
   StudioApi,
   StudioModel,
+  Xy,
 } from "../model/types.ts";
+import { drawingAt, drawingId } from "../model/drawings.ts";
 import type { FilesNews, Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
@@ -39,12 +41,24 @@ import { classLook, type IconCache } from "./looks.ts";
 import { goneWords, paced, pointerWatch } from "./follow.ts";
 import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
 import { useLiveFile } from "../live/hub.ts";
-import { atRest, callsOf, type Change, type Journal, type Saved, type Step, takenBack, withSave } from "./journal.ts";
+import {
+  atRest,
+  callsOf,
+  type Change,
+  type GraphicChange,
+  type GraphicEdit,
+  type Journal,
+  type Saved,
+  type Step,
+  takenBack,
+  withSave,
+} from "./journal.ts";
 import type { LiveFile } from "../live/types.ts";
 import { forgetClasses, movedPlace, placedBack, plateExtent, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
   addVariableExprs,
+  arraysOf,
   duplicateExprs,
   entryExprs,
   freeSpot,
@@ -58,6 +72,7 @@ import {
   removeVariableExprs,
   renameVariableExprs,
   setParamExprs,
+  unnamedWords,
 } from "./plans.ts";
 import {
   changedIn,
@@ -132,8 +147,9 @@ export type Actions = {
   /** The latest word, for the Console; a failure also stands on the canvas. */
   notice: Notice;
   say(words: string, failed?: boolean): void;
-  /** Parts to their new places: one edit, and one step for Undo. */
-  move(moves: [name: string, to: Placement][]): Promise<void>;
+  /** Parts to their new places, and graphics of the diagram, by their place in its list, `by` so much in its units: one
+   *  edit, and one step for Undo. */
+  move(moves: [name: string, to: Placement][], drawings?: [at: number, by: Xy][]): Promise<void>;
   /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step;
    *  `each`: its arrays, whose `fixed` is `each fixed`; `items`: the Modifiers field's (gap 07). */
   modify(
@@ -144,11 +160,14 @@ export type Actions = {
   ): Promise<void>;
   /** A wire to an array port's element (sum.u[2]); `grow` sets the sizes of its ends in the same edit (+ u[3]: nu = 3). */
   wire(a: string, b: string, grow?: Grow[]): Promise<void>;
-  /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. */
-  draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<void>;
+  /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. Its place in the
+   *  Diagram's list; null when it can't. */
+  draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<number | null>;
+  /** Other corners, points or words for the graphic at that place. */
+  redraw(at: number, to: { points: Xy[] } | { text: string }): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
-  remove(names: string[], wires: Connection[]): Promise<void>;
+  remove(names: string[], wires: Connection[], drawings?: number[]): Promise<void>;
   /** Adds a part `cls` in the free spot nearest to `from`, `dropped` there or not; returns its name, null when it can't. */
   place(cls: string, from?: { x: number; y: number }, dropped?: boolean): Promise<string | null>;
   /** A copy beside each of these parts; returns the copies' names. */
@@ -319,7 +338,28 @@ const asGraph = (m: StudioModel): Graph => ({
       { class: p.modelica ?? "Real", value: p.written ?? String(p.default), private: !!p.private },
     ]),
   ),
+  drawn: m.drawn ?? [],
 });
+
+/** The selection `names` of the model `was` in `next`: one of the diagram's graphics goes by its place, which another has
+ *  once some came or went before it. */
+function stillChosen(names: string[], was: StudioModel | null, next: StudioModel | null): string[] {
+  const [had, has] = [was?.drawn ?? [], next?.drawn ?? []];
+  if (had.length === has.length || names.every((one) => drawingAt(one) === null)) return names;
+  return names.flatMap((one) => {
+    const at = drawingAt(one);
+    const here = at === null ? 0 : has.indexOf(had[at]!);
+    return at === null ? [one] : here < 0 ? [] : [drawingId(here)];
+  });
+}
+
+/** Changes of graphics that the model `m` has at those places, in the model `now`, once their turn comes. */
+const graphicEdits = (m: StudioModel, now: StudioModel, changes: [at: number, change: GraphicChange][]): Edit[] =>
+  changes.flatMap(([at, change]) => {
+    const [had, has] = [m.drawn ?? [], now.drawn ?? []];
+    const here = had.length === has.length ? at : has.indexOf(had[at]!);
+    return has[here] === undefined ? [] : [{ graphic: { at: here, was: has[here]!, ...change } }];
+  });
 
 /** What the first open waits on (the splash): omc's session, the MSL, the file, then reading the model. */
 export type OpenStep =
@@ -335,6 +375,8 @@ const LEFT = new Error("another model shows");
 
 /** Whether a `saveText` failed because the text never reached the file, not because omc can't read what was written. */
 export const notWritten = (e: Error) => "notWritten" in e;
+/** Whether it failed after the model's own file was written: its text is what the file holds by now. */
+export const written = (e: Error) => "written" in e;
 
 /** `readOnly`: an example opened in place (paperboat#75), the words why nothing changes; every edit and every
  *  write is refused here before it reaches omc or the disk. Running it (check, simulate, export) is not. `states`: where
@@ -483,6 +525,7 @@ export function useStudioStore(
       else if (changed) theirs.push({ from, to });
       if (next) readIcon(next, same && was ? newNames(was, next) : new Map(), ownIcon);
       setPen(ledger.current.pen.mine);
+      setSelection((names) => stillChosen(names, was, next));
       current.current = next;
       setShown(next);
     },
@@ -582,7 +625,7 @@ export function useStudioStore(
     }
     for (const [i, step] of since ? [] : steps.entries()) {
       const calls = callsOf({ steps: steps.slice(0, i) }, []);
-      if ("graphic" in step) await omc.op("add_graphic", { ...of, ...step.graphic, calls });
+      if ("graphic" in step) await omc.op("set_graphic", { ...of, ...step, calls }).catch(() => lost++);
       else if ("icon" in step) await omc.op("set_icon", { ...of, ...step, calls }).catch(() => lost++);
       else if ("back" in step) await omc.op("put_back", { ...of, ...step.back, calls }).catch(() => lost++);
       else if (/^(false)?$/.test(await omc.call(step.expr, of))) lost++;
@@ -754,13 +797,17 @@ export function useStudioStore(
       // a move to where the part is by now changes nothing: told here, as the edits asked for before it may have moved it
       const stays = (one: Move) =>
         current.current?.components.some((c) => c.name === one.part && same(c.placement, one.to));
-      const due = () => asked.filter((one) => typeof one === "string" || "of" in one || !stays(one));
+      const due = () => asked.filter((one) => typeof one === "string" || !("part" in one) || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
         const calls: string[] = [];
-        for (const one of due()) if (typeof one === "string" || !("of" in one)) calls.push(await callOf(one, of));
+        const graphics: GraphicEdit[] = [];
+        for (const one of due())
+          if (typeof one === "string" || "part" in one) calls.push(await callOf(one, of));
+          else if ("graphic" in one) graphics.push(one.graphic);
         const exprs = await withInner(calls);
-        if (exprs.length) await inLive((text) => drawLive(omc, text, from, cls, { exprs }));
+        if (exprs.length || graphics.length)
+          await inLive((text) => drawLive(omc, text, from, cls, { exprs, ...(graphics.length ? { graphics } : {}) }));
         return "";
       }
       /** The model it is for still shows, asked before anything is noted of it: the journal, the undo and that something
@@ -802,6 +849,13 @@ export function useStudioStore(
           } else note({ back });
           continue;
         }
+        if (typeof one !== "string" && "graphic" in one) {
+          // the server writes it into the Diagram as its source has it
+          await own(() => omc.op("set_graphic", { ...of, ...one, calls: calls() }));
+          still();
+          note(one);
+          continue;
+        }
         const expr = await callOf(one, of);
         const answer = await own(() => omc.call(expr, of));
         if (answer === "false" || answer === "") {
@@ -830,7 +884,7 @@ export function useStudioStore(
       if (!dirtyNow.current) journal.current = rest;
       return step && !edits.length ? "Nothing to take back: it was changed elsewhere since" : "";
     },
-    [omc, live, inLive, own, callOf, withInner, refresh, catchUp, setDirty, keepEdited],
+    [omc, live, inLive, own, calls, callOf, withInner, refresh, catchUp, setDirty, keepEdited],
   );
 
   const failed = useCallback(
@@ -1224,18 +1278,22 @@ export function useStudioStore(
     () => ({
       notice,
       say,
-      async move(moves) {
-        const asked = moves.flatMap(([name, to]) => {
-          const part = current.current?.components.find((c) => c.name === name);
+      async move(moves, drawings = []) {
+        const m = current.current;
+        if (!m) return;
+        const parts = moves.flatMap(([name, to]) => {
+          const part = m.components.find((c) => c.name === name);
           return part ? [{ part: name, class: part.class, to }] : [];
         });
-        if (asked.length) await edit(asked).catch(() => undefined);
+        if (!parts.length && !drawings.length) return;
+        const by = drawings.map(([at, by]): [number, GraphicChange] => [at, { by }]);
+        await edit((now) => [...parts, ...graphicEdits(m, now, by)]).catch(() => undefined);
       },
       async modify(partName, edits, each, items) {
         const m = current.current;
         const part = m?.components.find((c) => c.name === partName);
         if (!m || !part) return;
-        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims);
+        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims, arraysOf(m));
         if (exprs.length) await edit(exprs);
       },
       async wire(a, b, grow) {
@@ -1246,32 +1304,20 @@ export function useStudioStore(
         await edit(plan.exprs).catch(() => undefined);
       },
       async draw(tool, at, y) {
+        if (!current.current) return null;
+        return edit([{ graphic: { tool, x: at, y } }]).then(
+          () => (current.current?.drawn ? current.current.drawn.length - 1 : null),
+          () => null,
+        );
+      },
+      async redraw(at, to) {
         const m = current.current;
-        if (!m) return;
-        await writable()
-          .then(() =>
-            change(async () => {
-              // the server writes the graphic into the Diagram as its source has it
-              const draw = { tool, x: at, y };
-              if (live) return inLive((text) => drawLive(omc, text, m.file!, m.name, { graphic: draw }));
-              const add = () => omc.op("add_graphic", { model: m.name, from: m.file, ...draw, calls: calls() });
-              await own(add);
-              const text = await textOfModel({ model: m.name, from: m.file });
-              if (!shows({ model: m.name, from: m.file })) return;
-              journal.current.steps.push({ graphic: draw });
-              changed.current = text;
-              setDirty(true);
-              await refresh();
-            }),
-          )
-          .then(
-            () => setNotice(QUIET),
-            (e: Error) => setNotice({ text: e.message, failed: true }),
-          );
+        if (m) await edit((now) => graphicEdits(m, now, [[at, to]])).catch(() => undefined);
       },
       async bend(wire, points) {
         const m = current.current;
         if (!m) return;
+        if (!x.isNamed(wire)) return setNotice({ text: unnamedWords(wire, "change"), failed: true });
         await edit([
           x.deleteConnection(m.name, wire.a, wire.b),
           x.addConnection(
@@ -1282,11 +1328,14 @@ export function useStudioStore(
           ),
         ]).catch(() => undefined);
       },
-      async remove(names, wires) {
+      async remove(names, wires, drawings = []) {
         const m = current.current;
         if (!m) return;
+        // the last one first: the places of the others stay
+        const gone = [...drawings].sort((a, b) => b - a).map((at): [number, GraphicChange] => [at, { now: null }]);
         try {
-          await edit(removeExprs(m, names, wires));
+          const exprs = removeExprs(m, names, wires);
+          await edit((now) => [...exprs, ...graphicEdits(m, now, gone)]);
         } catch (e) {
           setNotice({ text: (e as Error).message, failed: true });
         }
@@ -1579,7 +1628,7 @@ export function useStudioStore(
             } catch (e) {
               // Save as has already written the copy; a malformed file can fail only when omc opens it.
               if (as) throw Object.assign(new Error((e as Error).message), { copyWritten: true });
-              throw e;
+              throw Object.assign(e as Error, { written: true });
             }
             const had = current.current ?? m;
             if (was !== null)

@@ -44,9 +44,9 @@ test("two chosen parts keep their new places, and a box drawn with Shift chooses
     await node("c").waitFor({ timeout: 180_000 });
     await page.waitForTimeout(1500); // the first layout settles
 
-    // Ctrl and a click chooses two; dragging one takes both
-    await node("a").click({ position: { x: 5, y: 5 } });
-    await node("b").click({ modifiers: ["ControlOrMeta"], position: { x: 5, y: 5 } });
+    // Ctrl and a click chooses two; dragging one takes both. The right one first: a part's popover opens on its right
+    await node("b").click({ position: { x: 5, y: 5 } });
+    await node("a").click({ modifiers: ["ControlOrMeta"], position: { x: 5, y: 5 } });
     const a = await box("a");
     await page.mouse.move(a.x + 5, a.y + 5);
     await page.mouse.down();

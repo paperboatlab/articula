@@ -152,6 +152,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/posix_test.cpp
     tests/run_log_test.cpp
     tests/station_test.cpp
+    tests/streamed_answer_test.cpp
     tests/trash_test.cpp
     tests/workspace_test.cpp
     tests/write_test.cpp

@@ -1042,9 +1042,7 @@ TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#
       calls.push_back(call);
     }
     const json rect = {{"tool", "rect"}, {"x", 0}, {"y", 0}};
-    json graphic = rect;
-    graphic.update({{"op", "add_graphic"}, {"model", "Lab.Low"}, {"calls", calls}});
-    run(graphic);
+    run({{"op", "set_graphic"}, {"model", "Lab.Low"}, {"graphic", rect}, {"calls", calls}});
     calls.push_back({{"graphic", rect}});
     draw("less", [](json& g) { g.erase(1); });
     CHECK(omc.call("list(Lab.Low)").find("k = 2") != std::string::npos);

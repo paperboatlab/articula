@@ -1082,3 +1082,16 @@ TEST_CASE("omc's look for its package index, as it loads a library, is no error"
     CHECK(message.level != "error");
   }
 }
+
+TEST_CASE("a check that passes says nothing of omc's look for its package index", "[omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const auto file = fs::temp_directory_path() / "OfflineCheck.mo";
+  std::ofstream(file) << "model OfflineCheck\n  Modelica.Blocks.Sources.Constant k(k = 1);\nend OfflineCheck;\n";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::check(omc, file);
+  INFO(r.message);
+  CHECK(r.ok);
+  CHECK(r.message.find("package index") == std::string::npos);
+  CHECK(r.message.find("Curl error") == std::string::npos);
+  fs::remove(file);
+}

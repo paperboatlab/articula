@@ -126,7 +126,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
           "uses",         "workspace",     "inputs",
           "components",   "catch_up"}},
     {"needs-run", {"export", "generate", "simulate", "transfer"}},
-    {"use-draw", {"add_graphic", "put_back", "save", "set_icon"}},
+    {"use-draw", {"put_back", "save", "set_graphic", "set_icon"}},
     {"host-only",
      {"allow_code",
       "app_open",

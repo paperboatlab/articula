@@ -4,7 +4,7 @@
 import type { Message } from "@paperboatlab/ui";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
-import { parseBalance } from "../notch/notch.ts";
+import { parseBalance, SIMULATED } from "../notch/notch.ts";
 
 /** A package's classes as omc lists them, qualified, the package itself left out. */
 export async function classesIn(omc: OmcCalls, pkg: string): Promise<string[]> {
@@ -19,16 +19,14 @@ export async function checkTargets(omc: OmcCalls, pkg: string): Promise<{ check:
   const check: string[] = [],
     skipped: string[] = [];
   for (const name of await classesIn(omc, pkg)) {
-    if (!CHECKED.has(atom(parseValue(await omc.call(`getClassRestriction(${name})`))))) continue;
+    if (!SIMULATED.has(atom(parseValue(await omc.call(`getClassRestriction(${name})`))))) continue;
     (atom(parseValue(await omc.call(`isPartial(${name})`))) === "true" ? skipped : check).push(name);
   }
   return { check, skipped };
 }
 
-const CHECKED = new Set(["model", "block", "class"]);
-
 /** A pass: omc checked it with no error, and its equations and unknowns balance as the dock judges them
- *  (`component`: the class has a public connector, see parseBalance). */
+ *  (`component`: the class is a part of a model, see isPart). */
 export function passes(r: Omit<CheckResult, "name" | "ok">, component = false): boolean {
   return (
     /completed successfully/.test(r.reply) &&

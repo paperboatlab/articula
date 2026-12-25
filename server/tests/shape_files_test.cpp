@@ -140,7 +140,9 @@ end Lab;
   for (const auto& [name, shape] : by) names += name + " " + shape["type"].get<std::string>() + "\n";
   INFO(names);
   REQUIRE(by.contains("arm.shape1"));
-  CHECK(by["arm.shape1"]["extra"] == 1.0);
+  // a value that is a variable of the run comes by its name, for the page to read in the series
+  const json& extra = by["arm.shape1"]["extra"];
+  CHECK((extra.is_string() ? sim["result"]["series"][extra.get<std::string>()][0] : extra) == 1.0);
   CHECK(bytes_of(by["arm.shape1"].value("file", "")) == "solid arm");
   REQUIRE(by.contains("cap.shape"));
   CHECK(bytes_of(by["cap.shape"].value("file", "")).starts_with("mtllib"));

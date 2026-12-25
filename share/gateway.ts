@@ -82,7 +82,6 @@ function send(res: ServerResponse, status: number, body: unknown) {
 export async function mountShared(root: string, grant: Grant, authenticate: Authenticate, startMs = START_MS) {
   const token = randomBytes(32).toString("hex");
   const server = serverBinary();
-  const port = await freePort();
   /** What a person has open here, closed when they are signed out. */
   const open = new Set<{ req: IncomingMessage; session: string; close: () => void }>();
   // what the live text writes, for a server whose guests may run code: what they allowed stays so through their typing
@@ -99,6 +98,9 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   front.listen(0, "127.0.0.1");
   await once(front, "listening");
   const frontPort = (front.address() as AddressInfo).port;
+  // picked once the front has its own: the system can hand out a port just let go again, and a front on the server's
+  // would leave this waiting for an answer from itself
+  const port = await freePort();
   const child = spawn(server, [root, "--port", String(port), "--app", path.join(app(), "dist")], {
     env: {
       ...process.env,

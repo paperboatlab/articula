@@ -1921,7 +1921,7 @@
         "why": "the reason, in plain words"
       },
       "meaning": "A pinned run is written into the folder as a results file. That failed: the run is as it was, and none of it is in the folder.",
-      "fix": "Check the free space and the permissions of the folder. Paperboat has to be 0.15.0 or newer."
+      "fix": "Check the free space and the permissions of the folder. Paperboat has to be 0.17.0 or newer."
     },
     {
       "id": "articula.msg.pin-unread",

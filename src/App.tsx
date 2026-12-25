@@ -232,7 +232,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   });
   // the "added" toasts of double-clicks (gap 08): each one's Remove is for its own part, in the model it was made in
   const added = useRef<AddedPart[]>([]);
-  const { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning } = useHubs({
+  const { coming, fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning } = useHubs({
     omc,
     status,
   });
@@ -860,6 +860,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 classes,
                 closeDialog,
                 closeDocuments,
+                coming,
                 createNewClass,
                 current,
                 dialogs,

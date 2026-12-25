@@ -18,6 +18,7 @@ import type { MessageId, Values } from "../messages.ts";
 import { type ShapeRun, Viewport3D } from "../viewport3d/Viewport3D.tsx";
 import type { Stage, TextView } from "./commands.ts";
 import { HELP, toast } from "./docs.ts";
+import type { Coming } from "./hubs.ts";
 import { classOf, isLib, libId, type LibTab } from "./strip.ts";
 import { Glyph } from "./Rail.tsx";
 import type { Doc, GitState, WorkspaceEntry } from "./workspace.ts";
@@ -27,6 +28,8 @@ export type StageViewProps = {
   api: StudioApi;
   classes: ClassIndex;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
+  /** The file on its way, and once it is here its own model till all of it is read. */
+  coming: Coming | undefined;
   current: string | null;
   docMenu: (file: string) => MenuEntry[];
   docStates: DocStates;
@@ -78,6 +81,7 @@ export function StageView(o: StageViewProps) {
     api,
     classes,
     closeDocuments,
+    coming,
     current,
     docMenu,
     docStates,
@@ -212,6 +216,7 @@ export function StageView(o: StageViewProps) {
             onNotSaved={(e) => fail(e, "articula.msg.not-saved")}
             actions={actions}
             active={stageView === "text"}
+            coming={coming?.file === model.file ? undefined : coming}
             view={textView}
             onView={setTextView}
             line={sourceLine}

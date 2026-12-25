@@ -7,6 +7,9 @@ import type { OpenStep } from "../store/index.tsx";
 import { openingWords } from "./Opening.tsx";
 import type { AppHub } from "./place.tsx";
 
+/** A file on its way to the stage; `late`: past the moment after which the page says so. */
+export type Coming = { file: string; late: boolean };
+
 export type HubsOf = {
   omc: OmcClient;
   status: OmcStatus;
@@ -29,6 +32,7 @@ export function useHubs(o: HubsOf) {
     return () => clearTimeout(t);
   }, [fileOpen?.file]); // eslint-disable-line react-hooks/exhaustive-deps
   const spinning = spun ? fileOpen?.file : undefined;
+  const coming: Coming | undefined = fileOpen ? { file: fileOpen.file, late: spun } : undefined;
   const fileWords = fileOpen ? openingWords(status, fileOpen.step ?? { step: "file" }, "") : null;
   const fileOpening: OpeningState | null = fileOpen &&
     fileWords && {
@@ -46,5 +50,5 @@ export function useHubs(o: HubsOf) {
     [omc],
   );
   useEffect(() => void readHubs(), [readHubs]);
-  return { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning };
+  return { coming, fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning };
 }

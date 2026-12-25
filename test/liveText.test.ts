@@ -95,6 +95,53 @@ test("two windows type into one text; each takes back only its own, and a drawin
   }
 });
 
+test("what is typed goes on in a text that is read again, and none goes into one that another file takes the place of", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tlive-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("liveText", dir);
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(url);
+    const stage = page.locator("#mira .stage-text"),
+      text = stage.locator(".cm-content"),
+      jonas = page.locator("#jonas .cm-content");
+    const typed = (words: string) => jonas.locator(".cm-line", { hasText: words }).waitFor();
+
+    // another program writes the file as Mira types: her editor is made anew
+    await text.locator(".cm-line", { hasText: "Real x;" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // one");
+    await typed("Real x; // one");
+    await page.evaluate(() => window.liveReplace("model Arm\n  Real x; // one\n  Real y;\nequation\nend Arm;\n"));
+    await text.locator(".cm-line", { hasText: "Real y;" }).waitFor();
+    await page.keyboard.type(" two");
+    await typed("Real x; // one two");
+
+    // another file is asked for: past a moment the view says so, and until it is here this one takes no typing
+    const name = stage.locator(".code-head b");
+    await page.evaluate(() => window.liveComing({ file: "/Furuta Lab/Tank.mo", late: false }));
+    await page.keyboard.type(" three");
+    assert.equal(await name.innerText(), "Arm.mo");
+    await page.evaluate(() => window.liveComing({ file: "/Furuta Lab/Tank.mo", late: true }));
+    await stage.getByText("reading…").waitFor();
+    assert.equal(await name.innerText(), "Tank.mo");
+    assert.equal(await text.isVisible(), false);
+    // it can't be opened: the text is as it was
+    await page.evaluate(() => window.liveComing());
+    await text.locator(".cm-line", { hasText: /one two$/ }).click();
+    assert.equal(await name.innerText(), "Arm.mo");
+    await page.keyboard.press("End");
+    await page.keyboard.type(" four");
+    await typed("Real x; // one two four");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a sentence in the text's head has a line of its own, and comes and goes without moving the text", {
   skip: skipPage,
   timeout: 60_000,

@@ -68,15 +68,14 @@ test("a file opened while the last one is read back stays open", {
     const open = async (file: string) => {
       await page.locator(`.file-row[data-path$="/${file}"]`).click();
     };
-    /** Ben types in Pendulum, the host writes it and Ada's window has it as saved: her page reads the file back 300 ms
-     *  later, so a second on it has asked for that. */
+    /** Ben types in Pendulum, the host writes it and Ada's window has it: her page reads the file back 300 ms after it
+     *  hears that it is written, so a second and a half on it has asked for that. */
     const written = async (words: string) => {
       await typeAfter(ben.page, "model Pendulum", words);
       const pendulum = path.join(root, "Pendulum.mo");
       assert.ok(await until(() => fs.readFileSync(pendulum, "utf8").includes(words)), "the host has written it");
-      await page.locator(".stage-text .cm-line", { hasText: words }).first().waitFor();
-      await page.locator(".stage-text [role=status]", { hasText: /^saved$/ }).waitFor();
-      await page.waitForTimeout(1000);
+      await page.locator(".stage-text .cm-line", { hasText: words }).first().waitFor({ state: "attached" });
+      await page.waitForTimeout(1500);
     };
     /** Balance is what the window shows, and goes on showing. */
     const stays = async () => {
@@ -94,6 +93,10 @@ test("a file opened while the last one is read back stays open", {
     hold.next((r) => r.op === "open" && !!r.file?.endsWith("/Balance.mo"));
     await open("Balance.mo");
     assert.ok(await until(() => !!hold.release), "the open is on its way");
+    // nothing is typed into the one that leaves
+    await page.locator(".stage-text").getByText("reading…").waitFor();
+    assert.equal(await shown(), "Balance.mo");
+    assert.equal(await page.locator(".stage-text .cm-content").isVisible(), false);
     await written("// Ben, while Ada opens another");
     hold.release?.();
     await stays();

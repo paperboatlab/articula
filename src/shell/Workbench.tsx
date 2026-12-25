@@ -62,6 +62,7 @@ export type WorkbenchProps = {
   classes: ClassIndex;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
+  coming: StageViewProps["coming"];
   createNewClass: (spec: NewClassSpec) => Promise<void>;
   current: string | null;
   dialogs: DialogsView;
@@ -194,6 +195,7 @@ export function Workbench(o: WorkbenchProps) {
     classes,
     closeDialog,
     closeDocuments,
+    coming,
     createNewClass,
     current,
     dialogs,
@@ -409,6 +411,7 @@ export function Workbench(o: WorkbenchProps) {
                       api,
                       classes,
                       closeDocuments,
+                      coming,
                       current,
                       docMenu,
                       docStates,

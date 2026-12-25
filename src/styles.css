@@ -247,6 +247,10 @@ body {
   font: 400 var(--size-2xs) var(--font-mono);
   color: var(--text-on-screen);
 }
+/* without an editor behind it, it stands on the panel */
+.stage-text > .code-reading {
+  color: var(--text-muted);
+}
 .code-error {
   margin: 0;
   border-radius: 0;

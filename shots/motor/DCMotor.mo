@@ -7,33 +7,33 @@ model DCMotor "A DC motor on a 10 V step, driving a load through an elastic shaf
   parameter Modelica.Units.SI.RotationalSpringConstant c = 10 "Shaft stiffness";
   parameter Modelica.Units.SI.RotationalDampingConstant d = 1 "Shaft damping";
   Modelica.Electrical.Analog.Sources.StepVoltage source(V = 10, startTime = 0.1) annotation(
-    Placement(transformation(origin = {-80, 0}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+    Placement(transformation(origin = {-150, -20}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
   Modelica.Electrical.Analog.Basic.Resistor resistor(R = R) annotation(
-    Placement(transformation(origin = {-50, 30}, extent = {{-10, -10}, {10, 10}})));
+    Placement(transformation(origin = {-105, 30}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Electrical.Analog.Basic.Inductor inductor(L = L, i(start = 0, fixed = true)) annotation(
-    Placement(transformation(origin = {-20, 30}, extent = {{-10, -10}, {10, 10}})));
+    Placement(transformation(origin = {-55, 30}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Electrical.Analog.Basic.RotationalEMF emf(k = k) annotation(
-    Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
+    Placement(transformation(origin = {0, -20}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Electrical.Analog.Basic.Ground ground annotation(
-    Placement(transformation(origin = {-80, -40}, extent = {{-10, -10}, {10, 10}})));
+    Placement(transformation(origin = {-150, -70}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Mechanics.Rotational.Components.Inertia rotor(J = J_motor) annotation(
-    Placement(transformation(origin = {30, 0}, extent = {{-10, -10}, {10, 10}})));
+    Placement(transformation(origin = {50, -20}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Mechanics.Rotational.Components.SpringDamper shaft(c = c, d = d) annotation(
-    Placement(transformation(origin = {60, 0}, extent = {{-10, -10}, {10, 10}})));
+    Placement(transformation(origin = {100, -20}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Mechanics.Rotational.Components.Inertia load(J = J_load, phi(start = 0, fixed = true), w(start = 0, fixed = true)) annotation(
-    Placement(transformation(origin = {90, 0}, extent = {{-10, -10}, {10, 10}})));
+    Placement(transformation(origin = {150, -20}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Mechanics.Rotational.Sensors.SpeedSensor speed annotation(
-    Placement(transformation(origin = {90, -40}, extent = {{-10, -10}, {10, 10}}, rotation = -90)));
+    Placement(transformation(origin = {200, -20}, extent = {{-10, -10}, {10, 10}})));
 equation
-  connect(source.p, resistor.p) annotation(Line(points = {{-80, 10}, {-80, 30}, {-60, 30}}, color = {0, 0, 255}));
-  connect(resistor.n, inductor.p) annotation(Line(points = {{-40, 30}, {-30, 30}}, color = {0, 0, 255}));
-  connect(inductor.n, emf.p) annotation(Line(points = {{-10, 30}, {0, 30}, {0, 10}}, color = {0, 0, 255}));
-  connect(emf.n, source.n) annotation(Line(points = {{0, -10}, {0, -20}, {-80, -20}, {-80, -10}}, color = {0, 0, 255}));
-  connect(ground.p, source.n) annotation(Line(points = {{-80, -30}, {-80, -10}}, color = {0, 0, 255}));
-  connect(emf.flange, rotor.flange_a) annotation(Line(points = {{10, 0}, {20, 0}}));
-  connect(rotor.flange_b, shaft.flange_a) annotation(Line(points = {{40, 0}, {50, 0}}));
-  connect(shaft.flange_b, load.flange_a) annotation(Line(points = {{70, 0}, {80, 0}}));
-  connect(load.flange_b, speed.flange) annotation(Line(points = {{100, 0}, {110, 0}, {110, -20}, {90, -20}, {90, -30}}));
+  connect(source.p, resistor.p);
+  connect(resistor.n, inductor.p);
+  connect(inductor.n, emf.p);
+  connect(emf.n, source.n);
+  connect(ground.p, source.n);
+  connect(emf.flange, rotor.flange_a);
+  connect(rotor.flange_b, shaft.flange_a);
+  connect(shaft.flange_b, load.flange_a);
+  connect(load.flange_b, speed.flange);
   annotation(
     uses(Modelica(version = "4.1.0")),
     experiment(StopTime = 2, Interval = 0.004),

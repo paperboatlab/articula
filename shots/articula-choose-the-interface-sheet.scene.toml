@@ -1,0 +1,39 @@
+version = 1
+app = "articula"
+name = "articula-choose-the-interface-sheet"
+
+[open]
+launch = "articula"
+folder = "tank"
+wait = { label = "Folder: tank \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Tank", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+press = "Alt+v"
+
+[[step]]
+wait = { css = ".studio-sheet-section" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = "[aria-label=\"Tab\"].seg" }, { css = ".studio-sheet .var-tree" }, { css = ".studio-sheet-section" }]
+pad = 16

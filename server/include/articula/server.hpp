@@ -107,12 +107,14 @@ struct Person {
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo
-// the server was started on (empty: none), in a shared hub who asks, and a message to every other client (`tell`).
+// the server was started on (empty: none), in a shared hub who asks, a message to every other client (`tell`), and
+// when a person stops it.
 struct Session {
   std::function<void(const std::string&)> push = {};
   std::filesystem::path file = {};
   Person person = {};
   std::function<void(const std::string&)> tell = {};
+  std::stop_token stop = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).
@@ -160,14 +162,15 @@ std::filesystem::path keep_old(const std::filesystem::path& pst);
 // The station module (station.wasm, simplicial#256) for Julix: `paperboat module build <station>`, in Paperboat's build
 // image (paperboat#300), into <station>/build-wasm where `paperboat pack` takes it; its output to `log` and `on_line`.
 // {built, note}: note says why there is none (what paperboat said: no podman or docker, a failed build), and then
-// build-wasm/ goes. An export without a module packs nothing and fails with the note: a station runs from its module
+// build-wasm/ goes; `stop` ends the build. An export without a module packs nothing and fails with the note: a station runs from its module
 // (paperboat#301).
 struct ModuleBuild {
   bool built = false;
   std::string note;
 };
 ModuleBuild build_station_module(const std::filesystem::path& station, const std::filesystem::path& log,
-                                 const std::function<void(const std::string&)>& on_line = {});
+                                 const std::function<void(const std::string&)>& on_line = {},
+                                 std::stop_token stop = {});
 
 // omc's <model>_visual.xml (-d=visxml) as [{ident, type, T[9], r[3], r_shape[3], lengthDir[3],
 // widthDir[3], length, width, height, extra, color[3]}]. Each value is a number, or the result

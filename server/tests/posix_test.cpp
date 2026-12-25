@@ -63,11 +63,12 @@ TEST_CASE("a process working in a folder is found there, so Cancel can stop a ru
 
 // articula#87: paperboatd, started by the server, that exits while the server runs is reaped, not left a zombie
 // (kill(pid, 0) still answers for a zombie until its parent waits for it).
-TEST_CASE("a daemon the server started is reaped when it ends, and writes to its log (#87)", "[posix]") {
+TEST_CASE("a daemon the server started is reaped when it ends, writes to its log, and holds no folder (#87)",
+          "[posix]") {
   const fs::path dir = fs::temp_directory_path() / ("articula-posix-daemon-" + std::to_string(getpid()));
   fs::create_directories(dir);
   const fs::path log = dir / "daemon.log";
-  const pid_t pid = articula::posix::spawn_daemon("/bin/sh", {"-c", "echo up; echo oops >&2; exit 0"}, log.string());
+  const pid_t pid = articula::posix::spawn_daemon("/bin/sh", {"-c", "echo up; echo oops >&2; pwd"}, log.string());
   REQUIRE(pid > 0);
   bool gone = false;
   for (int i = 0; i < 100 && !gone; ++i) {
@@ -75,7 +76,7 @@ TEST_CASE("a daemon the server started is reaped when it ends, and writes to its
     gone = ::kill(pid, 0) != 0;
   }
   CHECK(gone);
-  CHECK(read_text(log) == "up\noops\n");
+  CHECK(read_text(log) == "up\noops\n/\n");  // not the folder this ran in, which may be deleted
   fs::remove_all(dir);
 }
 #endif

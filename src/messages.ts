@@ -407,6 +407,14 @@ export const MESSAGES = msg([
     fix: "Connect it.",
   },
   {
+    id: "articula.msg.export-stopped",
+    level: "info",
+    from: "server",
+    title: "Export stopped",
+    meaning: "The export was stopped before it was done. A file that was there before is as it was.",
+    fix: "Export again when you want it.",
+  },
+  {
     id: "articula.msg.export-failed",
     level: "error",
     from: "page",

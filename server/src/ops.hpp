@@ -189,7 +189,7 @@ json op_generate(Omc& omc, const json& in, const Session& session);
 
 // ── simulate.cpp: Simulate: build the model once, run it with its inputs and overrides, read its results and why a run failed, Cancel; the MultiBody shapes.
 
-json op_cancel(Omc& omc);
+json op_cancel(Omc& omc, std::optional<std::stop_source> work);  // a simulation or an export, of state.hpp's stops
 std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
 json op_inputs(Omc& omc, const json& in);

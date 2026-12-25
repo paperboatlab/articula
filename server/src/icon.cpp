@@ -1,4 +1,5 @@
 #include "articula/import.hpp"
+#include "articula/write.hpp"
 #include "text.hpp"
 
 #include <algorithm>
@@ -880,6 +881,7 @@ ImportedModel import_model(Omc& omc, const fs::path& source, std::string_view cl
       throw OmcError(fresh.empty() ? "no class found in " + source.string() : "pick one with --class:" + list);
     }
   }
+  for (const fs::path& beside : load_named(omc)) ensure_msl_if_needed(omc, read_whole(beside));
   return import_class(omc, target);
 }
 

@@ -502,7 +502,8 @@ json op_rename_class(const json& in) {
   const std::string new_name = in.value("newName", "");
   const std::string within = in.value("within", "");
   if (!identifier(name) || !identifier(new_name)) throw say("articula.msg.names-identifiers");
-  if (name == new_name) throw say("articula.msg.rename-same-name");
+  // by the file's name: what the trash put beside a newcomer, "Tank (restored).mo", may take its class's name
+  if (new_name == fs::path(file_name).stem().string()) throw say("articula.msg.rename-same-name");
   if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "rename_class needs a file"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   refuse_in_example(file);
@@ -520,7 +521,11 @@ json op_rename_class(const json& in) {
   held.check();
   if (!at(file).rename_new(at(target))) throw trash::Refused(in_root(target) + " is there now", "taken");
   undo.add([file, target] { at(target).rename(at(file)); });
-  if (fs::exists(file.parent_path() / "package.mo")) order_rename(file.parent_path(), name, new_name);
+  if (fs::exists(file.parent_path() / "package.mo")) {
+    // a restored file isn't listed: the line with its class's name is the newcomer's
+    if (file.stem() == name) order_rename(file.parent_path(), name, new_name);
+    else order_add(file.parent_path(), new_name);
+  }
   undo.keep();
   return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
 }

@@ -1210,6 +1210,53 @@ TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") 
   fs::remove_all(dir);
 }
 
+TEST_CASE("Stop names the run it means: one that waits behind a stopping one doesn't run", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-stop-by-name-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo";
+  std::ofstream(file) << "model Slow\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
+                         "equation\n  der(x) = y;\n  der(y) = -x;\nend Slow;\n";
+  mo::Omc omc(in_tmp());
+  std::atomic<bool> simulating = false;
+  const mo::Session session{[&](const std::string& text) {
+                              const json p = json::parse(text);
+                              if (p.value("op", "") == "progress" && p["stage"] == "simulating") simulating = true;
+                            },
+                            file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto simulate = [&](const char* job, double stop) {
+    return op(omc, {{"id", 2}, {"op", "simulate"}, {"model", "Slow"}, {"stop", stop}, {"job", job}}, session);
+  };
+
+  // the page's Stop for a run that the server hasn't begun: it waits behind another on the page's connection
+  CHECK(op(omc, {{"id", 3}, {"op", "cancel"}, {"job", "two"}})["ok"] == true);
+  CHECK(simulate("two", 1.0).value("msg", "") == "articula.msg.cancelled");
+  CHECK(simulate("three", 1.0)["ok"] == true);  // another one is not stopped
+
+  // a Stop without a name, another window's in a shared hub, still stops the run that goes
+  simulating = false;
+  auto run = std::async(std::launch::async, [&] {
+    return op(omc,
+              {{"id", 4},
+               {"op", "simulate"},
+               {"model", "Slow"},
+               {"stop", 1e9},
+               {"intervals", 1000000},
+               {"tolerance", 1e-10},
+               {"job", "four"}},
+              session);
+  });
+  for (int i = 0; i < 1200 && !simulating; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(simulating);
+  CHECK(op(omc, {{"id", 5}, {"op", "cancel"}})["ok"] == true);
+  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  const json ended = run.get();
+  CHECK((ended.value("msg", "") == "articula.msg.cancelled" || ended["result"]["failure"]["kind"] == "stopped"));
+  fs::remove_all(dir);
+}
+
 // The model's own program runs in omc's work folder: a linear model at a late operating point is simulated until there.
 bool runs_a_model(const mo::Omc& omc) {
   return std::ranges::any_of(mo::posix::processes_in(omc.workdir()),

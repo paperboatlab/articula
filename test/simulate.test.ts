@@ -27,7 +27,10 @@ test("simulate sends the picked model to the op", async () => {
   const sent: [string, unknown][] = [];
   const omc = {
     here,
-    op: (op: string, args: unknown) => (sent.push([op, args]), Promise.resolve({ t: [], series: {}, names: [] })),
+    // but for its name, which is another each time
+    op: (op: string, { job: _, ...args }: Record<string, unknown>) => (
+      sent.push([op, args]), Promise.resolve({ t: [], series: {}, names: [] })
+    ),
   } as unknown as OmcClient;
   let actions: Actions | undefined;
   const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
@@ -176,7 +179,7 @@ test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and th
   const sent: unknown[] = [];
   const omc = {
     here,
-    op: (_: string, args: unknown) => (
+    op: (_: string, { job: _job, ...args }: Record<string, unknown>) => (
       sent.push(args), Promise.resolve({ t: [], series: {}, names: [], rebuilt: false })
     ),
   } as unknown as OmcClient;
@@ -199,6 +202,40 @@ test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and th
   assert.deepEqual(sent, [
     { model: "Pendulum", stop: 1, inputs: {}, overrides: { alpha0: 0.3 }, rerun: true },
     { model: "Pendulum", stop: 1, inputs: {} },
+  ]);
+});
+
+test("Stop names the run it means: the one that this window asked for last, while it is on its way", async () => {
+  const sent: { job?: string }[] = [];
+  const stopped: unknown[] = [];
+  const answers: (() => void)[] = [];
+  const omc = {
+    here,
+    op: (_: string, args: { job?: string }) =>
+      new Promise((done) => (sent.push(args), answers.push(() => done({ t: [], series: {}, names: [] })))),
+    cancel: async (...which: unknown[]) => void stopped.push(which),
+  } as unknown as OmcClient;
+  let actions: Actions | undefined;
+  const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
+  renderToStaticMarkup(createElement(Probe));
+  const simulate = () => actions!.simulate(1, {}, undefined, undefined, { model: "Pendulum" });
+  const one = simulate();
+  await actions!.cancelSimulate();
+  const two = simulate(); // at the server it waits behind the first, which is still stopping
+  await actions!.cancelSimulate();
+  assert.notEqual(sent[0].job, sent[1].job);
+  assert.deepEqual(stopped, [
+    [undefined, sent[0].job],
+    [undefined, sent[1].job],
+  ]);
+  for (const answer of answers) answer();
+  await Promise.all([one, two]);
+  // none of its own is on its way: the run that goes, another window's in a shared hub; and somebody else's by its number
+  await actions!.cancelSimulate();
+  await actions!.cancelSimulate(7);
+  assert.deepEqual(stopped.slice(2), [
+    [undefined, undefined],
+    [7, undefined],
   ]);
 });
 

@@ -878,7 +878,9 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   const int shared = server_state().shared ? runs.begin(session.person, model, in.value("stop", 1.0), from) : 0;
   auto& kept = server_state().kept;
   const Kept::Began began = kept.began();
-  const Stops::Going going(server_state().stops, session.person, std::nullopt);
+  const json job = in.value("job", json());
+  const Stops::Going going(server_state().stops, session.person,
+                           job.is_string() ? std::optional(job.get<std::string>()) : std::nullopt, false);
   std::atomic<bool> gone = false;  // its page
   RunLog log;
   json messages = json::array();  // what the program said, for the window's Messages
@@ -957,7 +959,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     if (!messages.empty() && (cancelled || !result.contains("failure"))) result["said"] = messages;
     const auto ms = [](auto t) { return std::chrono::duration_cast<std::chrono::milliseconds>(t).count(); };
     json setup = in;
-    for (const char* key : {"id", "op", "workspace", "overrides", "hand", "rerun"}) setup.erase(key);
+    for (const char* key : {"id", "op", "workspace", "job", "overrides", "hand", "rerun"}) setup.erase(key);
     const Kept::About about{.model = model,
                             .file = from,
                             .who = session.person,

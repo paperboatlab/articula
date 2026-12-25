@@ -4,7 +4,7 @@
 
 namespace articula {
 
-Stops::Going::Going(Stops& all, const Person& who, std::optional<std::string> job)
+Stops::Going::Going(Stops& all, const Person& who, std::optional<std::string> job, bool exports)
     : all_(all), work_(stop_.get_token()) {
   std::lock_guard lock(all_.mutex_);
   if (job)
@@ -13,7 +13,7 @@ Stops::Going::Going(Stops& all, const Person& who, std::optional<std::string> jo
       stop_.request_stop();
     }
   if (all_.ended_) stop_.request_stop();
-  all_.going_.push_back({who.id, std::move(job), stop_});
+  all_.going_.push_back({who.id, std::move(job), stop_, exports});
 }
 
 Stops::Going::~Going() {
@@ -28,7 +28,7 @@ bool Stops::any() const {
 
 std::optional<std::stop_source> Stops::run() const {
   std::lock_guard lock(mutex_);
-  const auto at = std::ranges::find_if(going_, [](const One& one) { return !one.job; });
+  const auto at = std::ranges::find_if(going_, [](const One& one) { return !one.exports; });
   return at == going_.end() ? std::nullopt : std::optional(at->stop);
 }
 

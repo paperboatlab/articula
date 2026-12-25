@@ -461,10 +461,11 @@ export class OmcClient {
 
   /**
    * Stop a running simulation (its compile or its executable), aside: this connection waits for the run's reply.
-   * In a shared hub it stops this person's own run, or the run `run`, somebody else's, once they said so.
+   * `job`: the name of the one that this window asked for, which may still wait behind another. Without it, the run that
+   * goes: in a shared hub this person's own, or the run `run`, somebody else's, once they said so.
    */
-  async cancel(run?: number): Promise<void> {
-    await this.aside({ op: "cancel", run });
+  async cancel(run?: number, job?: string): Promise<void> {
+    await this.aside({ op: "cancel", run, job });
   }
 
   /**

@@ -848,6 +848,7 @@ export function useStudioStore(
   /** The last run asked for here: its model stays as omc has it until it ends. */
   const runs = useRef<Promise<unknown>>(Promise.resolve());
   const stops = useRef(0); // how often a run was stopped here
+  const simulating = useRef<string | undefined>(undefined); // the run this window asked for last, by name, while it goes
   const behind = useRef(false); // the file changed while something was unsaved here
   const taken = useRef<FilesNews[]>([]); // what the others took from where it was, the last one last
   const lost = useRef(""); // what is said of the shown model's file while it is gone
@@ -1725,12 +1726,16 @@ export function useStudioStore(
         if (current.current?.unread && current.current.file === of.from) return Promise.reject(new Error(UNREAD));
         const { overrides = {}, hand = [], rerun = false } = more;
         const before = stops.current;
+        // its name, which Stop says: the server may still be answering the one before
+        const job = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        simulating.current = job;
         const run = onFile(of, async () => {
           if (stops.current !== before) throw new Error("cancelled"); // while its file was loaded
           return omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
             "simulate",
             {
               ...of,
+              job,
               stop,
               inputs,
               ...(solver && forOmc(solver)),
@@ -1740,6 +1745,8 @@ export function useStudioStore(
             },
             onStage && ((stage, _, said, time) => onStage(stage, said, time)),
           );
+        }).finally(() => {
+          if (simulating.current === job) simulating.current = undefined;
         });
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);
@@ -1747,7 +1754,7 @@ export function useStudioStore(
       },
       cancelSimulate(run) {
         if (run === undefined) stops.current++;
-        return omc.cancel(run);
+        return omc.cancel(run, run === undefined ? simulating.current : undefined);
       },
       onSharedRun: (fn) => omc.onRun(fn),
       onSharedLine: (fn) => omc.onLine(fn),

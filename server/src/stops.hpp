@@ -19,11 +19,11 @@ namespace articula {
 
 class Stops {
  public:
-  // One that goes, for as long as this lives, on the thread that made it. An export has the name its page gave it
-  // (`job`), to be stopped by; a run has none.
+  // One that goes, for as long as this lives, on the thread that made it. It has the name its page gave it (`job`), to
+  // be stopped by: a simulation's page may give none.
   class Going {
    public:
-    Going(Stops& all, const Person& who, std::optional<std::string> job);
+    Going(Stops& all, const Person& who, std::optional<std::string> job, bool exports);
     ~Going();
     Going(const Going&) = delete;
     Going& operator=(const Going&) = delete;
@@ -41,8 +41,8 @@ class Stops {
   bool any() const;
   // The simulation that goes, the first of them; none while none does.
   std::optional<std::stop_source> run() const;
-  // The export that `who` named `job`. One that hasn't begun yet (its page still waits for another answer) is stopped
-  // as it begins.
+  // The export or simulation that `who` named `job`. One that hasn't begun yet (its page still waits for another
+  // answer) is stopped as it begins.
   std::optional<std::stop_source> job(const Person& who, const std::string& job);
   // The server ends: all that goes, to be stopped. What begins after this is stopped as it begins.
   std::vector<std::stop_source> end();
@@ -52,6 +52,7 @@ class Stops {
     std::string who;
     std::optional<std::string> job;
     std::stop_source stop;
+    bool exports = false;
   };
   mutable std::mutex mutex_;
   bool ended_ = false;

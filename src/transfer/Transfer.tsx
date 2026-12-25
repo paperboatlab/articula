@@ -2,7 +2,7 @@
 // agent-docs rebrand/apps/articula/export.html). An export is the server's `transfer` op: it writes into the
 // workspace, and `articula export` is the same from a terminal. An import runs here, as one edit to the open model
 // (a component with its modifiers), so it undoes like any other edit.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   Dialog,
   HelpScope,
@@ -25,6 +25,8 @@ import { say, type Said } from "../messages.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
 
+/** An export that goes: what it is stopped by, and what it is at. */
+export type Exporting = { job: string; said: string; stopping?: boolean };
 /** The chosen file: its whole text once it is read, else why it isn't. */
 type Data = { file: string; text?: string; error?: string };
 export type Run = { t: number[]; series: Record<string, (number | null)[]> };
@@ -299,6 +301,8 @@ export function ArticulaTransfer({
   pickOut,
   run,
   stationWhy,
+  exporting,
+  setExporting,
   onKind,
   onDone,
   onFail,
@@ -320,6 +324,9 @@ export function ArticulaTransfer({
   pickOut?: (name: string, types: string[]) => Promise<string | null>;
   run: Run | null;
   stationWhy?: string;
+  /** The export that goes, kept outside: the dialog may close and open again meanwhile. */
+  exporting: Exporting | null;
+  setExporting: Dispatch<SetStateAction<Exporting | null>>;
   onKind: (mode: TransferMode, kind: string) => void;
   onDone: (done: Said, mode: TransferMode) => void;
   onFail: (e: Error, mode: TransferMode) => void;
@@ -347,7 +354,7 @@ export function ArticulaTransfer({
     smooth: "hold",
   });
   const up = (p: Partial<Opts>) => setO((x) => ({ ...x, ...p }));
-  const [busy, setBusy] = useState("");
+  const [importing, setImporting] = useState(false);
   // a file there already: ask first (Replace or Cancel), unless a picker just asked about that path
   const [taken, setTaken] = useState<{ kind: string; path: string } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -430,12 +437,15 @@ export function ArticulaTransfer({
   };
 
   /** false: a file is there and the user is asked first; the dialog stays. */
-  const exportRun = async (k: string, replace = picked[k] === out(k)) => {
+  const exportRun = async (k: string, job: string, replace = picked[k] === out(k)) => {
     if (bad) throw new Error(`the operating point takes name = number: ${bad}`);
     const r = await omc.op<{ path: string; notes: string[]; exists?: string }>(
       "transfer",
-      { mode: "export", ...args(k), replace },
-      (stage) => setBusy(`${stage[0].toUpperCase()}${stage.slice(1)}…`),
+      { mode: "export", ...args(k), replace, job },
+      (stage) =>
+        setExporting((e) =>
+          e?.job === job && !e.stopping ? { job, said: `${stage[0].toUpperCase()}${stage.slice(1)}…` } : e,
+        ),
     );
     if (r.exists) return (setTaken({ kind: k, path: r.exists }), false);
     onDone(
@@ -866,13 +876,20 @@ export function ArticulaTransfer({
     results: "From the last run; nothing runs again",
   };
   const go = (m: TransferMode, k: string, replace?: boolean) => {
-    setBusy(m === "export" ? "Exporting…" : "Importing…");
-    (m === "export" ? exportRun(k, replace) : importRun(k))
+    const job = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    const exports = m === "export";
+    if (exports) setExporting({ job, said: "Exporting…" });
+    else setImporting(true);
+    (exports ? exportRun(k, job, replace) : importRun(k))
       .then(
         (done) => done !== false && onClose(),
-        (e: Error) => onFail(e, m),
+        (e: Error & { id?: string }) => (e.id === "articula.msg.export-stopped" ? onDone(say(e.id), m) : onFail(e, m)),
       )
-      .finally(() => setBusy(""));
+      .finally(() => (exports ? setExporting((e) => (e?.job === job ? null : e)) : setImporting(false)));
+  };
+  const stop = (job: string) => {
+    setExporting({ job, said: "Stopping…", stopping: true });
+    void omc.stopExport(job);
   };
   return (
     <>
@@ -884,7 +901,8 @@ export function ArticulaTransfer({
           subject={model?.file ? `${name} · ${rel(model.file)}` : name}
           body={body}
           command={command}
-          busy={busy || undefined}
+          busy={exporting?.said ?? (importing ? "Importing…" : undefined)}
+          onStop={exporting && !exporting.stopping ? () => stop(exporting.job) : undefined}
           say={(m, k) =>
             m === "export"
               ? SAY[k]

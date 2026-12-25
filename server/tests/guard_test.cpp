@@ -853,6 +853,9 @@ TEST_CASE("A value calls functions, and no command", "[articula][omc]") {
   end Rig;
 end Lab;
 )");
+  // in files that no class names, so none of them is loaded
+  put(dir / "volume.mo", "function volume input Real d; output Real v; algorithm v := d^3; end volume;\n");
+  put(dir / "hidden.mo", "function hidden = OpenModelica.Scripting.system;\n");
   mo::Omc omc(mo::Omc::Options{.project = dir});
   REQUIRE(omc.call("loadModel(Modelica)") == "true");
   REQUIRE(omc.call("loadFile(" + mo::quote((dir / "Lab.mo").string()) + ")") == "true");
@@ -862,7 +865,7 @@ end Lab;
   };
   for (const std::string call :
        {"sqrt(2)", "area(2)", "same(2)", "Tools.area(2)", "T.area(2)", "Lab.Tools.area(2)", ".Lab.Tools.area(2)",
-        "point(3)", "Point(3)", "Tools.Point(3)", "own(2)", "half(2)", "Medium.density(2)",
+        "point(3)", "Point(3)", "Tools.Point(3)", "own(2)", "half(2)", "volume(2)", "Medium.density(2)",
         "Water.density(sqrt(own(2)))", "Modelica.Math.atan3(1, 2, 0)", "Modelica.Units.Conversions.from_deg(90)",
         "Modelica.Utilities.Strings.length(\"four\")", "max(Modelica.Math.Matrices.inv([2]))"}) {
     INFO(call);
@@ -887,6 +890,7 @@ end Lab;
                                  "Modelica.Utilities.System.command",
                                  "Modelica.Utilities.Files.remove",
                                  "Modelica.Utilities.Streams.print",
+                                 "hidden",
                                  "loadString",
                                  "readFile",
                                  "print",

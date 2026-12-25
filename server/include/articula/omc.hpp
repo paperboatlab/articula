@@ -289,7 +289,9 @@ void load_class_file(Omc& omc, const std::filesystem::path& file);
 // declares it, and those that these name in turn. Of two files that declare one, the one beside the file that names it is
 // meant, or neither. No other file is loaded, one that omc can't read is left out, and nothing outside the folder is
 // looked at, a link's target neither. The files it loaded.
-std::vector<std::filesystem::path> load_named(Omc& omc);
+// `also`: a name about to be written in the file `in`, which counts as one there.
+std::vector<std::filesystem::path> load_named(Omc& omc, const std::filesystem::path& in = {},
+                                              const std::string& also = {});
 // The class `file` defines among the loaded user classes (`Pkg.Sub.B` too), or "" when none does.
 std::string class_in_file(Omc& omc, const std::filesystem::path& file);
 

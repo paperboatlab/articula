@@ -583,7 +583,17 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
       const std::string expr = in["expr"];
       const std::string cls = edited_class(expr);
-      if (const auto call = refused_call(expr, [&](const std::string& name) { return may_call(omc, cls, name); })) {
+      const auto function = [&](const std::string& name) {
+        const auto may = may_call(omc, cls, name);
+        if (may || cls.empty()) return may;
+        // it may be in a file of the folder that nothing names yet
+        const std::size_t at = name.starts_with('.') ? 1 : 0;
+        const std::string first = name.substr(at, name.find('.', at) - at);
+        return load_named(omc, text_of(omc.call("getSourceFile(" + cls + ")")), first).empty()
+                   ? may
+                   : may_call(omc, cls, name);
+      };
+      if (const auto call = refused_call(expr, function)) {
         const std::string named = call->empty() ? trim(expr.substr(0, expr.find('('))) : *call;
         if (cls.empty()) throw say("articula.msg.not-allowed", {{"call", named}});
         if (call->empty()) throw say("articula.msg.value-not-read");

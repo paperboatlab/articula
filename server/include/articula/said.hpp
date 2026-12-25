@@ -123,7 +123,7 @@ inline constexpr Message all[] = {
     {"articula.msg.not-in-folder", "not a file in the folder: {path}"},
     {"articula.msg.not-made-here", "not a package made here"},
     {"articula.msg.not-a-folder", "{path} isn't a folder to save it in"},
-    {"articula.msg.paperboat-failed", "paperboat {what} failed (exit {code}){hint}{said}full log: {log}"},
+    {"articula.msg.paperboat-failed", "paperboat {what} failed (exit {code}){hint}{said}{log}"},
     {"articula.msg.paperboat-missing", "paperboat {what} failed; is paperboat on PATH or PAPERBOAT_BIN set?"},
     {"articula.msg.paperboat-said", "{why}"},
     {"articula.msg.settings-locked", "paperboat settings set: no answer in 10 s (another app may hold its lock)"},

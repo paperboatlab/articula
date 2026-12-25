@@ -971,7 +971,7 @@
     {
       "id": "articula.msg.paperboat-failed",
       "kind": "message",
-      "title": "paperboat {what} failed (exit {code}){hint}{said}full log: {log}"
+      "title": "paperboat {what} failed (exit {code}){hint}{said}{log}"
     },
     {
       "id": "articula.msg.paperboat-missing",

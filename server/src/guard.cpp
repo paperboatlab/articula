@@ -226,14 +226,14 @@ class Classes {
 
 }  // namespace
 
-bool may_call(Omc& omc, const std::string& model, std::string_view name) {
+std::optional<bool> may_call(Omc& omc, const std::string& model, std::string_view name) {
   const std::vector<std::string> parts = parts_of(name);
-  if (parts.empty()) return false;
+  if (parts.empty()) return std::nullopt;
   Classes held(omc);
   const std::string cls = held.meant(model, parts, name.starts_with('.'));
-  if (cls.empty()) return false;
+  if (cls.empty()) return std::nullopt;
   const std::string kind = held.kind(cls);
-  if (!kind.ends_with("function") && !kind.ends_with("record")) return false;
+  if (!kind.ends_with("function") && !kind.ends_with("record")) return std::nullopt;
   // what it stands for is a function omc holds too: `function run = OpenModelica.Scripting.system` is none
   std::set<std::string> seen;
   for (std::vector<std::string> todo = {cls}; !todo.empty();) {

@@ -1440,8 +1440,8 @@ std::optional<std::string> refused_call(std::string_view expr, const IsFunction&
     if (value) {
       const bool own = name == last && (keyword(last) || screen::builtin(last));  // `if (…)`, `sqrt(…)`
       if (own || resource || name == "Connections.isRoot" || name == "Connections.rooted") return true;
-      if (record) return !name.starts_with("OpenModelica.") && !name.starts_with(".OpenModelica.");
-      return function && function(name);
+      if (name.starts_with("OpenModelica.") || name.starts_with(".OpenModelica.")) return false;
+      return (function ? function(name) : std::nullopt).value_or(record);
     }
     // the annotations a model's setup writes: experiment(…) and __OpenModelica_simulationFlags(…) (articula#111)
     const bool setup = name == "experiment" || name == "__OpenModelica_simulationFlags";

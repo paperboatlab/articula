@@ -839,6 +839,11 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
     CHECK(mo::refused_call("addComponent(p, S, M, modification=$Code((k = {" + name + "(\"ls\")})))") == name);
     CHECK_FALSE(mo::allowed("setComponentModifierValue(M, k, $Code(=" + name + "[1](\"ls\")))"));
   }
+  // a capitalised name is a record's, unless it is known for something else
+  const std::string capital = "setComponentModifierValue(M, k, $Code(=Run(\"ls\")))";
+  CHECK(mo::allowed(capital));
+  CHECK_FALSE(mo::refused_call(capital, [](const std::string&) { return std::optional<bool>(); }));
+  CHECK(mo::refused_call(capital, [](const std::string&) { return false; }) == "Run");
   // as before in what is no such value
   CHECK(mo::refused_call("setParameterValue(M, k, sqrt(2))") == "sqrt");
   CHECK(mo::refused_call("setComponentModifierValue(sqrt(2), k, $Code(=1))") == "sqrt");

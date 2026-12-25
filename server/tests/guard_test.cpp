@@ -793,8 +793,10 @@ TEST_CASE("A value calls functions, and no command", "[articula][omc]") {
     function area input Real d; output Real a; algorithm a := d*d; end area;
     function same = area;
     function run = OpenModelica.Scripting.system;
+    function Run = OpenModelica.Scripting.system;
     function deep extends run; end deep;
     record point Real x; end point;
+    record Point Real x; end Point;
     model tank end tank;
   end Tools;
   partial package Fluid
@@ -827,8 +829,8 @@ end Lab;
   };
   for (const std::string call :
        {"sqrt(2)", "area(2)", "same(2)", "Tools.area(2)", "T.area(2)", "Lab.Tools.area(2)", ".Lab.Tools.area(2)",
-        "point(3)", "own(2)", "half(2)", "Medium.density(2)", "Water.density(sqrt(own(2)))",
-        "Modelica.Math.atan3(1, 2, 0)", "Modelica.Units.Conversions.from_deg(90)",
+        "point(3)", "Point(3)", "Tools.Point(3)", "own(2)", "half(2)", "Medium.density(2)",
+        "Water.density(sqrt(own(2)))", "Modelica.Math.atan3(1, 2, 0)", "Modelica.Units.Conversions.from_deg(90)",
         "Modelica.Utilities.Strings.length(\"four\")", "max(Modelica.Math.Matrices.inv([2]))"}) {
     INFO(call);
     CHECK(sets(call)["result"] == "true");
@@ -839,11 +841,26 @@ end Lab;
   const std::string text = omc.call("list(Lab)");
   const fs::path made = fs::path(omc.workdir()) / "made_by_a_value";
   const std::string touch = "(\"touch '" + made.string() + "'\")";
-  for (const std::string name :
-       {"system", "OpenModelica.Scripting.system", ".OpenModelica.Scripting.system", "Commands.system",
-        "Lab.Commands.system", "run", "Tools.run", "deep", "Modelica.Utilities.System.command",
-        "Modelica.Utilities.Files.remove", "Modelica.Utilities.Streams.print", "loadString", "readFile", "print",
-        "tank", "none", "Tools.none", "Lab.none.area"}) {
+  for (const std::string name : {"system",
+                                 "OpenModelica.Scripting.system",
+                                 ".OpenModelica.Scripting.system",
+                                 "Commands.system",
+                                 "Lab.Commands.system",
+                                 "run",
+                                 "Tools.run",
+                                 "Run",
+                                 "T.Run",
+                                 "deep",
+                                 "Modelica.Utilities.System.command",
+                                 "Modelica.Utilities.Files.remove",
+                                 "Modelica.Utilities.Streams.print",
+                                 "loadString",
+                                 "readFile",
+                                 "print",
+                                 "tank",
+                                 "none",
+                                 "Tools.none",
+                                 "Lab.none.area"}) {
     INFO(name);
     const json answer = sets("2*" + name + touch);
     CHECK(answer["ok"] == false);

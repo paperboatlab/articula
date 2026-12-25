@@ -253,9 +253,10 @@ class Omc {
 // allow-list, whose nested calls are allow-listed too or are annotation
 // records (capitalised: Placement(…), Line(…)) or their `transformation`s. No `:=`, and a `;` only between the rows
 // of a matrix, [0, 1; -2, -3]. Else the name of the call that is kept out, "" when it isn't one call that can be read.
-// In a value of the model, `$Code(…)`, no command of omc's: a call there is of a function of Modelica's own, of a
-// record, or of a class that `function` answers true to.
-using IsFunction = std::function<bool(const std::string& name)>;
+// In a value of the model, `$Code(…)`, no command of omc's: a call there is of a function of Modelica's own, or of one
+// that `function` answers true to (none: it knows no function of that name). A capitalised name it doesn't know may be a
+// record's, or a component's with its own values.
+using IsFunction = std::function<std::optional<bool>(const std::string& name)>;
 std::optional<std::string> refused_call(std::string_view expr, const IsFunction& function = {});
 bool allowed(std::string_view expr);
 const std::vector<std::string>& allowed_calls();

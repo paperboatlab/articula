@@ -61,7 +61,7 @@ What goes wrong most often in Articula, and what to do. When Articula shows a me
 
 1. Close the window, and start Articula again from the Launcher. What you have saved stays as it is.
 2. Look at what OpenModelica said, in the Console under **Log**. What Articula itself wrote is in a terminal: `paperboat session list` names the sessions, and `paperboat session logs articula-30472` shows the log of the one with that name, until you press {kbd}`Ctrl C`.
-3. For a report, choose {menu}`Help > About Articula` and press **Copy version info**. **report an issue** in the same window leads to the place where we read it.
+3. For a report, choose {menu}`Help > About Articula` and press **Copy version info**. The link **report an issue** in the same window leads to the place where we read it.
 
 ## See also
 

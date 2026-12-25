@@ -250,8 +250,8 @@ int cmd_export(const std::vector<std::string_view>& args) {
     const mo::AskedToRun asked;  // the command asks for it: an export runs the model's code
     mo::Omc omc(around(source));
     omc.call("loadModel(Modelica)");
-    if (omc.call("loadFile(" + mo::quote(omc.omc_path(source.string())) + ")") != "true")
-      throw std::runtime_error(omc.errors());
+    mo::load_class_file(omc, source);
+    mo::load_named(omc);
     const auto r = mo::transfer_export(omc, in, fs::current_path(), false);
     if (r.contains("exists")) {
       std::cerr << "error: " << r["exists"].get<std::string>() << " is there already (--replace writes over it)\n";

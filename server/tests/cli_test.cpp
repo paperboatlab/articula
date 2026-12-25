@@ -41,6 +41,46 @@ TEST_CASE("export --from-pst reads --from-pst and --out as named, in either orde
   fs::remove_all(dir);
 }
 
+// two files of one folder, and the Standard Library named only in the other one
+TEST_CASE("check and export find a class in another file of the folder", "[cli][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-check-named";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Filling.mo") << "model Filling\n  Tank tank;\nend Filling;\n";
+  std::ofstream(dir / "Tank.mo") << "model Tank\n  Real level(start = 1, fixed = true);\nequation\n"
+                                    "  der(level) = -Modelica.Constants.pi*level;\nend Tank;\n";
+  const auto run = [](const std::string& args) {
+    const std::string cmd = std::string("'") + ARTICULA_SERVER_BIN + "' " + args + " 2>&1";
+    std::string out;
+    FILE* p = popen(cmd.c_str(), "r");
+    REQUIRE(p != nullptr);
+    char buf[512];
+    while (fgets(buf, sizeof buf, p)) out += buf;
+    const int status = pclose(p);
+    return std::make_pair(WIFEXITED(status) ? WEXITSTATUS(status) : -1, out);
+  };
+  const auto [checked, said] = run("check '" + (dir / "Filling.mo").string() + "'");
+  INFO(said);
+  CHECK(checked == 0);
+  CHECK(said.find("Check of Filling completed successfully") != std::string::npos);
+  // and its export, as that of a model in a package that is a folder
+  fs::create_directories(dir / "Lab");
+  std::ofstream(dir / "Lab" / "package.mo") << "package Lab\nend Lab;\n";
+  std::ofstream(dir / "Lab" / "Rig.mo") << "within Lab;\nmodel Rig\n  Tank tank;\nend Rig;\n";
+  for (const auto& [file, model] :
+       {std::pair{dir / "Filling.mo", "Filling"}, std::pair{dir / "Lab" / "Rig.mo", "Lab.Rig"}}) {
+    const fs::path flat = dir / (std::string(model) + ".flat.mo");
+    const auto [exported, words] =
+        run("export '" + file.string() + "' --model " + model + " --as flat --out '" + flat.string() + "'");
+    INFO(words);
+    CHECK(exported == 0);
+    std::ifstream in(flat);
+    CHECK(std::string(std::istreambuf_iterator<char>(in), {}).find("tank.level") != std::string::npos);
+  }
+  fs::remove_all(dir);
+}
+
 // bin/articula runs `articula-server --app <dist> "$@"`: a command after --app is still the command.
 TEST_CASE("a command after a leading --app runs the command, not the server (#46)", "[cli]") {
   const auto run = [](const std::string& args) {

@@ -1038,8 +1038,15 @@ TEST_CASE("what a shared server reads and writes is beneath the hub", "[shared]"
     return all;
   };
   const auto before = files_of(hub.outside);
-  const int port = mo::free_port();
-  const Server server(hub, port, mo::free_port());
+  // the front's writer, which lets go of the live text before the server writes
+  const int port = mo::free_port(), writer_port = mo::free_port();
+  ix::HttpServer writer(writer_port, "127.0.0.1");
+  writer.setOnConnectionCallback([](ix::HttpRequestPtr, std::shared_ptr<ix::ConnectionState>) {
+    return std::make_shared<ix::HttpResponse>(200, "OK", ix::HttpErrorCode::Ok, ix::WebSocketHttpHeaders{}, "");
+  });
+  REQUIRE(writer.listen().first);
+  writer.start();
+  const Server server(hub, port, writer_port);
   const auto get = [&](const std::string& path) {
     ix::HttpClient client;
     const auto args = client.createRequest();
@@ -1086,6 +1093,7 @@ TEST_CASE("what a shared server reads and writes is beneath the hub", "[shared]"
   places.join();
   CHECK(foreign.empty());
   CHECK(files_of(hub.outside) == before);
+  writer.stop();
 }
 
 TEST_CASE("a page of a shared server is told of Paperboat's and the hub's own, in answers and in news", "[shared]") {

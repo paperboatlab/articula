@@ -2,12 +2,9 @@
 
 A model with inputs waits for somebody to drive them: a controller in Simplicial, or a larger model. To try it on its own, give each input a signal for the run. Nothing changes in the model.
 
-> [!note] Picture: articula-drive-inputs-stimuli
-> **Shows:** an input with a step, and the level that follows.
-> **State:** the model `Tank` of the tutorial *Control a model in Simplicial*; its input `q_in` set to **step**; run once; `h` ticked; the panel on **Plots**.
-> **Crop:** the Simulate panel.
-> **Alt:** The row of an input with a step, above a plot of a level.
-> **Caption:** The inflow steps up, and the level follows.
+![The row of an input with a step, above a plot of a level.](../../shots/articula-drive-inputs-stimuli-light.webp)
+
+*The inflow steps up, and the level follows.*
 
 ## Step an input
 

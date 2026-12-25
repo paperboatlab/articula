@@ -1,6 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-see-results-plot"
+size = [1440, 756]
 
 [open]
 launch = "articula"
@@ -74,6 +75,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = ".editor-tabs-strip" }, { css = "section.panel.simside" }]
+on = [{ css = ".react-flow" }, { css = "section.panel.simside" }]
 pad = 0
-ratio = "16:10"

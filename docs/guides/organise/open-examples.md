@@ -10,13 +10,9 @@ Articula comes with finished models, from a single equation to a motor with its 
 2. Choose **Open example: 02 Mass-spring-damper**. Its model opens in a window of its own, and your folder stays as it was.
 3. Press {kbd}`Ctrl R` in that window.
 
-> [!note] Picture: articula-open-examples-search
-> **Shows:** the examples in Search.
-> **State:** the package `paperboat-examples` installed; a folder open; {kbd}`Ctrl K` and `open example` typed.
-> **Crop:** the search.
-> **Place:** Also in `reference/interface.md`, section *Search*, after its first paragraph.
-> **Alt:** Search with a list of examples.
-> **Caption:** Type the name of an example, or a word of it.
+![Search with a list of examples.](../../shots/articula-open-examples-search-light.webp)
+
+*Type the name of an example, or a word of it.*
 
 The mass starts 10 cm from its rest position and swings about it, a little less each time. After ten seconds it hardly moves any more.
 

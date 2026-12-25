@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-getting-started-text"
-size = [1280, 440]
+size = [1460, 440]
 
 [open]
 launch = "articula"

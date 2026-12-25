@@ -260,6 +260,10 @@ Task: [[guides/write/choose-the-interface|Choose inputs and outputs]].
 
 {kbd}`Ctrl K` finds the parts of the Modelica Standard Library, your files, the examples and all commands, by their names or in your own words. {kbd}`Enter` places a part on the diagram, opens a file or runs a command; the line at the foot says which. {kbd}`Tab` shows only the rows under one heading.
 
+![Search with a list of examples.](../shots/articula-open-examples-search-light.webp)
+
+*Type the name of an example, or a word of it.*
+
 Before you type, it offers what you used lately and the first steps. The [search is the same in every app](pb:paperboat/reference/interface#search). All commands: [[reference/commands|Commands]].
 
 ## Settings

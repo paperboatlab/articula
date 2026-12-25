@@ -168,8 +168,7 @@ void Boards::written(const std::string& board, const std::string& text, const st
 void Boards::write_waiting() {
   for (const auto& [board, held] : std::map(waiting_)) {
     try {
-      write_file(file_of(board), held.text, {});
-      written(board, held.text, "");
+      if (write_file(file_of(board), held.text, {.hold = true})) written(board, held.text, "");
     } catch (const Unwritten& e) {
       written(board, held.text, e.why);
     } catch (const std::exception&) {
@@ -242,8 +241,10 @@ json Boards::put(const std::string& board, const std::string& text, const std::s
     const Text disk = read(file), was = now(board, disk);
     if (rev_of(was) != rev || (!was && !fresh && removed_.contains(board))) return conflict(was);
     try {
-      // another server on this folder (the hub's own, beside a shared one) may write it meanwhile
-      if (disk != text && !write_file(file, text, {.only_new = !disk, .still = [&] { return read(file) == disk; }}))
+      // another server on this folder (the hub's own, beside a shared one) may write it meanwhile: the file is held from
+      // the look at it to the write, as by every writer
+      if (disk != text &&
+          !write_file(file, text, {.only_new = !disk, .still = [&] { return read(file) == disk; }, .hold = true}))
         return conflict(read(file));
       written(board, text, "");
     } catch (const Unwritten& e) {
@@ -262,8 +263,10 @@ json Boards::rename(const std::string& board, const std::string& to, const std::
   return on(file, [&]() -> json {
     const Text disk = read(file), was = now(board, disk);
     if (!was || rev_of(was) != rev) return conflict(was);
+    const files::Hold held(
+        file);  // until it has its new name, so that no other server writes it back under the old one
     // its text first, in the file it has: a read-only one is refused, and keeps its name
-    if (!write_file(file, text, {.only_new = !disk, .still = [&] { return read(file) == disk; }}))
+    if (!write_file(file, text, {.only_new = !disk, .still = [&] { return read(file) == disk; }, .hold = true}))
       return conflict(read(file));
     written(board, text, "");
     std::string next = to;
@@ -286,7 +289,9 @@ void Boards::remove(const std::string& board) {
   on(file, [&] {
     const bool there = file.what() == What::file;
     if (!there && !waiting_.contains(board)) throw say("articula.msg.board-unknown", {{"file", board}});
-    if (there && !file.remove())
+    std::optional<files::Hold> held;  // not between another server's look at the file and its write
+    if (there) held.emplace(file);
+    if (there && !(held->stands() && file.remove()))
       throw say("articula.msg.cannot-write", {{"path", file.at().string()}, {"why", "it can't be removed"}});
     waiting_.erase(board);
     removed_.insert(board);

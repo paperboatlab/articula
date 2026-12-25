@@ -6,6 +6,8 @@
 // - a change says which text it was made on, by its revision (`rev`, a hash; "" for none). When another is there now, nothing
 //   is written, and the answer is that one, {conflict: {text, rev}}, null for none. So is a change to a Board that was
 //   removed, unless the page makes a new one there (`fresh`);
+// - a Board's file is held while it is written, renamed or removed (the hold of write.hpp, here paperboat::files'), so of
+//   two servers on one folder the later one finds what the first did;
 // - a text that can't be written (a read-only file, a full disk) is held here as the Board's, said, and tried again.
 
 #pragma once

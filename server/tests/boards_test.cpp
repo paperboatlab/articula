@@ -7,6 +7,7 @@
 
 #include "../src/boards.hpp"
 #include "../src/state.hpp"
+#include "articula/write.hpp"
 
 namespace {
 
@@ -150,6 +151,63 @@ TEST_CASE("a change is refused when another text is there than the one it was ma
   std::ofstream(f.dir / "b.toml") << mine;
   CHECK(f.boards.put("b", kDamping, first, false)["conflict"]["text"] == mine);
   CHECK(f.text("b.toml") == mine);
+}
+
+TEST_CASE("two servers that write one Board at the same moment: each change stays, or its server is told", "[boards]") {
+  Folder f;
+  mo::Boards other;  // another server on the same folder
+  other.open(mo::Boards::Place{f.root, ".articula/boards"});
+  const std::string first = f.make("b", "");
+  // fifty lines of its own, each put on the text it knows; a conflict answers with the one that is there
+  const auto add = [&](mo::Boards& server, const std::string& who) {
+    std::string text, rev = first;
+    for (int i = 0; i < 50; ++i) {
+      const std::string line = who + std::to_string(i) + " = 1\n";
+      for (;;) {
+        const json said = server.put("b", text + line, rev, false);
+        if (said.contains("rev")) {
+          text += line;
+          rev = said["rev"];
+          break;
+        }
+        text = said["conflict"]["text"];
+        rev = said["conflict"]["rev"];
+      }
+    }
+  };
+  std::future<void> theirs = std::async(std::launch::async, add, std::ref(other), "theirs_");
+  add(f.boards, "ours_");
+  theirs.get();
+  const std::string text = "\n" + f.text("b.toml");
+  for (const std::string who : {"ours_", "theirs_"})
+    for (int i = 0; i < 50; ++i) {
+      INFO(who << i);
+      CHECK(text.find("\n" + who + std::to_string(i) + " = 1\n") != std::string::npos);
+    }
+}
+
+TEST_CASE("a Board that another server holds is neither written, renamed nor removed until it is let go", "[boards]") {
+  Folder f;
+  const std::string theirs = "name = \"Theirs\"\n", mine = "name = \"Mine\"\n";
+  // `asked` while the other server is between its look at the file and its write: what `asked` is answered
+  const auto beside = [&](const std::function<json()>& asked) {
+    std::future<json> its;
+    {
+      const mo::FileHold held(f.dir / "b.toml");
+      its = std::async(std::launch::async, asked);
+      CHECK(its.wait_for(std::chrono::milliseconds(300)) == std::future_status::timeout);
+      std::ofstream(f.dir / "b.toml") << theirs;
+    }
+    return its.get();
+  };
+  std::string rev = f.make("b");
+  CHECK(beside([&] { return f.boards.put("b", mine, rev, false); })["conflict"]["text"] == theirs);
+  CHECK(tree(f.dir) == Listed{{"b.toml", theirs}});
+  rev = f.boards.put("b", kDamping, f.boards.list()["files"][0]["rev"], false)["rev"];
+  CHECK(beside([&] { return f.boards.rename("b", "c", mine, rev); })["conflict"]["text"] == theirs);
+  CHECK(tree(f.dir) == Listed{{"b.toml", theirs}});
+  CHECK(beside([&] { return f.boards.remove("b"), json(); }).is_null());
+  CHECK(tree(f.dir).empty());
 }
 
 TEST_CASE("a Board removed stays removed, unless the page makes a new one", "[boards]") {

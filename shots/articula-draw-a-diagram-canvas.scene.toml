@@ -1,0 +1,70 @@
+version = 1
+app = "articula"
+name = "articula-draw-a-diagram-canvas"
+
+[open]
+launch = "articula"
+folder = "circuits"
+wait = { label = "Folder: circuits \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "RC", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+eval = "document.querySelector('.react-flow__edge[data-id=\"V1.n|C1.n\"] path').dispatchEvent(new MouseEvent('click', { bubbles: true }))"
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ help = "articula.panel.stage" }, { help = "articula.panel.notch" }]
+pad = 0
+
+[[mark]]
+kind = "number"
+n = 1
+on = { css = "[aria-label=\"View\"].seg" }
+place = "bottom"
+dy = 18
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = ".react-flow__node[data-id=\"R1\"]" }
+place = "top"
+dy = -6
+
+[[mark]]
+kind = "number"
+n = 3
+on = { css = ".react-flow__edge[data-id=\"V1.n|C1.n\"]" }
+place = "bottom"
+dy = 12
+
+[[mark]]
+kind = "number"
+n = 4
+on = { label = "Line" }
+place = "right"
+dx = 10
+
+[[mark]]
+kind = "number"
+n = 5
+on = { css = ".react-flow__minimap" }
+place = "top-left"

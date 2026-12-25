@@ -512,6 +512,8 @@ json op_tree() {
 // switches the workspace to its hub or folder first, so omc sees it. One that isn't there is made for `new` alone: a row
 // of a class that somebody else has removed since brings no empty one back (#639). No file: the model the server was
 // started on, while its workspace is still open; else none. {file, model, workspace}, and `made` where a file is new.
+// With `unread`, a file that omc can't read, for a typing mistake or as it has no class, is opened all the same, to be
+// corrected in Text: `model` is then its file's name, and `unread` what omc says of the text.
 json op_open(Omc& omc, const json& in, const Session& session) {
   Place now = current_place();
   fs::path file;
@@ -546,6 +548,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   files::Beneath::to_write(file).make_parents();
   std::string written;  // the new model's text, as this open wrote it
   std::string model;
+  json unread;
   // a new model in the open folder is the window's own write: code that was allowed stays so (allow.hpp)
   const auto before = new_model && !now.kind.empty() && inside(file, now.root) ? omc.may_carry() : std::nullopt;
   try {
@@ -568,10 +571,22 @@ json op_open(Omc& omc, const json& in, const Session& session) {
       now = *opens;
       work_in(omc, now);
     }
-    model = load_file(omc, file, [&](const char* stage) {
-      if (session.push)
-        session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
-    });
+    try {
+      model = load_file(omc, file, [&](const char* stage) {
+        if (session.push)
+          session.push(
+              wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
+      });
+    } catch (const std::runtime_error&) {
+      if (new_model || !in.value("unread", false)) throw;
+      const std::string text = as_read(as_utf8(read_whole(file)));
+      const std::string classes = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
+      if (!parse_value(classes).items.empty()) throw;  // the fault is elsewhere: in another file of its package, say
+      unread = messages_json(omc.messages());
+      model = (file.filename() == "package.mo" ? file.parent_path().filename() : file.stem()).string();
+      for (char& c : model)
+        if (std::string_view(" ;(){}\"").find(c) != std::string_view::npos) c = '_';  // no name of a class (user_model)
+    }
   } catch (...) {
     std::error_code ec;
     std::ifstream now_there = open_file(file);
@@ -591,6 +606,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   if (!now.example && !example_at(file)) remember("file", file, now.hub);
   json out{{"file", file.string()}, {"model", model}, {"workspace", place_json(now)}};
   if (made) out["made"] = true;
+  if (!unread.is_null()) out["unread"] = unread;
   return out;
 }
 

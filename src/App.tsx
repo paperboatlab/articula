@@ -331,16 +331,20 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const pendingLine = useRef(0);
   useEffect(() => {
     dispatch({ type: "messages/clear" });
-    setSourceLine(pendingLine.current);
+    // one that omc can't read shows its text, at the mistake
+    if (model?.unread) setStageView("text");
+    setSourceLine(pendingLine.current || (model?.unread?.line ?? 0));
     pendingLine.current = 0;
-  }, [model?.name, model?.file]);
+  }, [model?.name, model?.file]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every open model joins the tab strip; the model the server opened first is the first tab.
   useEffect(() => {
     const file = model?.file;
     if (!file) return;
     setDocs((list) => openDoc(list, { file, name: model.name }));
-    modelCache.current.set(file, model);
+    // one that omc can't read is asked for again: another file may have been its fault
+    if (model.unread) modelCache.current.delete(file);
+    else modelCache.current.set(file, model);
   }, [model, model?.file, model?.name]);
 
   // The workspace's tree, for the Files rail. A read is never fatal: the rail is empty when the server

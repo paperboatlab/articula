@@ -241,6 +241,13 @@ bool runs(const Shared& shared, const json&) {
   return false;
 }
 
+// a run may read the file it names (`from`): a model of the hub
+bool simulate_rule(const Shared& shared, const json& in) {
+  runs(shared, in);
+  if (const auto from = in.find("from"); from != in.end()) hub_model(shared, from->get<std::string>());
+  return false;
+}
+
 // the host's word, or that of a guest who may run code, kept for this share
 bool allows(const Shared& shared, const json&) {
   if (!shared.run) throw say("articula.msg.host-only");
@@ -396,6 +403,7 @@ const std::map<std::string, Rule>& rules() {
                                         {"read_data", read_data_rule},
                                         {"read_file", read_file_rule},
                                         {"rename_class", class_rule},
+                                        {"simulate", simulate_rule},
                                         {"transfer", transfer_rule},
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
@@ -406,7 +414,7 @@ const std::map<std::string, Rule>& rules() {
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
-    for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
+    rows.emplace("export", runs);
     for (const char* op : {"put_back", "save", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",

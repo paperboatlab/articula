@@ -167,7 +167,7 @@ export function RunNotch({
     let cancelled = false;
     setBalancing(true);
     const timer = setTimeout(() => {
-      void checkModelBalance({ omc, model: { name: modelName } }).then((res) => {
+      void checkModelBalance({ omc, model: { name: modelName }, onFile: api.onFile }).then((res) => {
         if (!cancelled) setBalance(res), setBalancing(false);
       });
     }, 300);

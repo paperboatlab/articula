@@ -21,7 +21,8 @@ import type {
   Xy,
 } from "../model/types.ts";
 import { drawingAt, drawingId } from "../model/drawings.ts";
-import type { FilesNews, Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import { type FilesNews, isOtherFile, type Of, type OmcCalls } from "../omc/omc.ts";
+import type { OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
   asWritten,
@@ -195,7 +196,7 @@ export type Actions = {
    *  else 0, when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
   /** `onStage`: compiling, then simulating, as the server sees them, and `said`, what the run's program says as it goes:
-   *  each message once, and all of them again as the result's `said`. `model`: an open model by name (#73), else the current one. */
+   *  each message once, and all of them again as the result's `said`. `of`: an open model (#73), else the current one. */
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
    *  still fits (articula#109). `rebuilt`: whether omc compiled. */
   simulate(
@@ -203,7 +204,7 @@ export type Actions = {
     inputs?: Record<string, Stimulus>,
     solver?: SolverChoice,
     onStage?: (stage: string, said?: Message[]) => void,
-    model?: string,
+    of?: Of,
     more?: { overrides?: Record<string, number>; rerun?: boolean },
   ): Promise<{
     t: number[];
@@ -226,13 +227,13 @@ export type Actions = {
   onSharedLine(fn: (up: boolean) => void): () => void;
   /** What the shared run `run` answered, for a window that watched it. */
   sharedResult(run: number): ReturnType<Actions["simulate"]>;
-  /** Whether Re-simulate can run `model`'s last build: nothing it compiled has changed since (articula#109). */
-  buildFresh(model: string): Promise<boolean>;
+  /** Whether Re-simulate can run `of`'s last build: nothing it compiled has changed since (articula#109). */
+  buildFresh(of: Of): Promise<boolean>;
   /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
    *  of an array. */
-  heldInputs(model: string): Promise<Record<string, number[]>>;
+  heldInputs(of: Of): Promise<Record<string, number[]>>;
   /** A model's own setup (articula#111): its experiment(…) and its __OpenModelica_simulationFlags(…), each when it has one. */
-  readSetup(model: string): Promise<ModelSetup>;
+  readSetup(of: Of): Promise<ModelSetup>;
   /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
   keepSetup(annotations: { experiment: string; flags: string }): Promise<void>;
   dirty: boolean;
@@ -593,6 +594,11 @@ export function useStudioStore(
   );
   /** Whether the model of `of` still shows: a change that was asked for in it counts in no other one. */
   const shows = useCallback((of?: Of) => current.current?.name === of?.model && current.current?.file === of?.from, []);
+  /** The shown model, with its file. */
+  const shownOf = useCallback((): Of | undefined => {
+    const m = current.current;
+    return m ? { model: m.name, from: m.file } : undefined;
+  }, []);
   /** A job in the same queue that only asks omc: the model's file is as it was, so reading it waits for none. */
   const ask = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
     const next = queue.current.then(job, job);
@@ -606,7 +612,10 @@ export function useStudioStore(
     async (calls: OmcCalls, name: string, file?: string, onPart?: Parameters<typeof readModel>[4]) => {
       const text = await calls.call(`list(${name})`, { model: name, from: file }).then(
         (t) => String(parseValue(t)),
-        () => null,
+        (e) => {
+          if (isOtherFile(e)) throw e; // what omc has of that name is another model
+          return null;
+        },
       );
       // another model than the last one read: what was saved meanwhile, here or in another window, is asked for
       const of = `${name} ${file}`;
@@ -622,24 +631,10 @@ export function useStudioStore(
     [forgetLooks, keep],
   );
 
-  /** The model read again (`own`: as `setModel` has it), and its text. `before`: waited for before it shows. */
-  const refresh = useCallback(
-    async (own?: true | Graph, before?: () => Promise<void>) => {
-      const m = current.current;
-      if (!m) return null;
-      const next = await read(omc, m.name, m.file);
-      await before?.();
-      // another model shown while this one was read stays
-      if (current.current === m) setModel(next, own);
-      return texts.current.get(next) ?? null;
-    },
-    [omc, read, setModel],
-  );
-
   const calls = useCallback(() => callsOf(journal.current, ledger.current.saves), []);
   /** The model's file loaded into omc again, and the journal made again on it: omc lost the class (another folder or
    *  hub was open since), or holds another file's class of its name (another window opened it). */
-  const reload = useCallback(async () => {
+  const loadAgain = useCallback(async () => {
     const m = current.current;
     if (!m?.file) return;
     await omc.op("open", { file: m.file });
@@ -666,16 +661,63 @@ export function useStudioStore(
         failed: true,
       });
   }, [omc]);
+  const loading = useRef<Promise<void> | null>(null);
+  const reload = useCallback(async () => {
+    const going = loadAgain();
+    const over = (loading.current = going.catch(() => undefined));
+    void over.then(() => loading.current === over && (loading.current = null));
+    await going;
+  }, [loadAgain]);
 
   /** `job`, and once more on this window's own file when omc's class of that name is another file's. */
   const own = useCallback(
     <T,>(job: () => Promise<T>) =>
-      job().catch(async (e: Error & { id?: string }) => {
-        if (e.id !== "articula.msg.other-file") throw e;
+      job().catch(async (e: Error) => {
+        if (!isOtherFile(e)) throw e;
         await reload();
         return job();
       }),
     [reload],
+  );
+  /** `job`, which names the class `of` and its file, for what isn't in the queue. Where omc holds another file's class of
+   *  that name: the shown model is loaded again, then `job` once more; another tab's is loaded for `job` alone, and the
+   *  shown one after it. */
+  const onFile = useCallback(
+    async <T,>(of: Of, job: () => Promise<T>): Promise<T> => {
+      if (loading.current) await loading.current; // half of the class isn't the model
+      try {
+        return await job();
+      } catch (e) {
+        if (!isOtherFile(e)) throw e;
+      }
+      if (!shows(of))
+        return ask(async () => {
+          await omc.op("open", { file: of.from });
+          return job().finally(() => reload().catch(() => undefined));
+        });
+      await ask(async () => {
+        // somebody else's request may have had it loaded by now: loading it once more would take it from under theirs
+        const there = omc.call(`getClassRestriction(${of.model})`, of).then(() => true);
+        if (await there.catch((e: Error) => !isOtherFile(e))) return;
+        await reload();
+      });
+      return job();
+    },
+    [ask, omc, reload, shows],
+  );
+
+  /** The model read again (`mine`: as `setModel` has it), and its text. `before`: waited for before it shows. */
+  const refresh = useCallback(
+    async (mine?: true | Graph, before?: () => Promise<void>) => {
+      const m = current.current;
+      if (!m) return null;
+      const next = await own(() => read(omc, m.name, m.file));
+      await before?.();
+      // another model shown while this one was read stays
+      if (current.current === m) setModel(next, mine);
+      return texts.current.get(next) ?? null;
+    },
+    [omc, own, read, setModel],
   );
 
   /** The class's text as omc has it, or null when omc can't say. */
@@ -726,6 +768,7 @@ export function useStudioStore(
   }, []);
   /** The last run asked for here: its model stays as omc has it until it ends. */
   const runs = useRef<Promise<unknown>>(Promise.resolve());
+  const stops = useRef(0); // how often a run was stopped here
   const behind = useRef(false); // the file changed while something was unsaved here
   const taken = useRef<FilesNews[]>([]); // what the others took from where it was, the last one last
   const lost = useRef(""); // what is said of the shown model's file while it is gone
@@ -967,7 +1010,7 @@ export function useStudioStore(
   const failed = useCallback(
     (e: Error) => {
       setNotice({ text: e.message, failed: true });
-      void enqueue(() => refresh(true)); // omc may have applied some of it; show what it has
+      void enqueue(() => refresh(true)).catch(() => {}); // omc may have applied some of it; show what it has
     },
     [enqueue, refresh],
   );
@@ -1261,6 +1304,10 @@ export function useStudioStore(
       status,
       readOnly: why,
       omc,
+      onFile(job) {
+        const of = { model: name, from: model.file };
+        return onFile(of, () => job(of));
+      },
       select: (names) => setSelection((prev) => (prev.join() === names.join() ? prev : names)),
       async setParam(path, value) {
         return edit(setParamExprs(model, path, value));
@@ -1320,15 +1367,19 @@ export function useStudioStore(
       ): Promise<ExportResult> {
         return enqueue(async () => {
           if (!model.file) throw new Error("save the model to a file first");
-          return omc.op<ExportResult>(
-            "export",
-            { source: model.file, model: name, mode, port, offset },
-            (stage, fraction) => onProgress({ stage: stage as ExportProgress["stage"], fraction }),
+          // what goes already is asked after, or stopped, by its port
+          const from = mode === "serve" ? { from: model.file } : {};
+          return own(() =>
+            omc.op<ExportResult>(
+              "export",
+              { source: model.file, model: name, ...from, mode, port, offset },
+              (stage, fraction) => onProgress({ stage: stage as ExportProgress["stage"], fraction }),
+            ),
           );
         });
       },
     };
-  }, [model, selection, status, why, omc, edit, enqueue, writable, icon, setDrawn, write, textOfModel]);
+  }, [model, selection, status, why, omc, onFile, own, edit, enqueue, writable, icon, setDrawn, write, textOfModel]);
 
   const touched = dirty || (!!icon && icon.model === model?.name);
   const unsaved = touched || changing > 0;
@@ -1507,9 +1558,12 @@ export function useStudioStore(
         if (!m) return Promise.reject(new Error("no model"));
         if (goneRef.current?.file === m.file) return Promise.reject(new Error(locked.current));
         return ask(() =>
-          omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", {
-            model: m.name,
-          }),
+          own(() =>
+            omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", {
+              model: m.name,
+              from: m.file,
+            }),
+          ),
         );
       },
       checkClass(name) {
@@ -1522,55 +1576,63 @@ export function useStudioStore(
       flatModel() {
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
-        return ask(() => omc.op<{ text: string; messages?: Message[] }>("instantiate_model", { model: m.name })).then(
+        const of = { model: m.name, from: m.file };
+        return ask(() => own(() => omc.op<{ text: string; messages?: Message[] }>("instantiate_model", of))).then(
           (r) => {
             if (!r.text) throw new Error(r.messages?.[0]?.text ?? "omc could not flatten this model");
             return r.text;
           },
         );
       },
-      simulate(stop, inputs = {}, solver, onStage, model = current.current?.name, more = {}) {
-        if (!model) return Promise.reject(new Error("no model"));
+      simulate(stop, inputs = {}, solver, onStage, of = shownOf(), more = {}) {
+        if (!of) return Promise.reject(new Error("no model"));
         if (goneRef.current && goneRef.current.file === current.current?.file)
           return Promise.reject(new Error(locked.current));
         const { overrides = {}, rerun = false } = more;
-        const run = omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
-          "simulate",
-          {
-            model,
-            stop,
-            inputs,
-            ...(solver && forOmc(solver)),
-            ...(Object.keys(overrides).length ? { overrides } : {}),
-            ...(rerun ? { rerun } : {}),
-          },
-          onStage && ((stage, _, said) => onStage(stage, said)),
-        );
+        const before = stops.current;
+        const run = onFile(of, async () => {
+          if (stops.current !== before) throw new Error("cancelled"); // while its file was loaded
+          return omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
+            "simulate",
+            {
+              ...of,
+              stop,
+              inputs,
+              ...(solver && forOmc(solver)),
+              ...(Object.keys(overrides).length ? { overrides } : {}),
+              ...(rerun ? { rerun } : {}),
+            },
+            onStage && ((stage, _, said) => onStage(stage, said)),
+          );
+        });
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);
         return run;
       },
-      cancelSimulate: (run) => omc.cancel(run),
+      cancelSimulate(run) {
+        if (run === undefined) stops.current++;
+        return omc.cancel(run);
+      },
       onSharedRun: (fn) => omc.onRun(fn),
       onSharedLine: (fn) => omc.onLine(fn),
       sharedResult: (run) => omc.op("run_result", { run }),
-      buildFresh: (model) => omc.op<{ fresh: boolean }>("build_fresh", { model }).then((r) => r.fresh),
-      async heldInputs(model) {
+      buildFresh: (of) => onFile(of, () => omc.op<{ fresh: boolean }>("build_fresh", of)).then((r) => r.fresh),
+      async heldInputs(of) {
         const as = current.current;
         await queue.current; // an edit on its way goes first, and the model it leaves is asked about then
         if (current.current !== as) throw new Error("edited since");
-        return (await omc.op<{ inputs: Record<string, number[]> }>("inputs", { model })).inputs;
+        return (await onFile(of, () => omc.op<{ inputs: Record<string, number[]> }>("inputs", of))).inputs;
       },
-      readSetup: (model) => readSetup((expr) => omc.call(expr), model),
+      readSetup: (of) => onFile(of, () => readSetup((expr) => omc.call(expr, of), of.model)),
       keepSetup(annotations) {
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
         return edit([x.classAnnotation(m.name, annotations.experiment), x.classAnnotation(m.name, annotations.flags)]);
       },
       async source() {
-        const m = current.current;
-        if (!m) return "";
-        return String(parseValue(await omc.call(`list(${m.name})`)));
+        const of = shownOf();
+        if (!of) return "";
+        return String(parseValue(await onFile(of, () => omc.call(`list(${of.model})`, of))));
       },
       dirty: touched,
       unsaved,
@@ -1836,6 +1898,8 @@ export function useStudioStore(
       penned,
       write,
       own,
+      onFile,
+      shownOf,
       reload,
       follow,
       live,

@@ -4,7 +4,8 @@
 // (a component with its modifiers), so it undoes like any other edit.
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
-  Dialog,
+  type Ask,
+  AskDialog,
   HelpScope,
   Key,
   Segmented,
@@ -378,7 +379,7 @@ export function ArticulaTransfer({
   const up = (p: Partial<Opts>) => setO((x) => ({ ...x, ...p }));
   const [importing, setImporting] = useState(false);
   // a file there already: ask first (Replace or Cancel), unless a picker just asked about that path
-  const [taken, setTaken] = useState<{ kind: string; path: string } | null>(null);
+  const [replacing, setReplacing] = useState<Ask | null>(null); // kept as made: AskDialog starts over on a new one
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<string[]>([]);
   const [data, setData] = useState<Data>({ file: "" });
@@ -467,7 +468,17 @@ export function ArticulaTransfer({
           e?.job === job && !e.stopping ? { job, said: `${stage[0].toUpperCase()}${stage.slice(1)}…` } : e,
         ),
     );
-    if (r.exists) return (setTaken({ kind: k, path: r.exists }), false);
+    if (r.exists) {
+      setReplacing({
+        help: HELP["replace-file"],
+        title: `Replace ${r.exists.split("/").pop()}?`,
+        note: `${r.exists} is there already. Replacing it writes over it${hub ? "; its earlier version stays in the hub's history" : ""}.`,
+        ok: "Replace",
+        danger: true,
+        run: () => go("export", k, true),
+      });
+      return false;
+    }
     onDone(
       say("articula.msg.exported", {
         path: r.path,
@@ -920,35 +931,7 @@ export function ArticulaTransfer({
           onClose={onClose}
         />
       </HelpScope>
-      {taken && (
-        <Dialog
-          help={HELP["replace-file"]}
-          title={`Replace ${taken.path.split("/").pop()}?`}
-          onClose={() => setTaken(null)}
-          actions={
-            <>
-              <Key
-                kind="danger"
-                onClick={() => {
-                  const t = taken;
-                  setTaken(null);
-                  go("export", t.kind, true);
-                }}
-              >
-                Replace
-              </Key>
-              <Key shortcut="Esc" onClick={() => setTaken(null)}>
-                Cancel
-              </Key>
-            </>
-          }
-        >
-          <p>
-            {taken.path} is there already. Replacing it writes over it
-            {hub ? "; its earlier version stays in the hub's history" : ""}.
-          </p>
-        </Dialog>
-      )}
+      {replacing && <AskDialog ask={replacing} onClose={() => setReplacing(null)} />}
     </>
   );
 }

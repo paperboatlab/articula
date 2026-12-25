@@ -1,7 +1,7 @@
 // The ways to other files and apps: a deep link's file, Show files, Switch app (Alt A),
 // another app's file (Files, Ctrl K: the kit's preview window, or straight to its app, as Settings says), the recent
 // list, and a .mo dropped on the Start page.
-import type { useToasts } from "@paperboatlab/ui";
+import { formatBytes, type useToasts } from "@paperboatlab/ui";
 import type { FileEntry } from "@paperboatlab/ui/files";
 import { useFilePreview } from "@paperboatlab/ui/preview";
 import {
@@ -208,7 +208,7 @@ export function useSwitcher(o: SwitcherOf) {
         {size !== undefined && (
           <>
             <dt>size</dt>
-            <dd>{size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`}</dd>
+            <dd>{formatBytes(size)}</dd>
           </>
         )}
       </dl>

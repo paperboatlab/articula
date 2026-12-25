@@ -385,14 +385,14 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
   useEffect(() => {
     if (reading || listed.current === loaded) return;
     let live = true;
-    omc.installed().then(
-      (libraries) => {
+    omc
+      .installed()
+      .then((libraries) => {
         if (!live) return;
-        listed.current = loaded;
         setInstalled(Object.fromEntries(libraries.map((l) => [l.name, l.versions])));
-      },
-      () => {}, // offline or mock: asked again once the parts are read again
-    );
+        listed.current = loaded;
+      })
+      .catch(() => {}); // offline or mock: asked again once the parts are read again
     return () => void (live = false);
   }, [omc, loaded, reading]);
   /** The installed libraries omc hasn't read, each with its versions. */

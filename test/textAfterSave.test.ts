@@ -212,8 +212,9 @@ test("a save from the Diagram asks before writing over what another program wrot
     await asked.waitFor();
     await answer("Load from disk");
     await v.clean();
-    await page.locator(".simside").getByText("= 7.0").first().waitFor();
     assert.equal(v.disk(), outside(7));
+    await v.view("Text");
+    await v.shows("the window has what was loaded", /k = 7/);
   } finally {
     await close();
   }

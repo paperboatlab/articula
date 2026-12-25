@@ -1,5 +1,6 @@
 // The workbench of an open folder or hub: the left card (Files and the Library), the stage with its notch, the figure of
-// the open run beside it, the right card (Simulate) on its gutter, the Variables sheet, and the dialogs of a part, Extend… and New class.
+// the open run beside it, the right card (Simulate) on its gutter, the Variables sheet, and the dialogs of a part,
+// Extend… and New class.
 import type { KeyBinding } from "@codemirror/view";
 import {
   describe,

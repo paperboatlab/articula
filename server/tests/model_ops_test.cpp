@@ -1345,7 +1345,7 @@ TEST_CASE("draw answers a live text with the diagram's edits in it, and writes n
        {json{{"graphics", {{{"tool", "rect"}}}}}, json{{"graphics", {{{"at", 0}, {"was", was}}}}},
         json{{"icon", {{"was", {{"g", {plate}}}}}}}, json{{"icon", 1}},
         json{{"icon", {{"was", {{"g", {plate}}}}, {"now", {{"g", std::vector<json>(2001, plate)}}}}}}})
-    CHECK(draw(icon, edit)["msg"] == "articula.msg.bad-request");
+    CHECK(draw(noted, edit)["msg"] == "articula.msg.bad-request");
 
   const json one = {{"exprs", {"deleteComponent(a, Rig)"}}};
   CHECK(draw("model Rig\n  Amp a", one)["msg"] == "articula.msg.does-not-parse");

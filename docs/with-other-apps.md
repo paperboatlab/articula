@@ -37,7 +37,7 @@ The file it writes has one line:
 K = [9.96, 1.42]
 ```
 
-{menu}`Model > Import > Linear model` turns this file into a block for the diagram, as [[guides/share/import-data|Import parameters and data]] shows. With this gain, an arm that leans by 11° is upright again after half a second. [Design a controller in Julix](pb:paperboat/workflows/controller-in-julix) goes through a whole design with a motor.
+{menu}`Model > Import > Linear model…` turns this file into a block for the diagram, as [[guides/share/import-data|Import parameters and data]] shows. With this gain, an arm that leans by 11° is upright again after half a second. [Design a controller in Julix](pb:paperboat/workflows/controller-in-julix) goes through a whole design with a motor.
 
 Julix also runs a station, for example a hundred times with a hundred sizes of the drain: [Simulate a station](pb:julix/guides/run/simulate-a-station).
 
@@ -55,9 +55,9 @@ If the folder is a hub, Malachite also keeps its history: [go back to an earlier
 | `stations/tank.pst` | **Station** in the export | A flow in Simplicial, a script in Julix |
 | `out/Pendulum-lin.jl` | **Linear model** in the export | A script in Julix |
 | `Tank-plot1.csv`, `run.csv` | **CSV** at a plot, **Results** in the export | A note in Malachite, a script in Julix |
-| `gain.toml` | A script in Julix | {menu}`Model > Import > Linear model` |
-| `measured.toml` | A script, or typed by hand | {menu}`Model > Import > Parameters` |
-| `inflow.csv` | A measurement, or a script | {menu}`Model > Import > Data table` |
+| `gain.toml` | A script in Julix | {menu}`Model > Import > Linear model…` |
+| `measured.toml` | A script, or typed by hand | {menu}`Model > Import > Parameters…` |
+| `inflow.csv` | A measurement, or a script | {menu}`Model > Import > Data table…` |
 
 For programs outside Paperboat there is the [[guides/share/export-an-fmu|FMU]].
 

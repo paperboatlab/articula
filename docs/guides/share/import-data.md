@@ -15,13 +15,13 @@ k = 0.48
 J_load = 0.06
 ```
 
-1. Choose {menu}`Model > Import > Parameters`.
+1. Choose {menu}`Model > Import > Parameters…`.
 2. Choose the file. **Into** is the model itself.
 3. Compare the old values with the new ones, and press **Import parameters**.
 
 > [!note] Picture: articula-import-data-parameters
 > **Shows:** the import dialog with old and new values side by side.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; {menu}`Model > Import > Parameters`; the file `measured.toml` of this page chosen.
+> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; {menu}`Model > Import > Parameters…`; the file `measured.toml` of this page chosen.
 > **Crop:** the dialog.
 > **Alt:** The import dialog with a list of parameters, their old values and their new ones.
 > **Caption:** Old and new values side by side, before anything changes.
@@ -46,7 +46,7 @@ time,q_in
 A model of the tank is fed with it like this:
 
 1. Make a model `Filling` and place the `Tank` of [[guides/write/choose-the-interface|Choose inputs and outputs]] in it.
-2. Choose {menu}`Model > Import > Data table` and the file.
+2. Choose {menu}`Model > Import > Data table…` and the file.
 3. Under **Columns**, choose `q_in`.
 4. Under **Between rows**, choose **Hold**, because the pump keeps its flow until the next row.
 5. Type `inflow` as its name and press **Import data table**.
@@ -54,7 +54,7 @@ A model of the tank is fed with it like this:
 
 > [!note] Picture: articula-import-data-table
 > **Shows:** the import dialog with the columns of a data file.
-> **State:** the model `Filling` of this page with the part `tank`; {menu}`Model > Import > Data table`; the file `inflow.csv` of this page chosen, **Hold**, name `inflow`.
+> **State:** the model `Filling` of this page with the part `tank`; {menu}`Model > Import > Data table…`; the file `inflow.csv` of this page chosen, **Hold**, name `inflow`.
 > **Crop:** the dialog.
 > **Alt:** The import dialog with the columns of a file and how to go between the rows.
 > **Caption:** Choose the columns, and how the signal goes from one row to the next.
@@ -73,7 +73,7 @@ A file with a gain matrix `K` becomes a block that computes the control signal, 
 K = [12.15, 1.7]
 ```
 
-{menu}`Model > Import > Linear model` adds the block with the name of the file. Its input takes the states, in the order of the gain. A file with the four matrices `A`, `B`, `C` and `D` becomes a block for a whole linear system, for example a controller with states of its own.
+{menu}`Model > Import > Linear model…` adds the block with the name of the file. Its input takes the states, in the order of the gain. A file with the four matrices `A`, `B`, `C` and `D` becomes a block for a whole linear system, for example a controller with states of its own.
 
 ## Troubleshooting
 
@@ -82,6 +82,7 @@ K = [12.15, 1.7]
 | *Nothing in the file matches its parameters* | The names in the file and in the model differ, or **Into** has the wrong part. Capital and small letters matter. |
 | A line of the data file is refused | The message names the line. The first line needs the names of the columns, and every other line a number in each of them. |
 | The file isn't in the list | It lies outside the folder or hub that is open. Copy it there. |
+| A long recording is refused | The table becomes part of the model, and that takes at most 100,000 rows. Keep every tenth row, for example, or only the time that you need. |
 | **FMU** is grey | Articula can't read an FMU into a model. |
 
 ## See also

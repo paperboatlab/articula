@@ -33,7 +33,7 @@ The names are those of a model `TwoTanks` in a package `Tanks`:
 
 ## What an import reads
 
-[[guides/share/import-data|Import parameters and data]] shows each of these at work. The file has to lie in the open folder or hub.
+[[guides/share/import-data|Import parameters and data]] shows each of these at work. The file has to lie in the open folder or hub, and it may have up to 16 MB.
 
 ### Parameters: .toml or .json
 
@@ -58,6 +58,7 @@ time,q_in
 - The first column is the time in seconds, and it goes up from row to row.
 - Every other cell is a number with a decimal point, such as `0.01`, `-3` or `1e-3`.
 - Every row has as many cells as the first line. Empty lines are skipped.
+- The rows are written into the model, with every column of the file. It takes at most 100,000 rows and 500,000 numbers.
 
 ### Linear model: .toml
 

@@ -52,7 +52,7 @@ A part that stores something has **start** values too, under **Initialization**.
 
 ## Set the values of an array
 
-A parameter that is a vector takes its numbers in braces, `{1, 2, 3}`. A matrix has braces around each row: `{{0, 1}, {-2, -3}}` is the matrix `A` of a `StateSpace` block with the rows 0, 1 and −2, −3.
+A parameter that is a vector takes its numbers in braces, `{1, 2, 3}`. A matrix stands in square brackets, with a semicolon between two rows: `[0, 1; -2, -3]` is the matrix `A` of a `StateSpace` block with the rows 0, 1 and −2, −3.
 
 For an array of parts, the popover asks how to read a value: **each** gives every element the same one, **per element** has a field for each.
 

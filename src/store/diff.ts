@@ -178,9 +178,9 @@ export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
   return { parts, wires: [...wires.values()], params, ...(step.drawn ? { drawn } : {}) };
 }
 
-/** A modifier as a snapshot has it: written `each` again (R[3](each R = 10)), or plain again when it was `each` and the
- *  snapshot's isn't (a merge at its parent drops the `each`; a plain set would keep it). */
-function put(model: string, part: string, k: string, v: string, each: boolean, wasEach: boolean): string {
+/** A modifier as it is to be written: `each` (R[3](each R = 10)), or plain where it was `each` before (a merge at its
+ *  parent drops the `each`; a plain set would keep it). */
+export function put(model: string, part: string, k: string, v: string, each: boolean, wasEach: boolean): string {
   if (!each && !wasEach) return x.setModifier(model, `${part}.${k}`, v);
   const dot = k.lastIndexOf(".");
   return x.setElementModifier(

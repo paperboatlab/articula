@@ -382,7 +382,8 @@ export type OpenStep =
 export const exampleWords = (name: string) =>
   `${name} is an example: it opens read-only. Copy it to a folder to change it`;
 
-/** An undo's step is made in the model whose history it is of, and another one shows by now (#607). */
+/** What was asked of the shown model is dropped once another one shows: an undo's step, which is made in the model whose
+ *  history it is of (#607), and a question, which would load the file again that the window left, as by a Save as. */
 const LEFT = new Error("another model shows");
 
 /** Two windows with a class of one name in two files take it from each other: how often each is at it again. */
@@ -700,9 +701,11 @@ export function useStudioStore(
   const own = useCallback(<T,>(job: () => Promise<T>) => byTurns(job, reload), [reload]);
   /** `job`, which names the class `of` and its file, for what isn't in the queue. Where omc holds another file's class of
    *  that name: the shown model is loaded again, then `job` once more; another tab's is loaded for `job` alone, and the
-   *  shown one after it. */
+   *  shown one after it. Not for a `question` of the shown model alone, nor from a folder that the window has left: its
+   *  file, opened, would take the window back there. */
   const onFile = useCallback(
-    async <T,>(of: Of, job: () => Promise<T>): Promise<T> => {
+    async <T,>(of: Of, job: () => Promise<T>, question = false): Promise<T> => {
+      const { left } = omc.here();
       if (loading.current) await loading.current; // half of the class isn't the model
       try {
         return await job();
@@ -711,12 +714,13 @@ export function useStudioStore(
       }
       if (!shows(of))
         return ask(async () => {
-          const load = () => omc.op("open", { file: of.from });
+          const load = () => (question || left() ? Promise.reject(LEFT) : omc.op("open", { file: of.from }));
           await load();
           return byTurns(job, load).finally(() => reload().catch(() => undefined));
         });
       const load = () =>
         ask(async () => {
+          if (!shows(of)) throw LEFT;
           // somebody else's request may have had it loaded by now: loading it once more would take it from under theirs
           const there = omc.call(`getClassRestriction(${of.model})`, of).then(() => true);
           if (await there.catch((e: Error) => !isOtherFile(e))) return;
@@ -726,6 +730,12 @@ export function useStudioStore(
       return byTurns(job, load);
     },
     [ask, omc, reload, shows],
+  );
+
+  /** A question of the shown model, in its turn: not asked where another one shows by then. */
+  const askShown = useCallback(
+    <T,>(of: Of, job: () => Promise<T>) => ask(() => (shows(of) ? own(job) : Promise.reject(LEFT))),
+    [ask, own, shows],
   );
 
   /** The model read again (`mine`: as `setModel` has it), and its text. `before`: waited for before it shows. */
@@ -1326,9 +1336,9 @@ export function useStudioStore(
       status,
       readOnly: why,
       omc,
-      onFile(job) {
-        const of = { model: name, from: model.file };
-        return onFile(of, () => job(of));
+      onFile(job, question) {
+        const of = shownOf() ?? { model: name, from: model.file };
+        return onFile(of, () => job(of), question);
       },
       select: (names) => setSelection((prev) => (prev.join() === names.join() ? prev : names)),
       async setParam(path, value) {
@@ -1401,7 +1411,23 @@ export function useStudioStore(
         });
       },
     };
-  }, [model, selection, status, why, omc, onFile, own, edit, enqueue, writable, icon, setDrawn, write, textOfModel]);
+  }, [
+    model,
+    selection,
+    status,
+    why,
+    omc,
+    onFile,
+    shownOf,
+    own,
+    edit,
+    enqueue,
+    writable,
+    icon,
+    setDrawn,
+    write,
+    textOfModel,
+  ]);
 
   const touched = dirty || (!!icon && icon.model === model?.name);
   const unsaved = touched || changing > 0;
@@ -1567,7 +1593,7 @@ export function useStudioStore(
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         // queued behind edits: generating reloads the file, so a half-saved edit must not be in flight
-        return ask(() =>
+        return askShown({ model: m.name, from: m.file }, () =>
           omc.op<{ path: "ode"; reason: string; files?: Record<string, string>; notices?: string[] }>("generate", {
             source: m.file,
             model: m.name,
@@ -1579,13 +1605,9 @@ export function useStudioStore(
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
         if (goneRef.current?.file === m.file) return Promise.reject(new Error(locked.current));
-        return ask(() =>
-          own(() =>
-            omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", {
-              model: m.name,
-              from: m.file,
-            }),
-          ),
+        const of = { model: m.name, from: m.file };
+        return askShown(of, () =>
+          omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", of),
         );
       },
       checkClass(name) {
@@ -1599,12 +1621,10 @@ export function useStudioStore(
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
         const of = { model: m.name, from: m.file };
-        return ask(() => own(() => omc.op<{ text: string; messages?: Message[] }>("instantiate_model", of))).then(
-          (r) => {
-            if (!r.text) throw new Error(r.messages?.[0]?.text ?? "omc could not flatten this model");
-            return r.text;
-          },
-        );
+        return askShown(of, () => omc.op<{ text: string; messages?: Message[] }>("instantiate_model", of)).then((r) => {
+          if (!r.text) throw new Error(r.messages?.[0]?.text ?? "omc could not flatten this model");
+          return r.text;
+        });
       },
       simulate(stop, inputs = {}, solver, onStage, of = shownOf(), more = {}) {
         if (!of) return Promise.reject(new Error("no model"));
@@ -1921,6 +1941,7 @@ export function useStudioStore(
       write,
       own,
       onFile,
+      askShown,
       shownOf,
       reload,
       follow,

@@ -286,6 +286,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
           omc={omc}
           api={api}
           model={model}
+          centre={actions.centre}
           root={place.root}
           run={lastRun}
           exportsTo={example?.exports}

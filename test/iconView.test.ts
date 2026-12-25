@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IconArt } from "../src/icon/art.tsx";
 import { IconEditorProvider } from "../src/icon/editor.tsx";
+import { Preview } from "../src/icon/IconPanel.tsx";
 import { IconView } from "../src/icon/IconView.tsx";
 import { type ArtGraphic, type StudioApi, StudioContext } from "../src/model/types.ts";
 import { plateExtent } from "../src/store/read.ts";
@@ -89,4 +90,39 @@ test("the selection box wraps each primitive kind", () => {
   });
   assert.deepEqual(line, { x: 7, y: 7, w: 46, h: 46 });
   assert.equal(primBounds({ t: "text", x: 50, y: 50, s: "x" }).w, 28);
+});
+
+test("the preview at the foot draws a text as the diagram does: as high, and with the parameter's value", () => {
+  const icon: IconDef = {
+    g: [
+      { t: "text", x: 50, y: 30, s: "A = {A}", size: 30 },
+      { t: "text", x: 50, y: 70, s: "small, 5 %", size: 12 },
+      { t: "text", x: 50, y: 90, s: "{name} {gone}" },
+    ],
+  };
+  const params = [{ id: "A", type: "number", default: 2 }];
+  const model = { name: "Lab.Tank", components: [], connections: [], params, entries: [], connectors: {}, icon };
+  const svg = renderToStaticMarkup(
+    createElement(
+      StudioContext.Provider,
+      { value: { model, selection: [] } as unknown as StudioApi },
+      createElement(IconEditorProvider, { failed: () => undefined }, createElement(Preview)),
+    ),
+  );
+  const drawn = [...svg.matchAll(/<text [^>]*font-size="([\d.]+)"[^>]*>([^<]*)/g)].map((m) => [Number(m[1]), m[2]]);
+  // on the diagram: the same two texts as the save writes them, in pixels of the plate
+  const text = (y: number, text: string, fontSize: number): ArtGraphic => ({
+    ...{ t: "Text", extent: [-80, y - 20, 80, y + 20], text, fontSize },
+  });
+  const art = [{ extent: plateExtent(icon), g: [text(40, "A = %A", 30), text(-40, "small, 5 %%", 12)] }];
+  const diagram = renderToStaticMarkup(createElement(IconArt, { art, icon, params: { A: "2" } }));
+  const scale = Number(/scale\(([\d.]+)\) translate/.exec(diagram)![1]);
+  const there = [...diagram.matchAll(/<text [^>]*font-size="([\d.]+)"[^>]*>([^<]*)/g)];
+  assert.deepEqual(
+    drawn.map(([, words]) => words),
+    [...there.map((m) => m[2]), "", ...there.map((m) => m[2]), ""],
+    "light, then dark; a text whose parameter has no value stays away",
+  );
+  for (const [i, m] of there.entries())
+    assert.ok(Math.abs((drawn[i]![0] as number) - Number(m[1]) * scale) < 0.02, m[2]);
 });

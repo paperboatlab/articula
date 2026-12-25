@@ -147,6 +147,7 @@ function Page() {
   window.placements = () => Object.fromEntries(model.components.map((c) => [c.name, c.placement]));
   const api = { model, selection, select } as unknown as StudioApi;
   const actions = {
+    centre: { current: null },
     notice: { text: "", failed: false },
     say: () => {},
     move: async (moves: [string, Placement][]) => {

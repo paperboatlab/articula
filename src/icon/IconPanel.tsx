@@ -18,6 +18,7 @@ import {
 import { describe, ItemList, Key, NumberField, Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { SideSelect } from "../variables/SideSelect.tsx";
+import { DrawnIcon, extentOf } from "./art.tsx";
 import { useIconEditor } from "./editor.tsx";
 import {
   applyPlateSize,
@@ -503,11 +504,12 @@ function Connectors() {
 }
 
 /** The block as the diagram will draw it, in both themes. */
-function Preview() {
+export function Preview() {
   const api = useStudio();
   const { draft } = useIconEditor();
   const name = api.model.name.split(".").pop() ?? api.model.name;
   const def = buildLinkedBlockDef(api.model, draft);
+  const params = Object.fromEntries(api.model.params.map((p) => [p.id, p.default]));
   return (
     <div className="studio-preview-pair">
       {(["light", "dark"] as const).map((theme) => (
@@ -519,6 +521,7 @@ function Preview() {
               params={{}}
               selected={false}
               connectors={api.model.connectors}
+              art={<DrawnIcon icon={def.view!.icon!} extent={extentOf(api.model, draft)} params={params} />}
             />
           </ReactFlowProvider>
           <span className="studio-preview-caption">{theme}</span>

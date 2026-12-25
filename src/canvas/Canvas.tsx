@@ -420,15 +420,18 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     (changes: NodeChange<CanvasNode>[]) => setNodes((n) => applyNodeChanges(changes, n)),
     [],
   );
-  const centre = () => {
-    const rect = root.current?.getBoundingClientRect();
-    const p = flow.screenToFlowPosition({
-      x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2,
-      y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2,
-    });
-    return { x: snap(p.x), y: snap(p.y) };
-  };
-  const place = (cls: string, at = centre(), dropped = false) =>
+  useEffect(() => {
+    // of React Flow's own view, which it keeps while another tab hides the diagram
+    actions.centre.current = () => {
+      const { width, height, transform } = store.getState();
+      const [x, y, zoom] = transform;
+      return { x: snap((width / 2 - x) / zoom), y: snap((height / 2 - y) / zoom) };
+    };
+    return () => {
+      actions.centre.current = null;
+    };
+  }, [actions, store]);
+  const place = (cls: string, at?: { x: number; y: number }, dropped = false) =>
     void actions.place(cls, at, dropped).then((name) => name && api.select([name]));
 
   const onDrop = (e: DragEvent) => {

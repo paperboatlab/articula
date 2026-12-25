@@ -320,14 +320,14 @@ std::string log_tail(const fs::path& log, std::size_t lines) {
   return out;
 }
 
-Said paperboat_failed(const std::string& what, int code, const fs::path& log) {
-  const std::string tail = log_tail(log);
+Said paperboat_failed(const std::string& what, int code, const fs::path& log, bool kept) {
+  const std::string tail = kept ? log_tail(log) : trim(log_tail(log));
   return say("articula.msg.paperboat-failed",
              {{"what", what},
               {"code", std::to_string(code)},
               {"hint", code == 127 ? "; is paperboat on PATH or PAPERBOAT_BIN set?" : ""},
               {"said", tail.empty() ? "" : ":\n" + tail},
-              {"log", log.string()}});
+              {"log", kept ? "full log: " + log.string() : ""}});
 }
 
 // The station module, built in Paperboat's build image by `paperboat module build` (paperboat#300): no compiler or
@@ -353,7 +353,11 @@ ModuleBuild build_station_module(const fs::path& station, const fs::path& log,
   fs::remove_all(station / "build-wasm", ec);  // nothing half-built is packed
   while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
   if (code == 127) said = "paperboat can't be run (is it on PATH, or PAPERBOAT_BIN set?)";
-  return {false, "no station module: " + (said.empty() ? "its build failed" : said) + " (" + log.string() + ")"};
+  if (said.empty()) {
+    const std::string tail = trim(log_tail(log));
+    said = "its build failed" + (tail.empty() ? "" : ":\n" + tail);
+  }
+  return {false, "no station module: " + said};
 }
 
 bool listening(int port) {

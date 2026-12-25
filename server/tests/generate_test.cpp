@@ -470,6 +470,84 @@ TEST_CASE("an export builds the station module with paperboat module build, else
   fs::remove_all(dir);
 }
 
+TEST_CASE("a station that is served has a folder of its own, which goes with it", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-served-test", where = dir / "where",
+                 breaks = dir / "breaks";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "paperboat") << "#!/bin/sh\n[ \"$1\" = run ] || exit 1\nprintf %s \"$2\" > '" << where.string()
+                                   << "'\n[ -e '" << breaks.string()
+                                   << "' ] && { echo 'no such engine'; exit 3; }\nexec sleep 60\n";
+  fs::permissions(dir / "paperboat", fs::perms::owner_all);
+  const SetEnv bin("PAPERBOAT_BIN", (dir / "paperboat").string());
+  const fs::path source = dir / "Decay.mo";
+  std::ofstream(source) << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadFile(" + mo::quote(source.string()) + ")") == "true");
+  const auto served = [&] {
+    fs::remove(where);
+    const json r =
+        op(omc, {{"id", 1}, {"op", "export"}, {"mode", "serve"}, {"model", "Decay"}, {"source", source.string()}});
+    INFO(r.dump());
+    REQUIRE(r["ok"] == true);
+    CHECK(r["result"]["name"] == "Decay");
+    for (int i = 0; i < 200 && read_text(where).empty(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    return r["result"]["port"].get<int>();
+  };
+  const auto folder = [&] { return fs::path(read_text(where)); };
+
+  const int first = served();
+  const fs::path one = folder();
+  CHECK(fs::exists(one / "descriptor.toml"));
+  CHECK((fs::status(one.parent_path()).permissions() & (fs::perms::group_all | fs::perms::others_all)) ==
+        fs::perms::none);
+  const int second = served();
+  CHECK(folder() != one);  // the same model once more: not into the first one's folder
+  CHECK(op(omc, {{"id", 2}, {"op", "export"}, {"mode", "stop"}, {"port", first}})["ok"] == true);
+  CHECK_FALSE(fs::exists(one.parent_path()));
+  CHECK(fs::exists(folder()));
+  CHECK(op(omc, {{"id", 3}, {"op", "export"}, {"mode", "stop"}, {"port", second}})["ok"] == true);
+  CHECK_FALSE(fs::exists(folder().parent_path()));
+
+  // one that ends by itself: its last words are read, and then its folder goes
+  std::ofstream(breaks) << "";
+  const int third = served();
+  json last = json::object();
+  for (int i = 0; i < 200 && last.value("state", "") != "exited"; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    last = op(omc, {{"id", 4}, {"op", "export"}, {"mode", "status"}, {"port", third}})["result"];
+  }
+  CHECK(last.value("tail", "") == "no such engine\n");
+  CHECK_FALSE(fs::exists(folder().parent_path()));
+  fs::remove_all(dir);
+}
+
+// generate keeps a station's descriptor, which is its owner's to change, and with it the starter's wires.
+TEST_CASE("generate says which wires of a kept descriptor have no port any more", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-kept-wires-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const auto notices = [&](const std::string& input) {
+    std::ofstream(dir / "Tank.mo") << "model Tank\n  Real h(start = 1, fixed = true);\n  input Real " << input
+                                   << ";\n  output Real y = h;\nequation\n  der(h) = " << input << " - h;\nend Tank;\n";
+    std::string all;
+    for (const auto& n : mo::generate(omc, {.source = dir / "Tank.mo", .model = "Tank", .out = dir / "tank"}).notices)
+      all += n + "\n";
+    return all;
+  };
+  CHECK_THAT(notices("u"), !Catch::Matchers::ContainsSubstring("wires"));
+  CHECK_THAT(notices("u"), !Catch::Matchers::ContainsSubstring("wires"));  // kept, and right
+  CHECK_THAT(notices("inflow"),
+             Catch::Matchers::ContainsSubstring("descriptor.toml is kept as it was, and wires u, which"));
+  fs::remove(dir / "tank" / "descriptor.toml");
+  CHECK_THAT(notices("inflow"), !Catch::Matchers::ContainsSubstring("wires"));
+  fs::remove_all(dir);
+}
+
 // There is no FMU path (F6, #186): a model the equations path can't take yet can't be a station yet, on Auto as on
 // Equations, and nothing is written; a folder an FMU-path export wrote (Articula 0.2, 0.3: a `native` line in its
 // station.toml, its FMU under fmu/) exported again on the equations path loses both, the user's own lines kept.

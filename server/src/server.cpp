@@ -1034,6 +1034,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   first.join();
   server.stop();
   server_state().runs.changed = nullptr;  // what it tells is this scope's
+  leave_stations();
   return 0;
 }
 

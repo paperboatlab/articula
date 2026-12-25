@@ -18,6 +18,7 @@ import {
   plotCsv,
   setAxis,
   setKind,
+  timeOf,
 } from "./plots.ts";
 import { fmt, runColour, runState, runWords } from "./runWords.ts";
 import { StopCard } from "./StopCard.tsx";
@@ -80,6 +81,7 @@ function Differences({ runs, figure, onOut }: { runs: Kept[]; figure: InFigure; 
 function Compared({ plots, unit }: { plots: Drawn[]; unit: (name: string) => string | undefined }) {
   const [time, setTime] = useState<[number, number] | null>(null);
   const view = useMemo(() => ({ x: time }), [time]);
+  const xlim = timeOf(plots);
   return (
     <div className="fig-plots">
       {plots.map(({ name = "", series }, i) => (
@@ -92,7 +94,7 @@ function Compared({ plots, unit }: { plots: Drawn[]; unit: (name: string) => str
             {series.length ? (
               <Plot2D
                 series={series}
-                axes={i === plots.length - 1 ? LAST_AXES : ONE_AXES}
+                axes={{ ...(i === plots.length - 1 ? LAST_AXES : ONE_AXES), xlim }}
                 viewLimits={view}
                 onViewChange={({ atHome, limits }) => setTime(atHome ? null : [limits[0], limits[1]])}
               />

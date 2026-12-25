@@ -194,6 +194,12 @@ export function drawn(plot: Plot, runs: Kept[], figure: InFigure, color: (k: num
   ];
 }
 
+/** The time that plots one under the other all show: from the first moment a run has to the last one. */
+export function timeOf(plots: Drawn[]): [number, number] | undefined {
+  const times = plots.flatMap((d) => d.series.flatMap((s) => (s.x?.length ? [s.x[0], s.x[s.x.length - 1]] : [])));
+  return times.length ? [Math.min(...times), Math.max(...times)] : undefined;
+}
+
 /** A row of the table over the runs compared: a parameter, and its value in each run, `other` than the model had. */
 export type Difference = {
   name: string;

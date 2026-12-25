@@ -1315,16 +1315,19 @@ body.dragging-card .library {
 }
 .fig-one {
   flex: 1 0 auto;
-  min-height: 160px;
   display: flex;
   flex-direction: column;
 }
+/* all of one height, whatever they were before; the last one's tools and the word on time stand under them all */
 .fig-one > .sim-plot {
+  flex: 1 0 140px;
   min-height: 0;
   padding-bottom: 4px;
 }
-/* the last one's tools stand under them all */
-.fig-one:not(:last-child) .pb-plot2d-tools {
+.fig-one:last-child > .sim-plot {
+  flex-basis: 170px;
+}
+.fig-one:not(:last-child) :is(.pb-plot2d-tools, .pb-plot2d-help-tag) {
   display: none;
 }
 .fig-name {

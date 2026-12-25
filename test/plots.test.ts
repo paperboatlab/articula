@@ -17,6 +17,7 @@ import {
   setKind,
   plotCsv,
   runLabel,
+  timeOf,
   type Drawn,
   type Kept,
   type Plot,
@@ -88,6 +89,10 @@ test("several runs: a plot for each variable, and one colour for each run in all
   ]);
   const xy: Plot = { name: "Plot 2", kind: "xy", picks: ["x", "v"] };
   assert.deepEqual(looks(drawn(xy, runs, figure, color)), [[undefined, "Run 1 c1 solid", "Run 3 c2 solid"]]);
+  // all show the same time, also the one that only a shorter run has a curve in
+  const longer = [runs[0], { ...run(2), t: [0.5, 5], series: { x: [1, 2] } }];
+  assert.deepEqual(timeOf(drawn(time, longer, choose(NO_FIGURE, [1, 2]), color)), [0, 5]);
+  assert.equal(timeOf([{ name: "x", series: [] }]), undefined);
 });
 
 test("a run keeps its colour while it is chosen, and a new one gets the first that is free", () => {

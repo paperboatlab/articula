@@ -215,6 +215,17 @@ test("runs are compared: each has its colour, the table says what differs, every
     // Shift and a click: all of them between; a run the table's head takes out, the others keep their colours
     await face("Run 1").click();
     await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
+    await title("2 runs").waitFor();
+    // both plots are of one height and go to the end of the runs
+    const heights = await plots.locator(".u-over").evaluateAll((all) => all.map((e) => e.clientHeight));
+    assert.equal(heights.length, 2);
+    assert.ok(Math.abs(heights[0] - heights[1]) < 20, String(heights));
+    for (const k of [0, 1]) {
+      const over = plots.nth(k).locator(".u-over");
+      const { width, height } = (await over.boundingBox())!;
+      await over.hover({ position: { x: width - 2, y: height / 2 } });
+      assert.match(await plots.nth(k).locator(".pb-plot2d-readout").innerText(), /x=(2|1\.9)/);
+    }
     await face("Run 2").click({ modifiers: ["ControlOrMeta"] });
     assert.deepEqual(await on(), ["Run 3", "Run 2", "Run 1"]);
     assert.equal(await colour("Run 2"), "var(--series-3)");

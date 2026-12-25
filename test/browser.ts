@@ -207,5 +207,9 @@ export const opFrom =
 /** One omc expression sent from `page` to the server on `port`: its answer. */
 export const omcFrom = (page: Page, port: number) => (expr: string) => opFrom(page, port)<string>("omc", { expr });
 
+/** A place across the grid of an icon, 0 to 100, as a part of the Icon view's width, on a plate of one cell: the drawing
+ *  has 40 of the 48 pixels there, in the middle. Down the plate it has all of them. */
+export const acrossIcon = (x: number) => (4 + 0.4 * x) / 48;
+
 /** Ctrl as the page shows it: ⌘ on a Mac (paperboat-ui's describe, articula#265). */
 export const CTRL = process.platform === "darwin" ? "⌘" : "Ctrl";

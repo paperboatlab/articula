@@ -1086,6 +1086,18 @@ export function Simulate({
 
   /** What of `m`'s plots there is to keep of a run that makes room for another. */
   const picksOf = (m: string) => plotsOf(m).flatMap(allNames);
+  /** `inPlace`; the curves that this trims of the run before are asked for again once a plot needs them. */
+  const replaced = (m: string, s: Session, run: Run): Partial<Session> => {
+    const next = inPlace(s, run, picksOf(m));
+    const was = s.run?.kept?.run;
+    const left = was === undefined ? undefined : next.read?.[was]?.series;
+    if (left) {
+      const of = `${m} ${was} `; // and nothing more: what the run is about, which stays
+      for (const id of askedFor.current)
+        if (id.startsWith(of) && id !== of && !left[id.slice(of.length)]) askedFor.current.delete(id);
+    }
+    return next;
+  };
   /** A run's results in its model's session. `using`: the overrides of this window's own run, whose figure opens; null for
    *  one it didn't ask for. Answers whether it is a new run: a Re-simulate whose changes OpenModelica left out is the one
    *  before over again (articula#633). */
@@ -1101,7 +1113,7 @@ export function Simulate({
       const stay =
         figureOpen && m === view ? s.figure.picked.filter((n) => list.some((r) => r.run === n && r.pinned)) : [];
       return {
-        ...inPlace(s, withBuildSaid(s.run, result), picksOf(m)),
+        ...replaced(m, s, withBuildSaid(s.run, result)),
         list,
         open: kept?.run ?? 0,
         // somebody else's run opens no figure, and none comes up with it on another tab: the next tick takes it there
@@ -1169,7 +1181,7 @@ export function Simulate({
   };
   const arrived = (m: string, n: number, result: Run) => {
     if (sessions[m]?.open !== n) return; // another was opened meanwhile
-    patch(m, (s) => inPlace(s, result, picksOf(m)));
+    patch(m, (s) => replaced(m, s, result));
     if (shownModel.current === m) onRun?.(result);
     plotSome(m, result.names);
   };

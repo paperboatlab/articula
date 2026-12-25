@@ -401,6 +401,47 @@ test("a run deleted and brought back has its curve again", { skip: skipPage, tim
   }
 });
 
+test("a curve that was left out as another run was opened is read again when it is plotted", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runtrim-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const face = (name: string) =>
+      page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
+    const add = async () => {
+      await face("Run 1").click({ modifiers: ["ControlOrMeta"] });
+      await page.getByRole("region", { name: "2 runs" }).waitFor();
+      await page.waitForTimeout(500);
+      const [file] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Save the plotted curves (CSV)" }).click(),
+      ]);
+      return fs.readFileSync(await file.path(), "utf8").split("\n")[0];
+    };
+    const alone = async (name: string) => {
+      await face(name).click();
+      await page.getByRole("region", { name }).waitFor();
+      await page.waitForTimeout(500);
+      await page.locator('label[title="load.w"] input').click();
+    };
+    await face("Run 3").click();
+    await page.getByRole("region", { name: "Run 3" }).waitFor();
+    assert.match(await add(), /load\.w \(run 1\)/);
+    await page.getByRole("button", { name: /^load/ }).click();
+    await alone("Run 1"); // unticked
+    await alone("Run 3"); // and ticked again
+    assert.match(await add(), /load\.w \(run 1\)/, "Run 1's curve again");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a run with a variable in another unit stays out of its plot, which says so", {
   skip: skipPage,
   timeout: 60_000,

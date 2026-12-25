@@ -5,6 +5,7 @@ import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
 import { syncPortsWithEntries } from "../icon/look.ts";
 import type { Connection, StudioModel } from "../model/types.ts";
 import { intoBus } from "./bus.ts";
+import { put } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { movedOnIcon, plateExtent } from "./read.ts";
 import { freshName } from "./splice.ts";
@@ -317,8 +318,8 @@ export function duplicateExprs(model: StudioModel, names: string[]): { exprs: st
 
 /** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). `each`:
  *  arrays, whose `fixed` is written `each fixed` (undo and redo write it back so: PartSnap.each); `items`: the Modifiers
- *  field's, merged as written. `array`: the part is one (R[3]): a value is written `each`, an array's (a {…}, a name in
- *  `arrays`) as it is (#149). */
+ *  field's, merged as written. `array`: the part is one (R[3]): a value is written `each` (#149). An array's own (a {…}, a
+ *  name in `arrays`) is written without, and an `each` before the value it replaces goes. */
 export function modifierExprs(
   model: string,
   part: string,
@@ -335,15 +336,9 @@ export function modifierExprs(
     const v = raw.trim();
     if (v === "" ? !(name in now) : now[name] === v) continue;
     const [head, sub] = name.split(".");
-    out.push(
-      v === ""
-        ? x.clearModifier(model, `${part}.${name}`)
-        : array && !arrayValued(v, arrays)
-          ? x.setElementModifier(model, sub ? `${part}.${head}` : part, `(each ${sub ?? head} = ${v})`)
-          : sub === "fixed" && each.includes(head) && (v === "true" || v === "false")
-            ? x.setElementModifier(model, `${part}.${head}`, `(each fixed = ${v})`)
-            : x.setModifier(model, `${part}.${name}`, v),
-    );
+    const whole = arrayValued(v, arrays);
+    const isEach = array ? !whole : sub === "fixed" && each.includes(head) && (v === "true" || v === "false");
+    out.push(v === "" ? x.clearModifier(model, `${part}.${name}`) : put(model, part, name, v, isEach, whole));
   }
   return out;
 }

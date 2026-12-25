@@ -515,6 +515,9 @@ export async function openAfterSave(
   await open();
 }
 
+/** The Text view's text doesn't parse, in the key at rest, and in the open row where its longer words have no room. */
+export const UNPARSED = "text doesn't parse";
+
 /** The run notch's key visual at rest (articula#100; the kit's NotchPeek), the busiest state first: a run, an export, a station's build, a check, errors. */
 export function peekOf(s: {
   /** Seconds since the simulation started, while it runs. */
@@ -547,7 +550,7 @@ export function peekOf(s: {
       ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" }
       : { spin: true, text: "building" };
   if (s.checking) return { spin: true, text: "checking" };
-  if (s.unparsed) return { icon: "warning", tone: "danger", text: "text doesn't parse" };
+  if (s.unparsed) return { icon: "warning", tone: "danger", text: UNPARSED };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
   if (s.needs?.length)
     return {

@@ -19,12 +19,32 @@ import {
   type Stroke,
   type Weight,
 } from "@paperboatlab/ui/canvas";
-import type { EntryPoint, StudioModel } from "../model/types.ts";
+import type { ArtLayer, EntryPoint, StudioModel } from "../model/types.ts";
+import { plateExtent } from "../store/read.ts";
 
 /** Rows x columns, as a matrix is counted: "1x2" is one row of two cells (wide), "2x1" two rows (tall). */
 export type PlateSizeKey = "1x1" | "1x2" | "2x1";
 export const PLATE_SIZES: readonly PlateSizeKey[] = ["1x1", "1x2", "2x1"];
 const PLATE_WH: Record<PlateSizeKey, [1 | 2, 1 | 2]> = { "1x1": [1, 1], "1x2": [2, 1], "2x1": [1, 2] };
+
+type Extent = ArtLayer["extent"];
+const PAD = 8; // the kit's plate inset for icon art (icon.ts)
+
+/** The pixels a unit of the coordinate system `extent` has on a plate `w` by `h`: one scale for both axes. */
+export function unitOn([x1, y1, x2, y2]: Extent, w: number, h: number): number {
+  return Math.min((w - 2 * PAD) / (Math.abs(x2 - x1) || 200), (h - 2 * PAD) / (Math.abs(y2 - y1) || 200));
+}
+
+/** Where the coordinate system `extent` lies on a plate `w` by `h`, in its middle: [left, top, width, height] in pixels.
+ *  It isn't as wide as the inside of the plate, whose cells are wider than high while the icon's are square. */
+export function areaOn(extent: Extent, w: number, h: number): Area {
+  const [x1, y1, x2, y2] = extent;
+  const unit = unitOn(extent, w, h);
+  const [dw, dh] = [(Math.abs(x2 - x1) || 200) * unit, (Math.abs(y2 - y1) || 200) * unit];
+  return [(w - dw) / 2, (h - dh) / 2, dw, dh];
+}
+
+export type Area = [left: number, top: number, width: number, height: number];
 
 /** A shape of the model's icon or of a drawing on it. `id` is its number for as long as the window has the model: it
  *  stays with it when it is moved, saved or changed by somebody else (`named`). */
@@ -177,14 +197,14 @@ export function plateSizeKey(icon: IconDef | undefined): PlateSizeKey {
 }
 
 /**
- * The icon on another plate, its drawing keeping its proportions: the 0..100 grid stretches to the
- * plate, so the shapes are rescaled about the centre to look the same, shrunk only when they no
+ * The icon, saved in the coordinate system `extent`, on another plate, its drawing keeping its proportions: the 0..100
+ * grid has the plate's cells, so the shapes are rescaled about the centre to look the same, shrunk only when they no
  * longer fit. Coordinates snap to the grid (a few units of rounding on the long axis).
  */
-export function applyPlateSize(icon: IconDef, size: PlateSizeKey): IconDef {
+export function applyPlateSize(icon: IconDef, size: PlateSizeKey, extent = plateExtent(icon)): IconDef {
   const [w, h] = PLATE_WH[size];
-  const inner = (cells: number, cell: number) => cell * cells - 16; // the kit's 8px padding each side
-  const [ow, oh, nw, nh] = [inner(icon.w ?? 1, CELL.w), inner(icon.h ?? 1, CELL.h), inner(w, CELL.w), inner(h, CELL.h)];
+  const [, , ow, oh] = areaOn(extent, CELL.w * (icon.w ?? 1), CELL.h * (icon.h ?? 1));
+  const [, , nw, nh] = areaOn(plateExtent({ w, h }), CELL.w * w, CELL.h * h);
   const xs: number[] = [],
     ys: number[] = [];
   for (const p of icon.g) {
@@ -274,7 +294,7 @@ export function createDefaultPrim(kind: Prim["t"], style?: PrimStyle): Prim {
   }
 }
 
-/** A primitive from a drag on the canvas: the box the user pulled, or the default on a click. */
+/** A primitive from a drag on the canvas: the box the user pulled, or the default on a click, a text where it was. */
 export function primFromDrag(kind: Prim["t"], a: Pt, b: Pt, style?: PrimStyle): Prim {
   const [ax, ay] = a;
   const [bx, by] = b;
@@ -282,7 +302,10 @@ export function primFromDrag(kind: Prim["t"], a: Pt, b: Pt, style?: PrimStyle): 
   const y = Math.min(ay, by);
   const w = Math.max(5, Math.abs(bx - ax));
   const h = Math.max(5, Math.abs(by - ay));
-  if (Math.abs(bx - ax) < 5 && Math.abs(by - ay) < 5) return createDefaultPrim(kind, style);
+  if (Math.abs(bx - ax) < 5 && Math.abs(by - ay) < 5) {
+    const made = createDefaultPrim(kind, style);
+    return made.t === "text" ? { ...made, x: ax, y: ay } : made;
+  }
   const base = cleanStyle(style);
   switch (kind) {
     case "line":

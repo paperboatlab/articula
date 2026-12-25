@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { createRequire as requireFrom } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { afterEach } from "node:test";
 import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContextOptions, LaunchOptions, Page } from "playwright-core";
 import { freePort } from "./port.ts";
@@ -52,20 +53,23 @@ export const skipPage = !chrome && "no Chrome (set CHROME)";
 export const skipBuilt = !fs.existsSync(path.join(dist, "index.html")) ? "no dist/ (npm run build)" : skipPage;
 
 /** Why a test on the built page and server can't run here (`omc`: and omc too), or false when it can. `omc` also
- *  refuses to run outside a sandbox: such a test leases omc from paperboatd, which must be the sandbox's own. */
+ *  refuses to run outside a sandbox: such a test leases omc from paperboatd, which must be the sandbox's own.
+ *  With ARTICULA_SERVER_STRICT (CI's job for these tests) what is missing fails the file, so none is left out unseen. */
 export function skipServer(file: string, { omc = false } = {}): string | false {
   if (omc) {
     // paperboatd and podman of a sandbox's own, never the user's: refused outside one (scripts/sandbox.sh -- npm test)
     if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
       throw new Error(`${file}: not in a sandbox: npm test runs in one`);
   }
-  return !fs.existsSync(path.join(dist, "main.js"))
+  const lacks = !fs.existsSync(path.join(dist, "main.js"))
     ? "no dist/ (npm run build)"
     : !fs.existsSync(serverBin)
       ? "no server (npm run build:server)"
       : omc && !hasOmc()
         ? "no omc (paperboat's omc runtime)"
         : !chrome && "no Chrome (set CHROME)";
+  if (lacks && process.env.ARTICULA_SERVER_STRICT) throw new Error(`${file}: ${lacks}`);
+  return lacks;
 }
 
 export const hasOmc = () => spawnSync("paperboat", ["runtime", "list"], { encoding: "utf8" }).stdout?.includes("omc@");
@@ -147,6 +151,21 @@ export interface App extends Server {
   close(): Promise<void>;
 }
 
+// With PB_FAILED=<dir> (CI's job for the tests on the server) the windows of a test that fails are kept there, as they were
+// when it closed them: <test>-<n>.png.
+const keepFailed = process.env.PB_FAILED;
+let lastSeen: Buffer[] = [];
+if (keepFailed)
+  afterEach((t) => {
+    const { name, passed } = t as { name: string; passed?: boolean };
+    const seen = lastSeen;
+    lastSeen = [];
+    if (passed) return;
+    fs.mkdirSync(keepFailed, { recursive: true });
+    const file = name.replace(/[^\w]+/g, "-").slice(0, 80);
+    for (const [i, picture] of seen.entries()) fs.writeFileSync(path.join(keepFailed, `${file}-${i + 1}.png`), picture);
+  });
+
 /** The server on `target` in the folder `tmp` (serverEnv plus `env`) and a browser open on it. Close it in a
  *  `finally`: it also deletes `tmp` when the start fails. */
 export async function startApp(
@@ -160,6 +179,12 @@ export async function startApp(
 ): Promise<App> {
   let server: Server | undefined, browser: Browser | undefined;
   const close = async () => {
+    if (keepFailed)
+      for (const page of browser?.contexts().flatMap((c) => c.pages()) ?? [])
+        await page.screenshot({ timeout: 5000 }).then(
+          (picture) => lastSeen.push(picture),
+          () => undefined, // a window that is gone
+        );
     await browser?.close();
     if (server) await stop(server.process);
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -206,6 +231,10 @@ export const opFrom =
 
 /** One omc expression sent from `page` to the server on `port`: its answer. */
 export const omcFrom = (page: Page, port: number) => (expr: string) => opFrom(page, port)<string>("omc", { expr });
+
+/** A place across the grid of an icon, 0 to 100, as a part of the Icon view's width, on a plate of one cell: the drawing
+ *  has 40 of the 48 pixels there, in the middle. Down the plate it has all of them. */
+export const acrossIcon = (x: number) => (4 + 0.4 * x) / 48;
 
 /** Ctrl as the page shows it: ⌘ on a Mac (paperboat-ui's describe, articula#265). */
 export const CTRL = process.platform === "darwin" ? "⌘" : "Ctrl";

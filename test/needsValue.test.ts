@@ -32,6 +32,8 @@ test("the notch says a parameter needs a value while a part's R is unset, balanc
     const pill = page.getByRole("status", { name: "Equation and unknown balance" });
     await pill.getByText("R1.R needs a value").waitFor({ timeout: 10_000 });
     assert.equal(await pill.isVisible(), true);
+    // the tip says what counts meanwhile: the Resistor's R(start = 1), not 0
+    assert.match((await pill.getAttribute("title"))!, /^No value set: R1\.R counts as 1 · /);
     await page.keyboard.press("ControlOrMeta+.");
     await page.locator('.react-flow__node[data-id="R1"]').click();
     await page.getByRole("dialog", { name: "R1 parameters" }).locator("input").first().fill("100");

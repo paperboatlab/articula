@@ -119,7 +119,7 @@ export const reads = (name: string) => new RegExp(`(?<![\\w.])${name}(?!\\w)`, "
 
 /** A value as it was typed. With a bracket or a quote left open it isn't one, and the server refuses the call as one that
  *  is kept from the page: said here in words that name the value. */
-function typed(value: string): string {
+export function typed(value: string): string {
   const text = String.raw`"(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|${COMMENT}|[()[\]{}"']`;
   const closes: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
   const open: string[] = [];

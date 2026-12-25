@@ -126,14 +126,45 @@ TEST_CASE("export --from-pst in place never writes over an old package it kept",
   fs::remove_all(dir);
 }
 
-TEST_CASE("there is no FMU path: --path fmu is refused before omc runs, saying what to do (#186)", "[modelica]") {
-  mo::Omc omc;  // never started: the refusal comes first
-  CHECK_THROWS_WITH(
-      mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "fmu"}),
-      "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is "
-      "native code. Export on the equations path: --path auto or ode");
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "native"}),
-                    "--path is auto or ode, not native");
+TEST_CASE("a station keeps its model's asserts, and the export names the line of one it can't", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-asserts-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Tank.mo") << R"(model Tank "Water in a tank"
+  parameter Real area = 1; parameter Real wide = 2 * area, deep = 3 * area;
+  Real h(start = 1, fixed = true);
+  input Real u;
+  output Real y = h;
+  Modelica.Electrical.Analog.Basic.Resistor r(R = 2) "a part with an assert of its own";
+  Modelica.Electrical.Analog.Basic.Ground g;
+  Modelica.Electrical.Analog.Sources.ConstantVoltage v(V = 1);
+equation
+  connect(v.p, r.p);
+  connect(v.n, r.n);
+  connect(g.p, v.n);
+  wide*der(h) = u - h;
+  assert(h < 2, "the tank overflows");
+  assert(area > 0, "the area must be positive");
+  assert(h > 0.1,
+    "nearly empty: " + String(h), AssertionLevel.warning);
+end Tank;
+)";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Tank.mo", .out = dir / "tank-cpp", .dry = true});
+  const std::string& code = r.files.at("domain/tank.cpp");
+  INFO(code);
+  CHECK(code.find("end_run(t, std::string(\"the tank overflows\"))") != std::string::npos);
+  CHECK(code.find("throw std::runtime_error(std::string(\"the area must be positive\"))") != std::string::npos);
+  CHECK(code.find("Temperature outside scope of model!") != std::string::npos);
+  CHECK(code.find("nearly empty") == std::string::npos);
+  // what an export says beside it: the parameters that are no props, and the check
+  REQUIRE(r.left_out.size() == 2);
+  CHECK(r.left_out[0] == "parameters deep, wide are computed, not props");
+  CHECK(r.left_out[1].starts_with("the station doesn't check assert(h > 0.1, "));
+  CHECK(r.left_out[1].ends_with(", line 16 of Tank.mo: a station shows no warnings"));
+  for (const auto& one : r.left_out) CHECK(std::ranges::count(r.notices, one) == 1);
+  fs::remove_all(dir);
 }
 
 TEST_CASE("generate picks the ODE path when it can and says why when it can't", "[modelica][omc]") {
@@ -142,16 +173,23 @@ TEST_CASE("generate picks the ODE path when it can and says why when it can't", 
   fs::remove_all(dir);
   fs::create_directories(dir);
   {
+    std::ofstream(dir / "Damped.mo") << R"(partial model Damped
+  parameter Real b = 1;
+protected
+  parameter Real c = 1;
+end Damped;
+)";
     std::ofstream(dir / "Decay.mo") << R"(model Decay "First-order decay with a probe"
   parameter Real k(unit = "1/s") = 2 "Rate";
   Modelica.Blocks.Interfaces.RealInput u;
   Modelica.Blocks.Interfaces.RealOutput y(unit = "m");
   Real x(start = 1, fixed = true, unit = "m");
   Real rate = k * x annotation(__paperboat(probe = true)), twice = 2 * rate;  // the first of the two (#575)
+  extends Damped;
 protected
   parameter Real g = 1 "a private variable: computed inside, not a prop";
 equation
-  der(x) = u - k * g * x;
+  der(x) = u - k * g * b * c * x;
   y = x;
 end Decay;
 )";
@@ -175,6 +213,9 @@ end Bounce;
   CHECK(domain.find(R"({.id = "k", .default_value = 2.0, .unit = "1/s"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "x_start", .default_value = 1.0, .unit = "m"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "g")") == std::string::npos);
+  // of the class it extends: the public one is a prop, the private one isn't
+  CHECK(domain.find(R"({.id = "b")") != std::string::npos);
+  CHECK(domain.find(R"({.id = "c")") == std::string::npos);
   CHECK(domain.find("p_.g = 1.0;") != std::string::npos);
   CHECK(domain.find(R"(.outputs = {{"y", "signal", "m"}, {"rate", "signal", ""}})") != std::string::npos);
   CHECK(domain.find(".view = {.icon = nlohmann::json::parse(") != std::string::npos);
@@ -200,8 +241,7 @@ end Bounce;
         std::string::npos);
 
   // a when-clause takes the ODE path (F3b, #183): its reinit, among omc's simple equations, from the flat model
-  const auto bounce =
-      mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode", .dry = true});
+  const auto bounce = mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .dry = true});
   CHECK(bounce.files.at("domain/bounce.cpp").find("xr[1] = ") != std::string::npos);
   CHECK(mo::check(omc, dir / "Bounce.mo", "Bounce").ok);
   fs::remove_all(dir);
@@ -232,8 +272,9 @@ end Tank;
   std::ofstream(dir / "Basics" / "Loop.mo") << R"(within Basics;
 model Loop
   Tank tank;
+  Real inflow;
 equation
-  tank.port.q = -0.5 * tank.port.p;
+  inflow = 0.5 * tank.port.p;
 end Loop;
 )";
   mo::Omc omc(in_tmp());
@@ -277,7 +318,7 @@ end Clamp;
 )";
   std::ofstream(dir / "Clamp.mo") << source;
   mo::Omc omc(in_tmp());
-  const auto r = mo::generate(omc, {.source = dir / "Clamp.mo", .out = dir / "clamp-cpp", .path = "ode"});
+  const auto r = mo::generate(omc, {.source = dir / "Clamp.mo", .out = dir / "clamp-cpp"});
   CHECK(r.path == "ode");
   const std::string domain = read_text(dir / "clamp-cpp" / "domain" / "clamp.cpp");
   INFO(domain);
@@ -430,6 +471,84 @@ TEST_CASE("an export builds the station module with paperboat module build, else
   fs::remove_all(dir);
 }
 
+TEST_CASE("a station that is served has a folder of its own, which goes with it", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-served-test", where = dir / "where",
+                 breaks = dir / "breaks";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "paperboat") << "#!/bin/sh\n[ \"$1\" = run ] || exit 1\nprintf %s \"$2\" > '" << where.string()
+                                   << "'\n[ -e '" << breaks.string()
+                                   << "' ] && { echo 'no such engine'; exit 3; }\nexec sleep 60\n";
+  fs::permissions(dir / "paperboat", fs::perms::owner_all);
+  const SetEnv bin("PAPERBOAT_BIN", (dir / "paperboat").string());
+  const fs::path source = dir / "Decay.mo";
+  std::ofstream(source) << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadFile(" + mo::quote(source.string()) + ")") == "true");
+  const auto served = [&] {
+    fs::remove(where);
+    const json r =
+        op(omc, {{"id", 1}, {"op", "export"}, {"mode", "serve"}, {"model", "Decay"}, {"source", source.string()}});
+    INFO(r.dump());
+    REQUIRE(r["ok"] == true);
+    CHECK(r["result"]["name"] == "Decay");
+    for (int i = 0; i < 200 && read_text(where).empty(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    return r["result"]["port"].get<int>();
+  };
+  const auto folder = [&] { return fs::path(read_text(where)); };
+
+  const int first = served();
+  const fs::path one = folder();
+  CHECK(fs::exists(one / "descriptor.toml"));
+  CHECK((fs::status(one.parent_path()).permissions() & (fs::perms::group_all | fs::perms::others_all)) ==
+        fs::perms::none);
+  const int second = served();
+  CHECK(folder() != one);  // the same model once more: not into the first one's folder
+  CHECK(op(omc, {{"id", 2}, {"op", "export"}, {"mode", "stop"}, {"port", first}})["ok"] == true);
+  CHECK_FALSE(fs::exists(one.parent_path()));
+  CHECK(fs::exists(folder()));
+  CHECK(op(omc, {{"id", 3}, {"op", "export"}, {"mode", "stop"}, {"port", second}})["ok"] == true);
+  CHECK_FALSE(fs::exists(folder().parent_path()));
+
+  // one that ends by itself: its last words are read, and then its folder goes
+  std::ofstream(breaks) << "";
+  const int third = served();
+  json last = json::object();
+  for (int i = 0; i < 200 && last.value("state", "") != "exited"; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    last = op(omc, {{"id", 4}, {"op", "export"}, {"mode", "status"}, {"port", third}})["result"];
+  }
+  CHECK(last.value("tail", "") == "no such engine\n");
+  CHECK_FALSE(fs::exists(folder().parent_path()));
+  fs::remove_all(dir);
+}
+
+// generate keeps a station's descriptor, which is its owner's to change, and with it the starter's wires.
+TEST_CASE("generate says which wires of a kept descriptor have no port any more", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-kept-wires-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const auto notices = [&](const std::string& input) {
+    std::ofstream(dir / "Tank.mo") << "model Tank\n  Real h(start = 1, fixed = true);\n  input Real " << input
+                                   << ";\n  output Real y = h;\nequation\n  der(h) = " << input << " - h;\nend Tank;\n";
+    std::string all;
+    for (const auto& n : mo::generate(omc, {.source = dir / "Tank.mo", .model = "Tank", .out = dir / "tank"}).notices)
+      all += n + "\n";
+    return all;
+  };
+  CHECK_THAT(notices("u"), !Catch::Matchers::ContainsSubstring("wires"));
+  CHECK_THAT(notices("u"), !Catch::Matchers::ContainsSubstring("wires"));  // kept, and right
+  CHECK_THAT(notices("inflow"),
+             Catch::Matchers::ContainsSubstring("descriptor.toml is kept as it was, and wires u, which"));
+  fs::remove(dir / "tank" / "descriptor.toml");
+  CHECK_THAT(notices("inflow"), !Catch::Matchers::ContainsSubstring("wires"));
+  fs::remove_all(dir);
+}
+
 // There is no FMU path (F6, #186): a model the equations path can't take yet can't be a station yet, on Auto as on
 // Equations, and nothing is written; a folder an FMU-path export wrote (Articula 0.2, 0.3: a `native` line in its
 // station.toml, its FMU under fmu/) exported again on the equations path loses both, the user's own lines kept.
@@ -451,10 +570,8 @@ end Ends;
   std::ofstream(dir / "Decay.mo")
       << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
   mo::Omc omc(in_tmp());
-  for (const char* path : {"auto", "ode"})
-    CHECK_THROWS_WITH(
-        mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends", .path = path}),
-        Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends"}),
+                    Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
   CHECK_FALSE(fs::exists(dir / "ends"));
   // an FMU-path export's folder, from Articula 0.3
   fs::create_directories(dir / "decay" / "fmu");

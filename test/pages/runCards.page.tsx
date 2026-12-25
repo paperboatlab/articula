@@ -6,10 +6,10 @@
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
-import type { Toast } from "@paperboatlab/ui";
+import type { Message, Toast } from "@paperboatlab/ui";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
-import type { KeptRun, KeptRuns } from "../../src/omc/omc.ts";
+import type { KeptRun, KeptRuns, Of } from "../../src/omc/omc.ts";
 import { GuestContext } from "../../src/shell/guest.ts";
 import type { Actions } from "../../src/store/index.tsx";
 import { WithFigure } from "./withFigure.tsx";
@@ -92,12 +92,12 @@ const actions = {
     _t: number,
     _i: unknown,
     _s: unknown,
-    onStage: typeof w.how,
-    model: string,
+    onStage: (stage: string, said?: Message[], time?: number) => void,
+    { model }: Of,
     more: { overrides: object },
   ) => {
     w.asked.over = more.overrides as Record<string, number>;
-    w.how = onStage;
+    w.how = (stage, time) => onStage(stage, undefined, time);
     return new Promise((done) => {
       w.end = (time) => {
         const n = all[model].next;
@@ -169,7 +169,7 @@ createRoot(document.getElementById("root")!).render(
     <WithFigure
       actions={actions}
       model={model}
-      models={["Drive"]}
+      models={[{ name: "Drive" }]}
       mayPin={!location.search.includes("example")}
       onToast={(t) => ((w.toast = t), 1)}
     />

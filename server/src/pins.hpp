@@ -21,7 +21,7 @@ class Pins {
 
   struct Pin {
     std::filesystem::path file;  // the .pbr
-    nlohmann::json about;        // {model, run, at, …}, and all else that was given to `put`
+    nlohmann::json about;        // {model, file?, run, at, …}, and all else that was given to `put`
   };
   // Those there, the oldest first; one that can't be read is left out.
   std::vector<Pin> list() const;
@@ -31,6 +31,8 @@ class Pins {
   // The `result` of one as it was given.
   nlohmann::json read(const std::filesystem::path& file, const std::filesystem::path& scratch) const;
   void remove(const std::filesystem::path& file) const;
+  // One's model is `model` in `in_folder` from now on, a file of the folder: its .toml says so, where it is.
+  void follow(const std::filesystem::path& file, const std::string& in_folder, const std::string& model) const;
 
  private:
   // `file` from the folder on: how it is opened, through no link, and all of it that a guest is told.

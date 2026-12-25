@@ -523,6 +523,8 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   }
   if (file.extension() != ".mo") throw say("articula.msg.not-mo", {{"name", file.filename().string()}});
   const bool made = !fs::exists(file);
+  // New model: a name that is there is refused, not opened as if it had been made
+  if (!made && in.value("new", false)) throw say("articula.msg.already-exists", {{"path", file.string()}});
   if (made && file != session.file && !in.contains("content") && !in.value("new", false))
     throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   // where it lives, when the open workspace doesn't hold it: a hub's file may go by another path from here on

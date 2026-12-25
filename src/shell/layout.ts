@@ -18,6 +18,13 @@ const ROW_FIXED = 2 + 2 * GUTTER + GUTTER;
 /** The figure of the open run, beside the stage: the least it is dragged to. */
 export const FIGURE_MIN = 320;
 export const SIMULATE_W = 380;
+/** The width it has at first: 45% of what the cards leave the stage and it, and the stage keeps its minimum. `files` and
+ *  `simulate`: how wide those are; where the figure doesn't fit beside both, Files folds. */
+export function firstFigureWidth(window: number, files: number, simulate: number): number {
+  const beside = (files: number) => window - ROW_FIXED - GUTTER - files - simulate - SLIM_WIDTH;
+  const room = beside(files) < STAGE_MIN + FIGURE_MIN ? beside(SLIM_WIDTH) : beside(files);
+  return Math.round(Math.max(FIGURE_MIN, Math.min(900, room * 0.45, room - STAGE_MIN)));
+}
 const isNumber = (v: unknown): v is number => typeof v === "number";
 
 const isHidden = (v: unknown): v is Record<Side, boolean> =>
@@ -37,17 +44,8 @@ export function useLayout() {
   // to the window, and what the fit counts
   const [filesW, setFilesW] = usePanelWidth("articula.files", FILES_W, { mainMin: STAGE_MIN });
   const [sheetW, setSheetW] = usePanelWidth("articula.sheet", SHEET_W, { mainMin: STAGE_MIN });
-  // The figure's: at first 45% of what the cards leave the stage and it, and the stage keeps its minimum
-  const figureWidth = () => {
-    const both =
-      window.innerWidth -
-      ROW_FIXED -
-      GUTTER -
-      (hidden.l ? SLIM_WIDTH : filesW) -
-      (hidden.r ? SLIM_WIDTH : simWidth) -
-      SLIM_WIDTH;
-    return Math.round(Math.max(FIGURE_MIN, Math.min(900, both * 0.45, both - STAGE_MIN)));
-  };
+  const figureWidth = () =>
+    firstFigureWidth(window.innerWidth, hidden.l ? SLIM_WIDTH : filesW, hidden.r ? SLIM_WIDTH : simWidth);
   const [figureW, setFigureW] = useState(() => readStored("articula.figure", isNumber) ?? figureWidth());
   useEffect(() => writeStored("articula.figure", figureW), [figureW]);
   // it is there while a run is open (Simulate says so), and folds to its slim bar as the cards do; not kept

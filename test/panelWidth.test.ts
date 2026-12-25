@@ -4,8 +4,17 @@
 // for the server (tank.ts), as narrow.test.ts. Needs a Chrome or Chromium; skipped without it or dist/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { FIGURE_MIN, firstFigureWidth } from "../src/shell/layout.ts";
 import { dist, launch, shot, skipBuilt } from "./browser.ts";
 import { openTank } from "./tank.ts";
+
+test("the figure of a run starts at 45% of the room, and counts on Files to fold where there isn't enough", () => {
+  assert.equal(firstFigureWidth(1920, 288, 380), 520);
+  assert.equal(firstFigureWidth(1440, 288, 380), 417, "as wide as with Files folded");
+  assert.equal(firstFigureWidth(1440, 38, 380), 417);
+  assert.equal(firstFigureWidth(1000, 288, 380), FIGURE_MIN);
+  assert.equal(firstFigureWidth(3840, 288, 380), 900);
+});
 
 test("Files and the Variables sheet are sized by their inner edge, kept after a reload, and held to the window", {
   skip: skipBuilt,

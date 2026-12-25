@@ -117,7 +117,9 @@ void write_csv(const fs::path& file, const json& result) {
     if (n == "time") continue;
     const auto unit = units.find(n);
     const bool has = unit != units.end() && unit->is_string() && !unit->get_ref<const std::string&>().empty();
-    out << ',' << cell(has ? n + " (" + unit->get<std::string>() + ")" : n);
+    // Paperboat takes a last (…) for the unit: `der(x)` without one says so
+    const std::string said = has ? unit->get<std::string>() : std::string();
+    out << ',' << cell(has || n.ends_with(')') ? n + " (" + said + ")" : n);
     columns.push_back(&series.at(n));
   }
   out << '\n';

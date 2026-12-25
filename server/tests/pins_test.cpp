@@ -265,6 +265,26 @@ TEST_CASE("a failed run with a long log is pinned with the log's end", "[kept][p
   CHECK(left.ends_with("é!"));
 }
 
+TEST_CASE("a pinned run's names come back as they were, and one with brackets has no unit", "[kept][pins]") {
+  const Lab lab;
+  // as Paperboat 0.16 does: a variable `t` comes back as `t_2`, beside its time
+  lab.says("cp \"$3\" \"$5\"", "sed '1s/,t,/,t_2,/' \"$3\" > \"$7\"");
+  mo::Kept kept;
+  kept.open(lab.pins(), lab.folder);
+  json run = a_run(1);
+  for (const char* name : {"t", "der(x)"}) run["names"].push_back(name), run["series"][name] = {1.0, 2.0, 3.0};
+  kept.add(kept.began(), {.model = "Drive", .at = kNoon}, run);
+  kept.pin("Drive", 1, true);
+  const std::string csv = mo::read_whole(lab.dir / "Drive" / "run-1-2026-12-25-130000.pbr");
+  CHECK(csv.substr(0, csv.find('\n')) == "t (s),w,t,der(x) ()");
+  kept.open(lab.pins(), lab.folder);
+  const json back = kept.result("Drive", 1, {});
+  CHECK(back["names"] == run["names"]);
+  CHECK(back["series"]["t"] == run["series"]["t"]);
+  CHECK(back["series"]["der(x)"] == run["series"]["der(x)"]);
+  CHECK_FALSE(back.contains("units"));
+}
+
 TEST_CASE("a pin that fails leaves nothing in the folder, and the run as it was", "[kept][pins]") {
   const Lab lab;
   lab.says("cp \"$3\" \"$5\"; echo '{\"error\": \"the disk is full\"}'; exit 1", "false");
@@ -429,7 +449,10 @@ TEST_CASE("a pinned run is a results file that Paperboat reads, in a folder and 
   run["t"][2] = run["t"][1], run["series"]["time"] = run["t"];
   run["names"].push_back("load.R[1,2]");
   run["series"]["load.R[1,2]"] = {nullptr, -0.0, 1e-300};
-  run["units"] = {{"load.R[1,2]", "kg.m2/s"}};
+  // a variable called t, a derivative without a unit, and a name that ends in brackets and has one
+  for (const char* name : {"t", "der(load.phi)", "f(a)"})
+    run["names"].push_back(name), run["series"][name] = {1.0, 2.0, 3.0};
+  run["units"] = {{"load.R[1,2]", "kg.m2/s"}, {"f(a)", "rad"}};
   const fs::path hub = lab.folder / ".paperboat";
   fs::create_directories(hub);
   std::ofstream(hub / "hub.toml") << "name = \"Furuta Lab\"\n";

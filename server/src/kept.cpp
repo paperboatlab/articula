@@ -202,6 +202,23 @@ void keep_last(json& about) {
   }
 }
 
+// Paperboat has names of its own for some variables (`t`, beside its time, comes back as `t_2`): ours are in the .toml,
+// in the columns' order.
+void give_names(json& result, const json& names) {
+  const json read = result.value("names", json::array());
+  if (!names.is_array() || read.size() != names.size() + 1) return;  // another app changed what is in the file
+  json series{{"time", std::move(result["series"]["time"])}}, units = json::object(), all = json::array({"time"});
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    const std::string was = read[i + 1].get<std::string>(), is = names[i].get<std::string>();
+    series[is] = std::move(result["series"][was]);
+    if (result.contains("units") && result["units"].contains(was)) units[is] = result["units"][was];
+    all.push_back(is);
+  }
+  result["series"] = std::move(series);
+  result["names"] = std::move(all);
+  if (!units.empty()) result["units"] = std::move(units);
+}
+
 // The rows that a picture `points` across shows of `v`: in each stretch the least and the greatest.
 void add_turns(std::set<std::size_t>& rows, const Column& v, std::size_t points) {
   const auto less = [](double a, double b) { return std::isnan(b) ? !std::isnan(a) : a < b; };  // no number: last
@@ -573,7 +590,11 @@ void Kept::set_pin(const std::string& of, int n, bool on, bool deleting) {
       for (const char* key : kBeside)
         if (whole.contains(key)) about[key] = std::move(whole[key]);
       keep_last(about);
-      pin = pins->put(about, whole, scratch).file, more = more_of(about);
+      json names = json::array();
+      for (const json& name : whole["names"])
+        if (name != "time") names.push_back(name);
+      about["names"] = std::move(names);
+      pin = pins->put(about, whole, scratch).file, more = more_of(about), more["names"] = about["names"];
     } else {
       pins->remove(from);
     }
@@ -607,6 +628,7 @@ bool Kept::bring(const std::string& of, int n) {
     file = place() / (std::to_string(order) + ".run");
   }
   json result = pins->read(from, fs::path(file).replace_extension(".csv"));
+  if (const auto names = more.find("names"); names != more.end()) give_names(result, *names), more.erase(names);
   result.update(more);
   const Written written = write_run(file, result);
   std::lock_guard lock(mutex_);
@@ -680,6 +702,7 @@ void Kept::open(const Pins& pins, const fs::path& root) {
       continue;  // somebody wrote something else there
     }
     run.more = more_of(about);
+    if (about.contains("names")) run.more["names"] = about["names"];
     run.order = ++made_;
     run.pin = file;
     // a number that two computers gave is the older run's, and the other gets the next

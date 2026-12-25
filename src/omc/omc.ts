@@ -111,6 +111,26 @@ export type OpArgs = Record<string, unknown> & { id?: never };
 /** The two calls the store makes; tests give it a fake. */
 export type OmcCalls = Pick<OmcClient, "call" | "op">;
 
+/** `calls` for a class that is read over several requests: each that names it names its file as well, as another window
+ *  may have its own file's class of that name loaded in between. `other`: the refusal that said so, also one that whoever
+ *  asked took for an answer that is missing. */
+export function ofFile(omc: OmcCalls, { model, from }: Of): { calls: OmcCalls; other: () => Error | undefined } {
+  let other: Error | undefined;
+  const heard = <T>(answer: Promise<T>) =>
+    answer.catch((e: Error) => {
+      if (isOtherFile(e)) other = e;
+      throw e;
+    });
+  return {
+    calls: {
+      call: (expr) => heard(omc.call(expr, from && expr.includes(model) ? { model, from } : undefined)),
+      op: (name, args, progress) =>
+        heard(omc.op(name, from && args?.class === model ? { ...args, model, from } : args, progress)),
+    },
+    other: () => other,
+  };
+}
+
 /** A request the server can no longer answer. */
 const GONE = "Articula's server went away";
 

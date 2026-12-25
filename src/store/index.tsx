@@ -21,7 +21,7 @@ import type {
   Xy,
 } from "../model/types.ts";
 import { drawingAt, drawingId } from "../model/drawings.ts";
-import { type FilesNews, isOtherFile, type Of, type OmcCalls } from "../omc/omc.ts";
+import { type FilesNews, isOtherFile, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
 import type { OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
@@ -385,6 +385,20 @@ export const exampleWords = (name: string) =>
 /** An undo's step is made in the model whose history it is of, and another one shows by now (#607). */
 const LEFT = new Error("another model shows");
 
+/** Two windows with a class of one name in two files take it from each other: how often each is at it again. */
+const TURNS = 5;
+/** `job`, and again after `load` each time omc's class of that name is another file's. */
+async function byTurns<T>(job: () => Promise<T>, load: () => Promise<unknown>): Promise<T> {
+  for (let turn = 1; ; turn++) {
+    try {
+      return await job();
+    } catch (e) {
+      if (!isOtherFile(e) || turn === TURNS) throw e;
+    }
+    await load();
+  }
+}
+
 /** Whether a `saveText` failed because the text never reached the file, not because omc can't read what was written. */
 export const notWritten = (e: Error) => "notWritten" in e;
 /** Whether it failed after the model's own file was written: its text is what the file holds by now. */
@@ -608,25 +622,38 @@ export function useStudioStore(
 
   /** Each model's text as omc had it when it was read: another text later is somebody else's change. */
   const texts = useRef(new WeakMap<StudioModel, string | null>());
+  /** The model of `file`, read over several requests. When omc has another file's class of that name before the last one,
+   *  as another window opened that, this one's is loaded `again` and read from the start. */
   const read = useCallback(
-    async (calls: OmcCalls, name: string, file?: string, onPart?: Parameters<typeof readModel>[4]) => {
-      const text = await calls.call(`list(${name})`, { model: name, from: file }).then(
-        (t) => String(parseValue(t)),
-        (e) => {
-          if (isOtherFile(e)) throw e; // what omc has of that name is another model
-          return null;
-        },
-      );
+    async (
+      calls: OmcCalls,
+      name: string,
+      file?: string,
+      onPart?: Parameters<typeof readModel>[4],
+      again: () => Promise<unknown> = () => calls.op("open", { file }),
+    ) => {
       // another model than the last one read: what was saved meanwhile, here or in another window, is asked for
       const of = `${name} ${file}`;
       if (lastRead.current !== of) forgetLooks();
       lastRead.current = of;
-      const at = writes.current;
-      const m = await readModel(calls, name, file, looks.current, onPart);
-      if (file) keep(file);
-      texts.current.set(m, text);
-      readAt.current.set(m, at);
-      return m;
+      const once = async () => {
+        const asks = ofFile(calls, { model: name, from: file });
+        const text = await asks.calls.call(`list(${name})`).then(
+          (t) => String(parseValue(t)),
+          () => null,
+        );
+        const at = writes.current;
+        const m = await readModel(asks.calls, name, file, looks.current, onPart).catch((e: Error) => {
+          throw asks.other() ?? e;
+        });
+        const other = asks.other();
+        if (other) throw other;
+        if (file) keep(file);
+        texts.current.set(m, text);
+        readAt.current.set(m, at);
+        return m;
+      };
+      return byTurns(once, again);
     },
     [forgetLooks, keep],
   );
@@ -670,15 +697,7 @@ export function useStudioStore(
   }, [loadAgain]);
 
   /** `job`, and once more on this window's own file when omc's class of that name is another file's. */
-  const own = useCallback(
-    <T,>(job: () => Promise<T>) =>
-      job().catch(async (e: Error) => {
-        if (!isOtherFile(e)) throw e;
-        await reload();
-        return job();
-      }),
-    [reload],
-  );
+  const own = useCallback(<T,>(job: () => Promise<T>) => byTurns(job, reload), [reload]);
   /** `job`, which names the class `of` and its file, for what isn't in the queue. Where omc holds another file's class of
    *  that name: the shown model is loaded again, then `job` once more; another tab's is loaded for `job` alone, and the
    *  shown one after it. */
@@ -692,16 +711,19 @@ export function useStudioStore(
       }
       if (!shows(of))
         return ask(async () => {
-          await omc.op("open", { file: of.from });
-          return job().finally(() => reload().catch(() => undefined));
+          const load = () => omc.op("open", { file: of.from });
+          await load();
+          return byTurns(job, load).finally(() => reload().catch(() => undefined));
         });
-      await ask(async () => {
-        // somebody else's request may have had it loaded by now: loading it once more would take it from under theirs
-        const there = omc.call(`getClassRestriction(${of.model})`, of).then(() => true);
-        if (await there.catch((e: Error) => !isOtherFile(e))) return;
-        await reload();
-      });
-      return job();
+      const load = () =>
+        ask(async () => {
+          // somebody else's request may have had it loaded by now: loading it once more would take it from under theirs
+          const there = omc.call(`getClassRestriction(${of.model})`, of).then(() => true);
+          if (await there.catch((e: Error) => !isOtherFile(e))) return;
+          await reload();
+        });
+      await load();
+      return byTurns(job, load);
     },
     [ask, omc, reload, shows],
   );
@@ -711,13 +733,13 @@ export function useStudioStore(
     async (mine?: true | Graph, before?: () => Promise<void>) => {
       const m = current.current;
       if (!m) return null;
-      const next = await own(() => read(omc, m.name, m.file));
+      const next = await read(omc, m.name, m.file, undefined, reload);
       await before?.();
       // another model shown while this one was read stays
       if (current.current === m) setModel(next, mine);
       return texts.current.get(next) ?? null;
     },
-    [omc, own, read, setModel],
+    [omc, read, reload, setModel],
   );
 
   /** The class's text as omc has it, or null when omc can't say. */

@@ -86,6 +86,15 @@ void refuse_other_file(Omc& omc, const json& in) {
   if (!class_is_from(omc, model, from)) throw say("articula.msg.other-file", {{"model", model}, {"file", from}});
 }
 
+void load_own_file(Omc& omc, const json& in) {
+  const fs::path from = in.value("from", "");
+  std::error_code ec;
+  if (class_is_from(omc, user_model(in), from) || !fs::is_regular_file(from, ec)) return;
+  load_class_file(omc, from);
+  omc.errors();  // what omc says of it is no answer to this request
+  omc.clear_messages();
+}
+
 bool class_is_from(Omc& omc, const std::string& model, const fs::path& file) {
   const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
   std::error_code ec;

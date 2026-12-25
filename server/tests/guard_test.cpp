@@ -258,6 +258,13 @@ TEST_CASE("Only a call that evaluates nothing is one", "[articula][screen]") {
   CHECK_FALSE(articula::evaluates_nothing("instantiateModel(M)"));
   CHECK_FALSE(articula::evaluates_nothing("getClassNames"));
   CHECK_FALSE(articula::evaluates_nothing("somethingNew(M)"));
+  // several asked at once: each is one that evaluates nothing
+  CHECK(articula::evaluates_nothing("{isPackage(M), isPackage(M.'a, b')}"));
+  for (const char* expr : {"{isPackage(M), checkModel(M)}", "{isPackage(M), M.c}", "{isPackage(checkModel(M))}",
+                           "{isPackage(M)} + {M.c}", "{isPackage(M), isPackage(M)", "{}"}) {
+    INFO(expr);
+    CHECK_FALSE(articula::evaluates_nothing(expr));
+  }
   // a call among the arguments that evaluates
   for (const char* expr :
        {"uriToFilename(checkModel(M))", "uriToFilename(checkModel /* a note */ (M))",
@@ -277,6 +284,8 @@ TEST_CASE("Only a call that evaluates nothing is one", "[articula][screen]") {
   }
   CHECK_FALSE(articula::keeps_code("list(loadFile(\"a.mo\"))"));
   CHECK_FALSE(articula::keeps_code("uriToFilename(P . getClassNames())"));
+  CHECK(articula::keeps_code("{isPackage(M), isPackage(N)}"));
+  CHECK_FALSE(articula::keeps_code("{isPackage(M), loadFile(\"a.mo\")}"));
 }
 
 TEST_CASE("A called name is read whole", "[articula][screen]") {
@@ -335,6 +344,9 @@ const char* const a_folder = R"(package Guarded
   model Part
     parameter Real k = 1;
   end Part;
+  model Named
+    annotation(defaultComponentName=String(Guarded.Own()), defaultComponentPrefixes=String(Guarded.Own()));
+  end Named;
   model Parts
     Part a(k = 2);
     Real y[Own() + 1](each start = 0);
@@ -541,6 +553,14 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
         "updateConnection(" + m + ", \"a.k\", \"more.k\", annotate=Line(points={{" + own + ", 0}, {1, 1}}))",
         "addClassAnnotation(" + m + ", annotate=experiment(StopTime=" + own + "))",
         "getSimulationOptions(" + m + ")"}) {
+    INFO(expr);
+    CHECK(articula::evaluates_nothing(expr));
+    omc.call(expr);
+    CHECK_FALSE(marker.ran());
+  }
+  // several asked at once
+  for (const char* expr : {"{isPackage(Guarded), isPackage(Guarded.Parts), isPackage(Guarded.Named)}",
+                           "{getDefaultComponentName(Guarded.Named), getDefaultComponentPrefixes(Guarded.Named)}"}) {
     INFO(expr);
     CHECK(articula::evaluates_nothing(expr));
     omc.call(expr);

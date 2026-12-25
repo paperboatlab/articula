@@ -33,6 +33,49 @@ std::string_view called(std::string_view expr) {
   return name;
 }
 
+// What stands between the commas of the bracket that opens at `open`, up to where it closes (`end`: past it; none when
+// it doesn't close).
+std::vector<std::string_view> between(std::string_view expr, std::size_t open, std::size_t* end = nullptr) {
+  std::vector<std::string_view> out;
+  std::size_t start = open + 1;
+  int depth = 0;
+  if (end) *end = std::string_view::npos;
+  for (std::size_t i = start; i < expr.size(); ++i) {
+    const char c = expr[i];
+    if (c == '"' || c == '\'') {
+      for (++i; i < expr.size() && expr[i] != c; ++i)
+        if (expr[i] == '\\') ++i;
+    } else if (c == '(' || c == '{' || c == '[') {
+      ++depth;
+    } else if ((c == ')' || c == '}' || c == ']') && depth > 0) {
+      --depth;
+    } else if (depth == 0 && (c == ',' || c == ')' || c == '}' || c == ']')) {
+      std::string_view one = expr.substr(start, i - start);
+      while (!one.empty() && std::isspace(static_cast<unsigned char>(one.front()))) one.remove_prefix(1);
+      while (!one.empty() && std::isspace(static_cast<unsigned char>(one.back()))) one.remove_suffix(1);
+      out.push_back(one);
+      start = i + 1;
+      if (c == ',') continue;
+      if (end) *end = start;
+      break;
+    }
+  }
+  return out;
+}
+
+// Whether `expr` is one call, or a list that asks several at once (`{isPackage(A), isPackage(B)}`), and each function
+// it has omc call is one that `fits`.
+template <typename Fits>
+bool only_calls(std::string_view expr, const Fits& fits) {
+  const auto one = [&](std::string_view call) {
+    return fits(called(call)) && std::ranges::all_of(calls_in(call), fits);
+  };
+  if (!expr.starts_with('{')) return one(expr);
+  std::size_t end = 0;
+  const std::vector<std::string_view> calls = between(expr, 0, &end);
+  return end == expr.size() && std::ranges::all_of(calls, one);
+}
+
 }  // namespace
 
 std::string first_string(std::string_view expr) {
@@ -55,29 +98,11 @@ std::string edited_class(std::string_view expr) {
       {"updateConnection", 0}};
   const auto edit = edits.find(called(expr));
   if (edit == edits.end()) return "";
-  std::size_t n = 0, start = expr.find('(') + 1;
-  int depth = 0;
-  for (std::size_t i = start; i < expr.size(); ++i) {
-    const char c = expr[i];
-    if (c == '"' || c == '\'') {
-      for (++i; i < expr.size() && expr[i] != c; ++i)
-        if (expr[i] == '\\') ++i;
-    } else if (c == '(' || c == '{' || c == '[') {
-      ++depth;
-    } else if ((c == ')' || c == '}' || c == ']') && depth > 0) {
-      --depth;
-    } else if (depth == 0 && (c == ',' || c == ')')) {
-      if (n++ == edit->second) {
-        std::string_view cls = expr.substr(start, i - start);
-        while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.front()))) cls.remove_prefix(1);
-        while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.back()))) cls.remove_suffix(1);
-        if (edit->first == "setElementAnnotation") cls = cls.substr(0, cls.rfind('.'));  // M.part: the class is M
-        return std::string(cls);
-      }
-      start = i + 1;
-    }
-  }
-  return "";
+  const std::vector<std::string_view> given = between(expr, expr.find('('));
+  if (given.size() <= edit->second) return "";
+  std::string_view cls = given[edit->second];
+  if (edit->first == "setElementAnnotation") cls = cls.substr(0, cls.rfind('.'));  // M.part: the class is M
+  return std::string(cls);
 }
 
 AskedToRun::AskedToRun() { ++asked; }
@@ -270,6 +295,8 @@ const std::set<std::string_view>& reading_functions() {
                                                    "getComponentModifierValue",
                                                    "getComponents",
                                                    "getConnectionCount",
+                                                   "getDefaultComponentName",
+                                                   "getDefaultComponentPrefixes",
                                                    "getDerivedClassModifierValue",
                                                    "getDocumentationAnnotation",
                                                    "getElementAnnotation",
@@ -292,6 +319,7 @@ const std::set<std::string_view>& reading_functions() {
                                                    "getUses",
                                                    "getVersion",
                                                    "isConnector",
+                                                   "isPackage",
                                                    "isPartial",
                                                    "list",
                                                    "loadFile",
@@ -320,8 +348,7 @@ const std::set<std::string_view>& reading_functions() {
 }
 
 bool evaluates_nothing(std::string_view expr) {
-  const auto reads = [](std::string_view name) { return reading_functions().contains(name); };
-  return reads(called(expr)) && std::ranges::all_of(calls_in(expr), reads);
+  return only_calls(expr, [](std::string_view name) { return reading_functions().contains(name); });
 }
 
 bool keeps_code(std::string_view expr) {
@@ -341,11 +368,10 @@ bool keeps_code(std::string_view expr) {
                                                      "setCommandLineOptions",
                                                      "uriToFilename",
                                                      "val"};
-  const auto keeps = [&](std::string_view name) {
+  return only_calls(expr, [&](std::string_view name) {
     const bool plain = name.find_first_of(". /") == std::string_view::npos;  // omc's own, not a class's
     return plain && (name.starts_with("get") || name.starts_with("is") || answers.contains(name));
-  };
-  return keeps(called(expr)) && std::ranges::all_of(calls_in(expr), keeps);
+  });
 }
 
 std::vector<fs::path> installed_libraries(Omc& omc, const fs::path& project, const std::vector<fs::path>& yours) {

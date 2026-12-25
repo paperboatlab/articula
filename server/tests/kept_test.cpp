@@ -39,7 +39,8 @@ json a_run(double k, std::size_t rows = 3) {
 
 std::vector<int> numbers(const mo::Kept& kept, const std::string& model) {
   std::vector<int> out;
-  for (const json& row : kept.list(model, {})["runs"]) out.push_back(row["run"]);
+  const json listed = kept.list(model, {});
+  for (const json& row : listed["runs"]) out.push_back(row["run"]);
   return out;
 }
 

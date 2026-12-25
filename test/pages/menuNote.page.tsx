@@ -11,7 +11,12 @@ const note =
 createRoot(document.getElementById("root")!).render(
   <MenuKey
     label="More"
+    menu="More"
     icon="kebab-vertical"
-    items={[{ id: "a", label: "Export station…" }, { id: "b", label: "Check model" }, { note }]}
+    items={[
+      { id: "a", label: "Export station…", run: () => {} },
+      { id: "b", label: "Check model", run: () => {} },
+      { note },
+    ]}
   />,
 );

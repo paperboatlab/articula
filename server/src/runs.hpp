@@ -24,7 +24,8 @@ class Runs {
   // A run of `model` to the time `stop` begins: its number. Throws run-busy while one goes. `file`: the one the model is
   // in, as another file may hold one of its name.
   int begin(const Person& who, const std::string& model, double stop, const std::string& file = {});
-  // What run `n` is at: "compiling", or "simulating" and up to which time. Nothing once it ended.
+  // What run `n` is at: "compiling", "simulating" and up to which time, or "reading" what it wrote, when it is over and
+  // no Stop changes it. Nothing once it ended.
   void stage(int n, const std::string& stage, std::optional<double> time = {});
   // How run `n` ended: "done" (kept.hpp has its results), "failed" with why, or "cancelled".
   void end(int n, const std::string& how, const std::string& error = {});

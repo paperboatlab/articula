@@ -151,6 +151,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [extending, setExtending] = useState<{ cls: string; as: "copy" | "extend" } | null>(null);
   const {
     figure,
+    bringFigure,
     figureW,
     figureWidth,
     fit,
@@ -969,6 +970,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 saveAs,
                 saveCurrent,
                 say,
+                bringFigure,
                 setChanged,
                 setChosenFiles,
                 setEditing,

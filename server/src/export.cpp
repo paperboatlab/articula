@@ -637,7 +637,7 @@ json op_transfer(Omc& omc, const json& in, const Session& session) {
   if (in.value("mode", "export") != "export")
     throw say("articula.msg.bad-request", {{"why", "transfer exports; an import runs in the app"}});
   // under the name its page gave it, for its Stop (`cancel`)
-  const Stops::Going going(server_state().stops, session.person, in.value("job", ""));
+  const Stops::Going going(server_state().stops, session.person, in.value("job", ""), true);
   Session mine = session;
   mine.stop = going.token();
   try {

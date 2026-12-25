@@ -13,7 +13,6 @@ import { EditorSelection, type Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { commandKey, DraftKeys, Key, Segmented } from "@paperboatlab/ui";
 import { merge3 } from "@paperboatlab/collab/merge";
-import { mergeView } from "@paperboatlab/collab/merge/view";
 import {
   Editor as CodeEditor,
   type DocStates,
@@ -23,6 +22,7 @@ import {
 } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
+import { bring, forgetAllSteps, takeIn } from "./steps.ts";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
@@ -406,7 +406,7 @@ function FileStage({
   viewNow.current = view;
   // what the file holds now, when it changed in lines that were typed in here too: the person says which stay
   const [theirs, setTheirs] = useState<string | null>(null);
-  const declined = useRef<string | null>(null); // "Not now": not asked again until a save, or another change
+  const declined = useRef(false); // "Not now": not asked again until a save, whatever they go on to write
   // the file is gone: the text is read and copied, not changed, and a save is Save as
   const away = actions.gone;
   const readOnly = example ?? (away ? goneRefused(away) : undefined);
@@ -419,6 +419,10 @@ function FileStage({
   const looks = useRef<Promise<unknown>>(Promise.resolve()); // one read at a time, in the order asked
   const follow = useRef(actions.follow);
   follow.current = actions.follow;
+  const wroteNow = useRef(actions.wrote);
+  wroteNow.current = actions.wrote;
+  // what a file holds that changed while another was shown, for its editor to take as it comes back
+  const since = useRef<string | null>(null);
   const missed = useRef(0); // the looks in a row that found no file
   const took = useRef(0); // the last reading of the file, in ms
   const shows = useRef(active);
@@ -428,14 +432,24 @@ function FileStage({
   // just shown, or another view's edit just saved: the text takes no typing until it has been read again
   const [behind, setBehind] = useState(false);
   /** The file's text becomes the editor's: only what differs is replaced, so the caret and scroll stay. */
-  const take = useCallback((disk: string) => {
+  const take = useCallback((disk: string, chosen?: boolean) => {
+    const before = nowSaved.current;
     nowText.current = disk;
     nowSaved.current = disk;
-    declined.current = null;
+    declined.current = false;
     setTheirs(null);
     setText(disk);
     setSaved(disk);
-    if (viewNow.current) reloadText(viewNow.current, disk);
+    // the lines that differ, then how the lines end: neither is a step of Ctrl Z, which takes back what was typed here.
+    // A person who chose the file's text has nothing typed to take back
+    const view = viewNow.current;
+    const wrote = wroteNow.current(nowFile.current ?? "");
+    if (!view) return;
+    if (chosen) {
+      forgetAllSteps(view);
+      takeIn(view, disk);
+    } else bring(view, before, disk, wrote);
+    reloadText(view, disk);
   }, []);
   /** What the file says by now goes in with what is typed here: a guest of a shared hub, or another program, wrote it
    *  in other lines. Where both changed the same ones nothing is done (false), unless the person chose what is typed
@@ -445,10 +459,11 @@ function FileStage({
     const typed = view ? fileText(view.state) : (nowText.current ?? "");
     const { text, clashes } = merge3(nowSaved.current, typed, disk);
     if (!mine && (clashes || ending(disk) !== ending(nowSaved.current))) return false;
-    if (view) mergeView(view, text, false);
+    const wrote = wroteNow.current(nowFile.current ?? "");
+    if (view) bring(view, nowSaved.current, disk, wrote);
     nowText.current = view ? fileText(view.state) : text;
     nowSaved.current = disk;
-    declined.current = null;
+    declined.current = false;
     setTheirs(null);
     setText(nowText.current);
     setSaved(disk);
@@ -472,15 +487,17 @@ function FileStage({
         if (nowFile.current !== file || nowText.current === null) return;
         const back = missed.current > 1;
         missed.current = 0;
-        if (disk === nowSaved.current) return back ? void follow.current() : undefined;
+        // nothing to take in: what saves wrote meanwhile has come to nothing
+        if (disk === nowSaved.current) {
+          wroteNow.current(file ?? "");
+          return back ? void follow.current() : undefined;
+        }
         const typed = lines(nowText.current);
         if (typed === lines(nowSaved.current) || typed === lines(disk)) {
           take(disk);
           told.current = { text: lines(disk), said: follow.current() };
-        } else if (disk !== declined.current) {
-          if (join(disk)) void follow.current();
-          else setTheirs(disk);
-        }
+        } else if (join(disk)) void follow.current();
+        else if (!declined.current) setTheirs(disk);
       } catch {
         // gone or unreadable, and not for the moment this window or another program moves it
         if (nowFile.current === file && ++missed.current === 2) void follow.current();
@@ -503,8 +520,9 @@ function FileStage({
     let live = true;
     setText(null);
     nowText.current = null;
+    since.current = null;
     setTheirs(null);
-    declined.current = null;
+    declined.current = false;
     setError("");
     read
       .current()
@@ -512,9 +530,14 @@ function FileStage({
       .then(
         (value) => {
           if (!live) return;
-          setText(value);
+          // its editor comes with the text it had, which was saved as the file was left, and takes what came since as a
+          // look does: given the new text at once, it would make a step of Ctrl Z of it
+          const had = model.file ? states?.take(model.file, value) : undefined;
+          if (had && !had.same) since.current = value;
+          else if (model.file) wroteNow.current(model.file);
+          setText(since.current === null ? value : had!.text);
           setTextOf(model.file);
-          setSaved(value);
+          setSaved(since.current === null ? value : had!.text);
         },
         (e: Error) => live && setError(e.message),
       );
@@ -571,7 +594,7 @@ function FileStage({
         setError("");
         try {
           await write.current(text, nowSaved.current, as);
-          declined.current = null;
+          declined.current = false;
           nowSaved.current = text;
           setSaved(text);
           savedCb.current?.();
@@ -592,7 +615,7 @@ function FileStage({
           }
           // the file has it: what is typed next was made from it, and the other views hear of the file at once
           if (written(e as Error)) {
-            declined.current = null;
+            declined.current = false;
             nowSaved.current = text;
             setSaved(text);
             told.current = { text: lines(text), said: follow.current() };
@@ -715,7 +738,13 @@ function FileStage({
             ariaLabel="Modelica source editor"
             language={modelica}
             base={base}
-            onView={setView}
+            onView={(shown) => {
+              setView(shown);
+              if (!shown || since.current === null) return;
+              viewNow.current = shown;
+              take(since.current);
+              since.current = null;
+            }}
           />
         )}
       </div>
@@ -732,7 +761,7 @@ function FileStage({
             since="Text read it, and what you typed isn't saved"
             joins
             onLoad={() => {
-              take(theirs);
+              take(theirs, true);
               // the other views show the file too
               if (model.file) void actions.openFile(model.file).catch((e: Error) => setError(e.message));
             }}
@@ -742,7 +771,7 @@ function FileStage({
               saveHere();
             }}
             onNotNow={() => {
-              declined.current = theirs;
+              declined.current = true;
               setTheirs(null);
             }}
           />,

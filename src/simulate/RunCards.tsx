@@ -3,11 +3,11 @@
 // otherwise than the model and when; a press shows its figure beside the diagram, a press on the open one closes it.
 // Ctrl and a click, Shift and a click, or the tick on a card compare several of a model, each in its colour. The pinned
 // ones stand on top. A line stands between two others that ran another version of the model.
-import { PictureCard, PictureCardGroup, shortWhen, useCardPicks } from "@paperboatlab/ui";
-import { Fragment, useEffect, useState } from "react";
+import { type ItemPress, PictureCard, PictureCardGroup, shortWhen, useCardPicks } from "@paperboatlab/ui";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import type { Curves, InFigure } from "./plots.ts";
-import { runColour, runState, runWords, trace } from "./runWords.ts";
+import { type Now, runColour, runState, runWords, trace } from "./runWords.ts";
 
 export type RunGroup = {
   /** Its file, where it has one, else its name: two files may each have a model of one name. */
@@ -20,6 +20,8 @@ export type RunGroup = {
   going?: { run: number; words: string; says: string; onStop?: () => void };
   /** What its plot shows: a card's picture is the first of these that its run has. */
   picks: string[];
+  /** The model's own parameters as they are now, which a card says its run by; none for a model that isn't in front. */
+  now?: Now;
 };
 
 /** A curve of a run at the size of its picture. */
@@ -74,8 +76,8 @@ export function RunCards({
   /** The figure that is open: the model, and its runs there. */
   open: { model: string; figure: InFigure } | null;
   read: ReadPicture;
-  /** The runs that the figure is to show; none closes it. */
-  onPick: (model: string, runs: number[]) => void;
+  /** The runs that the figure is to show; none closes it. `how`: the press on a card that says so, or its tick. */
+  onPick: (model: string, runs: number[], how: ItemPress) => void;
   /** None: who may only look pins no run, and there is no place for one in an example or without a folder. */
   onPin?: (model: string, run: number, pinned: boolean) => void;
   /** None: who may only look deletes no run. */
@@ -84,19 +86,22 @@ export function RunCards({
   // what was folded or unfolded by hand
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   const picked = open?.figure.picked ?? [];
-  const press = useCardPicks(
+  const last = useRef<ItemPress>("one");
+  const chosen = useCardPicks(
     picked.map((run) => idOf(open?.model ?? "", run)),
     (ids) => {
       const of = groups.find((g) => g.runs.some((r) => ids.includes(idOf(g.model, r.run))));
       onPick(
         of?.model ?? "",
         (of?.runs ?? []).map((r) => r.run).filter((run) => ids.includes(idOf(of?.model ?? "", run))),
+        last.current,
       );
     },
   );
+  const press = (group: string[], id: string, how: ItemPress) => ((last.current = how), chosen(group, id, how));
   return (
-    <div className="run-list" role="group" aria-label="Runs">
-      {groups.map(({ model, name, runs, going, picks }) => {
+    <div className="run-list" role="group" aria-label="Runs" data-own-keys>
+      {groups.map(({ model, name, runs, going, picks, now }) => {
         const unfolded = folds[model] ?? model === shown;
         const newest = [...runs].reverse();
         const [pinned, others] = [newest.filter((r) => r.pinned), newest.filter((r) => !r.pinned)];
@@ -118,7 +123,7 @@ export function RunCards({
             }
             paper
             name={`Run ${r.run}`}
-            sub={runWords(r)}
+            sub={runWords(r, now)}
             time={shortWhen(r.at)}
             state={runState(r)}
             on={figure?.picked.includes(r.run)}
@@ -134,7 +139,7 @@ export function RunCards({
                 ? `Unpin Run ${r.run}`
                 : `Pin Run ${r.run}: it is kept, and stays in the figure when you run again`,
             }}
-            title={runWords(r)}
+            title={runWords(r, now)}
           />
         );
         return (

@@ -85,6 +85,7 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
                     {"stop", 2.0},
                     {"rows", 3},
                     {"over", {{"J", 0.3}}},
+                    {"values", {{"J", 0.3}}},
                     {"version", "7"},
                     {"failure", {{"kind", "assert"}, {"time", 1.5}}},
                     {"who", {{"name", "Ada"}, {"color", 2}}},
@@ -133,6 +134,35 @@ TEST_CASE("the built model again, with nothing changed but a value omc didn't ta
   CHECK(add("stop 2", 3, false) == 4);  // asked for as it was: a run of its own
   CHECK(numbers(kept, "Drive").size() == 4);
   CHECK(home.files().first == 4);
+}
+
+TEST_CASE("of a run's values, those that a person set for it alone are said apart from the setup's", "[kept]") {
+  const Home home("articula_kept_hand");
+  mo::Kept kept;
+  json run = a_run(1);
+  run["over"] = {{"J", 3.0}, {"d", 0.2}};
+  run["parameters"] = {
+      {"J", {{"value", 3}}}, {"d", {{"value", 0.2}}}, {"R", {{"value", 1}}}, {"gear.n", {{"value", 5}}}};
+  run["unused"] = {{{"name", "x"}, {"value", 1}, {"why", "the model has no parameter of this name"}}};
+  // by hand: `d`; `R` and a part's, which are what the model has anyway and so in no `over`; `x`, which it went without
+  const json row = kept.add(kept.began(), {.model = "Drive", .hand = {"d", "R", "gear.n", "x"}}, run);
+  CHECK(row["hand"] == json::array({"d", "R", "gear.n"}));
+  CHECK(kept.list("Drive", {})["runs"][0]["hand"] == json::array({"d", "R", "gear.n"}));
+  // the next run is given them, so the row says what they were
+  CHECK(row["values"] == json{{"J", 3}, {"d", 0.2}, {"R", 1}, {"gear.n", 5}});
+  CHECK_FALSE(kept.add(kept.began(), {.model = "Drive"}, run).contains("hand"));
+}
+
+TEST_CASE("a run's row says the values that the model's own parameters had in it", "[kept]") {
+  const Home home("articula_kept_values");
+  mo::Kept kept;
+  json run = a_run(1);
+  // a part's parameters and an array's elements are not the model's own
+  run["parameters"] = {{"J", {{"value", 2}, {"unit", "kg.m2"}}},
+                       {"on", {{"value", true}}},
+                       {"load.J", {{"value", 1}}},
+                       {"p[1]", {{"value", 3}}}};
+  CHECK(kept.add(kept.began(), {.model = "Drive"}, run)["values"] == json{{"J", 2}, {"on", true}});
 }
 
 TEST_CASE("the newest 20 runs of each model are kept, and a number is given once", "[kept]") {

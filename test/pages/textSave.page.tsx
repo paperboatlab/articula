@@ -55,6 +55,7 @@ const actions = {
     state.disk = text;
     if (state.unread) throw Object.assign(new Error("no end of A"), { written: true });
   },
+  wrote: () => [],
   parseText: async () => [],
 } as unknown as Actions;
 

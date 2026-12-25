@@ -23,21 +23,23 @@ export function useHubs(o: HubsOf) {
   const opener = useOpening(); // a folder or hub on its way: Start and the well say so
   // a file on its way (openDocument, #97): the well says what omc is doing (the kit's Opening), an empty stage
   // says so too, and past a moment (the kit's 300 ms) its Files row spins (an open tab shows from memory, at once)
-  const [fileOpen, setFileOpen] = useState<{ file: string; step?: OpenStep } | null>(null);
+  const [fileOpen, setFileOpen] = useState<{ file: string; step?: OpenStep; cached?: boolean } | null>(null);
+  // a model read before shows from memory: nothing says that it is coming, but the text on its way out takes no letters
+  const told = fileOpen?.cached ? null : fileOpen;
   const [spun, setSpun] = useState(false);
   useEffect(() => {
     setSpun(false);
-    if (!fileOpen) return;
+    if (!told) return;
     const t = setTimeout(() => setSpun(true), 300);
     return () => clearTimeout(t);
-  }, [fileOpen?.file]); // eslint-disable-line react-hooks/exhaustive-deps
-  const spinning = spun ? fileOpen?.file : undefined;
+  }, [told?.file]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spinning = spun ? told?.file : undefined;
   const coming: Coming | undefined = fileOpen ? { file: fileOpen.file, late: spun } : undefined;
-  const fileWords = fileOpen ? openingWords(status, fileOpen.step ?? { step: "file" }, "") : null;
-  const fileOpening: OpeningState | null = fileOpen &&
+  const fileWords = told ? openingWords(status, told.step ?? { step: "file" }, "") : null;
+  const fileOpening: OpeningState | null = told &&
     fileWords && {
-      name: baseName(fileOpen.file),
-      path: fileOpen.file,
+      name: baseName(told.file),
+      path: told.file,
       detail: `${fileWords.say} · ${fileWords.detail}`,
     };
   const malachite = hubs !== null;

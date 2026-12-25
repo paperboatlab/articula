@@ -824,7 +824,8 @@ std::string sh_word(const std::string& s) {
 }
 
 // `gone`: whoever asked for it is, so what a stopped one has calculated isn't read. Below.
-json simulate_run(Omc& omc, const json& in, RunLog& log, const std::atomic<bool>& gone);
+json simulate_run(Omc& omc, const json& in, RunLog& log, const std::atomic<bool>& gone, Stops::Going& going,
+                  std::optional<bool>& stopped);
 
 // The time that the run which goes has reached, by the result it writes.
 std::optional<double> reached_now() {
@@ -879,8 +880,11 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   const int shared = server_state().shared ? runs.begin(session.person, model, in.value("stop", 1.0), from) : 0;
   auto& kept = server_state().kept;
   const Kept::Began began = kept.began();
-  const Stops::Going going(server_state().stops, session.person, std::nullopt);
+  const json job = in.value("job", json());
+  Stops::Going going(server_state().stops, session.person,
+                     job.is_string() ? std::optional(job.get<std::string>()) : std::nullopt, false);
   std::atomic<bool> gone = false;  // its page
+  std::optional<bool> stopped;     // whether a Stop came while it ran; none while it isn't over
   RunLog log;
   json messages = json::array();  // what the program said, for the window's Messages
   // While omc works, say whether it compiles or simulates, up to which time, and what the program says (progress pushes
@@ -915,7 +919,10 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       const bool simulator = std::ranges::any_of(procs, &RunProc::simulator);
       // the time twice a second; rows in the file are a simulation also where no process shows (a podman machine)
       const auto time = turn % 3 == 0 || simulator != (said == "simulating") ? reached_now() : at;
-      const std::string stage = simulator || time ? "simulating" : procs.empty() ? said : "compiling";
+      const std::string stage = going.is_over()     ? "reading"
+                                : simulator || time ? "simulating"
+                                : procs.empty()     ? said
+                                                    : "compiling";
       if (!stage.empty() && (stage != said || time != at)) {
         json push{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}};
         if (time) push["time"] = *time;
@@ -943,13 +950,13 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
         refuse_other_file(omc, in);  // the page has it read again, with what isn't saved of it
       }
       since = std::chrono::steady_clock::now(), at = std::chrono::system_clock::now();
-      return simulate_run(omc, in, log, gone);
+      return simulate_run(omc, in, log, gone, going, stopped);
     }();
     watch.request_stop();
     watch.join();
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394). What it had calculated is a run that was stopped.
-    const bool cancelled = going.stopped() && result.contains("failure");
+    const bool cancelled = stopped.value_or(false) && result.contains("failure");
     if (cancelled) {
       if (result["t"].empty()) throw say("articula.msg.cancelled");
       result["failure"] = {{"kind", "stopped"}, {"time", result["t"].back()}, {"text", "stopped"}};
@@ -958,7 +965,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     if (!messages.empty() && (cancelled || !result.contains("failure"))) result["said"] = messages;
     const auto ms = [](auto t) { return std::chrono::duration_cast<std::chrono::milliseconds>(t).count(); };
     json setup = in;
-    for (const char* key : {"id", "op", "workspace", "overrides", "rerun"}) setup.erase(key);
+    for (const char* key : {"id", "op", "workspace", "job", "overrides", "hand", "rerun"}) setup.erase(key);
     const Kept::About about{.model = model,
                             .file = from,
                             .who = session.person,
@@ -967,7 +974,8 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
                             .at = ms(at.time_since_epoch()),
                             .ms = ms(std::chrono::steady_clock::now() - since),
                             .setup = setup.dump(),
-                            .unchanged = !result.value("rebuilt", true) && result.contains("unused")};
+                            .unchanged = !result.value("rebuilt", true) && result.contains("unused"),
+                            .hand = in.value("hand", std::vector<std::string>{})};
     if (json row = kept.add(began, about, result); !row.is_null()) result["kept"] = std::move(row);
     runs.end(shared, cancelled ? "cancelled" : "done");
     return result;
@@ -983,7 +991,8 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
 
 namespace {
 
-json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<bool>& gone) {
+json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<bool>& gone, Stops::Going& going,
+                  std::optional<bool>& stopped) {
   const std::string model = user_model(in);
   const double stop = in.value("stop", 1.0);
   if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
@@ -1180,7 +1189,9 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
       if (fs::exists(partial)) mat = partial.string();
     }
   }
-  // of a run that was stopped, unless nobody is there for it
+  // The run is over: a person's Stop changes nothing of it from here on. What one that was stopped before wrote is read
+  // all the same, unless nobody is there for it.
+  stopped = going.over();
   std::optional<Omc::Rest> rest;
   if (!gone) rest.emplace();
   if (!failed.empty() && !mat.empty()) finish(mat);  // one that was killed left it open

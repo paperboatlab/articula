@@ -88,7 +88,11 @@ test("the same line changed on both sides asks, and Keep mine keeps their other 
   await page.keyboard.press("Escape");
   await asks(page).waitFor({ state: "detached" });
   await page.keyboard.press("ControlOrMeta+s");
-  assert.match(await asks(page).innerText(), /in the lines both changed, and their other changes stay\./);
+  // what they wrote next to the line goes with it: the words speak of the place, not of its lines
+  assert.match(
+    await asks(page).innerText(),
+    /Keep mine keeps yours where both changed, and their other changes stay\./,
+  );
   await asks(page).getByRole("button", { name: "Keep mine" }).click();
   await page.waitForFunction(() => window.state.waiting.length === 1);
   await page.evaluate(() => window.release());
@@ -97,6 +101,23 @@ test("the same line changed on both sides asks, and Keep mine keeps their other 
     await page.evaluate(() => window.state.disk),
     "model A\n  Real x; // mine\n  Real y;\n  Real z = 3;\nend A;\n",
   );
+  await page.close();
+});
+
+test("after Not now nothing asks again while they go on typing, until a save", options, async () => {
+  const page = await typed();
+  await writes(page, "Real x;", "Real x = 1;");
+  await asks(page).waitFor({ timeout: 8000 });
+  await page.keyboard.press("Escape");
+  await asks(page).waitFor({ state: "detached" });
+  for (const value of ["12", "123"]) {
+    await page.evaluate((v) => void (window.state.disk = window.state.disk.replace(/x = \d+;/, `x = ${v};`)), value);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(500);
+    assert.equal(await asks(page).count(), 0, `asked again at ${value}`);
+  }
+  await page.keyboard.press("ControlOrMeta+s");
+  await asks(page).waitFor({ timeout: 8000 });
   await page.close();
 });
 

@@ -40,6 +40,7 @@ const actionsOf = (model: StudioModel) =>
     saveText: async (text: string) => {
       disk[model.file!] = text;
     },
+    wrote: () => [],
     parseText: async () => [],
     flatModel: async () => {
       made.flat++;

@@ -24,6 +24,7 @@ import { drawingAt, drawingId } from "../model/drawings.ts";
 import { type FilesNews, isOtherFile, type KeptRuns, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
 import type { KeptRun, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import type { Curves, Read } from "../simulate/plots.ts";
+import type { Wrote } from "../text/steps.ts";
 import { parseValue } from "../omc/parse.ts";
 import { markedLine } from "../text/textLint.ts";
 import {
@@ -229,15 +230,16 @@ export type Actions = {
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
   /** `onStage`: compiling, then simulating and up to which time, as the server sees them, and `said`, what the run's program
    *  says as it goes: each message once, and all of them again as the result's `said`. `of`: an open model (#73), else the current one. */
-  /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
-   *  still fits (articula#109). `rebuilt`: whether omc compiled. */
+  /** `more.overrides`: parameters for this run only (-override), and `more.hand`: those of them that a person set for it,
+   *  beside the setup's; `more.rerun`: the last build again, no compile, when it still fits (articula#109). `rebuilt`:
+   *  whether omc compiled. */
   simulate(
     stop: number,
     inputs?: Record<string, Stimulus>,
     solver?: SolverChoice,
     onStage?: (stage: string, said?: Message[], time?: number) => void,
     of?: Of,
-    more?: { overrides?: Record<string, number>; rerun?: boolean },
+    more?: { overrides?: Record<string, number>; hand?: string[]; rerun?: boolean },
   ): Promise<{
     t: number[];
     series: Record<string, (number | null)[]>;
@@ -300,6 +302,9 @@ export type Actions = {
   saveAs(file: string): Promise<void>;
   /** The shown model's file isn't in its place: what was last read stays, and every change is refused. */
   gone: Gone | null;
+  /** What this window's own saves from outside the Text view wrote into `file` since this was last asked: its text
+   *  before and after each. */
+  wrote(file: string): Wrote[];
   /** A save found the file gone before the window had heard of it. */
   lose(): void;
   /** The file is in its place again (written there anew). */
@@ -439,6 +444,7 @@ const LEFT = new Error("another model shows");
 
 /** Two windows with a class of one name in two files take it from each other: how often each is at it again. */
 const TURNS = 5;
+const WRITES_HELD = 50; // of those that the Text view hasn't taken in
 /** `job`, and again after `load` each time omc's class of that name is another file's. */
 async function byTurns<T>(job: () => Promise<T>, load: () => Promise<unknown>): Promise<T> {
   for (let turn = 1; ; turn++) {
@@ -474,6 +480,7 @@ export function useStudioStore(
   const baseline = useRef<string | null>(null);
   /** What was changed since then, in order: made again on the file when omc's class is lost (`reload`). */
   const journal = useRef<Journal>({ steps: [] });
+  const ownWrites = useRef<(Wrote & { file: string })[]>([]); // what saves here wrote that Text hasn't taken in
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
   const setDirty = useCallback((d: boolean) => {
@@ -860,6 +867,7 @@ export function useStudioStore(
   /** The last run asked for here: its model stays as omc has it until it ends. */
   const runs = useRef<Promise<unknown>>(Promise.resolve());
   const stops = useRef(0); // how often a run was stopped here
+  const jobs = useRef(new Set<string>()); // the runs this window asked for that haven't ended, by name
   const behind = useRef(false); // the file changed while something was unsaved here
   const taken = useRef<FilesNews[]>([]); // what the others took from where it was, the last one last
   const lost = useRef(""); // what is said of the shown model's file while it is gone
@@ -1208,8 +1216,8 @@ export function useStudioStore(
       const d = drawn.current?.model === m.name ? drawn.current : null;
       if (d) await putIcon(m, d);
       if (live) return; // a shared hub's text has every other edit already
-      const { others, was, now } = await own(() =>
-        omc.op<{ others?: boolean; was?: string; now?: string }>("save", {
+      const { others, was, now, wrote } = await own(() =>
+        omc.op<{ others?: boolean; was?: string; now?: string; wrote?: Wrote }>("save", {
           ...{ model: m.name, from: m.file },
           ...(asked ? {} : { unasked: true }),
           ...(base === undefined ? {} : { base }),
@@ -1226,6 +1234,7 @@ export function useStudioStore(
       forgetOwn();
       const into = file ?? m.file;
       if (into) keep(into);
+      if (into && wrote) ownWrites.current = [...ownWrites.current, { file: into, ...wrote }].slice(-WRITES_HELD);
       const { saves } = ledger.current;
       ledger.current.saves = was && now ? withSave(journal.current, saves, was, now) : [];
       setDirty(false);
@@ -1735,30 +1744,38 @@ export function useStudioStore(
         if (goneRef.current && goneRef.current.file === current.current?.file)
           return Promise.reject(new Error(locked.current));
         if (current.current?.unread && current.current.file === of.from) return Promise.reject(new Error(UNREAD));
-        const { overrides = {}, rerun = false } = more;
+        const { overrides = {}, hand = [], rerun = false } = more;
         const before = stops.current;
+        // its name, which Stop says: the server may still be answering the one before
+        const job = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        jobs.current.add(job);
         const run = onFile(of, async () => {
           if (stops.current !== before) throw new Error("cancelled"); // while its file was loaded
           return omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
             "simulate",
             {
               ...of,
+              job,
               stop,
               inputs,
               ...(solver && forOmc(solver)),
               ...(Object.keys(overrides).length ? { overrides } : {}),
+              ...(hand.length ? { hand } : {}),
               ...(rerun ? { rerun } : {}),
             },
             onStage && ((stage, _, said, time) => onStage(stage, said, time)),
           );
-        });
+        }).finally(() => jobs.current.delete(job));
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);
         return run;
       },
-      cancelSimulate(run) {
-        if (run === undefined) stops.current++;
-        return omc.cancel(run);
+      async cancelSimulate(run) {
+        if (run !== undefined) return omc.cancel(run);
+        stops.current++;
+        // with none here it is this person's, from another window
+        if (!jobs.current.size) return omc.cancel();
+        await Promise.all([...jobs.current].map((job) => omc.cancel(undefined, job)));
       },
       onSharedRun: (fn) => omc.onRun(fn),
       onSharedLine: (fn) => omc.onLine(fn),
@@ -1928,6 +1945,11 @@ export function useStudioStore(
         return omc
           .op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` })
           .then((r) => r.messages);
+      },
+      wrote(file) {
+        const its = ownWrites.current.filter((w) => w.file === file);
+        ownWrites.current = ownWrites.current.filter((w) => w.file !== file);
+        return its;
       },
       saveText(text, base, as) {
         const m = current.current;

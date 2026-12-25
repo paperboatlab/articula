@@ -92,6 +92,18 @@ type Overrides = Record<string, number>;
 export const overridable = (model: StudioModel) =>
   model.params.filter((p): p is Extract<Param, { type: "number" }> => p.type === "number");
 
+/** A parameter's value as the model has it written, to compare a run's with (runWords.ts): a string is in quotes, and
+ *  anything else in words, an expression say, has no value here. */
+const writtenNow = (p: Param) => {
+  if (p.type !== "text") return p.default;
+  try {
+    const said: unknown = JSON.parse(p.default);
+    return typeof said === "string" ? said : null;
+  } catch {
+    return null;
+  }
+};
+
 /** The overrides that differ from those the shown run had: what Re-simulate would change. */
 export function changedOf(now: Overrides, ran: Overrides): string[] {
   return [...new Set([...Object.keys(now), ...Object.keys(ran)])].filter((k) => now[k] !== ran[k]).sort();
@@ -338,27 +350,34 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
 function Parameters({
   params,
   now,
-  ran,
+  setup,
+  had,
   onChange,
   onKeep,
 }: {
   params: ReturnType<typeof overridable>;
-  /** The overrides as set now. */
+  /** The overrides set by hand for the next run. */
   now: Overrides;
-  /** The overrides the shown run had. */
-  ran: Overrides;
+  /** Those that the setup gives every run. */
+  setup: Overrides;
+  /** What they had in the open run, as it was kept with that one. */
+  had: KeptRun["values"];
   onChange: (name: string, value: number | undefined) => void;
   onKeep?: (name: string, value: number) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   if (!params.length) return null;
-  const changed = changedOf(now, ran);
+  // the list says what the next run takes, and what the open one had where that was another value
+  const rows = params.map((p) => {
+    const base = setup[p.id] ?? p.default,
+      value = now[p.id] ?? base,
+      was = had?.[p.id] ?? value;
+    return { p, base, value, was, diff: was !== value };
+  });
+  const changed = rows.filter((r) => r.diff).length;
   return (
-    <VariableGroup title="Parameters" detail={changed.length ? `${changed.length} changed` : params.length}>
-      {params.map((p) => {
-        const value = now[p.id] ?? p.default,
-          was = ran[p.id] ?? p.default,
-          diff = value !== was;
+    <VariableGroup title="Parameters" detail={changed ? `${changed} changed` : params.length}>
+      {rows.map(({ p, base, value, was, diff }) => {
         return (
           <VariableRow
             key={p.id}
@@ -366,7 +385,7 @@ function Parameters({
             type={["number", p.unit, now[p.id] !== undefined && "this run only"].filter(Boolean).join(" · ")}
             value={
               <>
-                {diff && <s className="was">{fmt(was)}</s>}
+                {diff && <s className="was">{typeof was === "number" ? fmt(was) : String(was)}</s>}
                 {fmt(value)}
               </>
             }
@@ -380,7 +399,7 @@ function Parameters({
                 aria-label={p.id}
                 value={value}
                 autoFocus
-                onChange={(v) => onChange(p.id, v === p.default ? undefined : v)}
+                onChange={(v) => onChange(p.id, v === base ? undefined : v)}
                 onKeyDown={(e) => e.key === "Enter" && setOpen(null)}
               />
               {p.unit && <em>{p.unit}</em>}
@@ -400,7 +419,7 @@ function Parameters({
                   </Key>
                 )}
                 <Key size="sm" kind="quiet" onClick={() => onChange(p.id, undefined)}>
-                  The model's {fmt(p.default)}
+                  {setup[p.id] === undefined ? "The model's" : "The setup's"} {fmt(base)}
                 </Key>
               </div>
             )}
@@ -427,8 +446,8 @@ function Variables({
   picks: (string | undefined)[];
   /** The plot's variables that the run lacks. */
   lost: string[];
-  /** The next tick takes the place of a variable that the run lacks. */
-  swap?: { name: string; onCancel: () => void };
+  /** The next tick takes the place of a variable that a run lacks: `of` that run, whose variables are listed then. */
+  swap?: { name: string; of?: Pick<Kept, "names" | "series">; onCancel: () => void };
   /** Each has its colour in the plot: not while several runs have theirs. */
   coloured: boolean;
   onPick: (name: string) => void;
@@ -439,12 +458,13 @@ function Variables({
   const swapping = swap?.name;
   useEffect(() => setFilter(swapping ? lastName(swapping) : ""), [swapping]);
   if (!run) return <p className="vars-none">Simulate ({describe("Ctrl R")}) to see the variables.</p>;
+  const has = swap?.of?.names ? { names: swap.of.names, series: swap.of.series } : run;
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = run.names.filter((n) => n !== "time" && words.every((w) => n.toLowerCase().includes(w)));
+  const shown = has.names.filter((n) => n !== "time" && words.every((w) => n.toLowerCase().includes(w)));
   const groups = new Map<string, string[]>();
   for (const n of shown) groups.set(groupOf(n), [...(groups.get(groupOf(n)) ?? []), n]);
   const last = (n: string) => {
-    const v = run.series[n];
+    const v = has.series[n];
     return v?.[v.length - 1];
   };
   const row = (n: string, nested: boolean) => {
@@ -458,7 +478,7 @@ function Variables({
       >
         <input type="checkbox" checked={i >= 0} onChange={() => onPick(n)} />
         <span className="vn">{nested ? leafOf(n) : n}</span>
-        <span className="vv">{fmt(last(n))}</span>
+        {last(n) !== undefined && <span className="vv">{fmt(last(n))}</span>}
       </label>
     );
   };
@@ -476,7 +496,7 @@ function Variables({
       )}
       <label className="well vars-find">
         <input
-          placeholder={`Filter ${run.names.length - 1} variables`}
+          placeholder={`Filter ${has.names.length - 1} variables`}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           aria-label="Filter variables"
@@ -610,9 +630,15 @@ const NO_SESSION: Session = {
 };
 /** Another person's run on its way in a shared hub, or one's own from another window, with its number. */
 type Heard = SharedRun & { run: number; since: number };
-/** What of a kept run's values the parameters here can have. */
-const numbers = (over: KeptRun["over"]): Overrides =>
-  Object.fromEntries(Object.entries(over).flatMap(([k, v]) => (typeof v === "number" ? [[k, v]] : [])));
+/** What a kept run gives the next one: the values that a person set for it, of those the parameters here can have. The
+ *  others were the setup's, which the next run takes as it is by then. */
+const byHand = ({ over, values, hand = [] }: KeptRun): Overrides =>
+  Object.fromEntries(
+    hand.flatMap((k) => {
+      const v = over[k] ?? values?.[k]; // one that was what the model has is in no `over`
+      return typeof v === "number" ? [[k, v]] : [];
+    }),
+  );
 /** The failure that a run is told by; none for one that a person stopped. */
 const failureOf = (run: Run | null) => (run?.failure && run.failure.kind !== "stopped" ? run.failure : undefined);
 
@@ -651,6 +677,7 @@ export function Simulate({
   onRunningChange,
   onWatch,
   onRun,
+  onExportRun,
   onSaid,
   onToast,
   onChanged,
@@ -673,6 +700,8 @@ export function Simulate({
     panel: ReturnType<ReturnType<typeof usePanelFit>["panel"]>;
     width: number;
     onShown: (shown: boolean) => void;
+    /** It comes out (layout.ts `bringFigure`). */
+    bring: (inList: boolean) => void;
   };
   /** The Icon tab shows: the figure waits. */
   icon?: boolean;
@@ -711,6 +740,8 @@ export function Simulate({
   onWatch?: (owner: NotchOwner | null) => void;
   /** The shown model's last run, or null for none: as a run ends, and again on a tab switch (articula#146). */
   onRun?: (run: Run | null) => void;
+  /** The run that Export writes: the shown model's open one, or its newest while none is open. */
+  onExportRun?: (run: Run | null) => void;
   /** What the shown model's last run says, for the Messages list: as it says it, and again on a tab switch. */
   onSaid?: (messages: Message[]) => void;
 }) {
@@ -835,12 +866,20 @@ export function Simulate({
   const warnings = own ? outputWarnings(model, unbalanced) : [];
   // the model whose run shows: another than the one to simulate, once a card of it is opened
   const [other, setOther] = useState<string | null>(null);
-  const view = other ?? target;
+  const [figureOpen, setFigureOpen] = useState(false);
+  // with its figure closed there is no other one in view
+  const view = (figureOpen && other) || target;
   const seen = sessions[view] ?? NO_SESSION;
   const runs = useMemo(() => forFigure(seen), [seen.run, seen.list, seen.read]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [figureOpen, setFigureOpen] = useState(false);
   const rows = seen.list.filter((r) => seen.figure.picked.includes(r.run));
   const figureShown = figureOpen && !icon && rows.length > 0;
+  /** A figure that a narrow window has folded comes out. `inList`: without taking the pane's place. */
+  const bringOut = (inList: boolean) => figure?.bring(inList);
+  const pane = useRef<HTMLElement>(null);
+  /** The caret stands in a field of the pane. */
+  const typing = () =>
+    !!pane.current?.contains(document.activeElement) &&
+    !!document.activeElement?.matches("input:not([type=checkbox], [type=radio]), textarea");
   const onFigure = figure?.onShown;
   useLayoutEffect(() => onFigure?.(figureShown), [figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onFigure?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -878,6 +917,36 @@ export function Simulate({
     onStop?.(failureOf(run) ?? null);
     onRun?.(run);
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a run's results: asked for once, however many wait for one that is on its way
+  const reading = useRef(new Map<string, Promise<Run>>());
+  const resultOf = (m: string, n: number) => {
+    const id = `${m} ${n}`;
+    const asked = reading.current.get(id) ?? acts.current.runResult(m, n).finally(() => reading.current.delete(id));
+    reading.current.set(id, asked);
+    return asked;
+  };
+  // Export writes the open run, or the newest while none is open, whichever card was opened last. One behind the Icon
+  // tab, where the figure waits, is still open.
+  const ofShown = sessions[target] ?? NO_SESSION;
+  const onCard = figureOpen && rows.length > 0 && view === target;
+  const exported = onCard ? ofShown.open : ofShown.list.at(-1)?.run;
+  // the runs asked for here that have ended: what was left to one of them is looked for again
+  const [ended, setEnded] = useState(0);
+  // another model is shown: Export has nothing until that one's run is there
+  useEffect(() => void onExportRun?.(null), [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const loaded = ofShown.run;
+    // a result that couldn't be kept has no number, and is the newest there is
+    if (!exported || (loaded && (!loaded.kept || loaded.kept.run === exported))) return onExportRun?.(loaded);
+    // an open card asked for its own, and this window's run brings its result
+    if (!onExportRun || onCard || asking.current.some((at) => idOf(at) === target)) return;
+    let live = true;
+    void resultOf(target, exported).then(
+      (result) => live && onExportRun(result),
+      () => undefined, // gone meanwhile: the list that says so comes
+    );
+    return () => void (live = false);
+  }, [target, exported, onCard, ofShown.run, ended]); // eslint-disable-line react-hooks/exhaustive-deps
   // a run that goes, or came to nothing, leaves no warnings of the one before it
   useEffect(() => onSaid?.(said ?? [...runSaid(run), ...(run?.said ?? [])]), [target, run, said]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
@@ -930,6 +999,8 @@ export function Simulate({
   useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
   const ticket = useRef(0);
   const toastId = useRef<number | undefined>(undefined);
+  /** The curves asked for, each as "model run name". */
+  const askedFor = useRef(new Set<string>());
   // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
   const plotsAt = (m: string) => `articula.plots:${keyOf(modelAt(m))}`;
   const key = plotsAt(view);
@@ -949,6 +1020,14 @@ export function Simulate({
   // the variable that the next tick takes the place of
   const [swapFor, setSwapFor] = useState<string | null>(null);
   useEffect(() => setSwapFor(null), [view, cur, seen.open]);
+  // Choose… lists what the run has that lacks the variable, the newest of those that do
+  const short = swapFor
+    ? missing(
+        plot,
+        runs.filter((r) => rows.some((x) => x.run === r.id && x.rows && seen.figure.picked.includes(r.id))),
+      ).find((m) => m.name === swapFor)
+    : undefined;
+  const without = runs.find((r) => r.id === short?.runs.at(-1));
   const swap = (name: string, by: string) => (setPlot(putFor(plot, name, by)), setSwapFor(null));
 
   useEffect(() => {
@@ -964,6 +1043,9 @@ export function Simulate({
   const listed = (m: string, { model: name, runs: now, next }: KeptRuns) => {
     lists.current[m] = now;
     const has = (run: number | undefined) => now.some((r) => r.run === run);
+    // what was read of a run that goes goes with it, below: brought back, its curves are asked for again
+    for (const id of askedFor.current)
+      if (id.startsWith(`${m} `) && !has(Number(id.slice(m.length + 1).split(" ")[0]))) askedFor.current.delete(id);
     const { open = 0, figure: was = NO_FIGURE } = sessions[m] ?? {};
     const lost = !!open && !has(open); // it was deleted, or made room for a new one
     const left = was.picked.filter(has);
@@ -978,6 +1060,8 @@ export function Simulate({
       read: Object.fromEntries(Object.entries(s.read).filter(([n]) => has(Number(n)))),
       figure: choose(s.figure, s.figure.picked.filter(has)),
       ...(lost ? { run: null, open: 0 } : {}),
+      // with no run left, none shows what was changed: it goes with them, and a card brought back has its own
+      ...(now.length || s.going ? {} : { over: {}, ran: {} }),
     }));
     if (lost && figureOpen && m === view) {
       if (left.length) return pickRuns(m, left);
@@ -993,21 +1077,19 @@ export function Simulate({
       () => undefined, // none to show; asked again as the connection is back
     );
   /** The newest run of the model to simulate, when another window's or another person's: read for its variables, while no
-   *  other is open. `using`: it is this window's own that was stopped, with these overrides. The others of this window
-   *  come with their answer. */
-  const newest = (m: string, using: Overrides | null = null) => {
+   *  other is open. The others of this window come with their answer. */
+  const newest = (m: string) => {
     const last = lists.current[m]?.at(-1);
     if (!last || m !== target || asking.current.some((at) => idOf(at) === m) || last.run <= (known.current[m] ?? 0))
       return;
     const open = sessions[m]?.open;
-    if (!using && figureOpen && view === m && lists.current[m].some((r) => r.run === open)) return;
+    if (figureOpen && view === m && lists.current[m].some((r) => r.run === open)) return;
     const was = known.current[m];
     known.current[m] = last.run;
     const at = onItsWay(modelAt(m));
-    void acts.current
-      .runResult(m, last.run)
+    void resultOf(m, last.run)
       .then(
-        (result) => latest.current.landed(idOf(at), result, using),
+        (result) => latest.current.landed(idOf(at), result, null),
         (e: Error) => {
           if (known.current[idOf(at)] === last.run) known.current[idOf(at)] = was; // asked for again as the connection is back
           patch(idOf(at), { error: (last.mine === false ? `${last.who?.name}'s run: ` : "") + e.message });
@@ -1018,6 +1100,18 @@ export function Simulate({
 
   /** What of `m`'s plots there is to keep of a run that makes room for another. */
   const picksOf = (m: string) => plotsOf(m).flatMap(allNames);
+  /** `inPlace`; the curves that this trims of the run before are asked for again once a plot needs them. */
+  const replaced = (m: string, s: Session, run: Run): Partial<Session> => {
+    const next = inPlace(s, run, picksOf(m));
+    const was = s.run?.kept?.run;
+    const left = was === undefined ? undefined : next.read?.[was]?.series;
+    if (left) {
+      const of = `${m} ${was} `; // and nothing more: what the run is about, which stays
+      for (const id of askedFor.current)
+        if (id.startsWith(of) && id !== of && !left[id.slice(of.length)]) askedFor.current.delete(id);
+    }
+    return next;
+  };
   /** A run's results in its model's session. `using`: the overrides of this window's own run, whose figure opens; null for
    *  one it didn't ask for. Answers whether it is a new run: a Re-simulate whose changes OpenModelica left out is the one
    *  before over again (articula#633). */
@@ -1033,12 +1127,15 @@ export function Simulate({
       const stay =
         figureOpen && m === view ? s.figure.picked.filter((n) => list.some((r) => r.run === n && r.pinned)) : [];
       return {
-        ...inPlace(s, withBuildSaid(s.run, result), picksOf(m)),
+        ...replaced(m, s, withBuildSaid(s.run, result)),
         list,
         open: kept?.run ?? 0,
-        ...(kept && (isNew || !s.figure.picked.includes(kept.run))
-          ? { figure: choose(stay.length ? s.figure : NO_FIGURE, [...stay, kept.run]) }
-          : {}),
+        // somebody else's run opens no figure, and none comes up with it on another tab: the next tick takes it there
+        ...(!using && !(figureOpen && m === view && s.figure.picked.length)
+          ? { figure: NO_FIGURE }
+          : kept && (isNew || !s.figure.picked.includes(kept.run))
+            ? { figure: choose(stay.length ? s.figure : NO_FIGURE, [...stay, kept.run]) }
+            : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
         ran: tookOf(using ?? {}, result.unused),
         error: "",
@@ -1050,7 +1147,7 @@ export function Simulate({
       onRun?.(withBuildSaid(sessions[m]?.run, result));
       const failure = failureOf(result);
       if (failure) onStop?.(failure);
-      if (using) setOther(null), setFigureOpen(true);
+      if (using) setOther(null), setFigureOpen(true), bringOut(typing());
     }
     plotSome(m, result.names);
     return isNew;
@@ -1061,7 +1158,7 @@ export function Simulate({
     const now = m === view ? plots : plotsOf(m);
     const at = m === view ? now.indexOf(plot) : 0;
     const only = (lists.current[m]?.length ?? 0) < 2;
-    if (only ? now[at].picks.some((n) => names.includes(n)) : now[at].picks.length) return;
+    if (only ? allNames(now[at]).some((n) => names.includes(n)) : now[at].picks.length) return;
     const next = now.map((p, i) =>
       i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined } : p,
     );
@@ -1077,7 +1174,7 @@ export function Simulate({
     const n = last.run;
     setOther(m === target ? null : m);
     setFigureOpen(true);
-    const took = numbers(last.over);
+    const took = byHand(last);
     const same = sessions[m]?.run?.kept?.run === n;
     patch(m, (s) => ({
       figure: choose(
@@ -1091,14 +1188,14 @@ export function Simulate({
       said: null,
     }));
     if (same) return;
-    void acts.current.runResult(m, n).then(
+    void resultOf(m, n).then(
       (result) => latest.current.arrived(m, n, result),
       (e: Error) => patch(m, { error: e.message }),
     );
   };
   const arrived = (m: string, n: number, result: Run) => {
     if (sessions[m]?.open !== n) return; // another was opened meanwhile
-    patch(m, (s) => inPlace(s, result, picksOf(m)));
+    patch(m, (s) => replaced(m, s, result));
     if (shownModel.current === m) onRun?.(result);
     plotSome(m, result.names);
   };
@@ -1130,7 +1227,6 @@ export function Simulate({
   useEffect(() => ask(), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => newest(target), [target]); // eslint-disable-line react-hooks/exhaustive-deps
   // the curves the shown plot needs of the runs before; each is asked for once
-  const askedFor = useRef(new Set<string>());
   useEffect(() => {
     if (!figureShown) return;
     // where a run lacks a variable, what another version of the model had tells which of its names are new
@@ -1166,6 +1262,7 @@ export function Simulate({
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
+    if (latest.current.running) return; // one at a time, by whatever it was asked
     // the reply goes to the model that ran, whichever tab is up by then, and wherever its file is
     if (waits) return patch(target, { error: waits });
     const t = Number(stop);
@@ -1195,6 +1292,8 @@ export function Simulate({
       stoppedBy.current
         ? toast("articula.msg.run-stopped-by", { who: stoppedBy.current, model: name })
         : toast("articula.msg.simulation-cancelled");
+    // what came of it once it was stopped here
+    let stopping: Run | undefined;
     try {
       const result = await actions.simulate(
         t,
@@ -1202,10 +1301,13 @@ export function Simulate({
         solver,
         onStage,
         of,
-        { overrides, rerun },
+        { overrides, hand: Object.keys(using), rerun },
       );
-      if (mine !== ticket.current) return;
-      const isNew = latest.current.landed(idOf(at), result, using);
+      // a Stop that came as the run was over changed nothing: what is said of it is what happened
+      const late = mine !== ticket.current;
+      if (late) stopping = result;
+      if (late && result.failure?.kind === "stopped") return;
+      const isNew = late || latest.current.landed(idOf(at), result, using);
       if (result.failure?.kind === "stopped") onToast?.({ id, ...stopped() });
       else if (result.failure) {
         const words = stopWords(result.failure);
@@ -1252,9 +1354,16 @@ export function Simulate({
     } finally {
       asking.current.splice(asking.current.indexOf(at), 1);
       going.current.delete(at);
+      setEnded((n) => n + 1);
       patch(idOf(at), (s) => (s.going?.since === since ? { going: null } : {}));
-      // one that somebody else's window ran meanwhile, or this one's own that was stopped here
-      latest.current.newest(idOf(at), mine === ticket.current ? null : using);
+      // all runs were deleted while this one went, and it left none: none shows what was set, so it goes too
+      if (!stopping?.kept) patch(idOf(at), (s) => (s.list.length || s.going ? {} : { over: {}, ran: {} }));
+      // what one that was stopped here had calculated, under its own values: one stopped while it was built has none, and
+      // no other run takes them
+      if (stopping?.kept && !asking.current.some((x) => idOf(x) === idOf(at)))
+        latest.current.landed(idOf(at), stopping, using);
+      // one that somebody else's window ran meanwhile
+      latest.current.newest(idOf(at));
     }
   };
 
@@ -1311,6 +1420,9 @@ export function Simulate({
   };
   /** Stop omc's compile or the model's executable: what the run had calculated is in the list as its reply comes. */
   const cancel = () => {
+    // one that is over is being read, and will be here: a Stop is nothing to it, and nothing is said
+    const own = Object.values(sessions).find((s) => s.going && !s.going.stopping)?.going;
+    if ((watched ?? own)?.stage === "reading") return;
     if (watched) return cancelHeard(watched);
     ticket.current++;
     setSessions((all) =>
@@ -1364,6 +1476,11 @@ export function Simulate({
     return { run: heard.run, words: heard.who.name, says: says(heard), onStop: () => cancelHeard(heard) };
   };
   const newestAt = (m: string) => sessions[m]?.list.at(-1)?.at ?? 0;
+  // what a run of `m` is told against: the parameters of the model in front, as they are now
+  const valuesNow = (m: string) =>
+    m === idOf(model) && sessions[m]?.list.length
+      ? Object.fromEntries(model.params.map((p) => [p.id, writtenNow(p)]))
+      : undefined;
   const byNewest = Object.keys(sessions).sort((a, b) => newestAt(b) - newestAt(a));
   const heardOf = heard && modelOf(heard);
   const all = [...new Set([target, ...(heardOf ? [idOf(heardOf)] : []), ...byNewest])].map((m) =>
@@ -1378,6 +1495,7 @@ export function Simulate({
         runs: (sessions[m]?.list ?? []).map((r) => ({ ...r, pinned: pinning[`${m} ${r.run}`] ?? r.pinned })),
         going: goingOf(m),
         picks: allNames((m === view ? plots : plotsOf(m))[0]),
+        now: valuesNow(m),
       };
     })
     .filter((g) => g.runs.length || g.going);
@@ -1475,7 +1593,7 @@ export function Simulate({
     </>
   );
   return (
-    <section className="simulate" aria-label="Simulate">
+    <section className="simulate" aria-label="Simulate" ref={pane}>
       {slot
         ? createPortal(setup, slot)
         : slot === undefined && (
@@ -1538,7 +1656,12 @@ export function Simulate({
             </div>
           }
           more={
-            <Key icon="play" onClick={() => (closeSetup(), void go())}>
+            <Key
+              icon="play"
+              disabled={running}
+              title={running ? "a simulation is running" : undefined}
+              onClick={() => (closeSetup(), void go())}
+            >
               Simulate
             </Key>
           }
@@ -1555,6 +1678,7 @@ export function Simulate({
             rows={rows}
             runs={runs}
             figure={seen.figure}
+            now={valuesNow(view)}
             names={seen.run?.kept?.run === seen.open ? seen.run?.names : undefined}
             failure={seen.run?.kept?.run === seen.open ? failureOf(seen.run) : undefined}
             plots={plots}
@@ -1591,7 +1715,13 @@ export function Simulate({
           shown={target}
           open={figureShown ? { model: view, figure: seen.figure } : null}
           read={(m, n, name) => acts.current.runPicture(m, n, name)}
-          onPick={pickRuns}
+          onPick={(m, runs, how) => {
+            // a folded figure comes out for a press on a card alone, and stays open for one on the card that is open
+            // already; a tick or a run added goes on in the list
+            const folded = figureShown && !!figure?.panel.hidden;
+            bringOut(how !== "one");
+            if (!folded || runs.length || how !== "one") pickRuns(m, runs);
+          }}
           onPin={mayRun && mayPin ? pin : undefined}
           onRemove={mayRun ? remove : undefined}
         />
@@ -1600,20 +1730,22 @@ export function Simulate({
         run={seen.run}
         picks={picks}
         lost={lost}
-        swap={swapFor ? { name: swapFor, onCancel: () => setSwapFor(null) } : undefined}
+        swap={swapFor ? { name: swapFor, of: without, onCancel: () => setSwapFor(null) } : undefined}
         coloured={rows.length < 2}
         onPick={(n) => {
+          if (swapFor || !picks.includes(n)) bringOut(true); // a tick: there is to be something to see
           if (swapFor) return swap(swapFor, n);
           setPlot(pick(plot, plot.picks[picks.indexOf(n)] ?? n));
           // there is somewhere to see it
           if (!figureShown && !picks.includes(n)) pickRuns(view, rows.length ? seen.figure.picked : [seen.open]);
         }}
       >
-        {run && own && !other && (
+        {run && own && view === target && (
           <Parameters
             params={overridable(model)}
             now={over}
-            ran={ran}
+            setup={overridesOf(solver.override)}
+            had={seen.list.find((r) => r.run === seen.open)?.values}
             onChange={(name, v) =>
               setOver((o) => {
                 const next = { ...o };

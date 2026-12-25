@@ -234,9 +234,11 @@ type Props = {
   classes: ClassIndex;
   onOpen(name: string): void /** A double-click: the component dialog. */;
   onEdit(name: string): void;
+  /** Left false while another view is in front of it: its keys are off then. */
+  front?: boolean;
 };
 
-export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
+export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
   // a wire dropped on an array port: the picker for its element, at the port. `grow`: the size already asked for on the
@@ -543,21 +545,24 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     }
   }, [wire, selection, model.components, actions]);
 
-  useCanvasHotkeys({
-    hasSelection: Boolean(selection.length || wire),
-    onInsert: () => (locked ? actions.say(api.readOnly!, true) : !quick && setQuick(true)),
-    onRotateCW: () => void rotateSelected(true),
-    onRotateCCW: () => void rotateSelected(false),
-    onFlipH: () => void flipSelected("x"),
-    onFlipV: () => void flipSelected("y"),
-    onDuplicate: () => void duplicateSelected(),
-    onDelete: deleteSelected,
-    onHelp: () => setGestures((open) => !open),
-    onEscape: () => {
-      setWire(null);
-      api.select([]);
+  useCanvasHotkeys(
+    {
+      hasSelection: Boolean(selection.length || wire),
+      onInsert: () => (locked ? actions.say(api.readOnly!, true) : !quick && setQuick(true)),
+      onRotateCW: () => void rotateSelected(true),
+      onRotateCCW: () => void rotateSelected(false),
+      onFlipH: () => void flipSelected("x"),
+      onFlipV: () => void flipSelected("y"),
+      onDuplicate: () => void duplicateSelected(),
+      onDelete: deleteSelected,
+      onHelp: () => setGestures((open) => !open),
+      onEscape: () => {
+        setWire(null);
+        api.select([]);
+      },
     },
-  });
+    front,
+  );
 
   // the text of the diagram that is reworded, for as long as it is that one, and says that
   const [held, setHeld] = useState<{ id: string; words?: string } | null>(null);

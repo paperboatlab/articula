@@ -14,7 +14,7 @@ import {
   type usePanelFit,
 } from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes, type PlotSeries } from "@paperboatlab/ui/plot";
-import { type ReactNode, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import { HELP } from "../shell/docs.ts";
 import type { RunFailure } from "../store/index.tsx";
@@ -28,12 +28,15 @@ import {
   likely,
   missing,
   type Plot,
+  nameIn,
+  otherUnits,
   plotCsv,
+  unitOf,
   setAxis,
   setKind,
   timeOf,
 } from "./plots.ts";
-import { fmt, runColour, runState, runWords } from "./runWords.ts";
+import { fmt, type Now, runColour, runState, runWords } from "./runWords.ts";
 import { StopCard } from "./StopCard.tsx";
 
 const TIME = { text: "time (s)" };
@@ -79,9 +82,10 @@ function Differences({ runs, figure, onOut }: { runs: Kept[]; figure: InFigure; 
                 {name}
                 {unit && <small>{unit}</small>}
               </th>
-              {values.map(({ value, other }, i) => (
+              {values.map(({ value, other, unit }, i) => (
                 <td key={runs[i].id} className={other ? "other" : undefined}>
                   {value === undefined ? "–" : typeof value === "number" ? fmt(value) : String(value)}
+                  {unit && <small>{unit}</small>}
                 </td>
               ))}
             </tr>
@@ -134,6 +138,7 @@ function Compared({
 }: {
   plots: Drawn[];
   unit: (name: string) => string | undefined;
+  /** What is said of the runs that the plot of `name` is without. */
   gone: (name: string) => ReactNode;
 }) {
   const [time, setTime] = useState<[number, number] | null>(null);
@@ -189,6 +194,7 @@ export function FigurePanel({
   rows,
   runs,
   figure,
+  now,
   names,
   failure,
   plots,
@@ -213,6 +219,8 @@ export function FigurePanel({
   /** The model's runs with what was read of them so far, and which of them are in the figure. */
   runs: Kept[];
   figure: InFigure;
+  /** The model's own parameters as they are now, when these are runs of the model in front. */
+  now?: Now;
   /** The open run's variables; none while it is being read. Of several runs it is the newest one that is open. */
   names: string[] | undefined;
   failure: RunFailure | undefined;
@@ -234,21 +242,38 @@ export function FigurePanel({
   const made = drawn(plot, runs, figure, seriesColor);
   const empty = made.every((d) => !d.series.length);
   const xy = plot.kind === "xy";
+  // the plot's variables as the newest of the chosen runs calls them, where one has taken another's place
+  const newest = runs.find((r) => r.id === row?.run);
+  const called = plot.picks.map((n) => (n && newest && nameIn(newest, plot, n)) || n);
   const lost = missing(
     plot,
     runs.filter((r) => figure.picked.includes(r.id) && rows.some((x) => x.run === r.id && x.rows)),
   );
+  const units = otherUnits(plot, runs, figure);
   const gone = (name: string) => {
     const of = lost.find((m) => m.name === name);
     const lacks = of && runs.find((r) => r.id === of.runs.at(-1));
-    if (!lacks) return undefined;
-    return <Gone key={name} {...of} by={likely(name, lacks, runs)} onUse={onUse} onChoose={onChoose} />;
+    const apart = units.filter((u) => u.name === name);
+    if (!lacks && !apart.length) return null;
+    return (
+      <Fragment key={name}>
+        {lacks && <Gone {...of} by={likely(name, lacks, runs)} onUse={onUse} onChoose={onChoose} />}
+        {apart.map((u) => (
+          <p key={`${u.called} ${u.unit}`} className="fig-gone" role="status">
+            <Icon name="warning" />
+            <span>
+              <b>{u.called}</b> {u.unit ? `is in ${u.unit}` : "has no unit"} in {runsOf(u.runs)}
+            </span>
+          </p>
+        ))}
+      </Fragment>
+    );
   };
   const axes: PlotAxes = xy
     ? {
         ...PLOT_AXES,
-        xlabel: { text: plot.picks[0] ?? "x" },
-        ylabel: { text: plot.picks[1] ?? "y" },
+        xlabel: { text: called[0] ?? "x" },
+        ylabel: { text: called[1] ?? "y" },
         legend: { show: !several },
       }
     : PLOT_AXES;
@@ -266,7 +291,7 @@ export function FigurePanel({
       : lost.length
         ? ""
         : xy
-          ? `Check two variables at the right: x, then y.${plot.picks[0] ? ` x is ${plot.picks[0]}.` : ""}`
+          ? `Check two variables at the right: x, then y.${plot.picks[0] ? ` x is ${called[0]}.` : ""}`
           : "Check a variable at the right to plot it.";
   return (
     <Panel
@@ -300,8 +325,8 @@ export function FigurePanel({
             />
           ) : (
             <p className="run-says">
-              <span title={runWords(row)}>
-                {runWords(row)}
+              <span title={runWords(row, now)}>
+                {runWords(row, now)}
                 {state && <span className={state.is}> · {state.says}</span>}
               </span>
               <small title={`Simulated in ${row.ms} ms`}>
@@ -368,7 +393,7 @@ export function FigurePanel({
                   <Select<string>
                     label={axis}
                     size="sm"
-                    value={plot.picks[i] ?? ""}
+                    value={called[i] ?? ""}
                     onChange={(v) => setPlot(setAxis(plot, axis, v))}
                     options={[
                       ...(plot.picks[i] ? [] : [{ value: "", label: "pick one" }]),
@@ -383,12 +408,12 @@ export function FigurePanel({
             <Compared
               key={key}
               plots={made}
-              unit={(name) => runs.map((r) => r.units?.[name]).find(Boolean)}
+              unit={(name) => unitOf(plot, runs, figure, name) || undefined}
               gone={gone}
             />
           ) : (
             <>
-              {lost.map((m) => gone(m.name))}
+              {[...new Set([...lost, ...units].map((m) => m.name))].map(gone)}
               <div className="sim-plot">
                 {empty ? (
                   none !== "" && <p className="vars-none">{none ?? <Spinner size={16} />}</p>

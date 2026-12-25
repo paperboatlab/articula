@@ -854,6 +854,8 @@ export function Simulate({
   const runs = useMemo(() => forFigure(seen), [seen.run, seen.list, seen.read]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = seen.list.filter((r) => seen.figure.picked.includes(r.run));
   const figureShown = figureOpen && !icon && rows.length > 0;
+  /** A figure that a narrow window has folded comes out. */
+  const bringOut = () => figure?.panel.onHidden(false);
   const onFigure = figure?.onShown;
   useLayoutEffect(() => onFigure?.(figureShown), [figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onFigure?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1104,7 +1106,7 @@ export function Simulate({
       onRun?.(withBuildSaid(sessions[m]?.run, result));
       const failure = failureOf(result);
       if (failure) onStop?.(failure);
-      if (using) setOther(null), setFigureOpen(true);
+      if (using) setOther(null), setFigureOpen(true), bringOut();
     }
     plotSome(m, result.names);
     return isNew;
@@ -1657,7 +1659,12 @@ export function Simulate({
           shown={target}
           open={figureShown ? { model: view, figure: seen.figure } : null}
           read={(m, n, name) => acts.current.runPicture(m, n, name)}
-          onPick={pickRuns}
+          onPick={(m, runs) => {
+            // a folded figure comes out for the press, and stays open for one on the card that is open already
+            const folded = figureShown && !!figure?.panel.hidden;
+            bringOut();
+            if (!folded || runs.length) pickRuns(m, runs);
+          }}
           onPin={mayRun && mayPin ? pin : undefined}
           onRemove={mayRun ? remove : undefined}
         />
@@ -1669,6 +1676,7 @@ export function Simulate({
         swap={swapFor ? { name: swapFor, of: without, onCancel: () => setSwapFor(null) } : undefined}
         coloured={rows.length < 2}
         onPick={(n) => {
+          if (swapFor || !picks.includes(n)) bringOut(); // a tick: there is to be something to see
           if (swapFor) return swap(swapFor, n);
           setPlot(pick(plot, plot.picks[picks.indexOf(n)] ?? n));
           // there is somewhere to see it

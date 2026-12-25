@@ -758,6 +758,47 @@ test("Export gets the open run, and the newest when none is open", { skip: skipP
   }
 });
 
+test("a folded figure comes out for a press on a card, a tick and a run of your own", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runfold-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const face = (name: string) =>
+      page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
+    const plot = page.locator(".figure .sim-plot").first();
+    const fold = async () => {
+      await page.evaluate(() => (window as unknown as { fold: () => void }).fold());
+      await plot.waitFor({ state: "hidden" });
+    };
+    const out = (by: string) => plot.waitFor({ timeout: 5000 }).catch(() => assert.fail(`still folded after ${by}`));
+    await face("Run 1").click();
+    await out("the first press");
+    await fold();
+    await face("Run 2").click();
+    await out("a press on another card");
+    await fold();
+    await face("Run 2").click();
+    await out("a press on the open card, which stays open");
+    await fold();
+    await page.getByRole("button", { name: /^motor/ }).click();
+    await page.getByRole("checkbox", { name: "i" }).uncheck();
+    await page.getByRole("checkbox", { name: "i" }).check();
+    await out("a tick");
+    await fold();
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await page.evaluate(() => (window as unknown as Win).end());
+    await out("a run of your own");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a pinned run stands on top, stays in the figure when the model runs again, and is not cleared", {
   skip: skipPage,
   timeout: 120_000,

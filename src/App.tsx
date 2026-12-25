@@ -24,6 +24,7 @@ import {
   type LoadedSettings,
   loadSettings,
   Morph,
+  onServerReplaced,
   parseRecent,
   type RecentEntry,
   ServerGone,
@@ -231,6 +232,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     status,
   });
   const ended = useAccessEnded(actions.live, cut);
+  // another server answers there: ServerGone says so, and nothing typed here goes on
+  const [replaced, setReplaced] = useState(false);
+  useEffect(() => onServerReplaced(() => setReplaced(true), SERVER), []);
   // the "added" toasts of double-clicks (gap 08): each one's Remove is for its own part, in the model it was made in
   const added = useRef<AddedPart[]>([]);
   const { coming, fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning } = useHubs({
@@ -731,7 +735,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           <HelpScope id={HELP["server-gone"]}>
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
             {/* a shared hub's server is out of reach: Malachite's banner; or it lets this page in no more */}
-            {(cut || ended) && (
+            {(cut || ended) && !replaced && (
               <Banner
                 float
                 keys={

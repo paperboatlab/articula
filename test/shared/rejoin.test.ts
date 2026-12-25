@@ -7,6 +7,7 @@ import path from "node:path";
 import { type TestContext, test } from "node:test";
 import type { Page } from "playwright-core";
 import { cards, ended } from "../run-cards.ts";
+import { type Front, startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { threeInAHub } from "./room.ts";
 import { openText, typeAfter, until } from "./text.ts";
@@ -73,6 +74,19 @@ test("off and on again, or a closed socket: the files are read again and Simulat
   assert.deepEqual(ada.errors, []);
 });
 
+/** Ada signs in again in another tab, and is back in this one. */
+async function signInElsewhere(page: Page, front: Front) {
+  const other = await page.context().newPage();
+  await other.goto(front.url);
+  await other.locator("input[name=name]").fill("Ada");
+  await other.locator("input[name=code]").fill(front.code);
+  await other.locator("input[name=code]").press("Enter");
+  await other.locator(".file-row").first().waitFor();
+  await other.close();
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // headless, a page always has it
+}
+
 // signed out in another tab, or the hub shared again since: the front knows the page's cookie no more
 test("a page that the hub lets in no more says so on the diagram, in place of a lost connection", {
   skip,
@@ -107,18 +121,34 @@ test("signed out and in again in another tab: back in the page, the text goes on
   await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
   const ended = page.locator(".stage-text [role=status]", { hasText: "Access ended." });
   await ended.waitFor({ timeout: 20_000 });
-  const other = await page.context().newPage();
-  await other.goto(hub.front.url);
-  await other.locator("input[name=name]").fill("Ada");
-  await other.locator("input[name=code]").fill(hub.front.code);
-  await other.locator("input[name=code]").press("Enter");
-  await other.locator(".file-row").first().waitFor();
-  await other.close();
-  await page.bringToFront();
-  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // headless, a page always has it
-  await page.getByText("Access ended.").waitFor({ state: "detached" }); // in the text and over the page
+  await signInElsewhere(page, hub.front);
+  await page.getByText("Access ended.").first().waitFor({ state: "detached" }); // in the text and over the page
   await typeAfter(page, "// The rod", "// typed after signing in again");
   assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));
+  assert.deepEqual(errors, []);
+});
+
+test("the hub is shared again: a page from before says that its access ended, then that it can't go on", {
+  skip,
+  timeout: 180_000,
+}, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  await openText(page, "Pendulum.mo");
+  await hub.front.close();
+  await banner(page).waitFor();
+  // at the same address, with another server and another code
+  const front = await startFront(hub.root, { port: Number(new URL(hub.front.origin).port) });
+  t.after(() => front.close());
+  await page.getByText("Access ended.").first().waitFor({ timeout: 20_000 });
+  await banner(page).waitFor({ state: "detached" });
+
+  await signInElsewhere(page, front);
+  await page.getByRole("dialog", { name: "Articula stopped" }).waitFor({ timeout: 20_000 });
+  await page.locator(".stage-text [role=status]", { hasText: /^saved$/ }).waitFor();
+  assert.equal(await banner(page).count(), 0, "nothing says that typing goes on");
+  assert.equal(await page.getByText("Access ended.").count(), 0);
   assert.deepEqual(errors, []);
 });
 

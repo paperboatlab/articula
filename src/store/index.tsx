@@ -48,6 +48,7 @@ import {
   duplicateExprs,
   entryExprs,
   freeSpot,
+  type Grow,
   connectExprs,
   iconPortExprs,
   newNames,
@@ -131,7 +132,8 @@ export type Actions = {
   /** The latest word, for the Console; a failure also stands on the canvas. */
   notice: Notice;
   say(words: string, failed?: boolean): void;
-  move(name: string, to: Placement): Promise<void>;
+  /** Parts to their new places: one edit, and one step for Undo. */
+  move(moves: [name: string, to: Placement][]): Promise<void>;
   /** The component dialog's OK: each changed modifier of `part` ("" back to the class's), one edit and one undo step;
    *  `each`: its arrays, whose `fixed` is `each fixed`; `items`: the Modifiers field's (gap 07). */
   modify(
@@ -140,8 +142,8 @@ export type Actions = {
     each?: string[],
     items?: { head: string; code: string }[],
   ): Promise<void>;
-  /** A wire to an array port's element (sum.u[2]); `grow` sets its size in the same edit (+ u[3]: nu = 3). */
-  wire(a: string, b: string, grow?: { part: string; param: string; n: number }): Promise<void>;
+  /** A wire to an array port's element (sum.u[2]); `grow` sets the sizes of its ends in the same edit (+ u[3]: nu = 3). */
+  wire(a: string, b: string, grow?: Grow[]): Promise<void>;
   /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. */
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
@@ -172,14 +174,15 @@ export type Actions = {
   /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (held at its start value,
    *  else 0, when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
-  /** `onStage`: compiling, then simulating, as the server sees them. `model`: an open model by name (#73), else the current one. */
+  /** `onStage`: compiling, then simulating, as the server sees them, and `said`, what the run's program says as it goes:
+   *  each message once, and all of them again as the result's `said`. `model`: an open model by name (#73), else the current one. */
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
    *  still fits (articula#109). `rebuilt`: whether omc compiled. */
   simulate(
     stop: number,
     inputs?: Record<string, Stimulus>,
     solver?: SolverChoice,
-    onStage?: (stage: string) => void,
+    onStage?: (stage: string, said?: Message[]) => void,
     model?: string,
     more?: { overrides?: Record<string, number>; rerun?: boolean },
   ): Promise<{
@@ -190,6 +193,7 @@ export type Actions = {
     rebuilt?: boolean;
     failure?: RunFailure;
     messages?: Message[];
+    said?: Message[];
     /** The overrides that OpenModelica didn't take, and why (articula#633): the run has the model's own values there. */
     unused?: { name: string; value: number; why: string }[];
   }>;
@@ -376,6 +380,22 @@ export function useStudioStore(
   const [stage, setStage] = useState<OpenStep>({ step: "omc" });
   const [ready, setReady] = useState(false);
   const looks = useRef<IconCache>(new Map());
+  /** The looks and defaults of one's own classes are asked again. The Standard Library's are kept. */
+  const forgetLooks = useCallback(() => {
+    const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
+    for (const cls of looks.current.keys()) if (own(cls)) looks.current.delete(cls);
+    forgetClasses(own);
+  }, []);
+  /** How often one's own classes were written since the window opened, and how often by when each model was read. A
+   *  model read before the last write may show a part as it was. */
+  const writes = useRef(0);
+  const readAt = useRef(new WeakMap<StudioModel, number>());
+  /** A class was written: it, and another that extends it or has it in its icon, may look different. */
+  const forgetOwn = useCallback(() => {
+    writes.current++;
+    forgetLooks();
+  }, [forgetLooks]);
+  const lastRead = useRef("");
   const current = useRef<StudioModel | null>(null);
   const ledger = useRef<Ledger>(emptyLedger(0, NOTHING, NO_ICON));
   const histories = useRef(0);
@@ -516,11 +536,17 @@ export function useStudioStore(
         (t) => String(parseValue(t)),
         () => null,
       );
+      // another model than the last one read: what was saved meanwhile, here or in another window, is asked for
+      const of = `${name} ${file}`;
+      if (lastRead.current !== of) forgetLooks();
+      lastRead.current = of;
+      const at = writes.current;
       const m = await readModel(calls, name, file, looks.current, onPart);
       texts.current.set(m, text);
+      readAt.current.set(m, at);
       return m;
     },
-    [],
+    [forgetLooks],
   );
 
   /** The model read again (`own`: as `setModel` has it), and its text. `before`: waited for before it shows. */
@@ -656,19 +682,16 @@ export function useStudioStore(
           const said = lost.current;
           if (state === "gone") isGone(m.file, goneWords(m.file, taken.current));
           else setNotice((now) => (said && now.text === said ? QUIET : now));
-          if (state === "read") {
-            // the other classes of the file, and their looks, too
-            const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
-            for (const cls of looks.current.keys()) if (own(cls)) looks.current.delete(cls);
-            forgetClasses(own);
-          }
+          // a part of it may be of a class written since it was read (a model kept under its tab)
+          const stale = (readAt.current.get(m) ?? writes.current) !== writes.current;
+          if (state === "read") forgetOwn(); // the other classes of the file changed too
           // omc has it already when another window wrote it
-          if (state === "read" || (state === "same" && (await textOfModel(of)) !== texts.current.get(m)))
+          if (state === "read" || (state === "same" && (stale || (await textOfModel(of)) !== texts.current.get(m))))
             await refresh(undefined, () => pointer.current?.up() ?? Promise.resolve());
           return { took: performance.now() - began, said: messages };
         });
       }),
-    [ask, isGone, omc, own, refresh, textOfModel],
+    [ask, forgetOwn, isGone, omc, own, refresh, textOfModel],
   );
 
   const heard = useCallback(
@@ -817,16 +840,31 @@ export function useStudioStore(
     },
     [enqueue, refresh],
   );
-  /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it. */
+  /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it.
+   *  `again`: given for a part added, asked once it is in: true when it was taken back and is to be added anew, from the
+   *  model as it is then. */
   const edit = useCallback(
-    (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>)) => {
+    (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>), again?: () => Promise<boolean>) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
-      const inItsTurn = async () => {
+      const once = async () => {
         if (typeof exprs !== "function") return run(exprs, of);
         const asked = m ? await exprs(shows(of) ? current.current! : m) : [];
         return asked.length ? run(asked, of) : "";
+      };
+      const inItsTurn = async () => {
+        for (let turn = 0; ; turn++) {
+          const last = !again || turn === 2;
+          try {
+            const words = await once();
+            if (last || !(await again())) return words;
+          } catch (e) {
+            // somebody took the name while the server answered (#629): what is there is read, and the part named anew
+            if (last || !/ is taken$/.test((e as Error).message)) throw e;
+            await own(refresh);
+          }
+        }
       };
       return locked.current
         ? writable()
@@ -838,7 +876,7 @@ export function useStudioStore(
             },
           );
     },
-    [change, failed, run, say, shows, writable],
+    [change, failed, own, refresh, run, say, shows, writable],
   );
 
   /** The drawn icon `d` into the class, in omc or in the shared hub's live text: what was changed in it and nothing
@@ -913,12 +951,13 @@ export function useStudioStore(
           setDrawn({ model: now.name, icon: now.icon, of: now, theirs: ledger.current.pen.theirs.length });
         throw e;
       });
+      forgetOwn();
       const { saves } = ledger.current;
       ledger.current.saves = was && now ? withSave(journal.current, saves, was, now) : [];
       setDirty(false);
       if (others) await refresh(); // the file has what another program wrote, too (a guest of a shared hub's typing)
     },
-    [omc, live, putIcon, own, refresh, setDirty],
+    [omc, live, putIcon, own, refresh, setDirty, forgetOwn],
   );
 
   // Open the server's model once the connection is up; none: the Start page or the folder alone. The reading is of
@@ -1185,11 +1224,12 @@ export function useStudioStore(
     () => ({
       notice,
       say,
-      async move(partName, to) {
-        const m = current.current;
-        const part = m?.components.find((c) => c.name === partName);
-        if (!m || !part) return;
-        await edit([{ part: partName, class: part.class, to }]).catch(() => undefined);
+      async move(moves) {
+        const asked = moves.flatMap(([name, to]) => {
+          const part = current.current?.components.find((c) => c.name === name);
+          return part ? [{ part: name, class: part.class, to }] : [];
+        });
+        if (asked.length) await edit(asked).catch(() => undefined);
       },
       async modify(partName, edits, each, items) {
         const m = current.current;
@@ -1254,6 +1294,15 @@ export function useStudioStore(
       },
       async place(cls, from, dropped) {
         let name: string | null = null;
+        // two people who add at the same moment pick one name (#629): the one the shared hub took second takes theirs
+        // back, to add it anew
+        const second = async () => {
+          if (typeof live !== "object" || !live.overtaken()) return false;
+          if ((current.current?.components.filter((c) => c.name === name).length ?? 0) < 2) return false;
+          let back = false;
+          await inLive((text) => (back = text.undoDraw()));
+          return back;
+        };
         return edit(async (m) => {
           const { inner } = await classLook(omc, looks.current, cls, "");
           name = freshName(
@@ -1262,7 +1311,7 @@ export function useStudioStore(
             inner,
           );
           return [x.addComponent(m.name, cls, name, freeSpot(m, from, dropped))];
-        }).then(
+        }, second).then(
           () => name,
           () => null,
         );
@@ -1356,7 +1405,7 @@ export function useStudioStore(
             ...(Object.keys(overrides).length ? { overrides } : {}),
             ...(rerun ? { rerun } : {}),
           },
-          onStage && ((stage) => onStage(stage)),
+          onStage && ((stage, _, said) => onStage(stage, said)),
         );
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);
@@ -1521,6 +1570,7 @@ export function useStudioStore(
             await omc.op("save", { model: m.name, ...into, content: text }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
             });
+            forgetOwn();
             let opened: { file: string; model: string };
             let next: StudioModel;
             try {
@@ -1624,6 +1674,8 @@ export function useStudioStore(
       setModel,
       textOfModel,
       keepEdited,
+      forgetOwn,
+      inLive,
     ],
   );
 

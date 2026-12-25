@@ -5,10 +5,12 @@ import { Icon, readStored, Spinner, Tabs, writeStored, type MenuEntry } from "@p
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FilesPanel, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
+import type { SharedHub } from "@paperboatlab/ui/workspace";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
 import {
   emptyFiles,
   gitMark,
+  inWorkspace,
   isOther,
   treeRows,
   workspaceName,
@@ -83,6 +85,7 @@ export function Rail({
   onFold,
   onToggle,
   nested = {},
+  people,
   marks = {},
   checkCount,
   onCheckAll,
@@ -120,6 +123,8 @@ export function Rail({
   readOnly?: boolean;
   /** One-file packages' classes, by the file's path; Check all's marks, by qualified class (true: it passes). */
   nested?: Record<string, Nested>;
+  /** Who else has each file of the shared hub open, by its path in it: their discs stand beside its name. */
+  people?: SharedHub["files"];
   marks?: Record<string, boolean>;
   /** How many classes Check all on a package would check, if known; and running it. */
   checkCount?: (entry: WorkspaceEntry) => number | undefined;
@@ -157,9 +162,17 @@ export function Rail({
   const why = useGuestWhy("package.make"); // making one is the host's
   const makeOff = why ? { disabled: true, why } : {};
   const mark = (cls: string) => (marks[cls] === undefined ? undefined : marks[cls] ? "✓" : "✗");
+  // a package's row stands for its package.mo too
+  const peopleIn = (path: string) => {
+    const at = people && workspace ? inWorkspace(path, workspace.root) : "";
+    return people?.[at] ?? people?.[`${at}/package.mo`];
+  };
   const entries: FileEntry[] = (workspace ? treeRows(workspace, modelicaOnly) : []).flatMap((entry): FileEntry[] => {
     // another folder or file: read only, no glyph (the kit's icon for the file's type)
-    if (isOther(entry)) return [{ path: entry.path, name: entry.name, depth: entry.depth, kind: entry.kind }];
+    if (isOther(entry)) {
+      const { path, name, depth, kind } = entry;
+      return [{ path, name, depth, kind, people: peopleIn(path) }];
+    }
     const inner = nested[entry.path];
     const row: FileEntry = {
       path: entry.path,
@@ -167,6 +180,7 @@ export function Rail({
       depth: entry.depth,
       kind: entry.kind === "package" || inner?.length ? "folder" : "file",
       glyph: entry.path === opening ? <Spinner size={14} label={`Opening ${entry.name}`} /> : <Glyph entry={entry} />,
+      people: peopleIn(entry.path),
       badge: entry.kind === "package" ? undefined : gitMark(git, entry.path) || undefined,
       // the server stopped in it (64 levels, 20000 rows): its open row says not all is listed
       warn: entry.cut ? "not all listed" : undefined,

@@ -29,6 +29,7 @@ import {
   ServerGone,
   shell,
   Start,
+  useSharedHub,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import { ReactFlowProvider } from "@xyflow/react";
@@ -38,7 +39,7 @@ import { useClassIndex } from "./library/classIndex.ts";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
-import { ENDED, inSharedHub, useAccessEnded } from "./live/hub.ts";
+import { ENDED, inHub, inSharedHub, useAccessEnded } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { type FilesNews, OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
@@ -495,6 +496,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     toggle,
     went,
   });
+  // who else is in the shared hub, by the Paperboat that shares it: their discs in the bar and beside their files
+  const sharedHub = useSharedHub(
+    inSharedHub(location.pathname) ? "articula" : undefined,
+    (place?.root && model?.file && inHub(place.root, model.file)) || null,
+  );
+  const openInHub = (path: string) =>
+    /\.mo$/i.test(path) ? void openDocument(`${place!.root}/${path}`) : switchFile(path);
   // another window switched the server's folder or hub: with nothing unsaved this one is loaded again for what is open
   // now; with something, it keeps it and says so (Elsewhere), and once its own is open again its changes are made anew
   const [elsewhere, setElsewhere] = useState<OpenPlace | null>(null);
@@ -758,11 +766,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               model,
               notes,
               opener,
+              openInHub,
               pickFolder,
               place,
               recentItems,
               runCheck,
               running: simulating,
+              sharedHub,
               showFiles,
               status,
               toggle,
@@ -906,6 +916,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setStageView,
                 setTextDirty,
                 setTextView,
+                sharedHub,
                 shapeRun,
                 shared,
                 sheet,

@@ -1,7 +1,7 @@
-// The bar's right end: Check (with a model open), the Console key (its badge: the log's errors and the messages'),
-// the runtimes key (omc: its state, where it runs; the libraries), the notifications, the Panels key and the window's
-// keys. The Console key reads and toggles the page's state (src/state/console.ts).
-import type { ComponentProps, RefObject } from "react";
+// The bar's right end: the others in a shared hub, Check (with a model open), the Console key (its badge: the log's
+// errors and the messages'), the runtimes key (omc: its state, where it runs; the libraries), the notifications, the
+// Panels key and the window's keys. The Console key reads and toggles the page's state (src/state/console.ts).
+import type { ComponentProps, ReactNode, RefObject } from "react";
 import { describe, Icon, Key, Notifications, PanelsKey, RuntimesKey, WindowKeys } from "@paperboatlab/ui";
 import type { OmcStatus } from "../omc/omc.ts";
 import { logErrors } from "../state/console.ts";
@@ -11,6 +11,7 @@ import { useIsGuest } from "./guest.ts";
 type Panels = ComponentProps<typeof PanelsKey>;
 
 export function BarKeys({
+  people,
   modelOpen,
   checking,
   onCheck,
@@ -23,6 +24,8 @@ export function BarKeys({
   layout,
   onToggle,
 }: {
+  /** The others in the shared hub this page is of. */
+  people?: ReactNode;
   modelOpen: boolean;
   checking: boolean;
   onCheck: () => void;
@@ -43,6 +46,7 @@ export function BarKeys({
   const omcVersion = /\d+\.\d+\.\d+/.exec(status.version)?.[0];
   return (
     <span className="bend">
+      {people}
       {modelOpen && (
         <Key
           size="sm"

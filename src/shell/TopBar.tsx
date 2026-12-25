@@ -18,7 +18,9 @@ import {
   type useToasts,
 } from "@paperboatlab/ui";
 import {
+  HubPeople,
   type Opening as OpeningState,
+  type SharedHub,
   type useOpening,
   type Workspace as Place,
   WorkspaceWell,
@@ -49,11 +51,15 @@ export type TopBarProps = {
   model: StudioModel | undefined;
   notes: ReturnType<typeof useToasts>;
   opener: ReturnType<typeof useOpening>;
+  /** Opens a file of the shared hub, by its path in it. */
+  openInHub: (path: string) => void;
   pickFolder: () => void;
   place: Place | null | undefined;
   recentItems: MenuEntry[];
   runCheck: (quiet?: boolean) => Promise<unknown>;
   running: boolean;
+  /** The shared hub this page is of: who else is in it, and where. */
+  sharedHub: SharedHub | undefined;
   showFiles: () => void;
   status: OmcStatus;
   toggle: (id: string, hide?: boolean) => void;
@@ -76,11 +82,13 @@ export function TopBar(o: TopBarProps) {
     model,
     notes,
     opener,
+    openInHub,
     pickFolder,
     place,
     recentItems,
     runCheck,
     running,
+    sharedHub,
     showFiles,
     status,
     toggle,
@@ -109,6 +117,7 @@ export function TopBar(o: TopBarProps) {
         />
       )}
       <BarKeys
+        people={sharedHub && <HubPeople hub={sharedHub} open={openInHub} />}
         modelOpen={!!model}
         checking={checking}
         onCheck={() => void runCheck()}

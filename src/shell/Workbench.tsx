@@ -16,7 +16,7 @@ import {
 } from "@paperboatlab/ui";
 import type { DocStates, EditorSettings } from "@paperboatlab/ui/editor";
 import type { FileHistory } from "@paperboatlab/ui/files";
-import type { SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
+import type { SharedHub, SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction, useState } from "react";
 import { ComponentDialog } from "../component/ComponentDialog.tsx";
 import { ComponentPopover } from "../component/index.tsx";
@@ -150,6 +150,7 @@ export type WorkbenchProps = {
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTextDirty: Dispatch<SetStateAction<boolean>>;
   setTextView: Dispatch<SetStateAction<TextView>>;
+  sharedHub: SharedHub | undefined;
   shapeRun: ShapeRun | null;
   shared: SharedSettings;
   sheet: boolean;
@@ -276,6 +277,7 @@ export function Workbench(o: WorkbenchProps) {
     setStageView,
     setTextDirty,
     setTextView,
+    sharedHub,
     shapeRun,
     shared,
     sheet,
@@ -345,6 +347,7 @@ export function Workbench(o: WorkbenchProps) {
           setExtending,
           setFilesW,
           setRail,
+          sharedHub,
           show,
           spinning,
           toggle,

@@ -1,6 +1,7 @@
 // The left card: Files (the folder's or hub's tree, its steps and its trash) and the Library.
 import type { Log, usePanelFit, useToasts } from "@paperboatlab/ui";
 import { type FileHistory, fileStepMenu, trashMenuItem } from "@paperboatlab/ui/files";
+import type { SharedHub } from "@paperboatlab/ui/workspace";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { ClassIndex } from "../library/classIndex.ts";
 import { Library } from "../library/Library.tsx";
@@ -38,6 +39,7 @@ export type FilesRailProps = {
   /** A file of Files' other rows: the preview window, or its app, as Settings says (switcher.tsx). */
   switchFile: (path: string) => void;
   nested: Record<string, Nested>;
+  sharedHub: SharedHub | undefined;
   newPackage: (entry?: WorkspaceEntry) => void;
   notes: ReturnType<typeof useToasts>;
   omc: OmcClient;
@@ -109,6 +111,7 @@ export function FilesRail(o: FilesRailProps) {
     setExtending,
     setFilesW,
     setRail,
+    sharedHub,
     show,
     spinning,
     toggle,
@@ -152,6 +155,7 @@ export function FilesRail(o: FilesRailProps) {
           : [...fileStepMenu(fileSteps), "-", trashMenuItem(trash?.list.length ?? 0, () => openDialog("trash"))]
       }
       nested={nested}
+      people={sharedHub?.files}
       marks={checkMarks}
       checkCount={(entry) =>
         entry.kind === "class"

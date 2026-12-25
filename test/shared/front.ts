@@ -8,6 +8,7 @@ import http, { type IncomingHttpHeaders, type IncomingMessage, type ServerRespon
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
+import { people } from "@paperboatlab/collab/presence";
 import { sendSignInPage } from "@paperboatlab/ui/sign-in-server";
 import { mountArticula, type Person } from "./app.ts";
 
@@ -28,6 +29,9 @@ export interface Front {
 
 const pick = (headers: IncomingHttpHeaders, keys: string[]) =>
   Object.fromEntries(keys.flatMap((key) => (headers[key] === undefined ? [] : [[key, headers[key]]])));
+
+/** Someone signed in: `ends` closes what they have open through the front, `windows` is the file each of theirs shows. */
+type Signed = Person & { ends: Set<() => void>; windows: Map<string, { path: string | null; seen: number }> };
 
 /** Resolves when the server has answered a question only omc can, whatever the answer. `headers` are a signed-in
  *  person's, as the gateway gives them. */
@@ -56,8 +60,8 @@ export async function startFront(root: string, { execute = false } = {}): Promis
     throw new Error("not in a sandbox: run scripts/test-shared.sh");
   const token = randomBytes(32).toString("hex");
   const code = [...randomBytes(25)].map((b) => (b % 36).toString(36)).join("");
-  // by the cookie each holds; `ends` closes what they have open through the front
-  const sessions = new Map<string, Person & { ends: Set<() => void> }>();
+  // by the cookie each holds
+  const sessions = new Map<string, Signed>();
   let colors = 0;
 
   const share = await mountArticula(root, { execute }, (req) => {
@@ -77,7 +81,7 @@ export async function startFront(root: string, { execute = false } = {}): Promis
   // answers: nobody signs in until omc has answered
   if (!share.standIn) {
     const id = randomBytes(32).toString("hex");
-    sessions.set(id, { session: id, actor: id, name: "Harness", color: 1, ends: new Set() });
+    sessions.set(id, { session: id, actor: id, name: "Harness", color: 1, ends: new Set(), windows: new Map() });
     try {
       await omcAnswers(share.port, {
         "X-Paperboat-Gateway": token,
@@ -142,7 +146,7 @@ export async function startFront(root: string, { execute = false } = {}): Promis
       signOut(key);
       const fresh = randomBytes(32).toString("hex");
       const [session, actor] = [randomBytes(32).toString("hex"), randomBytes(32).toString("hex")];
-      sessions.set(fresh, { session, actor, name, color: 1 + (colors++ % 5), ends: new Set() });
+      sessions.set(fresh, { session, actor, name, color: 1 + (colors++ % 5), ends: new Set(), windows: new Map() });
       setCookie(fresh);
       return void res.writeHead(303, { location: toApp(form.get("next")) }).end();
     }
@@ -154,6 +158,32 @@ export async function startFront(root: string, { execute = false } = {}): Promis
     if (!person) {
       if (!read || !req.headers.accept?.includes("text/html")) return void res.writeHead(401).end();
       return signInPage(res, toApp(url.pathname + url.search));
+    }
+    // where each window is, and who else is in the hub
+    if (url.pathname === `${base}/auth/workspace` && req.method === "POST") {
+      let body = "";
+      for await (const part of req) body += part;
+      const form = new URLSearchParams(body);
+      const [id, document] = [form.get("window") ?? "", form.get("path") || null];
+      const now = Date.now();
+      if (form.has("leave")) person.windows.delete(id);
+      else person.windows.set(id, { path: document, seen: now });
+      const all = [...sessions.values()];
+      const others = people(
+        { actor: person.actor, document },
+        all.flatMap(({ actor, name, windows }) =>
+          [...windows.values()].map(({ path, seen }) => ({
+            ...{ actor, name, documents: [path] },
+            ...{ online: now - seen <= 12_000, lostAt: seen + 12_000 },
+          })),
+        ),
+        () => true,
+      );
+      const color = (actor: string) => all.find((p) => p.actor === actor)!.color;
+      const apps = [{ name: "articula", label: "Articula", opens: ["mo", "fmu"] }];
+      const seen = others.map((p) => ({ ...p, color: color(p.actor) }));
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ id: hub, name: "Furuta Lab", apps, scripts: [], people: seen }));
     }
     if (url.pathname === app) return void res.writeHead(303, { location: `${app}/${url.search}` }).end();
     if (!url.pathname.startsWith(`${app}/`)) return void res.writeHead(404).end();

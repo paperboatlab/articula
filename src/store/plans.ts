@@ -4,6 +4,7 @@
 import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
 import { syncPortsWithEntries } from "../icon/look.ts";
 import type { Connection, StudioModel } from "../model/types.ts";
+import { intoBus } from "./bus.ts";
 import * as x from "./exprs.ts";
 import { movedOnIcon, plateExtent } from "./read.ts";
 import { freshName } from "./splice.ts";
@@ -115,7 +116,7 @@ export function connectExprs(
   b: string,
   grow: Grow[] = [],
 ): { error: string } | { exprs: string[] } {
-  const why = wireError(model, a, b);
+  const why = wireError(model, a, b) ?? (intoBus(model, a, b) ? "a signal joins a bus under a name" : null);
   if (why) return { error: why };
   if (hasWire(model, a, b)) return { error: "those two are already wired" };
   return {

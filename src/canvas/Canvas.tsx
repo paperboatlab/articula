@@ -65,9 +65,11 @@ import type { ComponentInst, Connection, Placement, StudioApi, StudioModel, Xy }
 import { snap, toUnits } from "../store/exprs.ts";
 import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
+import { intoBus } from "../store/bus.ts";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, portOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
+import { BusName } from "./BusName.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
@@ -251,6 +253,16 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       })
     | null
   >(null);
+  // a wire let go on a bus: the card that asks its name there
+  const [naming, setNaming] = useState<{
+    a: string;
+    b: string;
+    grow?: Grow[];
+    signal: string;
+    bus: string;
+    name: string;
+    at: ActionPoint;
+  } | null>(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
   const root = useRef<HTMLDivElement>(null);
@@ -259,6 +271,32 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const [gestures, setGestures] = useState(false); // the list behind the "?"
   const [anchor, setAnchor] = useState<string | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another model shows: it goes with the one it was asked for
+  useEffect(() => setNaming(null), [model.name]);
+
+  /** Beside the port at `path`: where a wire let go on it asks. */
+  const beside = (path: string): ActionPoint => {
+    const end = portOf(model, path);
+    const r =
+      end &&
+      document
+        .querySelector(
+          `.react-flow__node[data-id="${end.part.name}"] .react-flow__handle[data-handleid="${end.port.id}"]`,
+        )
+        ?.getBoundingClientRect();
+    const box = root.current!.getBoundingClientRect();
+    return { x: (r?.right ?? box.left) + 6, y: (r?.top ?? box.top) - 10 };
+  };
+  /** Asks the name of the wire a-b where one end is a bus: that of the signal's port, till another is typed. */
+  const nameInBus = (a: string, b: string, grow?: Grow[]): boolean => {
+    const into = intoBus(model, a, b);
+    if (into)
+      setNaming({
+        ...{ a, b, grow, ...into },
+        ...{ name: split(into.signal).port.replace(/\[[^\]]*\]$/, ""), at: beside(into.bus) },
+      });
+    return !!into;
+  };
   /** Element `i` of this end is picked. When the other end is an array too, its element is asked next. */
   const picked = (i: number, grow = pick?.grow ?? []) => {
     if (!pick) return;
@@ -266,7 +304,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       b = pick.end === "b" ? `${pick.b}[${i}]` : pick.b;
     const next = pick.end === "b" ? arrayEnd(model, pick.a) : null;
     if (next) setPick({ ...next, a, b, end: "a", at: pick.at, grow });
-    else void actions.wire(a, b, grow);
+    else if (!nameInBus(a, b, grow)) void actions.wire(a, b, grow);
   };
   const dropped = (dragged: CanvasNode[]) => {
     const moves = dragged.flatMap((n): [string, Placement][] => {
@@ -567,22 +605,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   const ea = arrayEnd(model, a),
                     eb = arrayEnd(model, b);
                   if ((ea || eb) && !wholeVectors(ea, eb)) {
-                    const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
-                    const r = document
-                      .querySelector(
-                        `.react-flow__node[data-id="${node}"] .react-flow__handle[data-handleid="${handle}"]`,
-                      )
-                      ?.getBoundingClientRect();
-                    const box = root.current!.getBoundingClientRect();
-                    setPick({
-                      a,
-                      b,
-                      end: eb ? "b" : "a",
-                      ...(eb ?? ea)!,
-                      at: { x: (r?.right ?? box.left) + 6, y: (r?.top ?? box.top) - 10 },
-                    });
+                    setPick({ a, b, end: eb ? "b" : "a", ...(eb ?? ea)!, at: beside(eb ? b : a) });
                     return;
                   }
+                  if (nameInBus(a, b)) return;
                   void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
                 }}
                 onNodeClick={(e, n) => {
@@ -728,6 +754,19 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   },
                 ]),
           ]}
+        />
+      )}
+      {naming && (
+        <BusName
+          key={`${naming.a}|${naming.b}`}
+          model={model}
+          {...naming}
+          onName={(name, joins) => {
+            const { a, b, grow } = naming;
+            // somebody else took the name meanwhile: asked again, and the card says what it is now
+            void actions.wireAs(name, joins, a, b, grow).then((done) => done || setNaming({ ...naming, name }));
+          }}
+          onClose={() => setNaming((n) => (n === naming ? null : n))}
         />
       )}
       {quick && (

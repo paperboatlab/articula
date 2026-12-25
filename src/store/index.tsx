@@ -37,6 +37,7 @@ import {
   type Move,
   type Theirs,
 } from "./diff.ts";
+import { busesAt, intoBus, namedEnds, nameIn } from "./bus.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { goneWords, paced, pointerWatch } from "./follow.ts";
@@ -162,6 +163,10 @@ export type Actions = {
   ): Promise<void>;
   /** A wire to an array port's element (sum.u[2]); `grow` sets the sizes of its ends in the same edit (+ u[3]: nu = 3). */
   wire(a: string, b: string, grow?: Grow[]): Promise<void>;
+  /** The wire from `a` to `b`, one of them a bus, which takes the other as its signal `name`. `joins`: whoever named it
+   *  was told that the bus has that signal. False, with nothing changed, where the name is something else by now: somebody
+   *  took it meanwhile, and it is to be asked again. */
+  wireAs(name: string, joins: boolean, a: string, b: string, grow?: Grow[]): Promise<boolean>;
   /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. Its place in the
    *  Diagram's list; null when it can't. */
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<number | null>;
@@ -944,12 +949,14 @@ export function useStudioStore(
         const { model: cls, from } = of;
         const calls: string[] = [];
         const graphics: GraphicEdit[] = [];
+        const free: string[] = [];
         for (const one of due())
           if (typeof one === "string" || "part" in one) calls.push(await callOf(one, of));
           else if ("graphic" in one) graphics.push(one.graphic);
+          else if ("free" in one) free.push(...one.free);
         const exprs = await withInner(calls);
-        if (exprs.length || graphics.length)
-          await inLive((text) => drawLive(omc, text, from, cls, { exprs, ...(graphics.length ? { graphics } : {}) }));
+        const more = { ...(free.length ? { free } : {}), ...(graphics.length ? { graphics } : {}) };
+        if (exprs.length || graphics.length) await inLive((text) => drawLive(omc, text, from, cls, { exprs, ...more }));
         return "";
       }
       /** The model it is for still shows, asked before anything is noted of it: the journal, the undo and that something
@@ -976,6 +983,7 @@ export function useStudioStore(
         did.sent.push(step);
       };
       for (const one of edits) {
+        if (typeof one !== "string" && "free" in one) continue;
         if (typeof one !== "string" && "of" in one) {
           const { of: gone, changes, ...what } = one;
           const back = { ...what, was: gone.was, after: gone.after };
@@ -1462,6 +1470,39 @@ export function useStudioStore(
         const plan = connectExprs(m, a, b, grow);
         if ("error" in plan) return say(plan.error, true);
         await edit(plan.exprs).catch(() => undefined);
+      },
+      async wireAs(name, joins, a, b, grow) {
+        let again = false;
+        /** Whether the name is what the person was told, in the model as it is by now. */
+        const asTold = (m: StudioModel, into: { signal: string; bus: string }) => {
+          const now = nameIn(m, into.signal, into.bus, name);
+          return !now.why && (joins || !now.joins);
+        };
+        // two people who name a signal at the same moment (as in `place`): the one the shared hub took second is asked again
+        const second = async () => {
+          const m = current.current;
+          const into = m && intoBus(m, a, b);
+          if (again || !into || typeof live !== "object" || !live.overtaken()) return false;
+          const [from, to] = namedEnds(m, into, name);
+          const theirs = { ...m, connections: m.connections.filter((w) => w.a !== from || w.b !== to) };
+          if (asTold(theirs, into)) return false;
+          let back = false;
+          await inLive((text) => (back = text.undoDraw()));
+          return back;
+        };
+        await edit((m) => {
+          const into = intoBus(m, a, b);
+          if (into && !asTold(m, into)) {
+            again = true;
+            return [];
+          }
+          const plan = connectExprs(m, ...(into ? namedEnds(m, into, name) : ([a, b] as const)), grow);
+          if ("error" in plan) throw new Error(plan.error);
+          return into && !joins
+            ? [{ free: busesAt(m, into.bus).map((bus) => `${bus}.${name}`) }, ...plan.exprs]
+            : plan.exprs;
+        }, second).catch(() => undefined);
+        return !again;
       },
       async draw(tool, at, y) {
         if (!current.current) return null;

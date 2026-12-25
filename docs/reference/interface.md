@@ -445,7 +445,7 @@ Four questions keep unsaved work from getting lost.
 
 *Save changes to …?* comes before a model, a folder or a hub closes: **Save**, **Don't save**, or **Cancel** to stay.
 
-*… changed on disk* comes when another program wrote the file in the meantime: **Load from disk** takes the file and drops your changes, **Keep mine** writes yours over it, and **Not now** leaves both as they are until the next save.
+*… changed on disk* comes when another program wrote the file in the meantime, and you typed in the text or changed the same thing: **Load from disk** takes the file and drops your changes, **Keep mine** writes yours over it, and **Not now** leaves both as they are until the next save.
 
 *… isn't there any more* comes when another window or program renamed, moved or deleted the file: **Save it again** writes it where it was, with your changes, and **Not now** writes nothing.
 

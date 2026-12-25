@@ -38,7 +38,12 @@ You seldom lose work by forgetting it. Articula also saves the model when you go
 
 You can edit the same file in OMEdit, in a text editor or in a second window. Articula looks at it every few seconds. When nothing is unsaved, the diagram, the icon and the text show the new version by themselves.
 
-When you have unsaved changes, nothing moves under your hands. The next save puts both together: a part that you moved gets its new place in the file as it is by then. Only when both sides changed the same thing, for example the same value, Articula asks which one stays. **Load from disk** takes the file, **Keep mine** writes yours over it, and **Not now** leaves both as they are.
+When you have unsaved changes, nothing moves under your hands:
+
+- **On the diagram and the icon**, the next save puts both together. A part that you moved gets its new place in the file as it is by then. Only when both sides changed the same thing, for example the same value, Articula asks which one stays.
+- **In the text**, Articula asks at once, because it keeps one of the two texts as a whole.
+
+**Load from disk** takes the file, **Keep mine** writes yours over it, and **Not now** leaves both as they are. To keep both texts, choose **Not now** and copy the lines you typed. Then press {kbd}`Ctrl S`, choose **Load from disk** and put your lines in again.
 
 ## Tips
 

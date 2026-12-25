@@ -27,7 +27,7 @@ Nothing is written into an example, wherever it lies.
 
 - **As a whole.** The new text goes into a second file beside the old one. When it is safely on the disk, it takes the place of the old one. If something goes wrong on the way, such as a full disk, the old file is still there as it was, and a message says *cannot write …* with the reason.
 - **Only where it changed.** A change on the diagram is made in the text of the class. All other bytes of the file stay, with your comments, the order and the ends of the lines.
-- **Not over the work of others.** If another program has changed the file since Articula read it, both changes are kept. When they changed the same thing, Articula asks you which one stays.
+- **Not over the work of others.** If another program has changed the file since Articula read it, a change on the diagram or the icon is made in the file as it is by then, so both are kept. When both changed the same thing, and always when you typed in the text, Articula asks you which one stays.
 - **Not against its rights.** A file or folder that is read-only stays untouched.
 
 ## In a shared hub

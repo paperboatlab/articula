@@ -22,7 +22,7 @@ test("Ctrl K finds a part by the word people use, says what it is, and Enter add
     const added: string[] = [];
     await openTank(page, dist, (m) => {
       const omc = m.op === "omc" ? (m.expr ?? "") : "";
-      if (omc === "getClassNames(Modelica, recursive=true)") return `{${PARTS.join(",")}}`;
+      if (m.op === "parts") return { names: PARTS };
       if (omc === `getClassComment(${SENSOR})`) return '"Sensor to measure the voltage between two pins"';
       if (omc.startsWith("addComponent(")) added.push(omc);
       return reply(m);

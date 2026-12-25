@@ -147,7 +147,7 @@ TEST_CASE(
   refused({{"op", "save"}, {"model", "Plant"}, {"file", (ex / "Saved.mo").string()}});  // Save as into it
   refused(
       {{"op", "open"}, {"file", (ex / "Dropped.mo").string()}, {"content", "model Dropped end Dropped;"}});  // a drop
-  refused({{"op", "open"}, {"file", "Fresh.mo"}});  // New model: a bare name lands in the workspace
+  refused({{"op", "open"}, {"file", "Fresh.mo"}, {"new", true}});  // New model: a bare name lands in the workspace
   refused({{"op", "generate"}, {"source", plant}, {"model", "Plant"}, {"out", (ex / "build").string()}});
   refused({{"op", "transfer"},
            {"mode", "export"},

@@ -201,6 +201,126 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
   CHECK(std::ranges::count(seen, std::string("2: loadModel(Modelica)")) == 1);
 }
 
+// A simulation that took longer than five minutes was started again, up to three times, and none of it said so. A stand-in
+// paperboatd leases a stand-in omc that is slow, or goes away over a question, and the time of a call is made short.
+TEST_CASE("a run takes as long as it takes and is never started again by itself", "[omc-start]") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-pbd-long-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "ipc");
+  const auto listen_on = [](const fs::path& path) {
+    const int s = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::snprintf(a.sun_path, sizeof a.sun_path, "%s", path.c_str());
+    REQUIRE(::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    REQUIRE(::listen(s, 4) == 0);
+    return s;
+  };
+  const int control = listen_on(dir / "control.sock");
+  const int runtime = listen_on(dir / "ipc" / "runtime.sock");
+  const auto send = [](int c, const std::string& b) {
+    return ::send(c, b.data(), b.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(b.size());
+  };
+  std::mutex seen_mutex;
+  std::vector<std::string> seen;
+  const auto times = [&](const std::string& start) {
+    std::lock_guard lock(seen_mutex);
+    return std::ranges::count_if(seen, [&](const std::string& code) { return code.starts_with(start); });
+  };
+  std::thread daemon([&] {
+    for (int c; (c = ::accept(control, nullptr, nullptr)) >= 0;) {
+      std::string line;
+      for (char ch; ::read(c, &ch, 1) == 1;) {
+        if (ch != '\n') {
+          line += ch;
+          continue;
+        }
+        const json m = json::parse(line);
+        line.clear();
+        json result = json::object();
+        if (m["op"] == "acquire")
+          result = {{"id", "x-1"}, {"backend", "native"}, {"work", dir.string()}, {"ipc", (dir / "ipc").string()}};
+        if (m["op"] == "ps") result = json::array();
+        if (!send(c, json{{"id", m["id"]}, {"ok", true}, {"result", result}}.dump() + "\n")) break;
+      }
+      ::close(c);
+    }
+  });
+  std::thread omc_runtime([&] {
+    const auto frame = [&](int c, const json& m) {
+      const std::string b = m.dump();
+      const std::uint32_t n = static_cast<std::uint32_t>(b.size());
+      const std::string len = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
+                               static_cast<char>(n >> 24)};
+      return send(c, len + b);
+    };
+    for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
+      frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
+      for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
+        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
+        const json m = json::parse(body);
+        const std::string code = m["args"].value("code", "");
+        {
+          std::lock_guard lock(seen_mutex);
+          seen.push_back(code);
+        }
+        if (code.starts_with("simulate(Dies") || code.starts_with("linearize(Dies")) break;  // omc crashes over it
+        if (code.starts_with("simulate(Slow") || (code == "list(Late)" && times(code) == 1))
+          std::this_thread::sleep_for(std::chrono::milliseconds(900));
+        const std::string text = code.starts_with("simulate(")
+                                     ? "messages = \"Simulation execution failed for model: Slow\",\n"
+                                 : code.starts_with("get") ? "\"\""
+                                                           : "true";
+        if (!frame(c, {{"id", m["id"]}, {"ok", true}, {"result", {{"data", {{"text/plain", text}}}}}})) break;
+      }
+      ::close(c);
+    }
+  });
+  std::optional<SetEnv> runtime_dir(std::in_place, "PAPERBOAT_RUNTIME_DIR", dir.string());
+  {
+    mo::Omc omc(mo::Omc::Options{.project = dir, .timeout = std::chrono::milliseconds(300)});
+    std::vector<std::string> log;
+    omc.on_log([&](const mo::OmcMessage& message) { log.push_back(message.text); });
+    const auto op = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+
+    // three times the limit of other calls: waited for, and asked once
+    const json slow = op({{"id", 1}, {"op", "simulate"}, {"model", "Slow"}});
+    INFO(slow.dump());
+    CHECK(slow["ok"] == true);
+    CHECK(slow["result"].contains("failure"));  // the stand-in's answer came through
+    CHECK(times("simulate(Slow") == 1);
+
+    // omc goes away over it: the answer says so, and nothing runs again, nor does an export
+    const json died = op({{"id", 2}, {"op", "simulate"}, {"model", "Dies"}});
+    INFO(died.dump());
+    CHECK(died["ok"] == false);
+    CHECK(died["msg"] == "articula.msg.omc-gone");
+    const json linear = {{"kind", "linear"}, {"model", "Dies"}, {"lang", "julia"}, {"out", "Dies.jl"}};
+    CHECK_THROWS_WITH(mo::transfer_export(omc, linear, dir, false, {}),
+                      Catch::Matchers::ContainsSubstring("OpenModelica stopped before it was done"));
+    CHECK(times("simulate(Dies") == 1);
+    CHECK(times("linearize(Dies") == 1);
+    CHECK(log.empty());
+
+    // another call is asked again after its limit, and the log says it
+    CHECK(omc.call("list(Late)") == "true");
+    CHECK(times("list(Late)") == 2);
+    REQUIRE(log.size() == 1);
+    CHECK_THAT(log[0], Catch::Matchers::ContainsSubstring(
+                           "omc did not answer `list(Late)` within 0 s: it is started and asked again"));
+    omc.shutdown();
+  }
+  runtime_dir.reset();
+  ::shutdown(control, SHUT_RDWR);
+  ::shutdown(runtime, SHUT_RDWR);
+  ::close(control);
+  ::close(runtime);
+  daemon.join();
+  omc_runtime.join();
+  fs::remove_all(dir);
+}
+
 // #585: a window that opens asks for omc's version, where it runs and its folder on its own thread, and an export or a
 // library's install for a path as omc sees it, while a session may start and write them. A fake paperboatd leases a fake
 // runtime again and again, and each session's texts are one letter over and over: a reader gets one session's, whole.
@@ -722,6 +842,133 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
   CHECK(json::parse(mo::handle(omc, system_call))["msg"] == "articula.msg.not-allowed");
   CHECK(articula::words("articula.msg.outside-workspace", {{"path", "/a"}, {"root", "/w"}}) ==
         "/a is outside the workspace /w");
+}
+
+namespace {
+
+// Ways to put a call of one's own behind or into one that is listed. `@` is that call; what omc makes of each is told
+// by the test below, which asks it.
+const std::vector<std::string> smuggled = {
+    // behind it
+    "getVersion(); @", "getVersion();@;getVersion()", "getVersion()\n;\n@", "getVersion() @", "@; getVersion()",
+    // behind a matrix, which ends with its own bracket
+    "setParameterValue(M, k, [0, 1; 2, 3]); @", "setComponentModifierValue(M, s.A, $Code(=[0, 1; 2, 3])); @",
+    "setComponentModifierValue(M, s.A, $Code(=[0, 1; 2, 3]; @))",
+    "setComponentModifierValue(M, s.A, $Code(=[0, 1; 2, 3]; @; [1; 2]))",
+    "addComponent(p, S, M, modification=$Code((A = [0; 1]))); @",
+    "addComponent(p, S, M, modification=$Code((A = [0; 1]; @)))",
+    // in a matrix: as a row, and straight in one of its rows
+    "setParameterValue(M, k, [1; @])", "setParameterValue(M, k, [@; 1])", "setParameterValue(M, k, [1, 2; (3; @), 4])",
+    "setParameterValue(M, k, [1; {2; @}])", "setComponentModifierValue(M, s.A, $Code(=[0, 1; @]))",
+    "setParameterValue(M, k, [1; x := @])", "getClassNames([M; if true then @ else 1])",
+    // brackets that don't pair
+    "setParameterValue(M, k, [1; 2)]; @", "setParameterValue(M, k, [1; 2); @", "setParameterValue(M, k, [1); @; ([2])",
+    "setParameterValue(M, k, [1; 2]]; @", "setParameterValue(M, k, (1]; @", "getVersion()); @; (getVersion()",
+    "[getVersion(); @]", "getClassNames[M; @]",
+    // a bracket that is none: in a string, in a quoted name, in a comment
+    "setParameterValue(M, k, \"[\"); @; list(M, \"]\")", "getClassNames('['); @; getClassNames(']')",
+    "getVersion(/*[*/); @ /*]*/", "getVersion(// [\n); @ // ]", "getVersion(// [\r); @ // ]",
+    "setParameterValue(M, k, [1; 2 /* ] */); @; ([3])", "setParameterValue(M, k, [1; 2 // ]\n); @; ([3])",
+    // a quote that is none, which would hide the rest from who reads it as one
+    "getClassNames('\"'); @ //\"", "getClassNames('\"'); @; getClassNames('\"')", "getVersion(/*\"*/); @ /*\"*/",
+    "getVersion(/*'*/); @ /*'*/", "getVersion(// \"\n); @ // \"", "getClassNames(\"'\"); @ //'",
+    "getClassNames(\"\\\\\"); @ //\"", "getClassNames('\\\\'); @ //'", "getClassNames('\\''); @ //'",
+    "getClassNames(\"/*\"); @ /*\"*/",
+    // a name that isn't read as one
+    "loadFile(@)", "loadFile(OpenModelica.Scripting.@)", "loadFile(OpenModelica . Scripting . @)",
+    "loadFile(OpenModelica/**/.Scripting/**/./**/@)", "loadFile(.OpenModelica.Scripting.@)", "loadFile({@})",
+    // never closed
+    "setParameterValue(M, k, [1; 2", "setParameterValue(M, k, [1; 2]", "getVersion(\"", "getClassNames('",
+    "getVersion(/*", "getVersion() /*"};
+
+// `@` in it as `call`, and as omc takes it too: a comment or white space before its bracket
+std::vector<std::string> with_call(const std::string& way, const std::string& function, const std::string& args) {
+  std::vector<std::string> out;
+  for (const std::string between : {"", " ", "/**/", "//\n"}) {
+    std::string expr = way;
+    for (std::size_t at = 0; (at = expr.find('@', at)) != std::string::npos;) {
+      const std::string call = function + between + args;
+      expr.replace(at, 1, call);
+      at += call.size();
+    }
+    if (out.empty() || expr != out.front()) out.push_back(expr);
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("a matrix's rows pass the allow-list, and no second call with them", "[modelica]") {
+  for (const char* expr :
+       {"setComponentModifierValue(M, s.A, $Code(=[0, 1; -2, -3]))", "setParameterValue(M, k, [0, 1; -2, -3])",
+        "setElementModifierValue(M, k, $Code(=[0; 1]))", "setElementModifierValue(M, s, $Code((A = [0, 1; -2, -3])))",
+        "setComponentModifierValue(M, s.A, $Code(={[0; 1], [2; 3]}))",
+        "setComponentModifierValue(M, s.A, $Code(=[[0; 1], [2; 3]]))",
+        "setComponentModifierValue(M, s.A, $Code(=[0, 1 /* a row; ] */; -2, -3]))",
+        "setComponentModifierValue(M, s.A, $Code(=[0, 1; // the first ]\n -2, -3]))",
+        "setComponentModifierValue(M, s.names, $Code(=[\"a;]\"; \"b\\\"]\"]))",
+        "setComponentModifierValue(M, s.A, $Code(=['a;]'; 'b\"'.x]))",
+        "addComponent(s, Modelica.Blocks.Continuous.StateSpace, M, modification=$Code((A = [0, 1; -2, -3], B = [0; "
+        "1])), annotate=Placement(transformation(extent={{-10,-10},{10,10}})))",
+        " getVersion ( ) ", "getVersion() // which", "getVersion(/* none */)"}) {
+    INFO(expr);
+    CHECK(mo::allowed(expr));
+  }
+
+  mo::Omc omc;  // never started: handle() refuses before calling it
+  for (const auto& [function, args] : std::vector<std::pair<std::string, std::string>>{
+           {"system", "(\"touch x\")"}, {"loadString", "(\"model X end X;\")"}, {"writeFile", "(\"x\", \"y\")"}})
+    for (const std::string& way : smuggled)
+      for (const std::string& expr : with_call(way, function, args)) {
+        INFO(expr);
+        const json answer = op(omc, {{"id", 1}, {"op", "omc"}, {"expr", expr}});
+        CHECK(answer["ok"] == false);
+        CHECK(answer["msg"] == "articula.msg.not-allowed");
+      }
+  CHECK_FALSE(mo::allowed("getVersion(" + std::string(1 << 20, '[') + "1; 2"));  // however long, read once through
+}
+
+// What omc itself makes of them: some do run the call, so the list is what keeps it out.
+TEST_CASE("omc takes a matrix by its rows, and a second call only past the allow-list", "[omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadString(\"model S parameter Real A[:,:]; end S; model M S s; parameter Real k[2,2]; end M;\", "
+                   "\"M.mo\")") == "true");
+  const auto asks = [&](const std::string& expr) { return op(omc, {{"id", 1}, {"op", "omc"}, {"expr", expr}}); };
+  const std::string rows = "[0, 1; -2, -3]";
+  CHECK(asks("setComponentModifierValue(M, s.A, $Code(=" + rows + "))")["result"] == "true");
+  CHECK(asks("setElementModifierValue(M, k, $Code(=" + rows + "))")["result"] == "true");
+  CHECK(asks("addComponent(t, S, M, modification=$Code((A = " + rows + ")))")["result"] == "true");
+  const std::string text = omc.call("list(M)");
+  for (const std::string there : {"S s(A = " + rows + ")", "k[2, 2] = " + rows, "S t(A = " + rows + ")"}) {
+    INFO(there);
+    CHECK(text.find(there) != std::string::npos);
+  }
+
+  // a value that omc can't read leaves nothing of the part it is for
+  for (const std::string expr : {"addComponent(u, S, M, modification=$Code((A = [])))",
+                                 "setComponentModifierValue(M, s.A, $Code(=[1, 2; 3,]))"}) {
+    INFO(expr);
+    CHECK(asks(expr)["msg"] == "articula.msg.value-not-read");
+    CHECK(omc.call("list(M)") == text);
+  }
+
+  const std::string made = "made_by_omc";
+  int ran = 0;
+  for (const std::string& way : smuggled)
+    for (const std::string& expr : with_call(way, "writeFile", "(\"" + made + "\", \"x\")")) {
+      INFO(expr);
+      const auto there = [&] { return omc.call("regularFileExists(\"" + made + "\")") == "true"; };
+      CHECK(asks(expr)["msg"] == "articula.msg.not-allowed");
+      CHECK_FALSE(there());
+      try {
+        omc.call(expr);
+      } catch (const std::exception&) {}  // it says what it doesn't parse
+      ran += there();
+      omc.call("deleteFile(\"" + made + "\")");
+    }
+  CHECK(ran > 40);  // they are ways into omc, not only words that look like it
+  CHECK(omc.call("list(M)").find("S t(A = " + rows + ")") != std::string::npos);
 }
 
 TEST_CASE("the allow-list has what the canvas reads and edits, and nothing that writes elsewhere", "[articula]") {

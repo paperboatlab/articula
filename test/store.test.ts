@@ -91,6 +91,29 @@ test("each action is one omc expression on the allow-list's calls", () => {
   );
 });
 
+test("a part brings its values in its own call, so it never comes without them", () => {
+  const at = { x: 0, y: 0, rotation: 0 as const };
+  assert.match(
+    x.addComponent("M", "Modelica.Blocks.Continuous.StateSpace", "s", at, {
+      mods: { A: "[0, 1; -2, -3]", B: "[0; 1]" },
+    }),
+    /^addComponent\(s, Modelica\.Blocks\.Continuous\.StateSpace, M, modification=\$Code\(\(A = \[0, 1; -2, -3\], B = \[0; 1\]\)\), annotate=Placement\(/,
+  );
+  assert.throws(() => x.addComponent("M", "A.B", "s", at, { mods: { "k)": "1" } }), /not a parameter/);
+});
+
+test("a value with a bracket or a quote left open is named, not sent", () => {
+  const set = (value: string) => x.setModifier("M", "s.A", value);
+  for (const value of ["[0, 1; -2, -3]", "f({1, 2}, [3])", '"a ) string ["', "'a ] name'.x", "2 /* ( */ + 1", '"\\"("'])
+    assert.equal(set(value), `setComponentModifierValue(M, s.A, $Code(=${value}))`);
+  for (const value of ["[0, 1; -2, -3", "[1, 2)", "1)", "{1, [2}]", '"text', "'name", "[1] /* ] */ ]"]) {
+    const said = (e: Error) => e.message === `Nothing changed: a bracket or a quote isn't closed in ${value}`;
+    assert.throws(() => set(value), said, value);
+    assert.throws(() => x.setParameter("M", "k", value), said, value);
+    assert.throws(() => x.setElementModifier("M", "s", value), said, value);
+  }
+});
+
 test("a name that is not a name never reaches omc", () => {
   assert.throws(
     () => x.addComponent("Circuit", "Modelica.R", 'R1; system("ls")', { x: 0, y: 0, rotation: 0 }),
@@ -285,6 +308,11 @@ test("names: R1, R2 for resistors, L for inductors, the first free number", () =
   assert.equal(freshName("Modelica.Electrical.Analog.Basic.Resistor", ["R1", "G1"]), "R2");
   assert.equal(freshName("Modelica.Electrical.Analog.Basic.Inductor", []), "L1");
   assert.equal(freshName("Modelica.Mechanics.Rotational.Components.Inertia", ["I1", "I2"]), "I3");
+  // the name others look for it by, while it is free (#643)
+  assert.equal(freshName("Modelica.Mechanics.MultiBody.World", ["W1"], "world"), "world");
+  assert.equal(freshName("Modelica.Mechanics.MultiBody.World", ["world"], "world"), "W1");
+  assert.equal(freshName("Lab.Sky", [], ""), "S1");
+  assert.equal(freshName("Lab.Sky", [], "the sky"), "S1");
 });
 
 test("undo replays the difference: wires out, parts, wires in; a splice undoes as one step", () => {

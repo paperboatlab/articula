@@ -13,6 +13,9 @@
 
 namespace articula::screen {
 
+// Whether Modelica itself defines `name`: `sqrt`, `der`, `Clock`.
+bool builtin(std::string_view name);
+
 // The last names of the classes, in the libraries under `dirs`, that reach an external function which runs or writes
 // something: by their own `external`, or through what they use or extend. Read from the libraries' files, and made
 // again when one of those files changes. Throws where the libraries can't be listed or read.

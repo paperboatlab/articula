@@ -15,6 +15,7 @@ import { atom, list, parseValue } from "../omc/parse.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { flat, search } from "../library/classes.ts";
 import { GESTURES } from "../canvas/gestures.ts";
+import { keyWords } from "./docs.ts";
 
 const GUIDES: (HelpItem & { text: string })[] = [
   {
@@ -22,7 +23,7 @@ const GUIDES: (HelpItem & { text: string })[] = [
     title: "On the canvas",
     kind: "guide",
     summary: "gestures and keys",
-    text: GESTURES.map(([what, how]) => `- ${what}: ${how}`).join("\n"),
+    text: keyWords(GESTURES.map(([what, how]) => `- ${what}: ${how}`).join("\n")),
   },
   {
     id: "guide:docs",

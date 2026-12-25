@@ -17,6 +17,11 @@ const ALLOWED: [file: RegExp, line: RegExp, why: string][] = [
   ],
   [/./, /\bkeys[:=]\s*"/, "a panel's or the notch's keys: the kit describes them"],
   [
+    /^src\/canvas\/gestures\.ts$/,
+    /`Ctrl\b/,
+    "the kit's ? pane describes what stands between backticks, and Help takes the list through keyWords",
+  ],
+  [
     /^src\/simulate\/Simulate\.tsx$/,
     /Stop the simulation \(Ctrl C\)/,
     "Stop is Ctrl C on a Mac too (ctrlKey only, as a terminal)",

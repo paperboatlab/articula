@@ -916,10 +916,15 @@ export function Simulate({
     reading.current.set(id, asked);
     return asked;
   };
-  // Export writes the open run, or the newest while none is open, whichever card was opened last
+  // Export writes the open run, or the newest while none is open, whichever card was opened last. One behind the Icon
+  // tab, where the figure waits, is still open.
   const ofShown = sessions[target] ?? NO_SESSION;
-  const onCard = figureShown && view === target;
+  const onCard = figureOpen && rows.length > 0 && view === target;
   const exported = onCard ? ofShown.open : ofShown.list.at(-1)?.run;
+  // the runs asked for here that have ended: what was left to one of them is looked for again
+  const [ended, setEnded] = useState(0);
+  // another model is shown: Export has nothing until that one's run is there
+  useEffect(() => void onExportRun?.(null), [target]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const loaded = ofShown.run;
     // a result that couldn't be kept has no number, and is the newest there is
@@ -932,7 +937,7 @@ export function Simulate({
       () => undefined, // gone meanwhile: the list that says so comes
     );
     return () => void (live = false);
-  }, [target, exported, onCard, ofShown.run]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [target, exported, onCard, ofShown.run, ended]); // eslint-disable-line react-hooks/exhaustive-deps
   // a run that goes, or came to nothing, leaves no warnings of the one before it
   useEffect(() => onSaid?.(said ?? [...runSaid(run), ...(run?.said ?? [])]), [target, run, said]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
@@ -1340,6 +1345,7 @@ export function Simulate({
     } finally {
       asking.current.splice(asking.current.indexOf(at), 1);
       going.current.delete(at);
+      setEnded((n) => n + 1);
       patch(idOf(at), (s) => (s.going?.since === since ? { going: null } : {}));
       // all runs were deleted while this one went, and it left none: none shows what was set, so it goes too
       if (!stopping?.kept) patch(idOf(at), (s) => (s.list.length || s.going ? {} : { over: {}, ran: {} }));

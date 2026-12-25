@@ -5,12 +5,14 @@
 // only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand;
 // ?byhand one whose J was set by hand to what the model has;
 // ?older one that ran the model while its J was 5; with ?units, Run 1 has load.w and J in other units than the rest; with window.building, a run asked for is still being built, and Stop
-// leaves nothing of it; Rig has one of another day.
+// leaves nothing of it; Rig has one of another day. window.icon() shows the Icon tab in the figure's place; with ?tabs,
+// Rig is open too, window.tab() shows one of the two, and a result of Rig comes only at window.release().
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
 import type { Message, Toast } from "@paperboatlab/ui";
 import { useCanvasHotkeys } from "@paperboatlab/ui/canvas";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
 import type { KeptRun, KeptRuns, Of } from "../../src/omc/omc.ts";
@@ -38,6 +40,9 @@ const w = window as unknown as {
   cancels: number;
   /** A Stop that the server gets after the run's end: it changes nothing. */
   late?: boolean;
+  icon: (shown: boolean) => void;
+  tab: (model: string) => void;
+  release: () => void;
   /** What keys did to the diagram. */
   canvas: string[];
 };
@@ -149,7 +154,11 @@ const actions = {
   },
   keptRuns: async () => all,
   onKeptRuns: (fn: typeof tell) => ((tell = fn), () => undefined),
-  runResult: async (model: string, n: number) => (w.asked.results.push(`${model} ${n}`), result(model, n)),
+  runResult: async (model: string, n: number) => {
+    w.asked.results.push(`${model} ${n}`);
+    if (model === "Rig" && location.search.includes("tabs")) await held;
+    return result(model, n);
+  },
   runCurves: async (model: string, n: number, names: string[], about: boolean) => ({
     ...curves(model, n, names),
     ...(about ? { names: namesOf(model, n), parameters: having(model, n), units: units(n) } : {}),
@@ -181,6 +190,7 @@ const actions = {
   },
 } as unknown as Actions;
 const gone: KeptRun[] = [];
+const held = new Promise<void>((r) => (w.release = r));
 w.theirs = () => {
   const n = all.Drive.next;
   change("Drive", [...all.Drive.runs, row(n, { L: 0.1 }, { who: { name: "Ada", color: 2 }, mine: false })], n + 1);
@@ -210,16 +220,25 @@ if (location.search.includes("flags")) {
   if (location.search.includes("written")) model.params.push({ id: "k", type: "text", default: "2*R" });
 }
 const look = location.search.includes("look");
-createRoot(document.getElementById("root")!).render(
-  <GuestContext.Provider value={look ? { run: false } : undefined}>
-    <Diagram />
-    <WithFigure
-      actions={actions}
-      model={model}
-      models={[{ name: "Drive" }]}
-      mayPin={!location.search.includes("example")}
-      onToast={(t) => ((w.toast = t), 1)}
-      onExportRun={(r) => void (w.exported = r?.kept?.run)}
-    />
-  </GuestContext.Provider>,
-);
+const rig = { ...model, name: "Rig" };
+function App() {
+  const [shown, show] = useState(model);
+  const [icon, setIcon] = useState(false);
+  w.tab = (name) => show(name === "Rig" ? rig : model);
+  w.icon = setIcon;
+  return (
+    <GuestContext.Provider value={look ? { run: false } : undefined}>
+      <Diagram />
+      <WithFigure
+        actions={actions}
+        model={shown}
+        models={location.search.includes("tabs") ? [{ name: "Drive" }, { name: "Rig" }] : [{ name: "Drive" }]}
+        icon={icon}
+        mayPin={!location.search.includes("example")}
+        onToast={(t) => ((w.toast = t), 1)}
+        onExportRun={(r) => void (w.exported = r?.kept?.run)}
+      />
+    </GuestContext.Provider>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

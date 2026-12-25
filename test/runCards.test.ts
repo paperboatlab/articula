@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import type { Page } from "playwright-core";
 import { runState, runWords, trace } from "../src/simulate/runWords.ts";
 import { buildPage, launch, shot, skipPage } from "./browser.ts";
 
@@ -810,6 +811,78 @@ test("Export gets the open run, and the newest when none is open", { skip: skipP
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** What Export has on the run cards' page (`query`), and what the person does there. */
+async function exporting(query: string, does: (page: Page, gets: Gets) => Promise<void>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runexportkeeps-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url + query);
+    await does(page, (run, when) =>
+      page
+        .waitForFunction((n) => (window as unknown as { exported?: number }).exported === n, run, { timeout: 5000 })
+        .then(
+          () => undefined,
+          async () => {
+            const got = await page.evaluate(() => (window as unknown as { exported?: number }).exported);
+            assert.fail(`${when}: Run ${got}, not Run ${run}`);
+          },
+        ),
+    );
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+type Gets = (run: number | undefined, when: string) => Promise<void>;
+const faceOf = (page: Page, name: string) =>
+  page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
+
+test(
+  "Export has the newest run once one that was asked for came to nothing",
+  {
+    skip: skipPage,
+    timeout: 60_000,
+  },
+  () =>
+    exporting("", async (page, gets) => {
+      const setup = page.getByRole("toolbar", { name: "Simulation setup" });
+      await gets(4, "as it opens");
+      await page.evaluate(() => ((window as unknown as { building: boolean }).building = true));
+      await setup.getByRole("button", { name: "Simulate", exact: true }).click();
+      await faceOf(page, "Run 1").click();
+      await gets(1, "Run 1 open while one is built");
+      await faceOf(page, "Run 1").click();
+      await page.locator(".figure").waitFor({ state: "hidden" });
+      await setup.getByRole("button", { name: "Stop" }).click();
+      await gets(4, "the build stopped, no run open");
+    }),
+);
+
+test("Export keeps the open run while the Icon tab is up", { skip: skipPage, timeout: 60_000 }, () =>
+  exporting("", async (page, gets) => {
+    await faceOf(page, "Run 1").click();
+    await gets(1, "Run 1 open");
+    await page.evaluate(() => (window as unknown as { icon: (on: boolean) => void }).icon(true));
+    await page.locator(".figure").waitFor({ state: "hidden" });
+    await page.waitForTimeout(500);
+    await gets(1, "on the Icon tab");
+  }),
+);
+
+test("Export has nothing until the shown model's run is there", { skip: skipPage, timeout: 60_000 }, () =>
+  exporting("?tabs", async (page, gets) => {
+    await gets(4, "Drive in front");
+    await page.evaluate(() => (window as unknown as { tab: (m: string) => void }).tab("Rig"));
+    await page.getByRole("group", { name: "Runs" }).getByRole("group", { name: "Rig" }).waitFor();
+    await page.waitForTimeout(500);
+    await gets(undefined, "Rig in front, its result not there yet");
+    await page.evaluate(() => (window as unknown as { release: () => void }).release());
+    await gets(1, "Rig's result there");
+  }),
+);
 
 test("a folded figure comes out for a press on a card, a tick and a run of your own", {
   skip: skipPage,

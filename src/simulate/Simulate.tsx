@@ -78,6 +78,9 @@ const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) =>
 
 type Run = Awaited<ReturnType<Actions["simulate"]>>;
 
+/** How far a run is: "1.2 of 2 s". */
+export const howFar = (time: number, stop: number) => `${fmt(time)} of ${fmt(stop)} s`;
+
 /** A run that stopped, in words (articula#124): its card's head, and the notch's key. */
 export function stopWords(f: RunFailure): { head: string; key: string } {
   const at = f.time !== undefined ? String(+f.time.toPrecision(6)) : "";
@@ -560,11 +563,12 @@ function Variables({
 
 type Phase =
   | { state: "idle" }
-  | { state: "running"; since: number; stage: string }
+  | { state: "running"; since: number; stage: string; stop: number; time?: number }
   | { state: "done"; ms: number }
   | { state: "stopped"; failure: RunFailure }
   | { state: "failed" }
-  | { state: "cancelled" };
+  /** By a person; `at`: the time it had reached. */
+  | { state: "cancelled"; at?: number };
 /** One model's runs (articula#146): what its pane shows, kept while another model's tab is up. `over`: the overrides
  *  as set now; `ran`: those the shown run had; `built`: the model's shape when it was last built. */
 /** A run, with what omc said as it built the model (articula#153): a Re-simulate builds nothing, so it keeps the build's. */
@@ -890,16 +894,19 @@ export function Simulate({
         run: done,
         error: "",
         // it built but stopped: say when and why in one line; the card has the rest, the Messages list keeps it
-        phase: result.failure
-          ? { state: "stopped", failure: result.failure }
-          : { state: "done", ms: kept?.ms ?? Date.now() - since },
+        phase:
+          result.failure?.kind === "stopped"
+            ? { state: "cancelled", at: result.failure.time }
+            : result.failure
+              ? { state: "stopped", failure: result.failure }
+              : { state: "done", ms: kept?.ms ?? Date.now() - since },
       };
     });
     const done = withBuildSaid(sessions[m]?.run, result);
     setRunVersion((v) => v + 1);
     if (shownModel.current === m) {
       onRun?.(done);
-      if (result.failure) onStop?.(result.failure);
+      if (result.failure && result.failure.kind !== "stopped") onStop?.(result.failure);
     }
     // a first run plots a few variables, so there is something to look at
     if (m === target && !picks.some((n) => result.names.includes(n)))
@@ -935,15 +942,21 @@ export function Simulate({
     const since = Date.now();
     asking.current.push(m);
     stoppedBy.current = "";
-    patch(m, { phase: { state: "running", since, stage: "starting" }, error: "" });
+    patch(m, { phase: { state: "running", since, stage: "starting", stop: t }, error: "" });
     onStop?.(null);
     const using = own ? over : {};
     const id = (toastId.current = onToast?.({
       ...toast(rerun ? "articula.msg.resimulating" : "articula.msg.simulating", { model: target, stop: t }),
       state: "working",
     }));
-    const onStage = (stage: string) =>
-      mine === ticket.current && patch(m, ({ phase: p }) => ({ phase: p.state === "running" ? { ...p, stage } : p }));
+    const onStage = (stage: string, time?: number) =>
+      mine === ticket.current &&
+      patch(m, ({ phase: p }) => ({ phase: p.state === "running" ? { ...p, stage, time } : p }));
+    // it was asked to stop elsewhere: by somebody else, who is named, or in another window of this person
+    const stopped = () =>
+      stoppedBy.current
+        ? toast("articula.msg.run-stopped-by", { who: stoppedBy.current, model: m })
+        : toast("articula.msg.simulation-cancelled");
     try {
       const result = await actions.simulate(
         t,
@@ -955,7 +968,8 @@ export function Simulate({
       );
       if (mine !== ticket.current) return;
       const isNew = landed(m, result, using, since);
-      if (result.failure) {
+      if (result.failure?.kind === "stopped") onToast?.({ id, ...stopped() });
+      else if (result.failure) {
         const words = stopWords(result.failure);
         onToast?.({
           id,
@@ -987,10 +1001,9 @@ export function Simulate({
       }
     } catch (e) {
       if (mine !== ticket.current) return;
-      // somebody else stopped it, having been asked: they are named
       if (stoppedBy.current) {
         patch(m, { phase: { state: "cancelled" } });
-        return void onToast?.({ id, ...toast("articula.msg.run-stopped-by", { who: stoppedBy.current, model: m }) });
+        return void onToast?.({ id, ...stopped() });
       }
       const why = explainOmcError((e as Error).message);
       patch(m, { error: why, phase: { state: "failed" } });
@@ -1098,11 +1111,12 @@ export function Simulate({
   }, []);
 
   // the shown model's run, or the one watched in it
-  const seen: Phase =
-    watched?.model === target ? { state: "running", since: watched.since, stage: watched.stage } : phase;
+  const seen: Phase = watched?.model === target ? { state: "running", ...watched } : phase;
   const status =
     seen.state === "running"
-      ? `${seen.stage}… ${((now - seen.since) / 1000).toFixed(1)} s`
+      ? seen.time === undefined
+        ? `${seen.stage}… ${((now - seen.since) / 1000).toFixed(1)} s`
+        : howFar(seen.time, seen.stop)
       : seen.state === "done"
         ? `completed in ${seen.ms} ms`
         : seen.state === "stopped"
@@ -1110,7 +1124,7 @@ export function Simulate({
           : seen.state === "failed"
             ? "error"
             : seen.state === "cancelled"
-              ? "cancelled"
+              ? `stopped${seen.at === undefined ? "" : ` at ${fmt(seen.at)} s`}`
               : "";
 
   // Simulate or Stop, the model, the stop time and the solver: in the run notch (`slot`)
@@ -1207,7 +1221,7 @@ export function Simulate({
   );
   // the newest run's chip is the last of up to 20
   const chips = useRef<HTMLDivElement>(null);
-  useEffect(() => chips.current?.scrollTo(0, chips.current.scrollHeight), [runs.length]);
+  useEffect(() => void chips.current?.scrollTo(0, chips.current.scrollHeight), [runs.length]); // a browser may return a promise
   const series = plotSeries(plot, runs, shown, seriesColor);
   // an x–y curve goes where its points lead (x falls as well as rises): a line layer, not a series on a shared x
   const layers: Plot2DLayer[] =

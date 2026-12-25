@@ -116,7 +116,8 @@ const NO_ICON: IconDef = { w: 1, h: 1, g: [] };
 
 /** A run that built but stopped (articula#124): an assert, a failed initialization or else; when, its words, where. */
 export type RunFailure = {
-  kind: "assert" | "init" | "other";
+  /** "stopped": by a person, with what it had calculated by then. */
+  kind: "assert" | "init" | "other" | "stopped";
   time?: number;
   text: string;
   condition?: string;
@@ -173,14 +174,14 @@ export type Actions = {
   /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (held at its start value,
    *  else 0, when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
-  /** `onStage`: compiling, then simulating, as the server sees them. `model`: an open model by name (#73), else the current one. */
+  /** `onStage`: compiling, then simulating and up to which time, as the server sees them. `model`: an open model by name (#73), else the current one. */
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
    *  still fits (articula#109). `rebuilt`: whether omc compiled. */
   simulate(
     stop: number,
     inputs?: Record<string, Stimulus>,
     solver?: SolverChoice,
-    onStage?: (stage: string) => void,
+    onStage?: (stage: string, time?: number) => void,
     model?: string,
     more?: { overrides?: Record<string, number>; rerun?: boolean },
   ): Promise<{
@@ -198,8 +199,8 @@ export type Actions = {
     /** Its place among the model's runs; none when the folder was closed meanwhile. */
     kept?: KeptRun;
   }>;
-  /** Stop the running simulation; its simulate() rejects with "cancelled". In a shared hub: one's own, or the run
-   *  `run`, somebody else's. */
+  /** Stop the running simulation; its simulate() has what was calculated by then, or rejects with "cancelled" when that
+   *  is nothing. In a shared hub: one's own, or the run `run`, somebody else's. */
   cancelSimulate(run?: number): Promise<void>;
   /** A shared hub's runs, everyone's, as they go and end; returns stop. The desktop says none. */
   onSharedRun(fn: (run: SharedRun) => void): () => void;
@@ -1325,7 +1326,7 @@ export function useStudioStore(
             ...(Object.keys(overrides).length ? { overrides } : {}),
             ...(rerun ? { rerun } : {}),
           },
-          onStage && ((stage) => onStage(stage)),
+          onStage && ((stage, _, time) => onStage(stage, time)),
         );
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);

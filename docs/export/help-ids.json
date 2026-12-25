@@ -446,7 +446,7 @@
     {
       "id": "articula.msg.simulation-cancelled",
       "kind": "message",
-      "title": "Simulation cancelled"
+      "title": "Simulation stopped"
     },
     {
       "id": "articula.msg.into-workspace",
@@ -756,7 +756,7 @@
     {
       "id": "articula.msg.cancelled",
       "kind": "message",
-      "title": "cancelled"
+      "title": "stopped"
     },
     {
       "id": "articula.msg.stop-time",

@@ -15,7 +15,7 @@ type Win = {
   cancels: (number | null)[];
   results: number[];
   curves: [number, string[]][];
-  keep: (n: number, who: string, over?: Record<string, number>) => void;
+  keep: (n: number, who: string, over?: Record<string, number>, stoppedAt?: number) => void;
   line: (up: boolean) => void;
   owners: (string | null)[];
   toasts: string[];
@@ -50,8 +50,8 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     const status = page.locator(".sim-status");
     const question = page.getByRole("dialog", { name: "Ada is simulating Motor. Stop it?" });
     await simulate.waitFor();
-    const keep = (n: number, who: string, over = {}) =>
-      page.evaluate(([n, who, over]) => (window as unknown as Win).keep(n, who, over), [n, who, over] as const);
+    const keep = (n: number, who: string, over = {}, stoppedAt?: number) =>
+      page.evaluate((said) => (window as unknown as Win).keep(...said), [n, who, over, stoppedAt] as const);
     const chip = (name: string) => page.getByRole("group", { name: "Runs" }).getByRole("button", { name, exact: true });
 
     // the runs that were there before this window: the newest is shown, and the one before it, which had other values;
@@ -91,12 +91,15 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     assert.deepEqual(await heard("cancels"), [2]);
     await hear(run(2, "cancelled", { stoppedBy: { name: "Bo", color: 3 } }));
     await simulate.waitFor();
-    assert.equal(await status.innerText(), "cancelled");
+    assert.equal(await status.innerText(), "stopped");
     assert.equal((await heard("owners")).at(-1), null);
     assert.deepEqual(await heard("toasts"), [], "another's run stopped: nothing to tell this person");
 
-    // a run that ends takes its question with it
+    // a run that ends takes its question with it; it says how far it is
     await hear(run(3, "simulating", { seconds: 1.0004321 }));
+    assert.match(await status.innerText(), /^simulating… 1\.\d s$/);
+    await hear(run(3, "simulating", { seconds: 2, time: 12.5 }));
+    await status.getByText("12.5 of 40 s").waitFor();
     await stop.click();
     await question.waitFor();
     await keep(3, "Ada");
@@ -133,7 +136,7 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     await page.evaluate(() => (window as unknown as Win).fail("cancelled"));
     await simulate.waitFor();
     assert.equal((await heard("toasts")).at(-1), "Bo stopped the simulation of Motor");
-    assert.equal(await status.innerText(), "cancelled");
+    assert.equal(await status.innerText(), "stopped");
     assert.equal(await page.getByRole("alert").count(), 0);
 
     // the connection goes with one's own run on its way: back, what ended meanwhile is there, and the failure isn't
@@ -146,6 +149,17 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     await status.getByText("completed in 44 ms").waitFor();
     assert.equal(await page.getByRole("alert").count(), 0);
     assert.deepEqual(await heard("results"), [2, 3, 4]);
+
+    // one's own run stopped here: what it had calculated is there, and that isn't a failure
+    await simulate.click();
+    await stop.click();
+    await page.evaluate(() => (window as unknown as Win).fail("stopped"));
+    assert.equal((await heard("toasts")).at(-1), "Simulation stopped");
+    await keep(5, "You", {}, 12.5);
+    await status.getByText("stopped at 12.5 s").waitFor();
+    await chip("run 5").waitFor();
+    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.equal(await page.locator(".sim-status.bad").count(), 0);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -20,17 +20,18 @@ int Runs::begin(const Person& who, const std::string& model, double stop) {
     std::lock_guard lock(mutex_);
     if (run_.n && !run_.ended) throw say("articula.msg.run-busy", {{"who", run_.who.name}, {"model", run_.model}});
     n = run_.n + 1;
-    run_ = {n, model, stop, who, "starting", {}, {}, std::chrono::steady_clock::now(), false};
+    run_ = {n, model, stop, who, "starting", {}, {}, {}, std::chrono::steady_clock::now(), false};
   }
   tell();
   return n;
 }
 
-void Runs::stage(int n, const std::string& stage) {
+void Runs::stage(int n, const std::string& stage, std::optional<double> time) {
   {
     std::lock_guard lock(mutex_);
-    if (run_.n != n || run_.ended || run_.stage == stage) return;
+    if (run_.n != n || run_.ended || (run_.stage == stage && run_.time == time)) return;
     run_.stage = stage;
+    run_.time = time;
   }
   tell();
 }
@@ -62,6 +63,7 @@ std::optional<json> Runs::message(const Person& person) const {
            {"stage", run_.stage}, {"who", shown(run_.who)}, {"mine", run_.who.id == person.id}};
   if (!run_.ended)
     run["seconds"] = std::chrono::duration<double>(std::chrono::steady_clock::now() - run_.since).count();
+  if (!run_.ended && run_.time) run["time"] = *run_.time;
   if (!run_.error.empty()) run["error"] = run_.error;
   if (run_.stage == "cancelled" && run_.stopped_by) run["stoppedBy"] = shown(*run_.stopped_by);
   return json{{"op", "run"}, {"run", std::move(run)}};

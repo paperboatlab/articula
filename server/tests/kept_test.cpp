@@ -32,7 +32,8 @@ struct Home {
 
 json a_run(double k, std::size_t rows = 3) {
   json t = json::array(), w = json::array();
-  for (std::size_t i = 0; i < rows; ++i) t.push_back(0.1 * static_cast<double>(i)), w.push_back(k / (1.0 + static_cast<double>(i)));
+  for (std::size_t i = 0; i < rows; ++i)
+    t.push_back(0.1 * static_cast<double>(i)), w.push_back(k / (1.0 + static_cast<double>(i)));
   return {{"t", t}, {"series", {{"w", w}}}, {"names", {"w"}}, {"rebuilt", true}, {"over", json::object()}};
 }
 

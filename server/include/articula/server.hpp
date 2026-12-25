@@ -76,7 +76,10 @@
 //                                                  `vars`) the MultiBody shapes, see visual_shapes(); `unused`
 //                                                  [{name, value, why}] the `overrides` that omc didn't take;
 //                                                  `parameters` {name: {value, unit?}} as it ran, `over` those of them
-//                                                  the model has otherwise, `kept` its row of `runs`
+//                                                  the model has otherwise, `kept` its row of `runs`. Pushes
+//                                                  {op: "progress", id, stage, time?}, stage compiling|simulating, `time`
+//                                                  how far it is; one stopped by `cancel` answers what it had by then,
+//                                                  with `failure` {kind: "stopped", time}
 //   runs      {model}                           → {runs: [{run, at, ms, start, stop, rows, over, failure?, who?, mine?}]}
 //                                                  the model's newest 20 (src/kept.hpp), until another folder is opened;
 //                                                  pushed to every page as {op: "runs", model, runs} when they change

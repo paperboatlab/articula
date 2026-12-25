@@ -73,6 +73,8 @@ struct ServerState {
     std::atomic<bool> cancelled{false};  // Cancel: the run at work stops
     std::atomic<unsigned> run{0};        // counted up as each run starts: a Cancel stops the one it found
     std::mutex stopping;                 // held by a Cancel while it stops processes: a run starts between, not during
+    std::mutex writing_mutex;
+    std::filesystem::path writing;  // the result file of the run that goes, for how far it is; empty: none
     std::mutex built_mutex;
     std::map<std::string, Built> built;  // by model
     std::mutex held_mutex;

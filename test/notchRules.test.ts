@@ -246,6 +246,13 @@ test("dock: dangling flow connector detection and fix choice per domain", async 
     [["addComponent", "Modelica.Electrical.Analog.Basic.Ground", "G1", [["L1.n", "G1.p"]]]],
   );
   assert.equal(findDanglingFlowPorts(api.model).length, 0, "no dangling ports after Fix: Ground");
+  // it stands clear of every part, with room for its wire
+  const ground = api.model.components.find((c) => c.name === "G1")!.placement;
+  for (const c of api.model.components.filter((c) => c.name !== "G1"))
+    assert.ok(
+      Math.abs(c.placement.x - ground.x) >= 100 || Math.abs(c.placement.y - ground.y) >= 80,
+      `G1 lies on ${c.name}`,
+    );
 
   // an array part wired element by element (R[1].p … L1[3].n) is connected: no false "unconnected" (gap 05)
   const arrays = createDefaultModel();

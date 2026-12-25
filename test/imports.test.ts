@@ -79,6 +79,14 @@ test("a matrix keeps its rows, typed or imported, and a data file comes in whole
     await bring(page, "Data table", "long.csv", "Time is the first (time)");
     await brought("table2");
     assert.equal(await value("table2.table"), `[${long.map((r) => r.join(", ")).join("; ")}]`);
+    // each import on free room: none lies on another
+    const boxes = await Promise.all(["table", "design", "table2"].map(async (n) => (await node(n).boundingBox())!));
+    for (const [i, a] of boxes.entries())
+      for (const b of boxes.slice(i + 1))
+        assert.ok(
+          a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y,
+          `two imports lie on each other: ${JSON.stringify(boxes)}`,
+        );
 
     // what can't come in whole leaves nothing behind
     const parts = ["design", "own", "table", "table2"];

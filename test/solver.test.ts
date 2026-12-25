@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  badOverride,
   forOmc,
   fromAnnotations,
   loadSolver,
+  notKept,
   overridesOf,
   readSetup,
   refusedFlag,
@@ -191,4 +193,15 @@ test("a flag that a run refuses is told, so that the model isn't given it: none 
   assert.equal(refusedFlag({ method: "gbode", flags: "-gbm=esdirk3 -gbctrl=const" }), undefined);
   assert.equal(refusedFlag({ method: "dassl", override: "k=1", flags: "-lv=LOG_NLS -maxStepSize=1e-3" }), undefined);
   assert.equal(refusedFlag({ method: "heun" }), undefined);
+});
+
+test("an override that is no number, as a model's `k=2*3`, is told, and such a setup isn't kept in the model", () => {
+  const read = fromAnnotations({ method: "dassl" }, { flags: { s: "dassl", override: "a=1,k=2*3" } })!.solver;
+  assert.equal(read.override, "a=1, k=2*3");
+  assert.equal(badOverride(read.override), "k=2*3");
+  assert.equal(notKept(read), "the override k=2*3 isn't a number");
+  // a flag that a run refuses is told first; numbers, and no override, are kept
+  assert.equal(notKept({ ...read, flags: "noRestart" }), "not a simulation flag: noRestart");
+  for (const override of ["a=1, k=2e-3", "a=-1,", "", undefined])
+    assert.equal(notKept({ method: "dassl", override }), undefined, String(override));
 });

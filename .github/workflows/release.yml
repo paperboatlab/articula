@@ -107,6 +107,11 @@ jobs:
           libs=$(otool -L "$s" | tail -n +2)
           if grep -v -e '^[[:space:]]*/usr/lib/' -e '^[[:space:]]*/System/' <<< "$libs"; then exit 1; fi
           "$s" --version
+      # what only a Mac answers: whose a connection is (a second user is made with sudo, which GitHub's Macs let)
+      - run: |
+          cmake -S server -B server/build -DARTICULA_BUILD_TESTS=ON
+          cmake --build server/build --target articula_tests
+          scripts/sandbox.sh -- ctest --test-dir server/build --output-on-failure --no-tests=error -R "a second user of the computer"
       - uses: actions/upload-artifact@v4
         with: { name: release-darwin-arm64, path: "${{ env.TARBALL }}", if-no-files-found: error }
 

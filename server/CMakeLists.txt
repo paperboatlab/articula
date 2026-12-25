@@ -66,6 +66,7 @@ add_library(articula_lib
   src/omc.cpp
   src/guard.cpp
   src/allow.cpp
+  src/named.cpp
   src/screen.cpp
   src/connectors.cpp
   src/icon.cpp

@@ -3860,7 +3860,11 @@ std::string load(Omc& omc, const fs::path& source, const std::string& model) {
                                         : "pick one with --model:" + list);
     }
   }
-  if (!class_names(omc).contains("Modelica") && needs_msl(omc, source, found)) ok_call(omc, "loadModel(Modelica)");
+  const std::vector<fs::path> beside = load_named(omc);
+  const auto uses_msl = [](const fs::path& file) { return read_file(file).find("Modelica.") != std::string::npos; };
+  if (!class_names(omc).contains("Modelica") &&
+      (needs_msl(omc, source, found) || std::ranges::any_of(beside, uses_msl)))
+    ok_call(omc, "loadModel(Modelica)");
   return found;
 }
 

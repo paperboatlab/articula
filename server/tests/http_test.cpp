@@ -407,10 +407,12 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   CHECK(save("a-dark.webp", webp) == "HTTP/1.1 200 OK");
   CHECK(save("a.scene.toml", "version = 1\n") == "HTTP/1.1 200 OK");
   CHECK(read(shots / "a-light.png") == png);
+  std::ofstream(shots / ".a-dark.webp.writing") << "123-4";  // somebody saves it now
   CHECK(listed() ==
         std::vector<std::string>{"screenshots/a-dark.webp", "screenshots/a-light.png", "screenshots/a.scene.toml"});
   CHECK(read(shots / "a-dark.webp") == webp);
   CHECK(read(shots / "a.scene.toml") == "version = 1\n");
+  fs::remove(shots / ".a-dark.webp.writing");
   CHECK(save("a.scene.toml", "version = 1\napp = \"articula\"\n") == "HTTP/1.1 200 OK");
   CHECK(read(shots / "a.scene.toml") == "version = 1\napp = \"articula\"\n");
 

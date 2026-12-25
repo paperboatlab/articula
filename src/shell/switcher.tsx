@@ -1,7 +1,7 @@
 // The ways to other files and apps: a deep link's file, Show files, Switch app (Alt A),
 // another app's file (Files, Ctrl K: the kit's preview window, or straight to its app, as Settings says), the recent
 // list, and a .mo dropped on the Start page.
-import type { useToasts } from "@paperboatlab/ui";
+import { formatBytes, type useToasts } from "@paperboatlab/ui";
 import type { FileEntry } from "@paperboatlab/ui/files";
 import { useFilePreview } from "@paperboatlab/ui/preview";
 import {
@@ -25,7 +25,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import { useWorkflow } from "../state/page.tsx";
 import { toast } from "./docs.ts";
 import type { RailTab } from "./Rail.tsx";
-import { inWorkspace } from "./workspace.ts";
+import { inWorkspace, openingFile, type Workspace } from "./workspace.ts";
 
 /** A file of the workspace as the server serves it to the preview (GET /api/file), by its path in the workspace. */
 const fileUrl = (path: string) => `api/file?path=${encodeURIComponent(path)}`;
@@ -35,10 +35,17 @@ const fullPath = (path: string) => /^(\/|~|[A-Za-z]:[\\/])/.test(path);
 
 export type SwitcherOf = {
   fail: (e: Error, id?: MessageId, params?: Values) => void;
+  /** The folder's tree, as the Files rail has it; null until it is read. */
+  listing: Workspace | null;
   malachite: boolean;
   omc: OmcClient;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
+  /** A document was asked for, by the person or for them: nothing is opened on the window's own after that. */
+  asked: { readonly current: boolean };
   place: Place | null | undefined;
+  /** The store's start is over, and whether it left a model open. */
+  ready: boolean;
+  shown: boolean;
   recent: RecentEntry[];
   setRail: Dispatch<SetStateAction<RailTab>>;
   setRecent: Dispatch<SetStateAction<RecentEntry[]>>;
@@ -53,11 +60,15 @@ export type SwitcherOf = {
 
 export function useSwitcher(o: SwitcherOf) {
   const {
+    asked,
     fail,
+    listing,
     malachite,
     omc,
     openDocument,
     place,
+    ready,
+    shown,
     recent,
     setRail,
     setRecent,
@@ -134,6 +145,27 @@ export function useSwitcher(o: SwitcherOf) {
     if (!root || /\.mo$/i.test(path)) void openDocument(fullPath(path) || !root ? path : `${root}/${path}`);
     else switchFile(path);
   }, [openDocument, place, root, switchFile]);
+  // A folder opened with nothing named (an example's window, Paperboat's, a link's) shows a model at once, not "No
+  // model open". Looked for once, as the page starts: a model that is closed later stays closed.
+  const starting = useRef(true);
+  const named = useRef(deepOpen.current !== null);
+  useEffect(() => {
+    if (!starting.current || !ready || place === undefined || (place && listing?.root !== place.root)) return;
+    starting.current = false;
+    const tree = listing;
+    if (!place || !tree || shown || named.current || asked.current) return;
+    const example = tree.others?.some((one) => one.depth === 0 && one.name === "example.toml");
+    const manifest = example
+      ? serverFetch(fileUrl("example.toml"), { headers: omc.headers }).then((r) => (r.ok ? r.text() : ""))
+      : Promise.resolve("");
+    void manifest
+      .catch(() => "")
+      .then((text) => {
+        const file = openingFile(tree, text);
+        // asked again: a person may have picked a file while the manifest was on its way
+        if (file && !asked.current) return openDocument(file);
+      });
+  }, [ready, place, listing, shown, omc, openDocument, asked]);
   /** A recent entry: a folder opens, a hub connects, a file opens (in its folder or hub). A folder that is
    *  gone leaves the list. */
   const openRecent = (e: RecentEntry) => {
@@ -176,7 +208,7 @@ export function useSwitcher(o: SwitcherOf) {
         {size !== undefined && (
           <>
             <dt>size</dt>
-            <dd>{size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`}</dd>
+            <dd>{formatBytes(size)}</dd>
           </>
         )}
       </dl>

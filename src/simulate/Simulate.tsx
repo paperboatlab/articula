@@ -46,19 +46,23 @@ import {
   LOGS,
   OPTIONS,
   overridesOf,
+  refusedFlag,
   saveSolver,
   setupAnnotations,
   SOLVERS,
   summary,
   type SolverChoice,
 } from "./solver.ts";
+import { MOVED, type Moved, takeOver } from "./kept.ts";
 import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
-import { type KeptRun, type KeptRuns, runEnded, type SharedRun } from "../omc/omc.ts";
+import { type KeptRun, type KeptRuns, type Of, runEnded, type SharedRun } from "../omc/omc.ts";
 import { HELP, toast } from "../shell/docs.ts";
 import { useGuestWhy } from "../shell/guest.ts";
 
+/** How many of a run's messages are kept: the oldest goes. As many as the server keeps (simulate.cpp). */
+const SAID = 200;
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 type Run = Awaited<ReturnType<Actions["simulate"]>>;
@@ -91,10 +95,10 @@ export function defaultPicks(names: string[], limit = 3): string[] {
     .slice(0, limit);
 }
 
-/** Why the model won't balance, in words: a top-level output wired to nothing may have no equation. None when the
- *  last Check balanced it: an output set by an equation of the model's own (`y = h`) has no wire (QA 0.3.1, 6.x). */
-export function outputWarnings(model: StudioModel, balanced?: boolean): string[] {
-  if (balanced) return [];
+/** Why the model won't balance, in words: a top-level output wired to nothing may have no equation. None unless a
+ *  check found it unbalanced: an output set by an equation of the model's own (`y = h`) has no wire (QA 0.3.1, 6.x). */
+export function outputWarnings(model: StudioModel, unbalanced?: boolean): string[] {
+  if (!unbalanced) return [];
   return model.entries
     .filter((e) => e.kind === "output" && !e.target)
     .map(
@@ -225,7 +229,7 @@ function OutputPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice
           onChange={(on) => set({ protected: on || undefined })}
         />
       </SettingRow>
-      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, every solver step too">
+      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, the solver's own steps instead">
         <Switch
           label="Equidistant grid"
           checked={v.equidistant !== false}
@@ -248,6 +252,7 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
   const lv = v.lv ?? [];
   const badOverride =
     !!v.override?.trim() && v.override.split(",").some((part) => part.trim() && !Object.keys(overridesOf(part)).length);
+  const refused = refusedFlag(v);
   return (
     <>
       <SettingsSection title="Runtime flags">
@@ -280,8 +285,8 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
             />
           </label>
         </SettingRow>
-        <SettingRow label="More flags" hint="-name or -name=value, space-separated">
-          <label className="well">
+        <SettingRow label="More flags" hint={refused ?? "-name or -name=value, space-separated"}>
+          <label className={`well${refused ? " error" : ""}`}>
             <input
               aria-label="More flags"
               spellCheck={false}
@@ -526,6 +531,13 @@ type Session = {
     stopping?: boolean;
   } | null;
   error: string;
+  /** What the program of the run asked for here says, the newest of it: as it goes, and after it came to nothing. Null
+   *  once it is a run of its own, which has it. */
+  said: Message[] | null;
+  /** The stop time typed for it, over the one its experiment(StopTime) had then: it counts until that changes. */
+  stop?: { typed: string; over: number };
+  /** The model's name, as the server's list of its runs says it: the model needn't be open. */
+  name?: string;
 };
 const NO_SESSION: Session = {
   run: null,
@@ -539,6 +551,7 @@ const NO_SESSION: Session = {
   built: "",
   going: null,
   error: "",
+  said: null,
 };
 /** Another person's run on its way in a shared hub, or one's own from another window, with its number. */
 type Heard = SharedRun & { run: number; since: number };
@@ -556,13 +569,34 @@ const inPlace = (s: Session, run: Run, picked: string[]): Partial<Session> => ({
     : {}),
 });
 
+const NO_SIGNALS: Record<string, Stimulus> = {};
+
+/** An open model: its file, where it has one, and its name. */
+type Open = { file?: string; name: string };
+/** What a model's session goes by: two files may each have a model of one name. */
+const idOf = (m: Open) => m.file ?? m.name;
+/** A model's name for the notch's list, with as much of its folder as tells it from another open one of that name. */
+export const labelOf = (m: Open, all: Open[]) => {
+  const folders = (o: Open, n: number) =>
+    (o.file ?? "")
+      .split(/[\\/]/)
+      .slice(-1 - n, -1)
+      .join("/");
+  const twins = all.filter((o) => o.name === m.name && o.file !== m.file);
+  let n = 1;
+  while (twins.some((o) => folders(o, n) === folders(m, n)) && folders(m, n) !== folders(m, n + 1)) n++;
+  return twins.length && m.file ? `${m.name} (${folders(m, n)})` : m.name;
+};
+
 export function Simulate({
   actions,
   model,
   models = [],
+  keyOf = idOf,
   onRunningChange,
   onWatch,
   onRun,
+  onSaid,
   onToast,
   onChanged,
   onKeep,
@@ -573,7 +607,7 @@ export function Simulate({
   figure,
   icon = false,
   waits,
-  balanced,
+  unbalanced,
   inView = true,
 }: {
   /** The figure of the open run: its place beside the diagram, its panel in the window's row, and what hears whether it
@@ -588,8 +622,8 @@ export function Simulate({
   icon?: boolean;
   /** Whether the pane can be seen: false in a folded panel, behind the icon tools and with the focus on Source. */
   inView?: boolean;
-  /** The last Check balanced the model (the notch's badge): no output is called unwired. */
-  balanced?: boolean;
+  /** The notch's check found that the model isn't balanced: an output wired to nothing may be why. */
+  unbalanced?: boolean;
   /** Why Simulate waits (the Text view's text doesn't parse, gap 09): its key greys and says so. */
   waits?: string;
   /** An example opened in place: the words why its setup isn't kept in it. */
@@ -609,7 +643,9 @@ export function Simulate({
   model: StudioModel;
   /** The open tabs' models (#73): more than one, and a Select picks which runs. Only open
    *  ones, as omc has a class only once its file is opened. */
-  models?: string[];
+  models?: Open[];
+  /** What the browser keeps a model's plots, solver and signals under (kept.ts): its file, else its name. */
+  keyOf?: (model: Open) => string;
   /** A run is background work: it toasts its start and its end (the kit's useToasts().show). */
   onToast?: (t: Omit<Toast, "id"> & { id?: number }) => number;
   onRunningChange?: (running: boolean) => void;
@@ -617,17 +653,77 @@ export function Simulate({
   onWatch?: (owner: NotchOwner | null) => void;
   /** The shown model's last run, or null for none: as a run ends, and again on a tab switch (articula#146). */
   onRun?: (run: Run | null) => void;
+  /** What the shown model's last run says, for the Messages list: as it says it, and again on a tab switch. */
+  onSaid?: (messages: Message[]) => void;
 }) {
   // which model runs: the current tab's, until another is picked; again when the tabs change
-  const [target, setTarget] = useState(model.name);
-  useEffect(() => setTarget(model.name), [model.name, models.join("\n")]);
-  const own = target === model.name;
+  const [asked, setTarget] = useState(idOf(model));
+  useEffect(() => setTarget(idOf(model)), [idOf(model), models.map(idOf).join("\n")]);
+  const picked: Open = [model, ...models].find((m) => idOf(m) === asked) ?? model;
+  const { name } = picked;
+  const target = idOf(picked);
+  const own = target === idOf(model);
+  const of: Of = { model: name, ...(picked.file ? { from: picked.file } : {}) };
   const mayRun = !useGuestWhy("simulate");
-  // the model's experiment(StopTime), until the field is edited; again when the model or its annotation changes
-  const [stop, setStop] = useState(String(model.stopTime ?? 1));
-  useEffect(() => setStop(String(model.stopTime ?? 1)), [model.name, model.stopTime]);
-  const [stimuli, setStimuli] = useState<Record<string, Stimulus>>({});
-  const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(target));
+  const kept = keyOf(picked);
+  takeOver(name, kept);
+  // each model's runs, overrides and last error (articula#146), by its file: a run's reply lands in the model it ran, and
+  // a tab shows its own
+  const [sessions, setSessions] = useState<Record<string, Session>>({});
+  const patch = (m: string, p: Partial<Session> | ((s: Session) => Partial<Session>)) =>
+    setSessions((all) => {
+      const s = all[m] ?? NO_SESSION;
+      return { ...all, [m]: { ...s, ...(typeof p === "function" ? p(s) : p) } };
+    });
+  const session = sessions[target] ?? NO_SESSION;
+  const { run, over, ran, built: builtShape, error, said } = session;
+  /** The model of a session: an open one, or one that has runs and isn't. */
+  const modelAt = (m: string): Open => {
+    const name = sessions[m]?.name ?? m;
+    return [model, ...models].find((o) => idOf(o) === m) ?? (name === m ? { name } : { file: m, name });
+  };
+  // its experiment(StopTime), another tab's as its setup says it, until the field is edited; again when that changes
+  const [others, setOthers] = useState<Record<string, number | undefined>>({});
+  const stopTime = (own ? model.stopTime : others[target]) ?? 1;
+  const stop = session.stop?.over === stopTime ? session.stop.typed : String(stopTime);
+  const setStop = (typed: string) => patch(target, { stop: { typed, over: stopTime } });
+  const [signals, setSignals] = useState<Record<string, Record<string, Stimulus>>>({});
+  const stimuli = signals[kept] ?? NO_SIGNALS;
+  const setStimuli = (v: Record<string, Stimulus>) => setSignals((all) => ({ ...all, [kept]: v }));
+  // the runs on their way, each with the model it lands in
+  const going = useRef(new Set<Open>());
+  const onItsWay = ({ file, name }: Open): Open => {
+    const at = { file, name };
+    going.current.add(at);
+    return at;
+  };
+  // the last run of each model that this window has read or is reading, and the lists as the server last said them
+  const known = useRef<Record<string, number>>({});
+  const lists = useRef<Record<string, KeptRun[]>>({});
+  // a file renamed or moved in Files keeps its signals and its runs, those on their way too
+  useEffect(() => {
+    const rekeyed = <T,>(all: Record<string, T>, [from, to]: [string, string]): Record<string, T> => {
+      const { [from]: was, [to]: _, ...rest } = all;
+      return was ? { ...rest, [to]: was } : rest;
+    };
+    const follow = (e: Event) => {
+      const { files, keys } = (e as CustomEvent<Moved>).detail;
+      setSignals((all) => rekeyed(all, keys));
+      // the server has said by now which runs the file has where it is
+      const list = lists.current[files[1]];
+      setSessions((all) => {
+        const now = rekeyed(all, files);
+        return list ? { ...now, [files[1]]: { ...NO_SESSION, ...now[files[1]], list } } : now;
+      });
+      known.current = rekeyed(known.current, files);
+      lists.current = rekeyed(lists.current, files);
+      if (list) lists.current[files[1]] = list;
+      for (const one of going.current) if (one.file === files[0]) one.file = files[1];
+    };
+    window.addEventListener(MOVED, follow);
+    return () => window.removeEventListener(MOVED, follow);
+  }, []);
+  const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(kept));
   // kept in the model (articula#111): its experiment(…) and simulation flags, read back when it opens; on unless the
   // model is an example's (else this browser's)
   const [keep, setKeep] = useState(!readOnly);
@@ -635,22 +731,22 @@ export function Simulate({
   acts.current = actions;
   useEffect(() => {
     let live = true;
-    const saved = loadSolver(target);
+    const saved = loadSolver(kept);
     setSolverState(saved), setKeep(!readOnly && !saved.browser);
-    void acts.current.readSetup?.(target).then(
+    void acts.current.readSetup?.(of).then(
       (read) => {
-        const got = live && fromAnnotations(saved, read);
-        if (!got) return;
-        setSolverState(got.solver);
-        if (got.stop) setStop(String(got.stop));
+        if (!live) return;
+        const got = fromAnnotations(saved, read);
+        if (got) setSolverState(got.solver);
+        setOthers((all) => ({ ...all, [target]: got?.stop }));
       },
       () => undefined,
     );
     return () => void (live = false);
-  }, [target]);
-  const setSolver = (v: SolverChoice, kept = keep && own && !readOnly) => {
-    const next = { ...v, browser: kept ? undefined : true };
-    setSolverState(next), saveSolver(target, next);
+  }, [kept]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setSolver = (v: SolverChoice, inModel = keep && own && !readOnly) => {
+    const next = { ...v, browser: inModel ? undefined : true };
+    setSolverState(next), saveSolver(kept, next);
   };
   const [solverOpen, setSolverOpen] = useState(false);
   // what the model had when the setup opened: Done writes it back only when it changed
@@ -660,7 +756,8 @@ export function Simulate({
   }, [solverOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSetup = () => {
     setSolverOpen(false);
-    if (!keep || !own || readOnly) return;
+    // one that the next run refuses stays in this browser: the model isn't given what it can't run with
+    if (!keep || !own || readOnly || refusedFlag(solver)) return;
     const now = setupAnnotations(solver, Number(stop));
     if (JSON.stringify(now) !== opened.current)
       void actions.keepSetup(now).catch((e: Error) => patch(target, { error: e.message }));
@@ -676,16 +773,7 @@ export function Simulate({
   const off = new Set(model.components.filter((c) => c.condition?.on === false).map((c) => c.name));
   const inputs = own ? model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name) : [];
   const [held, setHeld] = useState<Record<string, number[]>>({});
-  const warnings = own ? outputWarnings(model, balanced) : [];
-  // each model's runs, overrides and last error (articula#146): a run's reply lands in the model it ran, and a tab shows
-  // its own
-  const [sessions, setSessions] = useState<Record<string, Session>>({});
-  const patch = (m: string, p: Partial<Session> | ((s: Session) => Partial<Session>)) =>
-    setSessions((all) => {
-      const s = all[m] ?? NO_SESSION;
-      return { ...all, [m]: { ...s, ...(typeof p === "function" ? p(s) : p) } };
-    });
-  const { run, over, ran, built: builtShape, error } = sessions[target] ?? NO_SESSION;
+  const warnings = own ? outputWarnings(model, unbalanced) : [];
   // the model whose run shows: another than the one to simulate, once a card of it is opened
   const [other, setOther] = useState<string | null>(null);
   const view = other ?? target;
@@ -703,9 +791,16 @@ export function Simulate({
   // a shared hub's run this window didn't ask for (another person's, or one's own from another window), watched while
   // its model is open here; this window's own is go()'s
   const [heard, setHeard] = useState<Heard | null>(null);
-  const last = useRef({ n: 0, run: 0, since: 0 });
-  const isOpen = (m: string) => m === model.name || models.includes(m);
-  const watched = !ownRunning && heard && isOpen(heard.model) ? heard : null;
+  const last = useRef<{ n: number; run: number; since: number; at: Open }>({
+    n: 0,
+    run: 0,
+    since: 0,
+    at: { name: "" },
+  });
+  /** The model that a shared run is of. */
+  const modelOf = (r: SharedRun): Open => (last.current.n === r.n ? last.current.at : { file: r.file, name: r.model });
+  const isOpen = (at: Open) => [model, ...models].some((o) => idOf(o) === idOf(at));
+  const watched = !ownRunning && heard && isOpen(modelOf(heard)) ? heard : null;
   const owner: NotchOwner | null = watched && {
     name: watched.who.name,
     color: watched.who.color,
@@ -714,7 +809,7 @@ export function Simulate({
   const running = ownRunning || !!watched;
   const now = useTicker(running || !!heard);
   // the models this window's runs on their way are of, and who else stopped one
-  const asking = useRef<string[]>([]);
+  const asking = useRef<Open[]>([]);
   const stoppedBy = useRef("");
   // the Messages list, the notch, the 3D view and Export have the shown model's run; one that ends under another tab keeps to its own
   const shownModel = useRef(target);
@@ -724,6 +819,8 @@ export function Simulate({
     onStop?.(failureOf(run) ?? null);
     onRun?.(run);
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a run that goes, or came to nothing, leaves no warnings of the one before it
+  useEffect(() => onSaid?.(said ?? [...runSaid(run), ...(run?.said ?? [])]), [target, run, said]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
   // only Simulate (a rebuild) runs the changes then
   const shape = useMemo(
@@ -739,7 +836,7 @@ export function Simulate({
     let live = true;
     setFresh(false);
     if (changes.length)
-      void acts.current.buildFresh?.(target).then(
+      void acts.current.buildFresh?.(of).then(
         (f) => live && setFresh(f),
         () => undefined,
       );
@@ -753,20 +850,20 @@ export function Simulate({
   useEffect(() => {
     askedOf.current = null;
     setHeld({});
-  }, [model.name]);
+  }, [idOf(model)]);
   useEffect(() => {
     if (!rowsShown || askedOf.current === model) return;
     const pause = setTimeout(
       () => {
         askedOf.current = model;
-        lastAsked.current = model.name;
-        void acts.current.heldInputs?.(model.name).then(
+        lastAsked.current = idOf(model);
+        void acts.current.heldInputs?.({ model: model.name, from: model.file }).then(
           (h) => askedOf.current === model && setHeld(h),
           // refused, or edited meanwhile: asked again as the model is read again or a run ends
           () => void (askedOf.current === model && (askedOf.current = null)),
         );
       },
-      lastAsked.current === model.name ? EDITS_PAUSE : 0,
+      lastAsked.current === idOf(model) ? EDITS_PAUSE : 0,
     );
     return () => clearTimeout(pause);
   }, [model, rowsShown, runVersion]);
@@ -775,10 +872,11 @@ export function Simulate({
   const ticket = useRef(0);
   const toastId = useRef<number | undefined>(undefined);
   // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
-  const key = `articula.plots:${view}`;
+  const plotsAt = (m: string) => `articula.plots:${keyOf(modelAt(m))}`;
+  const key = plotsAt(view);
   const plotsOf = (m: string): Plot[] =>
-    readStored(`articula.plots:${m}`, isPlots) ?? [
-      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${m}`, isList) ?? [] },
+    readStored(plotsAt(m), isPlots) ?? [
+      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [] },
     ];
   const [plots, setPlotsState] = useState<Plot[]>(() => plotsOf(view));
   const [cur, setCur] = useState(0);
@@ -797,19 +895,17 @@ export function Simulate({
     return () => onWatch?.(null);
   }, [watched?.n, onWatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the last run of each model that this window has read or is reading, and the lists as the server last said them
-  const known = useRef<Record<string, number>>({});
-  const lists = useRef<Record<string, KeptRun[]>>({});
   /** The runs of `m` as the server keeps them now. */
-  const listed = (m: string, { runs: now, next }: KeptRuns) => {
+  const listed = (m: string, { model: name, runs: now, next }: KeptRuns) => {
     lists.current[m] = now;
     const open = sessions[m]?.open;
     const gone = !!open && !now.some((r) => r.run === open); // it was deleted, or made room for a new one
     if (gone) known.current[m] = 0;
     if (gone && m === view) setFigureOpen(false);
     // the one stopped before it took the number of the one that goes
-    const later = asking.current.filter((x) => x === m).length > 1;
+    const later = asking.current.filter((at) => idOf(at) === m).length > 1;
     patch(m, (s) => ({
+      name: name ?? s.name,
       list: now,
       next,
       going: s.going && later ? { ...s.going, run: next } : s.going,
@@ -830,22 +926,27 @@ export function Simulate({
    *  come with their answer. */
   const newest = (m: string, using: Overrides | null = null) => {
     const last = lists.current[m]?.at(-1);
-    if (!last || m !== shownModel.current || asking.current.includes(m) || last.run <= (known.current[m] ?? 0)) return;
+    if (!last || m !== target || asking.current.some((at) => idOf(at) === m) || last.run <= (known.current[m] ?? 0))
+      return;
     const open = sessions[m]?.open;
     if (!using && figureOpen && view === m && lists.current[m].some((r) => r.run === open)) return;
     const was = known.current[m];
     known.current[m] = last.run;
-    void acts.current.runResult(m, last.run).then(
-      (result) => latest.current.landed(m, result, using),
-      (e: Error) => {
-        if (known.current[m] === last.run) known.current[m] = was; // asked for again as the connection is back
-        patch(m, { error: (last.mine === false ? `${last.who?.name}'s run: ` : "") + e.message });
-      },
-    );
+    const at = onItsWay(modelAt(m));
+    void acts.current
+      .runResult(m, last.run)
+      .then(
+        (result) => latest.current.landed(idOf(at), result, using),
+        (e: Error) => {
+          if (known.current[idOf(at)] === last.run) known.current[idOf(at)] = was; // asked for again as the connection is back
+          patch(idOf(at), { error: (last.mine === false ? `${last.who?.name}'s run: ` : "") + e.message });
+        },
+      )
+      .finally(() => going.current.delete(at));
   };
 
   /** What of `m`'s plots there is to keep of a run that makes room for another. */
-  const picked = (m: string) => plotsOf(m).flatMap((p) => p.picks);
+  const picksOf = (m: string) => plotsOf(m).flatMap((p) => p.picks);
   /** A run's results in its model's session. `using`: the overrides of this window's own run, whose figure opens; null for
    *  one it didn't ask for. Answers whether it is a new run: a Re-simulate whose changes OpenModelica left out is the one
    *  before over again (articula#633). */
@@ -856,13 +957,14 @@ export function Simulate({
     patch(m, (s) => {
       const list = kept && !s.list.some((r) => r.run === kept.run) ? [...s.list, kept] : s.list;
       return {
-        ...inPlace(s, withBuildSaid(s.run, result), picked(m)),
+        ...inPlace(s, withBuildSaid(s.run, result), picksOf(m)),
         list,
         open: kept?.run ?? 0,
         ...(isNew && kept ? { shown: shownAfter(plottable({ run: result, list, read: {} }), kept.run) } : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
         ran: tookOf(using ?? {}, result.unused),
         error: "",
+        said: null,
       };
     });
     setRunVersion((v) => v + 1);
@@ -881,7 +983,7 @@ export function Simulate({
     const at = m === view ? now.indexOf(plot) : 0;
     if (has(now[at])) return;
     const next = now.map((p, i) => (i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3) } : p));
-    writeStored(`articula.plots:${m}`, next);
+    writeStored(plotsAt(m), next);
     if (m === view) setPlotsState(next);
   };
   /** A card was pressed: its figure opens beside the diagram, or closes when it is the open one. The parameters are the
@@ -894,7 +996,14 @@ export function Simulate({
     setOther(m === target ? null : m);
     setFigureOpen(true);
     const took = numbers(kept.over);
-    patch(m, (s) => ({ open: n, shown: new Set([n]), ran: took, over: movedTo(took, s.over, s.ran), error: "" }));
+    patch(m, (s) => ({
+      open: n,
+      shown: new Set([n]),
+      ran: took,
+      over: movedTo(took, s.over, s.ran),
+      error: "",
+      said: null,
+    }));
     if (s.run?.kept?.run === n) return;
     void acts.current.runResult(m, n).then(
       (result) => latest.current.arrived(m, n, result),
@@ -903,17 +1012,18 @@ export function Simulate({
   };
   const arrived = (m: string, n: number, result: Run) => {
     if (sessions[m]?.open !== n) return; // another was opened meanwhile
-    patch(m, (s) => inPlace(s, result, picked(m)));
+    patch(m, (s) => inPlace(s, result, picksOf(m)));
     if (shownModel.current === m) onRun?.(result);
     plotSome(m, result.names, (p) => p.picks.length > 0);
   };
   /** Runs deleted, for everybody, until Undo in the toast brings them back. */
   const remove = (m: string, numbers: number[]) => {
     const failed = (e: Error) => patch(m, { error: e.message });
+    const { name } = modelAt(m);
     const said =
       numbers.length === 1
-        ? toast("articula.msg.run-deleted", { run: numbers[0], model: m })
-        : toast("articula.msg.runs-deleted", { count: numbers.length, model: m });
+        ? toast("articula.msg.run-deleted", { run: numbers[0], model: name })
+        : toast("articula.msg.runs-deleted", { count: numbers.length, model: name });
     const undo = () => void acts.current.removeRuns(m, numbers, true).catch(failed);
     void acts.current
       .removeRuns(m, numbers)
@@ -930,41 +1040,50 @@ export function Simulate({
       const wanted = names.filter((name) => !askedFor.current.has(id(name)));
       if (!wanted.length) continue;
       for (const name of wanted) askedFor.current.add(id(name));
-      void acts.current.runCurves(view, n, wanted).then(
-        ({ t, series }) =>
-          patch(view, (s) => ({ read: { ...s.read, [n]: { t, series: { ...s.read[n]?.series, ...series } } } })),
-        () => {
-          for (const name of wanted) askedFor.current.delete(id(name)); // the connection was lost, or the run is gone
-        },
-      );
+      const at = onItsWay(modelAt(view));
+      void acts.current
+        .runCurves(view, n, wanted)
+        .then(
+          ({ t, series }) =>
+            patch(idOf(at), (s) => ({ read: { ...s.read, [n]: { t, series: { ...s.read[n]?.series, ...series } } } })),
+          () => {
+            for (const name of wanted) askedFor.current.delete(id(name)); // the connection was lost, or the run is gone
+          },
+        )
+        .finally(() => going.current.delete(at));
     }
   }, [plot, runs, seen.shown, view, figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
-    const m = target; // the reply goes to the model that ran, whichever tab is up by then
-    if (waits) return patch(m, { error: waits });
+    // the reply goes to the model that ran, whichever tab is up by then, and wherever its file is
+    if (waits) return patch(target, { error: waits });
     const t = Number(stop);
-    if (!(t > 0)) return patch(m, { error: "stop time must be above 0" });
+    if (!(t > 0)) return patch(target, { error: "stop time must be above 0" });
     const mine = ++ticket.current;
     const since = Date.now();
-    asking.current.push(m);
+    const at = onItsWay(picked);
+    asking.current.push(at);
     stoppedBy.current = "";
     const using = own ? over : {};
     const overrides = { ...overridesOf(solver.override), ...using };
-    const going = { run: sessions[m]?.next ?? 1, over: overrides, since, stage: "starting", stop: t };
-    patch(m, { going, error: "" });
+    const goes = { run: session.next, over: overrides, since, stage: "starting", stop: t };
+    patch(target, { going: goes, error: "", said: [] });
     onStop?.(null);
     const id = (toastId.current = onToast?.({
-      ...toast(rerun ? "articula.msg.resimulating" : "articula.msg.simulating", { model: target, stop: t }),
+      ...toast(rerun ? "articula.msg.resimulating" : "articula.msg.simulating", { model: name, stop: t }),
       state: "working",
     }));
-    const onStage = (stage: string, time?: number) =>
-      mine === ticket.current && patch(m, ({ going }) => ({ going: going && { ...going, stage, time } }));
+    const onStage = (stage: string, more: Message[] = [], time?: number) =>
+      patch(idOf(at), ({ going: g, said }) => ({
+        ...(mine === ticket.current && g ? { going: { ...g, stage, time: time ?? g.time } } : {}),
+        // its last words may come after Stop
+        ...(more.length && g?.since === since ? { said: [...(said ?? []), ...more].slice(-SAID) } : {}),
+      }));
     // it was asked to stop elsewhere: by somebody else, who is named, or in another window of this person
     const stopped = () =>
       stoppedBy.current
-        ? toast("articula.msg.run-stopped-by", { who: stoppedBy.current, model: m })
+        ? toast("articula.msg.run-stopped-by", { who: stoppedBy.current, model: name })
         : toast("articula.msg.simulation-cancelled");
     try {
       const result = await actions.simulate(
@@ -972,18 +1091,18 @@ export function Simulate({
         Object.fromEntries(Object.entries(stimuli).filter(([n]) => inputs.includes(n))),
         solver,
         onStage,
-        target,
+        of,
         { overrides, rerun },
       );
       if (mine !== ticket.current) return;
-      const isNew = latest.current.landed(m, result, using);
+      const isNew = latest.current.landed(idOf(at), result, using);
       if (result.failure?.kind === "stopped") onToast?.({ id, ...stopped() });
       else if (result.failure) {
         const words = stopWords(result.failure);
         onToast?.({
           id,
           ...toast("articula.msg.run-stopped", {
-            model: target,
+            model: name,
             head: words.head.toLowerCase().replace(/^simulation /, ""),
             text: result.failure.text,
           }),
@@ -993,7 +1112,7 @@ export function Simulate({
         onToast?.({
           id,
           ...toast("articula.msg.values-unused", {
-            model: target,
+            model: name,
             values: unusedValues(result.unused),
             why: [...why, ...(isNew ? [] : ["nothing else changed, so the run before stays"])].join("; "),
           }),
@@ -1002,7 +1121,7 @@ export function Simulate({
         onToast?.({
           id,
           ...toast(result.rebuilt === false ? "articula.msg.resimulated" : "articula.msg.simulated", {
-            model: target,
+            model: name,
             count: result.names.length - 1,
             ms: Date.now() - since,
           }),
@@ -1014,17 +1133,18 @@ export function Simulate({
         return void onToast?.({ id, ...stopped() });
       }
       const why = explainOmcError((e as Error).message);
-      patch(m, { error: why });
+      patch(idOf(at), { error: why });
       onToast?.({
         id,
-        ...toast("articula.msg.simulate-failed", { model: target, why: why || "the Console has omc's messages" }),
+        ...toast("articula.msg.simulate-failed", { model: name, why: why || "the Console has omc's messages" }),
         ...((e as { help?: string }).help ? { help: (e as { help?: string }).help } : {}),
       });
     } finally {
-      asking.current.splice(asking.current.indexOf(m), 1);
-      patch(m, (s) => (s.going?.since === since ? { going: null } : {}));
+      asking.current.splice(asking.current.indexOf(at), 1);
+      going.current.delete(at);
+      patch(idOf(at), (s) => (s.going?.since === since ? { going: null } : {}));
       // one that somebody else's window ran meanwhile, or this one's own that was stopped here
-      latest.current.newest(m, mine === ticket.current ? null : using);
+      latest.current.newest(idOf(at), mine === ticket.current ? null : using);
     }
   };
 
@@ -1036,27 +1156,27 @@ export function Simulate({
       return;
     }
     const first = last.current.n !== r.n;
-    if (first)
-      last.current = {
-        n: r.n,
-        run: sessions[r.model]?.next ?? 1,
-        since: Date.now() - Math.round((r.seconds ?? 0) * 1000),
-      };
-    const { run, since } = last.current;
+    if (first) {
+      going.current.delete(last.current.at);
+      const at = onItsWay(modelOf(r));
+      const since = Date.now() - Math.round((r.seconds ?? 0) * 1000);
+      last.current = { n: r.n, run: sessions[idOf(at)]?.next ?? 1, since, at };
+    }
+    const { run, since, at } = last.current;
     if (!runEnded(r)) {
       // as it starts, the model's last failure makes room for it
-      if (first && isOpen(r.model)) {
-        patch(r.model, { error: "" });
-        if (shownModel.current === r.model) onStop?.(null);
+      if (first && isOpen(at)) {
+        patch(idOf(at), { error: "" });
+        if (shownModel.current === idOf(at)) onStop?.(null);
       }
       return setHeard({ ...r, run, since });
     }
     setHeard(null);
-    if (!isOpen(r.model)) return;
+    if (!isOpen(at)) return;
     const whose = r.mine ? "" : `${r.who.name}'s run: `;
     if (r.stage === "cancelled" && r.mine && r.stoppedBy)
       onToast?.(toast("articula.msg.run-stopped-by", { who: r.stoppedBy.name, model: r.model }));
-    if (r.stage === "failed") patch(r.model, { error: whose + explainOmcError(r.error ?? "") });
+    if (r.stage === "failed") patch(idOf(at), { error: whose + explainOmcError(r.error ?? "") });
     // done: it is in the model's list by now, and read from there
   };
   // somebody else's run: stopping it asks first. The question goes when the run does.
@@ -1130,20 +1250,26 @@ export function Simulate({
         words: overWords(going.over) || "as the model",
         ...(going.stopping ? { says: "stopping…" } : { says: says(going), onStop: cancel }),
       };
-    if (heard?.model !== m || ownRunning) return undefined;
+    if (!heard || idOf(modelOf(heard)) !== m || ownRunning) return undefined;
     return { run: heard.run, words: heard.who.name, says: says(heard), onStop: () => cancelHeard(heard) };
   };
   const newestAt = (m: string) => sessions[m]?.list.at(-1)?.at ?? 0;
-  const others = Object.keys(sessions).sort((a, b) => newestAt(b) - newestAt(a));
-  const groups = [...new Set([target, ...(heard ? [heard.model] : []), ...others])]
-    .map(
-      (m): RunGroup => ({
+  const byNewest = Object.keys(sessions).sort((a, b) => newestAt(b) - newestAt(a));
+  const heardOf = heard && modelOf(heard);
+  const all = [...new Set([target, ...(heardOf ? [idOf(heardOf)] : []), ...byNewest])].map((m) =>
+    heardOf && idOf(heardOf) === m ? heardOf : modelAt(m),
+  );
+  const groups = all
+    .map((at): RunGroup => {
+      const m = idOf(at);
+      return {
         model: m,
+        name: labelOf(at, all),
         runs: sessions[m]?.list ?? [],
         going: goingOf(m),
         picks: (m === view ? plots : plotsOf(m))[0].picks,
-      }),
-    )
+      };
+    })
     .filter((g) => g.runs.length || g.going);
 
   // Simulate or Stop, the model, the stop time and the solver: in the run notch (`slot`)
@@ -1213,7 +1339,7 @@ export function Simulate({
           label="Model to simulate"
           size="sm"
           value={target}
-          options={models.map((m) => ({ value: m, label: m }))}
+          options={models.map((m) => ({ value: idOf(m), label: labelOf(m, models) }))}
           onChange={setTarget}
         />
       )}
@@ -1253,7 +1379,7 @@ export function Simulate({
       {solverOpen && (
         <SolverSettings
           title="Simulation setup"
-          intro={`omc's integrator for ${target}.`}
+          intro={`omc's integrator for ${name}.`}
           solvers={SOLVERS}
           options={OPTIONS}
           solver={solver.method}
@@ -1288,7 +1414,9 @@ export function Simulate({
                   <b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same
                 </span>
               </label>
-              {keep ? (
+              {keep && refusedFlag(solver) ? (
+                <p className="setup-note">Not kept in the model: {refusedFlag(solver)}.</p>
+              ) : keep ? (
                 <pre className="setup-ann">
                   {(({ experiment, flags }) => `annotation(${experiment},\n  ${flags});`)(
                     setupAnnotations(solver, Number(stop)),
@@ -1312,7 +1440,8 @@ export function Simulate({
             {...figure.panel}
             width={figure.width}
             away={!figureShown}
-            model={view}
+            of={view}
+            model={modelAt(view).name}
             row={row}
             runs={runs}
             shown={seen.shown}
@@ -1336,6 +1465,11 @@ export function Simulate({
       {error && (
         <p className="sim-note bad" role="alert">
           {error}
+        </p>
+      )}
+      {said && said.length > 0 && (
+        <p className="sim-note" role="status">
+          {said.at(-1)!.text}
         </p>
       )}
       {groups.length > 0 && (

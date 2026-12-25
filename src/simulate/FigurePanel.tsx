@@ -9,7 +9,13 @@ import { type Kept, type Plot, plotCsv, plotSeries, setAxis, setKind } from "./p
 import { fmt, runState, runWords } from "./runWords.ts";
 import { StopCard } from "./StopCard.tsx";
 
-const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
+// a variable's name is plain text: the kit reads TeX otherwise, and a_rel gets a small r
+const PLOT_AXES: PlotAxes = {
+  xlabel: { text: "time (s)" },
+  grid: true,
+  legend: { show: true },
+  interpreter: "none",
+};
 
 /** A plot series' colour from the page's --series-N (the kit's palette), so a run and the one before match. */
 const seriesColor = (k: number) =>
@@ -21,6 +27,7 @@ const seriesColor = (k: number) =>
 
 export function FigurePanel({
   away,
+  of,
   model,
   row,
   runs,
@@ -38,6 +45,8 @@ export function FigurePanel({
   width: number;
   /** No figure is open: the pane isn't there, and takes no room. */
   away: boolean;
+  /** The model whose runs these are, by its file where it has one, and its name. */
+  of: string;
   model: string;
   row: KeptRun | undefined;
   /** The model's runs with the curves read so far, and those plotted: the open one, and the one before it, dashed. */
@@ -71,12 +80,7 @@ export function FigurePanel({
       : [];
   const axes: PlotAxes =
     plot.kind === "xy"
-      ? {
-          xlabel: { text: plot.picks[0] ?? "x" },
-          ylabel: { text: plot.picks[1] ?? "y" },
-          grid: true,
-          legend: { show: true },
-        }
+      ? { ...PLOT_AXES, xlabel: { text: plot.picks[0] ?? "x" }, ylabel: { text: plot.picks[1] ?? "y" } }
       : PLOT_AXES;
   const exportCsv = () =>
     download(
@@ -197,7 +201,7 @@ export function FigurePanel({
           <div className="sim-plot">
             {series.length ? (
               <Plot2D
-                key={`${model} ${row.run} ${plots.indexOf(plot)} ${plot.kind}`}
+                key={`${of} ${row.run} ${plots.indexOf(plot)} ${plot.kind}`}
                 series={plot.kind === "xy" ? [] : series}
                 layers={layers}
                 axes={axes}

@@ -6,6 +6,7 @@
 #include <atomic>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -18,6 +19,7 @@
 #include "runs.hpp"
 #include "shared.hpp"
 #include "stops.hpp"
+#include "temp_dir.hpp"
 
 namespace articula {
 
@@ -32,6 +34,13 @@ struct PackageJob {
 // The last build of a model (articula#109): Re-simulate runs its executable again with -override, no compile.
 struct Built {
   std::string result, prefix, signature, fingerprint;
+};
+
+// A station that "serve" started: `paperboat run`, its log, and the folder of its export, which goes with it.
+struct ServedStation {
+  pid_t pid = 0;
+  std::filesystem::path log;
+  std::unique_ptr<TempDir> at;
 };
 
 struct ServerState {
@@ -81,10 +90,9 @@ struct ServerState {
     std::map<std::string, std::pair<std::string, json>> held;
   } simulate;
 
-  // Stations started by "serve": port -> (`paperboat start` pid, its log).
   struct {
     std::mutex mutex;
-    std::map<int, std::pair<pid_t, std::filesystem::path>> stations;
+    std::map<int, ServedStation> stations;  // by port
   } served;
 
   std::filesystem::path install;  // the app's folder this server serves (Paperboat's install of Articula), set at start

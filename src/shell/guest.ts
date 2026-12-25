@@ -55,7 +55,7 @@ export const UNOFFERED = [
   "package_check",
   "settings_write", // a guest's settings stay in their browser (shell/settings.ts)
   "omc", // its editing calls, and the three below: a guest's edits go by the live text (live/draw.ts)
-  "add_graphic",
+  "set_graphic",
   "set_icon",
   "put_back",
   "save", // the share writes the live text as it changes

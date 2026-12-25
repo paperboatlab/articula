@@ -9,6 +9,7 @@ import type { OmcClient, OmcStatus } from "../src/omc/omc.ts";
 import {
   Simulate,
   changedOf,
+  labelOf,
   movedTo,
   outputWarnings,
   overridable,
@@ -19,25 +20,153 @@ import { conditionVars, stopWhere, stopWords } from "../src/simulate/StopCard.ts
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
 const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
+/** The window stays in its folder. */
+const here = () => ({ left: () => false });
 
 test("simulate sends the picked model to the op", async () => {
   const sent: [string, unknown][] = [];
   const omc = {
+    here,
     op: (op: string, args: unknown) => (sent.push([op, args]), Promise.resolve({ t: [], series: {}, names: [] })),
   } as unknown as OmcClient;
   let actions: Actions | undefined;
   const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
   renderToStaticMarkup(createElement(Probe));
-  await actions!.simulate(2, {}, { method: "euler" }, undefined, "Pendulum");
+  await actions!.simulate(2, {}, { method: "euler" }, undefined, { model: "Pendulum" });
   assert.deepEqual(sent, [["simulate", { model: "Pendulum", stop: 2, inputs: {}, method: "euler" }]]);
   // no pick and no model open: nothing to run
   await assert.rejects(actions!.simulate(2), { message: "no model" });
 });
 
+test("another file's class of the name is there: the asked one is loaded, then asked again, and not once it was stopped", async () => {
+  const sent: string[] = [];
+  let holds = "/lab/one/Tank.mo";
+  let opening = () => undefined as void;
+  let left = false;
+  const omc = {
+    here: () => ({ left: () => left }),
+    async op(op: string, args: { file?: string; from?: string }) {
+      sent.push(`${op} ${args.file ?? args.from}`);
+      if (op === "open") return (opening(), void (holds = args.file!));
+      if (args.from !== holds) throw Object.assign(new Error("another file's"), { id: "articula.msg.other-file" });
+      return { t: [], series: {}, names: [], fresh: true };
+    },
+    cancel: async () => undefined,
+  } as unknown as OmcClient;
+  let actions: Actions | undefined;
+  const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
+  renderToStaticMarkup(createElement(Probe));
+  const [one, two] = ["/lab/one/Tank.mo", "/lab/two/Tank.mo"].map((from) => ({ model: "Tank", from }));
+  await actions!.simulate(1, {}, undefined, undefined, two);
+  assert.deepEqual(sent.splice(0), [`simulate ${two.from}`, `open ${two.from}`, `simulate ${two.from}`]);
+  assert.equal(await actions!.buildFresh(one), true);
+  assert.deepEqual(sent.splice(0), [`build_fresh ${one.from}`, `open ${one.from}`, `build_fresh ${one.from}`]);
+  opening = () => void actions!.cancelSimulate();
+  await assert.rejects(actions!.simulate(1, {}, undefined, undefined, two), { message: "cancelled" });
+  assert.deepEqual(sent.splice(0), [`simulate ${two.from}`, `open ${two.from}`]);
+  // the window has gone to another folder since: opening the file would take it back
+  const run = actions!.simulate(1, {}, undefined, undefined, one);
+  left = true;
+  await assert.rejects(run, { message: "another model shows" });
+  assert.deepEqual(sent, [`simulate ${one.from}`]);
+});
+
+test("after a Save as nothing asked about the old file is sent, and it isn't opened again", async () => {
+  const [old, copy] = ["/lab/Tank.mo", "/elsewhere/Copy.mo"];
+  const reason = (one: Promise<unknown>) => one.then(String, (e: Error) => e.message);
+  let asked: Promise<string>[] = []; // while the text is written
+  const sent: string[] = [];
+  let holds = "";
+  const inst = JSON.stringify(JSON.stringify({ name: "Tank", restriction: "model", elements: [] }));
+  const answer = (what: string, from: string | undefined, said: unknown, file = from) => {
+    sent.push(`${what} ${file}`);
+    if (from && from !== holds) throw Object.assign(new Error("another file's"), { id: "articula.msg.other-file" });
+    return said;
+  };
+  const omc = {
+    here,
+    call: async (expr: string, of?: { from?: string }) =>
+      answer(expr, of?.from, expr.startsWith("getModelInstance") ? inst : '""'),
+    op: async (op: string, args: { file?: string; from?: string }) => {
+      if (op === "open") holds = args.file!;
+      if (op === "save") asked = [actions!.flatModel(), actions!.checkModel(), actions!.preview()].map(reason);
+      return answer(op, args.from, { file: args.file, model: "Tank", text: "" }, args.from ?? args.file);
+    },
+    readFile: async () => "",
+  } as unknown as OmcClient;
+  let actions: Actions | undefined;
+  const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
+  renderToStaticMarkup(createElement(Probe));
+  assert.equal(await actions!.openFile(old), true);
+  sent.length = 0;
+  await actions!.saveText("model Tank\nend Tank;\n", null, copy);
+  assert.deepEqual(await Promise.all(asked), Array(3).fill("another model shows"));
+  assert.deepEqual(
+    sent.filter((one) => one.endsWith(old)),
+    [],
+  );
+  assert.equal(sent.filter((one) => one.startsWith("open")).length, 1);
+});
+
+test("a file opens, and is read from its own text, while another window has its own file's class of the name loaded", async () => {
+  const [one, two] = ["/lab/one/Tank.mo", "/lab/two/Tank.mo"];
+  const sent: string[] = [];
+  let holds = one;
+  let taken: string[] = []; // the requests after which the other window's is loaded
+  const answer = (what: string, from: string | undefined, says: () => unknown) => {
+    sent.push(what);
+    if (from && from !== holds) throw Object.assign(new Error("another file's"), { id: "articula.msg.other-file" });
+    if (/Tank/.test(what)) assert.equal(holds, two, `${what} is answered from the other window's file`);
+    const said = says();
+    if (taken[0] === what) taken.shift(), (holds = one);
+    return said;
+  };
+  const inst = JSON.stringify(JSON.stringify({ name: "Tank", restriction: "model", elements: [] }));
+  const omc = {
+    call: async (expr: string, of?: { from?: string }) =>
+      answer(expr, of?.from, () => (expr.startsWith("getModelInstance") ? inst : '""')),
+    op: async (op: string, args: { file?: string; from?: string; class?: string }) => {
+      if (op === "open") holds = args.file!;
+      return answer(op === "open" ? op : `${op} ${args.class}`, args.from, () => ({ file: two, model: "Tank" }));
+    },
+    readFile: async () => "",
+  } as unknown as OmcClient;
+  let actions: Actions | undefined;
+  const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
+  renderToStaticMarkup(createElement(Probe));
+  // before the first request about it, in the midst of the reading, and as the reading goes on again
+  taken = ["open", "getModelInstance(Tank)", "list(Tank)"];
+  assert.equal(await actions!.openFile(two), true);
+  assert.deepEqual(taken, []);
+  assert.equal(sent.filter((s) => s === "open").length, 4);
+  // two windows that never let each other finish: said, not tried for ever
+  taken = Array.from({ length: 20 }, () => "open");
+  await assert.rejects(actions!.openFile(two), { message: "another file's" });
+});
+
+test("two open models of one name are told apart by the folders they are in", () => {
+  const [one, two] = ["/lab/one/Tank.mo", "/lab/two/Tank.mo"].map((file) => ({ file, name: "Tank" }));
+  const rod = { file: "/lab/Rod.mo", name: "Rod" };
+  assert.deepEqual(
+    [one, two, rod].map((m, _, all) => labelOf(m, all)),
+    ["Tank (one)", "Tank (two)", "Rod"],
+  );
+  const deep = [
+    { file: "/lab/a/parts/Tank.mo", name: "Tank" },
+    { file: "/lab/b/parts/Tank.mo", name: "Tank" },
+  ];
+  assert.deepEqual(
+    deep.map((m) => labelOf(m, deep)),
+    ["Tank (a/parts)", "Tank (b/parts)"],
+  );
+});
+
 test("the Select lists the open models when there is more than one", () => {
   const model = { name: "Motor", entries: [], components: [] } as unknown as StudioModel;
-  const html = (models: string[]) =>
-    renderToStaticMarkup(createElement(Simulate, { actions: {} as Actions, model, models }));
+  const html = (names: string[]) =>
+    renderToStaticMarkup(
+      createElement(Simulate, { actions: {} as Actions, model, models: names.map((name) => ({ name })) }),
+    );
   assert.match(html(["Motor", "Pendulum"]), /aria-label="Model to simulate"/);
   assert.match(html(["Motor", "Pendulum"]), />Motor</);
   assert.doesNotMatch(html(["Motor"]), /Model to simulate/);
@@ -46,6 +175,7 @@ test("the Select lists the open models when there is more than one", () => {
 test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and the op is as before", async () => {
   const sent: unknown[] = [];
   const omc = {
+    here,
     op: (_: string, args: unknown) => (
       sent.push(args), Promise.resolve({ t: [], series: {}, names: [], rebuilt: false })
     ),
@@ -53,12 +183,19 @@ test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and th
   let actions: Actions | undefined;
   const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
   renderToStaticMarkup(createElement(Probe));
-  const r = await actions!.simulate(1, {}, undefined, undefined, "Pendulum", {
-    overrides: { alpha0: 0.3 },
-    rerun: true,
-  });
+  const r = await actions!.simulate(
+    1,
+    {},
+    undefined,
+    undefined,
+    { model: "Pendulum" },
+    {
+      overrides: { alpha0: 0.3 },
+      rerun: true,
+    },
+  );
   assert.equal(r.rebuilt, false);
-  await actions!.simulate(1, {}, undefined, undefined, "Pendulum", { overrides: {} });
+  await actions!.simulate(1, {}, undefined, undefined, { model: "Pendulum" }, { overrides: {} });
   assert.deepEqual(sent, [
     { model: "Pendulum", stop: 1, inputs: {}, overrides: { alpha0: 0.3 }, rerun: true },
     { model: "Pendulum", stop: 1, inputs: {} },
@@ -174,7 +311,7 @@ test("the values OpenModelica left out (#633): not among a run's own, and said a
   assert.deepEqual(runSaid(null), []);
 });
 
-test("an output set by an equation, not a wire, isn't called unwired once Check balanced the model (QA 0.3.1)", () => {
+test("an output set by an equation, not a wire, isn't called unwired unless a check found the model unbalanced (QA 0.3.1)", () => {
   const ball = {
     name: "BouncingBall",
     components: [],
@@ -183,6 +320,6 @@ test("an output set by an equation, not a wire, isn't called unwired once Check 
     connectors: {},
     entries: [{ name: "y", kind: "output", target: "" }],
   } as unknown as StudioModel;
-  assert.equal(outputWarnings(ball).length, 1); // no Check yet: it may be unbalanced
-  assert.deepEqual(outputWarnings(ball, true), []); // `y = h`: the last Check balanced it
+  assert.equal(outputWarnings(ball, true).length, 1); // a check found an equation missing
+  assert.deepEqual(outputWarnings(ball, false), []); // `y = h`: balanced, or not checked yet
 });

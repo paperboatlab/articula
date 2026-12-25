@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { openNotch } from "./notch-open.ts";
 
 const skip = skipServer("text-errors.test.ts", { omc: true });
 
@@ -55,12 +56,21 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
     const sim = page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true });
     assert.equal(await sim.isDisabled(), true);
     assert.match((await sim.getAttribute("title"))!, /The text doesn't parse: Simulate waits for it/);
+    // and so does the open row, in the short words where the long ones have no room
+    assert.equal(await page.locator(".notch-full .run-waits").innerText(), "text doesn't parse");
     await page.keyboard.press("ControlOrMeta+.");
     await editor.click();
     await shot(page, "text-error");
 
     // Save: the error in Messages, its source the line; the diagram keeps the model that parsed
     await page.keyboard.press("ControlOrMeta+s");
+    await page.locator(".code-error").waitFor({ timeout: 30_000 });
+    // the file has this text: typing on isn't a change of somebody else's
+    for (const key of ["Space", "Space", "Backspace", "Backspace", "Space", "Backspace"]) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(500);
+    }
+    assert.equal(await page.getByRole("dialog", { name: /changed on disk/ }).count(), 0);
     await page.keyboard.press("ControlOrMeta+Backquote");
     const win = page.getByRole("dialog", { name: "Console" });
     await win.waitFor();
@@ -98,6 +108,62 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
     );
     await page.keyboard.press("Escape");
     assert.deepEqual(errors, []);
+  } finally {
+    await close();
+  }
+});
+
+const LOOSE = `model Loose "A resistor with nothing wired to it, and an unknown that nothing sets"
+  Modelica.Electrical.Analog.Basic.Resistor R1(R = 1) ${at(-40)};
+  Real x;
+end Loose;
+`;
+
+test("while the text doesn't parse, the notch shows no errors of the last check", {
+  skip,
+  timeout: 600_000,
+}, async () => {
+  const tmp = tempDir("articula-stale-errors-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, "Loose.mo"), LOOSE);
+  // wide: the open notch has room for the reason
+  const wide = { viewport: { width: 1920, height: 900 } };
+  const { page, close } = await startApp(path.join(work, "Loose.mo"), tmp, { context: wide });
+  try {
+    const unconnected = page.getByRole("button", { name: /unconnected: Fix them/ });
+    const balance = page.getByRole("status", { name: "Equation and unknown balance" });
+    await page.locator('.react-flow__node[data-id="R1"]').waitFor({ timeout: 180_000 }); // the notch is there with it
+    await openNotch(page);
+    await unconnected.waitFor({ timeout: 180_000 });
+    await balance.waitFor();
+
+    await page.getByRole("radio", { name: "Text" }).click();
+    const editor = page.getByRole("textbox", { name: "Modelica source editor" });
+    await editor.waitFor();
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Backspace");
+    await page.waitForFunction(
+      () => document.querySelector(".notch-peek")?.textContent === "text doesn't parse",
+      null,
+      { timeout: 30_000 },
+    );
+    await openNotch(page);
+    await page.locator(".notch-full .run-waits").waitFor();
+    assert.equal(await unconnected.count(), 0);
+    assert.equal(await balance.count(), 0);
+    assert.equal((await page.locator(".notch-full .run-err").allInnerTexts()).length, 1, "only the reason");
+    await shot(page, "text-error-notch");
+
+    // it parses again: what the check found is back
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await openNotch(page);
+    await unconnected.waitFor({ timeout: 30_000 });
+    await balance.waitFor();
   } finally {
     await close();
   }

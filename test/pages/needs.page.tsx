@@ -34,6 +34,8 @@ const row = (more: Partial<NeedCheck>): NeedCheck => ({
 const io: NeedsIO = {
   uses: async (model) => {
     window.calls.push(`uses ${model}`);
+    // #index: a model of a library that only the OpenModelica index has
+    if (location.hash === "#index") return [{ name: "VehicleInterfaces", version: "2.0.1" }];
     return [
       { name: "Modelica", version: "4.0.0", have: "4.0.0" },
       { name: "Buildings", version: "10.0.0" },
@@ -42,6 +44,12 @@ const io: NeedsIO = {
   },
   check: async (needs) => {
     window.calls.push(`check ${needs.map((n) => `${n.name} ${n.range}${n.have ? ` have ${n.have}` : ""}`).join(", ")}`);
+    if (location.hash === "#index")
+      return [
+        installed.has("VehicleInterfaces")
+          ? row({ name: "VehicleInterfaces", range: "2.0.1", state: "ok", have: "2.0.1" })
+          : row({ name: "VehicleInterfaces", range: "2.0.1", state: "unknown" }),
+      ];
     return [
       row({ name: "Modelica", range: "4.0.0", state: "ok", have: "4.0.0", from: "" }),
       installed.has("buildings")
@@ -77,6 +85,11 @@ const io: NeedsIO = {
   },
   openPackages: async () => {
     window.calls.push("open packages");
+  },
+  index: async () => [{ name: "VehicleInterfaces", versions: ["2.0.1"] }],
+  add: async (library, version) => {
+    window.calls.push(`add ${library}@${version}`);
+    installed.add(library);
   },
 };
 

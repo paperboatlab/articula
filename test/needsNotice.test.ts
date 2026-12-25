@@ -88,7 +88,7 @@ test("a model's needs: the notice, an install that loads, a refusal and its Deta
       { timeout: 5000 },
     );
     assert.equal(await rowOf("Buildings").getByRole("button").count(), 0);
-    assert.equal(await notice.getAttribute("aria-label"), "PumpStation.mo uses IBPSA, which you don't have.");
+    assert.equal(await notice.getAttribute("aria-label"), "PumpStation.mo uses IBPSA 3.0.0, which you don't have.");
     assert.match(
       (await rowOf("IBPSA").textContent()) ?? "",
       /nothing was changed/,
@@ -116,5 +116,30 @@ test("a model's needs: the notice, an install that loads, a refusal and its Deta
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a library that no Paperboat package brings is offered from the OpenModelica index, and installed from there", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-needs-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("needs", dir);
+    const page = await browser.newPage({ viewport: { width: 1060, height: 560 } });
+    await page.goto(`${url}#index`);
+    const row = page.locator('.needs-row[data-need="VehicleInterfaces"]');
+    await row.getByRole("button", { name: "Install VehicleInterfaces 2.0.1" }).waitFor();
+    assert.match((await row.textContent()) ?? "", /isn't installed: the OpenModelica index has 2\.0\.1/);
+    await page.evaluate(() => window.calls.splice(0));
+    await row.getByRole("button", { name: "Install VehicleInterfaces 2.0.1" }).click();
+    await page.locator(".needs-notice").waitFor({ state: "detached", timeout: 30_000 });
+    assert.deepEqual(await page.evaluate(() => window.calls.slice(0, 2)), [
+      "add VehicleInterfaces@2.0.1",
+      "load VehicleInterfaces",
+    ]);
+  } finally {
+    await browser.close();
   }
 });

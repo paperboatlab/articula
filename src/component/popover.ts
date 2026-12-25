@@ -22,17 +22,21 @@ export function parseParamBinding(paramId: string, rawValue: string): ParsedPara
   if (rhs.length > 0) {
     return { bound: rhs, numeric: null, modifierText: `${paramId} = ${rhs}` };
   }
-  return { bound: null, numeric: 0, modifierText: "0" };
+  return { bound: null, numeric: null, modifierText: "" };
 }
 
-export function resolveParamNumber(paramId: string, rawValue: string, model: StudioModel): number {
+/** The number a value is: itself, what the model's parameter of that name is, or what OpenModelica says a formula
+ *  comes to (`worth`). Null when nobody knows it. */
+export function resolveParamNumber(
+  paramId: string,
+  rawValue: string,
+  model: StudioModel,
+  worth?: number,
+): number | null {
   const parsed = parseParamBinding(paramId, rawValue);
   if (parsed.numeric !== null) return parsed.numeric;
-  if (parsed.bound) {
-    const top = model.params.find((p) => p.id === parsed.bound);
-    if (top && top.type === "number") return top.default;
-  }
-  return 0;
+  const top = model.params.find((p) => p.id === parsed.bound);
+  return top?.type === "number" ? top.default : (worth ?? null);
 }
 
 const PREFIX: Record<string, number> = {
@@ -68,7 +72,7 @@ export const VAR_DRAG = "application/x-articula-variable";
 
 /**
  * Binds `componentName.paramId` to the top-level variable `topParamName` (`R = R_load`): the
- * variable is made first, with the field's value, when it isn't there (public = a Station prop).
+ * variable is made first, with the field's value (a formula as written), when it isn't there (public = a Station prop).
  */
 export async function bindParamToTopLevel(
   api: StudioApi,
@@ -81,20 +85,13 @@ export async function bindParamToTopLevel(
   const cleanName = topParamName.trim();
   if (!/^[A-Za-z_]\w*$/.test(cleanName)) return false;
   if (!api.model.params.some((p) => p.id === cleanName))
-    await api.addVariable(cleanName, String(resolveParamNumber(paramId, currentRawValue, api.model)), isPrivate);
+    await api.addVariable(
+      cleanName,
+      String(resolveParamNumber(paramId, currentRawValue, api.model) ?? currentRawValue),
+      isPrivate,
+    );
   await api.setParam(`${componentName}.${paramId}`, cleanName);
   return true;
-}
-
-export async function unbindParam(
-  api: StudioApi,
-  componentName: string,
-  paramId: string,
-  boundName: string,
-): Promise<void> {
-  const top = api.model.params.find((p) => p.id === boundName);
-  const fallback = top && top.type === "number" ? String(top.default) : "0";
-  await api.setParam(`${componentName}.${paramId}`, fallback);
 }
 
 export type PortAction = {

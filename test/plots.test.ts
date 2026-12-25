@@ -257,6 +257,11 @@ test("another in the place of a variable: the runs that lack it have that one in
   assert.ok(isPlots([plot]) && !isPlots([{ ...W, also: { "load.w": 1 } }]));
 });
 
+test("a variable ticked in its own place stays in the plot", () => {
+  const plot: Plot = { name: "Plot 1", kind: "time", picks: ["x", "v"] };
+  assert.deepEqual(putFor(plot, "x", "x"), plot);
+});
+
 test("a figure's CSV: per run its time and variables, side by side", () => {
   const runs = [run(1), { ...run(2, { k: 1 }, 2), t: [0, 0.5, 1], series: { x: [1, 1.5, 2], v: [0, null, -2] } }];
   assert.equal(

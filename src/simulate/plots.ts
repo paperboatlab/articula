@@ -73,12 +73,15 @@ export function ofOtherVersions(runs: Kept[], than: number[]): number[] {
   return [...runs].reverse().flatMap((r) => (seen.has(r.version) ? [] : (seen.add(r.version), [r.id])));
 }
 
-/** `plot` with `by` in the place of `name`, for the runs that lack it. */
-export const putFor = (plot: Plot, name: string, by: string): Plot => ({
-  ...plot,
-  picks: plot.picks.filter((n) => n !== by),
-  also: { ...plot.also, [name]: [...(plot.also?.[name] ?? []).filter((n) => n !== by), by] },
-});
+/** `plot` with `by` in the place of `name`, for the runs that lack it; a variable in its own place changes nothing. */
+export const putFor = (plot: Plot, name: string, by: string): Plot =>
+  by === name
+    ? plot
+    : {
+        ...plot,
+        picks: plot.picks.filter((n) => n !== by),
+        also: { ...plot.also, [name]: [...(plot.also?.[name] ?? []).filter((n) => n !== by), by] },
+      };
 
 /** All the names a plot goes by. */
 export const allNames = (plot: Plot): string[] => plot.picks.flatMap((n) => [n, ...(plot.also?.[n] ?? [])]);

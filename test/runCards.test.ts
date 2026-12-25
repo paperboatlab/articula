@@ -624,6 +624,46 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
   }
 });
 
+test("Choose… lists what the run without the variable has, and its own name stays in the plot", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runchoose-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(`${url}?renamed`);
+    const face = (name: string) =>
+      page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
+    const list = page.getByRole("group", { name: "Variables", exact: true });
+    const names = async () =>
+      (await page.locator(".fig-one .fig-name").allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
+    // the newer run of the two has the part under its other name, the older one lacks that
+    await face("Run 3").click();
+    await page.getByRole("region", { name: "Run 3" }).waitFor();
+    await face("Run 5").click({ modifiers: ["ControlOrMeta"] });
+    await page.getByRole("region", { name: "2 runs" }).waitFor();
+    await list.getByRole("button", { name: /^rotor/ }).click();
+    await list.locator('label[title="rotor.w"] input').click();
+    const gone = page.locator(".fig-one", { hasText: "rotor.w" }).locator(".fig-gone");
+    await gone.getByText("rotor.w is not in Run 3").waitFor();
+    await gone.getByRole("button", { name: "Choose…" }).click();
+    await page.getByText("In the place of rotor.w").waitFor();
+    await list.locator('label[title="load.w"]').waitFor();
+    assert.equal(await list.locator('label[title="rotor.w"]').count(), 0);
+    await list.locator('label[title="load.w"] input').click();
+    await gone.waitFor({ state: "detached" });
+    assert.ok(
+      (await names()).some((n) => n.startsWith("rotor.w") && n.endsWith("load.w in Run 3")),
+      String(await names()),
+    );
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a pinned run stands on top, stays in the figure when the model runs again, and is not cleared", {
   skip: skipPage,
   timeout: 120_000,

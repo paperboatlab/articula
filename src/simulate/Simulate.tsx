@@ -433,8 +433,8 @@ function Variables({
   picks: (string | undefined)[];
   /** The plot's variables that the run lacks. */
   lost: string[];
-  /** The next tick takes the place of a variable that the run lacks. */
-  swap?: { name: string; onCancel: () => void };
+  /** The next tick takes the place of a variable that a run lacks: `of` that run, whose variables are listed then. */
+  swap?: { name: string; of?: Pick<Kept, "names" | "series">; onCancel: () => void };
   /** Each has its colour in the plot: not while several runs have theirs. */
   coloured: boolean;
   onPick: (name: string) => void;
@@ -445,12 +445,13 @@ function Variables({
   const swapping = swap?.name;
   useEffect(() => setFilter(swapping ? lastName(swapping) : ""), [swapping]);
   if (!run) return <p className="vars-none">Simulate ({describe("Ctrl R")}) to see the variables.</p>;
+  const has = swap?.of?.names ? { names: swap.of.names, series: swap.of.series } : run;
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = run.names.filter((n) => n !== "time" && words.every((w) => n.toLowerCase().includes(w)));
+  const shown = has.names.filter((n) => n !== "time" && words.every((w) => n.toLowerCase().includes(w)));
   const groups = new Map<string, string[]>();
   for (const n of shown) groups.set(groupOf(n), [...(groups.get(groupOf(n)) ?? []), n]);
   const last = (n: string) => {
-    const v = run.series[n];
+    const v = has.series[n];
     return v?.[v.length - 1];
   };
   const row = (n: string, nested: boolean) => {
@@ -482,7 +483,7 @@ function Variables({
       )}
       <label className="well vars-find">
         <input
-          placeholder={`Filter ${run.names.length - 1} variables`}
+          placeholder={`Filter ${has.names.length - 1} variables`}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           aria-label="Filter variables"
@@ -959,6 +960,14 @@ export function Simulate({
   // the variable that the next tick takes the place of
   const [swapFor, setSwapFor] = useState<string | null>(null);
   useEffect(() => setSwapFor(null), [view, cur, seen.open]);
+  // Choose… lists what the run has that lacks the variable, the newest of those that do
+  const short = swapFor
+    ? missing(
+        plot,
+        runs.filter((r) => rows.some((x) => x.run === r.id && x.rows && seen.figure.picked.includes(r.id))),
+      ).find((m) => m.name === swapFor)
+    : undefined;
+  const without = runs.find((r) => r.id === short?.runs.at(-1));
   const swap = (name: string, by: string) => (setPlot(putFor(plot, name, by)), setSwapFor(null));
 
   useEffect(() => {
@@ -1626,7 +1635,7 @@ export function Simulate({
         run={seen.run}
         picks={picks}
         lost={lost}
-        swap={swapFor ? { name: swapFor, onCancel: () => setSwapFor(null) } : undefined}
+        swap={swapFor ? { name: swapFor, of: without, onCancel: () => setSwapFor(null) } : undefined}
         coloured={rows.length < 2}
         onPick={(n) => {
           if (swapFor) return swap(swapFor, n);

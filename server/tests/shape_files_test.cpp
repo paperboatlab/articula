@@ -113,16 +113,19 @@ TEST_CASE("a MultiBody model's shape from a file of its package comes with its r
   const Lab lab;
   lab.put("package.mo", R"(package Lab
   model Rig
-    inner Modelica.Mechanics.MultiBody.World world;
-    Modelica.Mechanics.MultiBody.Visualizers.FixedShape arm(
+    inner Modelica.Mechanics.MultiBody.World world(animateWorld = false, animateGravity = false);
+    Modelica.Mechanics.MultiBody.Joints.Revolute joint(phi(start = -0.5, fixed = true), w(start = 0, fixed = true));
+    Modelica.Mechanics.MultiBody.Parts.BodyShape arm(r = {1, 0, 0}, r_CM = {0.5, 0, 0}, m = 1, animateSphere = false,
       shapeType = "modelica://Lab/Resources/arm.stl", extra = 1, length = 0.001, width = 0.001, height = 0.001);
-    Modelica.Mechanics.MultiBody.Visualizers.FixedShape cap(
+    Modelica.Mechanics.MultiBody.Parts.FixedTranslation cap(r = {0.1, 0, 0},
       shapeType = Modelica.Utilities.Files.loadResource("modelica://Lab/Resources/cap.obj"));
-    Modelica.Mechanics.MultiBody.Visualizers.FixedShape lost(shapeType = "modelica://Lab/Resources/lost.stl");
+    Modelica.Mechanics.MultiBody.Parts.FixedTranslation lost(r = {0.1, 0, 0},
+      shapeType = "modelica://Lab/Resources/lost.stl");
   equation
-    connect(world.frame_b, arm.frame_a);
-    connect(world.frame_b, cap.frame_a);
-    connect(world.frame_b, lost.frame_a);
+    connect(world.frame_b, joint.frame_a);
+    connect(joint.frame_b, arm.frame_a);
+    connect(arm.frame_b, cap.frame_a);
+    connect(cap.frame_b, lost.frame_a);
   end Rig;
 end Lab;
 )");
@@ -136,9 +139,9 @@ end Lab;
   std::string names;
   for (const auto& [name, shape] : by) names += name + " " + shape["type"].get<std::string>() + "\n";
   INFO(names);
-  REQUIRE(by.contains("arm.shape"));
-  CHECK(by["arm.shape"]["extra"] == 1.0);
-  CHECK(bytes_of(by["arm.shape"].value("file", "")) == "solid arm");
+  REQUIRE(by.contains("arm.shape1"));
+  CHECK(by["arm.shape1"]["extra"] == 1.0);
+  CHECK(bytes_of(by["arm.shape1"].value("file", "")) == "solid arm");
   REQUIRE(by.contains("cap.shape"));
   CHECK(bytes_of(by["cap.shape"].value("file", "")).starts_with("mtllib"));
   REQUIRE(by.contains("lost.shape"));

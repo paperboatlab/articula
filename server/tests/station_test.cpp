@@ -738,7 +738,8 @@ static std::string arrays_dae(const std::string& last) {
   int id = 0;
   for (const char* name : {"world.R[1,1]", "world.R[1,2]", "world.R[2,1]", "world.R[2,2]", "world.letter"})
     xml += unknown(++id, name);
-  xml += unknown(6, "x", "continuousState") + unknown(7, "y") + "</orderedVariables>\n<knownVariables>\n";
+  xml += unknown(6, "x", "continuousState") + unknown(7, "y") + unknown(8, "power") +
+         "</orderedVariables>\n<knownVariables>\n";
   for (const char* name : {"I[1,1]", "I[1,2]", "I[2,1]", "I[2,2]"})
     xml += "<variable id=\"" + std::to_string(++id) + "\" name=\"" + name +
            "\" variability=\"parameter\" direction=\"none\" type=\"Real\" fixed=\"true\">\n"
@@ -749,11 +750,14 @@ static std::string arrays_dae(const std::string& last) {
       "<equation id=\"2\">world.letter = world.R[1,1] + world.R[2,2]\n</equation>\n"
       "<equation id=\"3\">der(x) = -I[2,1] * x + y\n</equation>\n"
       "<equation id=\"4\">" +
-      last + "\n</equation>\n</equations>\n<solvingInfo>\n<matchingAlgorithm>\n";
-  for (const auto& [v, e] : std::vector<std::pair<int, int>>{{1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 2}, {6, 6}, {7, 7}})
+      last +
+      "\n</equation>\n<equation id=\"5\">power = y * "
+      "x\n</equation>\n</equations>\n<solvingInfo>\n<matchingAlgorithm>\n";
+  for (const auto& [v, e] :
+       std::vector<std::pair<int, int>>{{1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 2}, {6, 6}, {7, 7}, {8, 8}})
     xml += "<solvedIn variableId=\"" + std::to_string(v) + "\" equationId=\"" + std::to_string(e) + "\" />\n";
   xml += "</matchingAlgorithm>\n<bltRepresentation>\n";
-  for (const int e : {1, 2, 7, 6})
+  for (const int e : {1, 2, 7, 8, 6})
     xml += "<bltBlock id=\"" + std::to_string(e) + "\">\n<involvedEquation equationId=\"" + std::to_string(e) +
            "\" />\n</bltBlock>\n";
   return xml + "</bltRepresentation>\n</solvingInfo>\n</dae>\n";
@@ -763,6 +767,7 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
   const std::string code = mo::ode_from_dae(arrays_dae("y = I[2,2] * x"), "Arrays");
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
+  CHECK(code.find("power") == std::string::npos);  // nor what nothing reads
   // each element of a matrix has its own value, where omc writes the whole matrix at each
   CHECK(code.find(R"({.id = "I[2,1]", .default_value = 3.5})") != std::string::npos);
   CHECK(code.find("p_.I_2_2 = std::max(4.0, 4.5);") != std::string::npos);
@@ -778,6 +783,38 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
                     Catch::Matchers::ContainsSubstring(
                         "the equation `world.R = turned({1.0, 0.0}, {0.0, 1.0})` is of a whole array") &&
                         Catch::Matchers::ContainsSubstring("turn the part's animation off"));
+}
+
+TEST_CASE("a station that leaves out equations keeps those its asserts and its events read", "[articula]") {
+  const std::string xml = arrays_dae("y = I[2,2] * x"), props = R"({"I[2,1]", 3.5}, {"x_start", 1.0})";
+  const auto flat = [](const std::string& last) {
+    return "class Arrays\n  Real x(start = 1.0, fixed = true);\n  Real y;\n  Real power;\nequation\n"
+           "  der(x) = -I[2,1] * x + y;\n  y = I[2,2] * x;\n  power = y * x;\n" +
+           last + "end Arrays;\n";
+  };
+  // x = exp(t) and power = 4.5 x²: it is 9 at t = ln(2)/2. The letter is the picture's, by an equation of an array
+  const std::string checked = flat(
+      "  assert(power < 9.0, \"too much power\");\n"
+      "  assert(world.letter < 5.0, \"the letter is too long\");\n");
+  CHECK(mo::ode_left_out(xml, "Arrays", checked) ==
+        std::vector<std::string>{"assert(world.letter < 5.0, \"the letter is too long\"): it reads world.letter, which "
+                                 "a station can't solve yet"});
+  const std::string code = mo::ode_from_dae(xml, "Arrays", checked);
+  INFO(code);
+  CHECK(code.find("world") == std::string::npos);
+#ifndef _WIN32
+  if (const auto run = run_events("arrays", code, props, {0.2, 0.5})) {
+    INFO(run->out);
+    CHECK(run->x.at(0.2)[0] == Catch::Approx(std::exp(0.2)).margin(1e-9));
+    CHECK(run->ended == "too much power (at 0.346574 s)");
+  }
+  // an event's too: x goes back to 1 there, and has 1 s - ln(2)/2 left
+  const std::string back = flat("  when power > 9.0 then\n    reinit(x, 1.0);\n  end when;\n");
+  if (const auto run = run_events("arrays", mo::ode_from_dae(xml, "Arrays", back), props, {0.2, 0.6})) {
+    INFO(run->out);
+    CHECK(run->x.at(0.6)[0] == Catch::Approx(std::exp(0.6) / std::sqrt(2.0)).margin(1e-6));
+  }
+#endif
 }
 
 // When-clauses on the ODE path (F3b, #183): a ball that bounces (reinit, pre), counts its bounces until an elsewhen

@@ -1995,9 +1995,9 @@ class SpecBuilder {
     props();
     ports();
     discrete_state();
-    if (!s.ode_blocker && !d.unsupported.empty()) leave_out_unread();
     try {
       const Calling calling(&calls);
+      if (!s.ode_blocker && !d.unsupported.empty()) leave_out_unread();
       for (const auto& p : s.inputs) s.var_fields.push_back(cname(p.modelica));
       std::optional<Holding> holding(std::in_place, &hybrid);
       equations();
@@ -2160,7 +2160,7 @@ class SpecBuilder {
       throw GenerateError("der(" + n + ") of a non-state");
     }
     if (auto it = state_index.find(n); it != state_index.end()) return "x[" + std::to_string(it->second) + "]";
-    if (unread.contains(n)) throw GenerateError("it reads " + n + ", which only the picture needs");
+    if (unread.contains(n)) throw GenerateError("it reads " + n + ", which a station can't solve yet");
     if (ordered.contains(n)) return "v." + cname(n);
     if (input_names.contains(n)) return "v." + cname(n);
     if (known.contains(n)) {
@@ -2486,13 +2486,38 @@ class SpecBuilder {
 
   // Of a model with equations that a station can't hold, the ones nothing reads are left out: an ordinary World turns
   // the letters of its axes with equations of whole matrices, and only the picture has them. What is read is what the
-  // station shows, its outputs and shapes, and what moves its states. One of the others that is read stops the export.
+  // station shows, its outputs and shapes, and what its states, its events and its start need. An equation that a
+  // station can't hold stops the export where one of these reads it; an assert that reads it is left out and said.
   void leave_out_unread() {
     std::map<std::string, std::size_t> block_of;  // the block that solves a variable
     for (std::size_t b = 0; b < d.blt.size(); ++b)
       for (const auto& [v, e] : d.solved)
         if (by_id.contains(v) && std::ranges::find(d.blt[b], e) != d.blt[b].end()) block_of[by_id.at(v)->name] = b;
-    std::vector<std::string> todo;
+    std::set<std::string> seen;
+    std::set<std::size_t> read;
+    // Why the station can't have what is in `todo`; none when it can, and then all that they need is read.
+    const auto why_unread = [&](std::vector<std::string> todo) -> std::optional<std::string> {
+      std::set<std::string> now_seen = seen;
+      std::set<std::size_t> now_read = read;
+      while (!todo.empty()) {
+        const std::string name = std::move(todo.back());
+        todo.pop_back();
+        if (!now_seen.insert(name).second) continue;
+        if (const auto it = alias.find(name); it != alias.end()) named_in(it->second->bind, todo);
+        const auto it = block_of.find(name);
+        if (it == block_of.end() || !now_read.insert(it->second).second) continue;
+        for (const int e : d.blt[it->second]) {
+          if (const auto other = d.unsupported.find(e); other != d.unsupported.end())
+            return why_not(other->second.first, other->second.second);
+          if (!d.equations.contains(e)) continue;
+          if (const auto sides = split_equation(d.equations.at(e)))
+            named_in(sides->first, todo), named_in(sides->second, todo);
+        }
+      }
+      seen = std::move(now_seen), read = std::move(now_read);
+      return std::nullopt;
+    };
+    std::vector<std::string> todo, checks;
     for (const auto& [name, i] : state_index) todo.push_back(name);
     for (const auto& [name, i] : discrete_slot) todo.push_back(name);
     for (const auto& p : s.outputs) todo.push_back(p.modelica);
@@ -2501,23 +2526,22 @@ class SpecBuilder {
         for_each_shape_value(sh, [&](const nlohmann::json& v) {
           if (v.is_string()) named_in(v.get<std::string>(), todo);
         });
-    std::set<std::size_t> read;
-    for (std::set<std::string> seen; !todo.empty();) {
-      const std::string name = std::move(todo.back());
-      todo.pop_back();
-      if (!seen.insert(name).second) continue;
-      if (const auto it = alias.find(name); it != alias.end()) named_in(it->second->bind, todo);
-      const auto it = block_of.find(name);
-      if (it == block_of.end() || !read.insert(it->second).second) continue;
-      for (const int e : d.blt[it->second]) {
-        if (const auto other = d.unsupported.find(e); other != d.unsupported.end()) {
-          s.ode_blocker = why_not(other->second.first, other->second.second);
-          return;
-        }
-        if (!d.equations.contains(e)) continue;
-        if (const auto sides = split_equation(d.equations.at(e)))
-          named_in(sides->first, todo), named_in(sides->second, todo);
+    for (const auto& clause : when_clauses(flat))
+      for (const auto& branch : clause) {
+        named_in(branch.condition, todo);
+        for (const auto& st : branch.body)
+          if (is_call(st, "assert")) checks.push_back(st);
+          else named_in(st, todo);
       }
+    for (const auto& text : initial_problem()) named_in(text, todo);
+    s.ode_blocker = why_unread(std::move(todo));
+    if (s.ode_blocker) return;
+    for (const auto& a : flat_asserts(flat))
+      if (!a.nested && !a.initial) checks.push_back(a.text);
+    for (const auto& text : checks) {
+      std::vector<std::string> names;
+      named_in(text, names);
+      why_unread(std::move(names));  // where it can't be had, checked() says so
     }
     for (const auto& [name, b] : block_of)
       if (!read.contains(b)) unread.insert(name);

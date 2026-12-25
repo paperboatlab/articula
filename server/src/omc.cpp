@@ -792,8 +792,7 @@ struct Omc::Impl {
 
   // Reads again what omc holds of a file that holds something else by now, so that what is evaluated is what the files
   // say, and lets go of the classes of one that is gone: the desktop's and a shared hub's alike. What omc holds unsaved
-  // is never read over, and a file it can't read keeps the classes read last.
-  // Whether it read one.
+  // is never read over, and a file it can't read keeps the classes read last. True when it read one.
   bool read_again(const Libraries& libraries, std::chrono::milliseconds timeout) {
     std::set<fs::path> packages, files;
     bool gone = false;

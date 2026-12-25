@@ -3,7 +3,7 @@
 import { meshFiles, type MeshFile, type MeshFiles } from "@paperboatlab/ui/stage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { say as words } from "../messages.ts";
-import { inFile, type Shape } from "./shapes.ts";
+import type { Shape } from "./shapes.ts";
 
 /** Says a line in the Console. */
 export type Say = (text: string, level: "warn" | "error") => void;
@@ -18,7 +18,10 @@ async function bring(name: string): Promise<Blob | null> {
 /** Whether a mesh has colours of its own, in any part: the shape's is for one that has none. */
 export const coloured = (file: MeshFile) => file.parts.some((p) => p.color ?? p.colors ?? p.texture);
 
+type ShapeMessage = "articula.msg.shape-not-drawn" | "articula.msg.shape-drawn-without" | "articula.msg.shape-as-box";
+
 const told = new WeakSet<Shape>();
+const boxes = new Set<string>(); // the shapes said to be boxes, once a window: no run changes that
 
 /** The files of `shapes`, a run's: `files` those read so far, by the shape's `file`; `settled` once each is read or can't
  *  be. A new run reads them anew, as a file may have changed. */
@@ -34,13 +37,18 @@ export function useShapeFiles(
   useEffect(() => {
     let gone = false;
     setRead({ of: names, files: new Map(), left: names.length });
-    const once = (s: Shape, id: "articula.msg.shape-not-drawn" | "articula.msg.shape-drawn-without", why: string) => {
+    const once = (s: Shape, id: ShapeMessage, why: string) => {
       if (told.has(s)) return;
       told.add(s);
       const line = words(id, { shape: s.ident, address: s.type, why });
       tell.current?.(line.title, id === "articula.msg.shape-not-drawn" ? "error" : "warn");
     };
-    for (const s of shapes) if (inFile(s) && !s.file) once(s, "articula.msg.shape-not-drawn", s.why ?? "");
+    for (const s of shapes)
+      if (s.why !== undefined) once(s, "articula.msg.shape-not-drawn", s.why);
+      else if (s.box !== undefined && !boxes.has(`${s.ident} ${s.type}`)) {
+        boxes.add(`${s.ident} ${s.type}`);
+        once(s, "articula.msg.shape-as-box", s.box);
+      }
     const held = names.map((name) => {
       const mesh = meshes.hold(name);
       void mesh.ready.then(() => {

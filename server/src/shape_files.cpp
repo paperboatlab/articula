@@ -159,13 +159,13 @@ fs::path place_of(Omc& omc, const std::string& address) {
 
 }  // namespace
 
-bool shape_in_file(const std::string& type) {
-  return type.find("://") != std::string::npos || fs::path(type).has_extension();
+ShapeIn shape_in(const std::string& type) {
+  if (mesh(type)) return ShapeIn::mesh;
+  return type.find("://") != std::string::npos || fs::path(type).has_extension() ? ShapeIn::other_file : ShapeIn::none;
 }
 
 fs::path shape_file(Omc& omc, const std::string& address) {
   const auto no = [](const char* why) { return std::runtime_error(why); };
-  if (!mesh(address)) throw no("it is no 3D file of a kind shown here (STL, OBJ, PLY, GLB or glTF)");
   const fs::path at = place_of(omc, address);
   std::error_code ec;
   if (at.empty() || !at.is_absolute() || !fs::is_regular_file(at, ec)) throw no("no file is there");
@@ -193,7 +193,9 @@ void give_shape_files(Omc& omc, json& shapes) {
   auto& kept = server_state().simulate;
   for (json& shape : shapes) {
     const std::string address = shape.value("type", "");
-    if (!shape_in_file(address)) continue;
+    const ShapeIn in = shape_in(address);
+    if (in == ShapeIn::other_file) shape["box"] = kOtherFile;
+    if (in != ShapeIn::mesh) continue;
     try {
       const fs::path at = shape_file(omc, address);
       std::lock_guard lock(kept.shape_mutex);
@@ -213,9 +215,8 @@ std::string shape_bytes(const std::string& name) {
   {
     auto& kept = server_state().simulate;
     std::lock_guard lock(kept.shape_mutex);
-    const bool digits = !number.empty() && number.size() < 9 && std::ranges::all_of(number, [](unsigned char c) {
-      return std::isdigit(c) != 0;
-    });
+    const bool digits = !number.empty() && number.size() < 9 &&
+                        std::ranges::all_of(number, [](unsigned char c) { return std::isdigit(c) != 0; });
     const std::size_t n = digits ? std::stoul(number) : kept.shape_files.size();
     if (n < kept.shape_files.size()) mesh = kept.shape_files[n];
   }
@@ -225,8 +226,7 @@ std::string shape_bytes(const std::string& name) {
     if (file == mesh.filename().string() && !server_state().shared) return files::Beneath::to_read(mesh).whole(kMost);
     if (file == mesh.filename().string() || files_beside(mesh).contains(file))
       return files::Beneath::under(mesh.parent_path(), file).whole(kMost);
-  } catch (const std::runtime_error&) {
-  }
+  } catch (const std::runtime_error&) {}
   throw say("articula.msg.no-file", {{"path", file}});
 }
 

@@ -20,6 +20,8 @@ export type Shape = {
   /** Of one that is a mesh: what the server gives its file by (shapeFiles.ts), or why it has none. */
   file?: string;
   why?: string;
+  /** Of one that is another file (a DXF): why its box stands for it. */
+  box?: string;
 };
 
 type Vec = [number, number, number];

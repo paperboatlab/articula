@@ -21,6 +21,7 @@ struct Message {
 inline constexpr Message all[] = {
     {"articula.msg.export-stopped", "Export stopped"},
     {"articula.msg.shape-not-drawn", "{shape} isn't drawn from {address}: {why}"},
+    {"articula.msg.shape-as-box", "{shape} is drawn as a box and not from {address}: {why}"},
     {"articula.msg.into-workspace", "open a folder first: that goes into the workspace"},
     {"articula.msg.no-folder-open", "open a folder first"},
     {"articula.msg.nothing-open", "no folder open"},

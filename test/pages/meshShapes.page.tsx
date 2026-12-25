@@ -1,4 +1,4 @@
-// meshShapes.test.ts's page: the 3D view on a run with a box and shapes that are meshes, whose files the test's server
+// meshShapes.test.ts's page: the 3D view on a run with shapes that are files, whose files the test's server
 // gives. window.said is what the view says in the Console.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
@@ -30,6 +30,11 @@ const at = (ident: string, type: string, x: number, more: Partial<Shape> = {}): 
 const shapes = [
   at("arm.shape", "modelica://Lab/Resources/arm.stl", 0, { file: "0/arm.stl" }),
   at("cap.shape", "modelica://Lab/Resources/cap.obj", 2, { file: "1/cap.obj" }),
+  at("old.shape", "modelica://Lab/Resources/old.dxf", 1.2, {
+    r: [1.2, 0.4, 0],
+    color: [200, 0, 0],
+    box: "it is no 3D file of a kind shown here",
+  }),
   at("lost.shape", "modelica://Lab/Resources/lost.stl", 40, { why: "no file is there" }),
   at("bad.shape", "modelica://Lab/Resources/bad.stl", 60, { file: "2/bad.stl" }),
 ];

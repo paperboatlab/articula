@@ -210,13 +210,17 @@ json taken(json given, const json& left);  // `given` without those
 
 // ── shape_files.cpp: The meshes a run's MultiBody shapes are drawn from, and the files such a mesh names itself.
 
-// Whether a shape's shapeType is a file's address, and not one of the library's own shapes.
-bool shape_in_file(const std::string& type);
+// What a shape's shapeType is: one of the library's own shapes, a mesh's address, or another file's, as the DXF files of
+// the Standard Library's robot, for which its box stands.
+enum class ShapeIn { none, mesh, other_file };
+ShapeIn shape_in(const std::string& type);
+inline constexpr const char* kOtherFile = "it is no 3D file of a kind shown here (STL, OBJ, PLY, GLB or glTF)";
 // The mesh at a shape's address, on this computer. Throws why there is none to draw, in a few words.
 fs::path shape_file(Omc& omc, const std::string& address);
 // The materials, pictures and data the mesh is drawn with, from its folder and all in it.
 std::set<std::string> files_beside(const fs::path& mesh);
-// A run's shapes that are files get `file`, what GET /api/shape-file gives the page the bytes by, or `why` there is none.
+// A run's shapes that are meshes get `file`, what GET /api/shape-file gives the page the bytes by, or `why` there is
+// none; one that is another file `box`, why its box stands for it.
 void give_shape_files(Omc& omc, json& shapes);
 // The bytes of a mesh of a run, or of a file it names, by the name give_shape_files gave it.
 std::string shape_bytes(const std::string& name);

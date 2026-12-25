@@ -55,8 +55,10 @@ TEST_CASE("a shape that is a file has what the page asks for it by, or why it is
   mo::give_shape_files(omc, shapes);
   CHECK_FALSE(shapes[0].contains("file"));
   CHECK_FALSE(shapes[0].contains("why"));
+  CHECK_FALSE(shapes[0].contains("box"));
   CHECK(shapes[3]["why"] == "no file is there");
-  CHECK(shapes[4]["why"] == "it is no 3D file of a kind shown here (STL, OBJ, PLY, GLB or glTF)");
+  CHECK(shapes[4]["box"] == "it is no 3D file of a kind shown here (STL, OBJ, PLY, GLB or glTF)");  // its box is drawn
+  CHECK_FALSE(shapes[4].contains("why"));
   CHECK(shapes[5]["why"] == "no file is there");  // a name with no place
 
   const std::string arm = shapes[1]["file"], cap = shapes[2]["file"];

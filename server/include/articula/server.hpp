@@ -75,7 +75,7 @@
 //                                                  `names` every variable in the result; `shapes` (no
 //                                                  `vars`) the MultiBody shapes, see visual_shapes(), one that is a
 //                                                  mesh with its `file` for GET /api/shape-file, or `why` it has
-//                                                  none; `unused`
+//                                                  none, another file with why it is a `box`; `unused`
 //                                                  [{name, value, why}] the `overrides` that omc didn't take
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.

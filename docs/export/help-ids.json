@@ -439,6 +439,11 @@
       "title": "{shape} is drawn from {address} without {why}"
     },
     {
+      "id": "articula.msg.shape-as-box",
+      "kind": "message",
+      "title": "{shape} is drawn as a box and not from {address}: {why}"
+    },
+    {
       "id": "articula.msg.values-unused",
       "kind": "message",
       "title": "{model} ran without {values}"

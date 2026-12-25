@@ -1,6 +1,6 @@
 // In a browser: a MultiBody shape whose shapeType is a file is drawn from it in the 3D view, in the file's own colours or
-// else the shape's, the view fitted to it. One whose file isn't there, or is no mesh, is not drawn and said in the
-// Console. Needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); skipped without.
+// else the shape's, the view fitted to it. One whose file isn't there or is damaged isn't drawn, and is said in the Console;
+// a DXF file, which the page doesn't read, keeps its box. Needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); skipped without.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -65,7 +65,7 @@ test("a shape that is a file is drawn from it, and one whose file isn't there is
     for (const theme of ["light", "dark"]) {
       asked.length = 0;
       await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/page.html?theme=${theme}`);
-      /** How much of the picture is of each colour: the arm in the shape's green, the cap in its own blue. */
+      /** How much of the picture is of each colour: the arm in the shape's green, the cap in its own blue, a red box. */
       const drawn = () =>
         page.evaluate(() => {
           const c = document.querySelector<HTMLCanvasElement>(".viewport3d-scene canvas")!;
@@ -74,27 +74,33 @@ test("a shape that is a file is drawn from it, and one whose file isn't there is
           const g = flat.getContext("2d")!;
           g.drawImage(c, 0, 0);
           const { data } = g.getImageData(0, 0, c.width, c.height);
-          let [green, blue] = [0, 0];
+          let [green, blue, red] = [0, 0, 0];
           for (let i = 0; i < data.length; i += 4) {
             const [r, gr, b] = [data[i], data[i + 1], data[i + 2]];
             if (gr > 60 && gr > 1.6 * r && gr > 1.6 * b) green++;
             if (b > 60 && b > 1.6 * r && b > 1.6 * gr) blue++;
+            if (r > 60 && r > 1.6 * gr && r > 1.6 * b) red++;
           }
-          return { green: green / (data.length / 4), blue: blue / (data.length / 4) };
+          const all = data.length / 4;
+          return { green: green / all, blue: blue / all, red: red / all };
         });
-      let last = { green: 0, blue: 0 };
-      // fitted to the two that are drawn: were the other two counted, they would be specks
+      let last = { green: 0, blue: 0, red: 0 };
+      // fitted to the three that are drawn: were the other two counted, they would be specks
       for (const end = Date.now() + 30_000; Date.now() < end; await page.waitForTimeout(200)) {
         last = await drawn();
-        if (last.green > 0.02 && last.blue > 0.01) break;
+        if (last.green > 0.02 && last.blue > 0.01 && last.red > 0.005) break;
       }
-      assert.ok(last.green > 0.02 && last.blue > 0.01, `${theme}: drawn ${JSON.stringify(last)}`);
+      assert.ok(last.green > 0.02 && last.blue > 0.01 && last.red > 0.005, `${theme}: drawn ${JSON.stringify(last)}`);
       await shot(page, `mesh-shapes-${theme}`);
       assert.deepEqual([...asked].sort(), ["0/arm.stl", "1/cap.mtl", "1/cap.obj", "2/bad.stl"], "each file once");
       const said = await page.evaluate(() => (window as unknown as { said: [string, string][] }).said);
       assert.deepEqual(said.sort(), [
         ["error", "bad.shape isn't drawn from modelica://Lab/Resources/bad.stl: bad.stl is damaged or cut off."],
         ["error", "lost.shape isn't drawn from modelica://Lab/Resources/lost.stl: no file is there"],
+        [
+          "warn",
+          "old.shape is drawn as a box and not from modelica://Lab/Resources/old.dxf: it is no 3D file of a kind shown here",
+        ],
       ]);
     }
     assert.deepEqual(errors, []);

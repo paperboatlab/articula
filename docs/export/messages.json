@@ -593,6 +593,19 @@
       "fix": "Put the files where the mesh looks for them, in its folder or one in it, then simulate again."
     },
     {
+      "id": "articula.msg.shape-as-box",
+      "level": "warning",
+      "from": "server",
+      "title": "{shape} is drawn as a box and not from {address}: {why}",
+      "params": {
+        "shape": "the shape",
+        "address": "its shapeType",
+        "why": "what is wrong with the file, in a few words"
+      },
+      "meaning": "The shape of a part is a file of a kind Articula doesn't read, such as DXF. A box of its length, width and height stands for it.",
+      "fix": "Save the file as an STL, OBJ, PLY, GLB or glTF, and write that one's address as the shapeType."
+    },
+    {
       "id": "articula.msg.values-unused",
       "level": "warning",
       "from": "page",

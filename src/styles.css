@@ -231,6 +231,10 @@ body {
   margin: 0;
   border-radius: 0;
 }
+/* above the run notch, which rises over the stage's foot */
+p.code-error {
+  margin-bottom: calc(var(--notch-rise, 40px) + 8px);
+}
 
 /* ---- Icon tab (#43, #424): the canvas in the stage, the tools in the right panel ---------- */
 .icon-view {
@@ -1719,4 +1723,9 @@ body.dragging-card .library {
   padding: var(--space-3) var(--space-3) 0;
   color: var(--text-muted);
   font-size: var(--size-2xs);
+}
+
+/* a menu is as wide as its items; a note under them wraps, however long (the notch's ⋯, what isn't drawn) */
+.menu .menu-note {
+  max-width: 280px;
 }

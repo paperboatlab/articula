@@ -207,8 +207,15 @@ json Folder::put(const std::string& rel, std::chrono::system_clock::time_point n
   if (abs == root_) throw Refused("the folder itself can't go to the trash", "refused");
   stay_out_of_git(rel, root_, abs);
   if (under(real(dir_), landing(abs))) throw Refused(rel + " holds the trash", "refused");
-  if (!present(abs)) throw Refused(rel + " isn't there now", "missing");
   const std::string p = generic(abs.lexically_relative(root_));
+  const FileHold held = [&] {  // what is written into it by now goes with it, and nothing puts it back
+    try {
+      return FileHold(abs);
+    } catch (const Unwritten& e) {
+      throw say("articula.msg.not-trashed", {{"path", p}, {"why", why_of(e)}});
+    }
+  }();
+  if (!present(abs)) throw Refused(rel + " isn't there now", "missing");
   if (const std::string why = blocked(root_, dir_); !why.empty())
     throw say("articula.msg.not-trashed", {{"path", p}, {"why", why}});
   // a path that starts with trashed.json, in any case, would meet the entry's own (a link there would be written
@@ -236,6 +243,7 @@ json Folder::put(const std::string& rel, std::chrono::system_clock::time_point n
     here = files::Beneath::to_write(abs);
     there = files::Beneath::to_write(dest);
     there->make_parents();
+    held.check();
     here->rename(*there);
     moved = true;
     json m{{"path", p}, {"kind", kind}, {"time", iso(now)}, {"actor", actor_}};
@@ -323,12 +331,18 @@ json Folder::restore(const std::string& id, const std::optional<std::string>& to
   std::string dest = to.value_or(path);
   stay_out_of_git(dest, root_, inside(dest));
   const auto [stem, ext] = split_ext(dest);
-  for (int n = 1; present(inside(dest)); n++)
-    dest = stem + " (restored" + (n > 1 ? " " + std::to_string(n) : "") + ")" + ext;
   try {
-    const auto place = files::Beneath::to_write(inside(dest));
-    place.make_parents();
-    if (!files::Beneath::to_write(item).rename_new(place)) throw Refused(dest + " is there now", "taken");
+    const auto from = files::Beneath::to_write(item);
+    for (int n = 1;; dest = stem + " (restored" + (n > 1 ? " " + std::to_string(n) : "") + ")" + ext, ++n) {
+      const fs::path abs = inside(dest);
+      if (present(abs)) continue;
+      const auto place = files::Beneath::to_write(abs);
+      place.make_parents();
+      const FileHold held(abs);
+      if (present(abs)) continue;  // made meanwhile
+      held.check();
+      if (from.rename_new(place)) break;
+    }
   } catch (const files::Refused& e) {
     throw Refused(path + ": " + e.what(), "refused");
   }

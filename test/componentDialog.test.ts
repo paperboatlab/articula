@@ -403,7 +403,11 @@ test("the Modifiers field: a Real's attributes are checked; final, each, redecla
       "redeclare package Medium = Modelica.Media.Water.StandardWater",
     ],
   );
-  // at the part: no nested call, so the server's allow-list takes it
+  // with a call in the value too
+  assert.deepEqual(parseModifiers("final phi = 2*sqrt(2), phi(start = sqrt(2))", names, "Revolute", scalars).items, [
+    { head: "", code: "(final phi = 2*sqrt(2))" },
+    { head: "phi", code: "(start = sqrt(2))" },
+  ]);
   assert.deepEqual(modifierExprs("Pendulum", "pivot", {}, {}, [], m.items.slice(0, 1)), [
     "setElementModifierValue(Pendulum, pivot, $Code((final animation = false)))",
   ]);

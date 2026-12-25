@@ -1,6 +1,7 @@
 // What a simulation's program says, read from its log while it is written.
 #include "support.hpp"
 
+#include "../src/ops.hpp"
 #include "../src/run_log.hpp"
 
 namespace {
@@ -72,4 +73,32 @@ TEST_CASE("a run's log is read while it is written, whole lines once each", "[ar
   write(success + "LOG_STDOUT        | warning | again\n", std::ios::trunc);
   CHECK(log.news() == json::array({{{"level", "warning"}, {"text", "again"}}}));
   fs::remove(file);
+}
+
+TEST_CASE("a run stopped by a number fault says what omc said of it", "[articula]") {
+  using articula::run_failure;
+  // omc 1.27.1's own logs, shortened: none of them has an assert of the model's
+  const json zero = run_failure(
+      "Simulation execution failed for model: Zero\n"
+      "LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: 0.0\n"
+      "LOG_ASSERT        | info    | simulation terminated by an assertion at initialization\n");
+  CHECK(zero["text"] == "division by zero at time 0, (a=1) / (b=0), where divisor b expression is: 0.0");
+  CHECK(zero["kind"] == "init");
+  const json root = run_failure(
+      "Simulation execution failed for model: Stiff\n"
+      "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.\n"
+      "LOG_ASSERT        | debug   | Stiff.c:104: Invalid root: (-0.002)^(0.5)\n"
+      "LOG_STDOUT        | info    | model terminate | Simulation terminated by an assert at time: 1.002\n");
+  CHECK(root["text"] == "Invalid root: (-0.002)^(0.5)");
+  CHECK(root["kind"] == "assert");
+  CHECK(root["time"].get<double>() == Catch::Approx(1.002));
+  const json loop = run_failure(
+      "Simulation execution failed for model: Nls\n"
+      "LOG_ASSERT        | debug   | Solving non-linear system 10 failed at time=0.372.\n"
+      "|                 | |       | For more information please use -lv LOG_NLS.\n");
+  CHECK(loop["text"] == "Solving non-linear system 10 failed at time=0.372.");
+  CHECK(loop["time"].get<double>() == Catch::Approx(0.372));
+  // a log that says nothing keeps its first line
+  CHECK(run_failure("Simulation execution failed for model: X\n")["text"] ==
+        "Simulation execution failed for model: X");
 }

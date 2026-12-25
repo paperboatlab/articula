@@ -80,7 +80,7 @@ fs::path file_of(const std::string& named, const fs::path& place, const std::vec
 
 }  // namespace
 
-std::vector<fs::path> load_named(Omc& omc) {
+std::vector<fs::path> load_named(Omc& omc, const fs::path& in, const std::string& also) {
   const fs::path root = omc.project();
   std::vector<fs::path> made;
   if (root.empty()) return made;
@@ -96,8 +96,9 @@ std::vector<fs::path> load_named(Omc& omc) {
   for (std::deque<fs::path> left(read.begin(), read.end()); !left.empty(); left.pop_front()) {
     const fs::path& from = left.front();
     if (!within(from)) continue;  // a library's
-    const auto tops = tops_of(from);
-    for (const std::string& cls : tops->named) {
+    std::set<std::string> names = tops_of(from)->named;
+    if (!also.empty() && real_path(from) == real_path(in)) names.insert(also);
+    for (const std::string& cls : names) {
       const auto found = declaring.find(cls);
       if (found == declaring.end() || !asked.emplace(cls, place_of(from)).second) continue;
       if (held.empty())

@@ -33,7 +33,7 @@ const KIND: Record<string, string> = {
   type: "T",
   class: "C",
 };
-function Glyph({ entry }: { entry: WorkspaceEntry }) {
+export function Glyph({ entry }: { entry: Pick<WorkspaceEntry, "kind" | "classKind"> }) {
   if (entry.kind === "package")
     return (
       <span className="ck pkg">

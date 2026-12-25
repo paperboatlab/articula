@@ -6,10 +6,20 @@
 // with Details in the Console. The line stays until every need is met, or until it is hidden, which lasts until the file opens again
 // (its tab closed and opened). Simplicial's notice does the same for a .pss (simplicial#323).
 import { useEffect, useRef, type ReactNode } from "react";
-import { NeedsNotice, useNeeds, type NeedCheck, type NeedRow } from "@paperboatlab/ui/packages";
+import { needMet, NeedsNotice, useNeeds, type NeedCheck } from "@paperboatlab/ui/packages";
 import type { OmcCalls } from "../omc/omc.ts";
 import { waitJob } from "./make.ts";
-import { moNeeds, needRows, needsText, needsTitle, type Need, type Use } from "./needs.ts";
+import {
+  fromIndex,
+  moNeeds,
+  needRows,
+  needsText,
+  needsTitle,
+  type Indexed,
+  type Need,
+  type Row,
+  type Use,
+} from "./needs.ts";
 
 /** What the notice asks of the server and the session; a stand-in in the page test. */
 export type NeedsIO = {
@@ -19,6 +29,10 @@ export type NeedsIO = {
   check: (needs: Need[]) => Promise<NeedCheck[]>;
   /** `paperboat package install <package>@<version>`, to its end; `onLine` hears its latest line; a refusal throws its words. */
   install: (pkg: string, version: string, onLine: (line: string) => void) => Promise<void>;
+  /** The OpenModelica index's libraries, as Model › Libraries… lists them; it is fetched where there is none yet. */
+  index: () => Promise<Indexed[]>;
+  /** One of the index's libraries at a version, as Model › Libraries… installs it. */
+  add: (library: string, version: string) => Promise<void>;
   /** Load the library into this session (loadModel). */
   load: (library: string) => Promise<void>;
   /** Find in Packages…: the Launcher on its Packages page. */
@@ -27,7 +41,11 @@ export type NeedsIO = {
 
 /** The server's ops (articula/0: uses, package_check, package_install, package_install_state, open_packages). */
 export function omcNeeds(omc: Pick<OmcCalls, "op">, load: (library: string) => Promise<void>): NeedsIO {
+  const listed = (refresh: boolean) =>
+    omc.op<{ libraries: Indexed[] }>("packages", { action: "index", refresh }).then((r) => r.libraries);
   return {
+    index: () => listed(false).catch(() => listed(true)),
+    add: (name, version) => omc.op("packages", { action: "install", name, version }).then(() => {}),
     uses: (model) => omc.op<Use[]>("uses", { model }),
     check: (needs) => omc.op<NeedCheck[]>("package_check", { needs }),
     install: async (pkg, version, onLine) => {
@@ -58,16 +76,20 @@ export function useModelNeeds(
 ): { notice: ReactNode; recheck: () => void } {
   const ioNow = useRef(io);
   ioNow.current = io;
-  const needs = useNeeds<NeedRow, string>({
+  const needs = useNeeds<Row, string>({
     // no Paperboat, or no answer (a throw): the notice says nothing (omc's own check says what is missing)
     check: async (_file, model) => {
       const asked = moNeeds(await ioNow.current.uses(model));
-      return asked.length ? needRows(await ioNow.current.check(asked)) : [];
+      if (!asked.length) return [];
+      const rows = needRows(await ioNow.current.check(asked));
+      if (rows.every((r) => needMet(r) || r.install)) return rows;
+      // what no Paperboat package brings, the OpenModelica index may
+      return fromIndex(rows, await ioNow.current.index().catch(() => []));
     },
     // installed, then loaded into this session; the file is checked again 1.5 s after (useNeeds)
     install: async (r, { line, say }) => {
       const i = r.install!;
-      await ioNow.current.install(i.package, i.version, line);
+      await (r.omc ? ioNow.current.add(r.name, i.version) : ioNow.current.install(i.package, i.version, line));
       say(`installed ${i.version} · loading ${r.name}…`);
       try {
         await ioNow.current.load(r.name);

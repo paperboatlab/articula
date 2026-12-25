@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import type { OmcClient } from "../omc/omc.ts";
 import { IconArt } from "../icon/art.tsx";
 import { type ClassIndex, indexWords } from "./classIndex.ts";
+import { MSL } from "./needs.ts";
 import type { ArtLayer } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import {
@@ -345,20 +346,31 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
   useEffect(() => {
     if (reading) return; // omc answers one at a time: this would hold up what else the window asks until it is read
     let live = true;
+    const tops = async () => list(parseValue(await omc.call("getClassNames()"))).map(atom);
+    /** What omc has loaded, shown; its names. */
+    const show = async () => {
+      const loadedNow = await tops();
+      const own = loadedNow.filter(
+        (n) => n && !["Modelica", "ModelicaServices", "Complex", "OpenModelica", model].includes(n),
+      );
+      const pkgs: Record<string, string[]> = {};
+      const plain: string[] = [];
+      for (const n of own) {
+        const restriction = atom(parseValue(await omc.call(`getClassRestriction(${n})`).catch(() => '""')));
+        if (restriction === "package") pkgs[n] = await flat(omc, n).catch(() => []);
+        else plain.push(n);
+      }
+      if (live) setMine(plain), setMinePackages(pkgs);
+      return loadedNow;
+    };
     void (async () => {
       try {
-        const tops = list(parseValue(await omc.call("getClassNames()"))).map(atom);
-        const own = tops.filter(
-          (n) => n && !["Modelica", "ModelicaServices", "Complex", "OpenModelica", model].includes(n),
-        );
-        const pkgs: Record<string, string[]> = {};
-        const plain: string[] = [];
-        for (const n of own) {
-          const restriction = atom(parseValue(await omc.call(`getClassRestriction(${n})`).catch(() => '""')));
-          if (restriction === "package") pkgs[n] = await flat(omc, n).catch(() => []);
-          else plain.push(n);
-        }
-        if (live) setMine(plain), setMinePackages(pkgs);
+        const have = await show();
+        // omc loads an installed library only once a model names it: yours are all here, after a restart too
+        const yours = await omc.op<{ libraries: { name: string }[] }>("packages", { action: "status" });
+        const missing = yours.libraries.map((l) => l.name).filter((n) => !have.includes(n) && !MSL.has(n));
+        for (const n of missing) if (live) await omc.readLibrary(n);
+        if (live && missing.length) await show();
       } catch {
         // offline or mock
       }

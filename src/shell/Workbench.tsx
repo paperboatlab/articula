@@ -448,6 +448,7 @@ export function Workbench(o: WorkbenchProps) {
                   checked={lastCheck}
                   unchecked={textDirty}
                   onBalanced={setBalanced}
+                  libraries={libraries}
                 />
               </div>
               <SimulatePanel

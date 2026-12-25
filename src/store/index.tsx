@@ -1644,6 +1644,9 @@ export function useStudioStore(
             throw new Error(why || `Could not load library ${raw}`);
           }
           say(`Loaded library ${raw}`);
+          // parts of it that showed without a picture are read again
+          forgetOwn();
+          await refresh().catch(() => undefined);
         });
       },
     }),

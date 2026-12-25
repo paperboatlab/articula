@@ -699,6 +699,12 @@ test("Choose… lists what the run without the variable has, and its own name st
     await page.getByText("In the place of rotor.w").waitFor();
     await list.locator('label[title="load.w"]').waitFor();
     assert.equal(await list.locator('label[title="rotor.w"]').count(), 0);
+    // what of that run isn't read has no value to show, and none stands there; what is read has its own
+    assert.deepEqual(await list.locator('label[title="load.w"] .vv').allInnerTexts(), []);
+    const filter = page.getByRole("textbox", { name: "Filter variables" });
+    await filter.fill("motor");
+    assert.match(await list.locator('label[title="motor.i"] .vv').innerText(), /\d/);
+    await filter.fill("w");
     await list.locator('label[title="load.w"] input').click();
     await gone.waitFor({ state: "detached" });
     assert.ok(

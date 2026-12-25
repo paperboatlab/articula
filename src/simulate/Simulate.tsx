@@ -477,7 +477,7 @@ function Variables({
       >
         <input type="checkbox" checked={i >= 0} onChange={() => onPick(n)} />
         <span className="vn">{nested ? leafOf(n) : n}</span>
-        <span className="vv">{fmt(last(n))}</span>
+        {last(n) !== undefined && <span className="vv">{fmt(last(n))}</span>}
       </label>
     );
   };

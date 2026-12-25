@@ -488,7 +488,7 @@ export const MESSAGES = msg([
   {
     id: "articula.msg.shape-drawn-without",
     level: "warning",
-    from: "page",
+    from: "server",
     title: "{shape} is drawn from {address} without {why}",
     params: { shape: "the shape", address: "its shapeType", why: "the files that are missing" },
     meaning: "The mesh names files for its colours or its pictures, and some of them aren't there or can't be read.",

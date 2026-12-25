@@ -582,7 +582,7 @@
     {
       "id": "articula.msg.shape-drawn-without",
       "level": "warning",
-      "from": "page",
+      "from": "server",
       "title": "{shape} is drawn from {address} without {why}",
       "params": {
         "shape": "the shape",

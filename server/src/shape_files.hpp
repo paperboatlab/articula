@@ -2,6 +2,7 @@
 
 // The meshes a run's MultiBody shapes are drawn from, and the files such a mesh names itself (shape_files.cpp).
 
+#include <cstdint>
 #include <filesystem>
 #include <set>
 #include <stdexcept>
@@ -26,6 +27,12 @@ struct NotDrawn : std::runtime_error {
 std::filesystem::path shape_file(Omc& omc, const std::string& address);
 // The materials, pictures and data the mesh is drawn with, from its folder and all in it.
 std::set<std::string> files_beside(const std::filesystem::path& mesh);
+// The largest mesh the page's kit draws (its MESH_LIMITS), and one byte more, so that a larger one reads as too large.
+inline constexpr std::uint64_t kMeshMost = 200'000'001;
+// The bytes, that many at most, of a mesh, or of a file it names itself: `file` is its name from the mesh's folder.
+std::string mesh_bytes(const std::filesystem::path& mesh, const std::string& file);
+// Whether a mesh has colours of its own, as the kit reads it: a shape's colour is for one that has none.
+bool mesh_has_colours(const std::filesystem::path& mesh);
 // A run's shapes that are meshes get `file`, what GET /api/shape-file gives the page the bytes by, or `why` there is
 // none; one that is another file `box`, why its box stands for it.
 void give_shape_files(Omc& omc, nlohmann::json& shapes);

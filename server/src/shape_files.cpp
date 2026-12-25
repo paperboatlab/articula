@@ -98,16 +98,19 @@ std::string map_file(std::string_view map) {
   return file;
 }
 
-// The addresses in `list` ("buffers" or "images") of a glTF, or of a GLB, whose first piece is the glTF.
+// A glTF's text, or a GLB's, whose first piece is it.
+std::string_view gltf_text(std::string_view bytes) {
+  if (!bytes.starts_with("glTF")) return bytes;
+  if (bytes.size() < 20) return {};
+  std::uint32_t size = 0;
+  for (std::size_t i = 0; i < 4; ++i) size |= std::uint32_t{static_cast<unsigned char>(bytes[12 + i])} << (8 * i);
+  return bytes.substr(20, size);
+}
+
+// The addresses in `list` ("buffers" or "images") of a glTF or a GLB.
 std::vector<std::string> gltf_names(std::string_view bytes, const char* list) {
   std::vector<std::string> found;
-  if (bytes.starts_with("glTF")) {
-    if (bytes.size() < 20) return found;
-    std::uint32_t size = 0;
-    for (std::size_t i = 0; i < 4; ++i) size |= std::uint32_t{static_cast<unsigned char>(bytes[12 + i])} << (8 * i);
-    bytes = bytes.substr(20, size);
-  }
-  const json gltf = json::parse(bytes, nullptr, /*allow_exceptions=*/false);
+  const json gltf = json::parse(gltf_text(bytes), nullptr, /*allow_exceptions=*/false);
   if (!gltf.is_object()) return found;
   if (const auto all = gltf.find(list); all != gltf.end() && all->is_array())
     for (const auto& one : *all)
@@ -142,9 +145,6 @@ std::set<std::string> named_by(const std::string& name, const std::function<std:
   }
   return found;
 }
-
-// The largest file the page's kit draws (its MESH_LIMITS), and one byte more, so that a larger one reads as too large.
-constexpr std::uint64_t kMost = 200'000'001;
 
 // Where the mesh at `address` is, as omc and the library mean it.
 fs::path place_of(Omc& omc, const std::string& address) {
@@ -181,11 +181,43 @@ fs::path shape_file(Omc& omc, const std::string& address) {
 std::set<std::string> files_beside(const fs::path& mesh) {
   return named_by(mesh.filename().string(), [&](const std::string& file) -> std::string {
     try {
-      return files::Beneath::under(mesh.parent_path(), file).whole(kMost);
+      return files::Beneath::under(mesh.parent_path(), file).whole(kMeshMost);
     } catch (const std::runtime_error&) {
       return "";
     }
   });
+}
+
+std::string mesh_bytes(const fs::path& mesh, const std::string& file) {
+  const bool itself = file == mesh.filename().string();
+  // your own model may name a link; what a mesh names, and all of a hub, is opened through none
+  if (itself && !server_state().shared) return files::Beneath::to_read(mesh).whole(kMeshMost);
+  if (!itself && !files_beside(mesh).contains(file)) throw NotDrawn("the mesh doesn't name it");
+  return files::Beneath::under(mesh.parent_path(), file).whole(kMeshMost);
+}
+
+bool mesh_has_colours(const fs::path& mesh) {
+  const std::string name = mesh.filename().string(), text = mesh_bytes(mesh, name);
+  const std::string kind = ending(name);
+  if (kind == ".stl") return std::string_view(text).substr(0, 80).find("COLOR=") != std::string_view::npos;
+  if (kind == ".ply") {
+    const auto properties = after_word(std::string_view(text).substr(0, text.find("end_header")), "property");
+    return std::ranges::any_of(properties,
+                               [](std::string_view p) { return p.ends_with(" red") || p.ends_with(" diffuse_red"); });
+  }
+  if (kind == ".obj") {
+    if (!after_word(text, "usemtl").empty() && std::ranges::any_of(files_beside(mesh), [&](const std::string& file) {
+          std::error_code ec;
+          return ending(file) == ".mtl" && fs::is_regular_file(mesh.parent_path() / file, ec);
+        }))
+      return true;
+    const auto corners = after_word(text, "v");  // x y z, then a colour where the file gives one
+    std::istringstream first{std::string(corners.empty() ? std::string_view() : corners.front())};
+    return std::distance(std::istream_iterator<std::string>(first), {}) >= 6;
+  }
+  const json gltf = json::parse(gltf_text(text), nullptr, /*allow_exceptions=*/false);
+  return gltf.is_object() && (!gltf.value("materials", json::array()).empty() ||
+                              gltf.value("meshes", json::array()).dump().find("\"COLOR_0\"") != std::string::npos);
 }
 
 void give_shape_files(Omc& omc, json& shapes) {
@@ -220,11 +252,7 @@ std::string shape_bytes(const std::string& name) {
     if (n < kept.shape_files.size()) mesh = kept.shape_files[n];
   }
   try {
-    if (mesh.empty()) throw NotDrawn("no run has it");
-    // your own model may name a link; what a mesh names, and all of a hub, is opened through none
-    if (file == mesh.filename().string() && !server_state().shared) return files::Beneath::to_read(mesh).whole(kMost);
-    if (file == mesh.filename().string() || files_beside(mesh).contains(file))
-      return files::Beneath::under(mesh.parent_path(), file).whole(kMost);
+    if (!mesh.empty()) return mesh_bytes(mesh, file);
   } catch (const std::runtime_error&) {}
   throw say("articula.msg.no-file", {{"path", file}});
 }

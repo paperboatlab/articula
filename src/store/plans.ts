@@ -91,19 +91,22 @@ export function removeVariableExprs(model: StudioModel, name: string): string[] 
 }
 
 /** One wire a-b: refused in words (the §4 rules, a wire that is already there), or the one expression. */
+/** A size to give as a wire is made: `part.param = n`. */
+export type Grow = { part: string; param: string; n: number };
+
 /** `grow`: the wire goes to a new element of an array port (+ u[3]), so its size (nu = 3) is set in the same edit. */
 export function connectExprs(
   model: StudioModel,
   a: string,
   b: string,
-  grow?: { part: string; param: string; n: number },
+  grow: Grow[] = [],
 ): { error: string } | { exprs: string[] } {
   const why = wireError(model, a, b);
   if (why) return { error: why };
   if (hasWire(model, a, b)) return { error: "those two are already wired" };
   return {
     exprs: [
-      ...(grow ? [x.setModifier(model.name, `${grow.part}.${grow.param}`, String(grow.n))] : []),
+      ...grow.map((g) => x.setModifier(model.name, `${g.part}.${g.param}`, String(g.n))),
       x.addConnection(model.name, a, b),
     ],
   };
@@ -111,29 +114,64 @@ export function connectExprs(
 
 /** A wire's end on an array port with no element named (`sum.u`, MultiSum's u[nu]): its size's parameter, the size, and
  *  what each element taken is wired to. Null for any other end. `sizedBy`: the size is an expression (nu = nIn), so it
- *  isn't the picker's to grow; its value then comes from the model's parameter, and is at least the highest element wired. */
+ *  isn't the picker's to grow; its value then comes from the model's parameter, and is at least the highest element wired.
+ *  `held`: the size can't be given at all (`final`), and there are as many elements as the class says. `feeds`: what is
+ *  wired to an element goes out of it (an output's), so it may take another wire. */
 export function arrayEnd(
   model: StudioModel,
   path: string,
-): { part: string; param: string; n: number; taken: Record<number, string>; sizedBy?: string } | null {
+): {
+  part: string;
+  param: string;
+  n: number;
+  taken: Record<number, string>;
+  sizedBy?: string;
+  held?: true;
+  whole?: true;
+  feeds?: true;
+} | null {
   const found = path.endsWith("]") ? null : portOf(model, path);
   if (!found?.port.array) return null;
   const param = found.port.array;
   const raw = (found.part.params[param] ?? found.part.defaults?.[param] ?? "0").trim();
   const literal = /^\d+$/.test(raw);
   const top = model.params.find((p) => p.id === raw);
-  let n = literal ? Number(raw) : top?.type === "number" ? top.default : 0;
+  const held = found.part.held?.[param];
+  let n = held ?? (literal ? Number(raw) : top?.type === "number" ? top.default : 0);
   const taken: Record<number, string> = {};
   const element = new RegExp(`^${path.replace(/[.[\]]/g, "\\$&")}\\[(\\d+)\\]$`);
   for (const c of model.connections) {
     const ia = element.exec(c.a),
       ib = element.exec(c.b);
-    if (ia) taken[Number(ia[1])] = c.b;
-    if (ib) taken[Number(ib[1])] = c.a;
+    for (const [i, other] of [
+      [ia?.[1], c.b],
+      [ib?.[1], c.a],
+    ] as const)
+      if (i) taken[Number(i)] = taken[Number(i)] ? `${taken[Number(i)]}, ${other}` : other;
   }
   n = Math.max(Number.isFinite(n) ? n : 0, ...Object.keys(taken).map(Number));
-  return { part: found.part.name, param, n, taken, ...(literal ? {} : { sizedBy: raw }) };
+  // a wire to the whole array takes every element
+  const whole = model.connections.find((c) => c.a === path || c.b === path);
+  if (whole) for (let i = 1; i <= n; i++) taken[i] = whole.a === path ? whole.b : whole.a;
+  const why = held !== undefined ? { held: true as const } : literal ? {} : { sizedBy: raw };
+  // the model's own input feeds what is inside, as a part's output does
+  const end = endOf(model, path);
+  const feeds = !!end && end.kind === (end.inside ? "input" : "output");
+  return {
+    part: found.part.name,
+    param,
+    n,
+    taken,
+    ...why,
+    ...(whole ? { whole: true as const } : {}),
+    ...(feeds ? { feeds: true as const } : {}),
+  };
 }
+
+/** Whether a wire between two arrays is the whole vectors, as Modelica joins them: of one size, which isn't none, and
+ *  nothing wired to either yet. */
+export const wholeVectors = (a: ReturnType<typeof arrayEnd>, b: ReturnType<typeof arrayEnd>): boolean =>
+  !!a && !!b && a.n > 0 && a.n === b.n && ![a, b].some((e) => Object.keys(e.taken).length);
 
 /** `+ Input` / `+ Probe`: a RealInput or RealOutput on the model, wired to the port `target`. */
 export function entryExprs(model: StudioModel, kind: "input" | "output", target: string): string[] {

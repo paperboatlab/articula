@@ -75,6 +75,9 @@
 //                                                  `names` every variable in the result; `shapes` (no
 //                                                  `vars`) the MultiBody shapes, see visual_shapes(); `unused`
 //                                                  [{name, value, why}] the `overrides` that omc didn't take
+//                                                  pushes {op: "progress", id, stage, fraction, said?} meanwhile, stage
+//                                                  compiling|simulating; `said` [{level, text}] what the run's
+//                                                  program says since the last one, in the result all of it
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 

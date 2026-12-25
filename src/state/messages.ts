@@ -12,7 +12,8 @@ export type MessagesView = {
   checked: Message[];
   /** What omc says of the Text view's text as it stands (gap 09), ahead of Check's. */
   parsed: Message[];
-  /** What omc said as it translated the last run (articula#153): an initialization it completed, a start value it assumed. */
+  /** What omc said as it translated the last run (articula#153): an initialization it completed, a start value it
+   *  assumed; and what the run's program says as it goes. */
   ranSaid: Message[];
   lastCheck: LastCheck | null;
   /** A run that stopped (articula#124): its card goes in the list too, first, and the notch says it. */

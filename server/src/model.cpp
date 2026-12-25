@@ -581,7 +581,6 @@ json op_generate(Omc& omc, const json& in, const Session& session) {
   GenerateOptions o{.source = in.value("source", ""),
                     .model = in.value("model", ""),
                     .out = in.value("out", ""),
-                    .path = in.value("path", "auto"),
                     .dry = in.value("dry", false),
                     .live = true};
   if (const json l = in.value("linear", json()); l.is_object()) {  // a linear station: Model::linear()'s matrices

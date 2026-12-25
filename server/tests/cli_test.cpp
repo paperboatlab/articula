@@ -47,6 +47,16 @@ TEST_CASE("export --from-pst reads --from-pst and --out as named, in either orde
   fs::remove_all(dir);
 }
 
+TEST_CASE("generate and export have one way to a station, and no option that names it", "[cli]") {
+  for (const char* args : {"generate Tank.mo --path ode", "export Tank.mo --model Tank --as station --path auto"}) {
+    INFO(args);
+    const auto [code, out] = run(args);
+    CHECK(code == 2);
+    CHECK_THAT(out, Catch::Matchers::ContainsSubstring("unknown option --path"));
+  }
+  CHECK_THAT(run("--help").second, !Catch::Matchers::ContainsSubstring("--path"));
+}
+
 // two files of one folder, and the Standard Library named only in the other one
 TEST_CASE("check and export find a class in another file of the folder", "[cli][omc]") {
   if (!have_omc()) SKIP("omc not installed");
@@ -128,6 +138,8 @@ TEST_CASE("export --from-pst exports a station again from the Modelica inside it
   CHECK(code == 0);
   CHECK_THAT(said, Catch::Matchers::ContainsSubstring("new.pst"));
   CHECK_THAT(said, Catch::Matchers::ContainsSubstring("Lab.Tank on the equations path"));
+  CHECK_THAT(said, Catch::Matchers::StartsWith("checking the model…\nflattening the model…\nwriting the station…\n"
+                                               "building the station…\n"));
   REQUIRE(fs::exists(dir / "new.pst"));
   CHECK_THAT(read_text(dir / "new.pst"), Catch::Matchers::StartsWith(station));  // its name stays
   CHECK_THAT(read_text(dir / "new.pst"), Catch::Matchers::ContainsSubstring("der_h"));
@@ -151,6 +163,8 @@ TEST_CASE("export and check take the file of a class in a package, and check fai
   const auto [flat, wrote] = run("export Tanks/Two.mo --model Tanks.Two --as flat --out two.mo", dir);
   INFO(wrote);
   CHECK(flat == 0);
+  // what it is doing, while it does it
+  CHECK_THAT(wrote, Catch::Matchers::StartsWith("loading Two.mo…\nflattening…\nwrote two.mo ("));
   REQUIRE(fs::exists(dir / "two.mo"));
   CHECK_THAT(read_text(dir / "two.mo"), Catch::Matchers::ContainsSubstring("der(b.h) = -b.h"));
   const auto [right, fine] = run("check Tanks/Two.mo", dir);

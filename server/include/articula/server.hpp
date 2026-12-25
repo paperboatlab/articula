@@ -58,7 +58,7 @@
 //   set_icon  {model, icon: {was, now, bases?, extent?, old?}, calls?}
 //                                              → {gone}             the icon as drawn, into the class's own text: IconEdit;
 //                                                  `gone` the words of the shapes it changed; `calls` as put_back's
-//   generate  {source, model, out, dry?, path?}
+//   generate  {source, model, out, dry?}
 //                                              → {model, path, reason, out, notices, files?}
 //                                                  pushes {op: "progress", id, stage, fraction} first, stage
 //                                                  check|flatten|generate|build; `files` (relative path →

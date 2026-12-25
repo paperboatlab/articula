@@ -4086,8 +4086,6 @@ CheckResult check(Omc& omc, const fs::path& source, const std::string& model) {
 }
 
 GenerateResult generate(Omc& omc, const GenerateOptions& o) {
-  if (o.path == "fmu") throw GenerateError(kNoFmuPath);
-  if (o.path != "auto" && o.path != "ode") throw GenerateError("--path is auto or ode, not " + o.path);
   GenerateResult r;
   r.dry = o.dry;
   const auto progress = [&](std::string_view stage, double fraction) {
@@ -4216,8 +4214,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
                         ") makes no event here, where omc's simulation makes one");
   r.path = "ode";
   const std::string externals = spec.calls.empty() ? "" : "its external functions compiled from their C sources";
-  r.reason = o.path != "auto" ? "asked for --path " + o.path
-             : spec.hybrid()
+  r.reason = spec.hybrid()
                  ? "ODE: its events on the Model's discrete state" + (externals.empty() ? "" : "; " + externals)
              : !externals.empty() ? "ODE: no events; " + externals
                                   : "ODE: no events, no external functions";

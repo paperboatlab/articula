@@ -42,9 +42,16 @@ const stemOf = (model: string) => model.split(".").pop() ?? model;
 const LANG_EXT = { julia: "jl", python: "py", matlab: "m", modelica: "mo" } as const;
 type Lang = keyof typeof LANG_EXT;
 
-/** What Articula writes out; `why` says when one can't be chosen. */
-export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: Run | null }): TransferKind[] {
-  const none = o.model ? undefined : "open a model first";
+/** What Articula writes out; `why` says when one can't be chosen. A connector, a record or a function (`canExport`
+    false) has no equations to solve of its own: only its flat text is written. */
+export function exportKinds(o: {
+  model?: StudioModel;
+  canExport?: boolean;
+  stationWhy?: string;
+  run: Run | null;
+}): TransferKind[] {
+  const none = o.model ? undefined : "open a model first",
+    solved = none ?? (o.canExport === false ? "only a model or a block can be exported this way" : undefined);
   return [
     {
       id: "station",
@@ -60,7 +67,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
       name: "Linear station",
       types: ["pst"],
       line: "ẋ = Ax + Bu about an operating point; no FMU, no omc to run it",
-      why: none,
+      why: solved,
     },
     {
       id: "linear",
@@ -68,7 +75,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
       name: "Linear model",
       types: ["jl", "py", "m", "mo"],
       line: "A, B, C, D as code: Julix designs the controller from them",
-      why: none,
+      why: solved,
     },
     {
       id: "fmu",
@@ -76,7 +83,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
       name: "FMU",
       types: ["fmu"],
       line: "For any FMI tool, or Julia's FMI.jl: not a station",
-      why: none,
+      why: solved,
     },
     {
       id: "flat",
@@ -92,7 +99,7 @@ export function exportKinds(o: { model?: StudioModel; stationWhy?: string; run: 
       name: "Equations",
       types: ["xml"],
       line: "The equation system omc solves, for other tools",
-      why: none,
+      why: solved,
     },
     {
       id: "results",
@@ -146,7 +153,6 @@ export function importKinds(model?: StudioModel): TransferKind[] {
 
 type Opts = {
   out: Record<string, string>;
-  path: "auto" | "ode";
   solver: "cvode" | "euler";
   set: string;
   at: string;
@@ -300,6 +306,7 @@ export function ArticulaTransfer({
   exportsTo,
   pickOut,
   run,
+  canExport,
   stationWhy,
   exporting,
   setExporting,
@@ -323,6 +330,8 @@ export function ArticulaTransfer({
   /** Change…: the hub's picker or the system's save dialog; a path relative to the root, or absolute. */
   pickOut?: (name: string, types: string[]) => Promise<string | null>;
   run: Run | null;
+  /** The open class is a model or a block. */
+  canExport: boolean;
   stationWhy?: string;
   /** The export that goes, kept outside: the dialog may close and open again meanwhile. */
   exporting: Exporting | null;
@@ -340,7 +349,6 @@ export function ArticulaTransfer({
   const modelDir = model?.file ? rel(model.file).split("/").slice(0, -1).join("/") : "";
   const [o, setO] = useState<Opts>({
     out: {},
-    path: "auto",
     solver: "cvode",
     set: "",
     at: "0",
@@ -390,7 +398,7 @@ export function ArticulaTransfer({
   // the kind shown now: the dialog keeps it, and says so through onKind
   const [cur, setCur] = useState<{ mode: TransferMode; kind?: string }>(() => ({
     mode,
-    kind: pickKind(mode === "export" ? exportKinds({ model, stationWhy, run }) : imports, kind)?.id,
+    kind: pickKind(mode === "export" ? exportKinds({ model, canExport, stationWhy, run }) : imports, kind)?.id,
   }));
   const want =
     cur.mode === "import" && cur.kind
@@ -411,7 +419,6 @@ export function ArticulaTransfer({
   const { set, bad } = parseSet(o.set);
   const args = (k: string): Record<string, unknown> => {
     const base = { kind: k, model: name, source: model?.file, out: out(k) };
-    if (k === "station") return { ...base, path: o.path };
     if (k === "linear" || k === "linear-station") return { ...base, set, at: Number(o.at) || 0, lang: o.lang };
     if (k === "fmu") return { ...base, fmuType: o.fmuType, fmu_solver: o.solver };
     if (k === "equations") return { ...base, stage: o.stage };
@@ -421,7 +428,6 @@ export function ArticulaTransfer({
   const command = (m: TransferMode, k: string) => {
     if (m !== "export" || k === "results" || !model?.file) return undefined;
     const a = ["articula", "export", rel(model.file), "--model", name, "--as", k];
-    if (k === "station" && o.path !== "auto") a.push("--path", o.path);
     if ((k === "linear" || k === "linear-station") && Object.keys(set).length)
       a.push(
         "--set",
@@ -721,24 +727,7 @@ export function ArticulaTransfer({
       case "station":
         return (
           <>
-            {section(
-              "Station",
-              <SettingRow
-                key="p"
-                label="Path"
-                hint="Auto: the equations path, events too. A station runs as WebAssembly, so there is no FMU path (articula#186)"
-              >
-                <Segmented
-                  label="Path"
-                  options={[
-                    { value: "auto", label: "Auto" },
-                    { value: "ode", label: "Equations" },
-                  ]}
-                  value={o.path}
-                  onChange={(v) => up({ path: v })}
-                />
-              </SettingRow>,
-            )}
+            {section("Station")}
             {where(k)}
           </>
         );
@@ -895,7 +884,7 @@ export function ArticulaTransfer({
     <>
       <HelpScope id={HELP.transfer}>
         <TransferDialog
-          kinds={{ export: exportKinds({ model, stationWhy, run }), import: imports }}
+          kinds={{ export: exportKinds({ model, canExport, stationWhy, run }), import: imports }}
           mode={mode}
           kind={kind}
           subject={model?.file ? `${name} · ${rel(model.file)}` : name}

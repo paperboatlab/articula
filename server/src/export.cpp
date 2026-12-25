@@ -439,7 +439,6 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     g["mode"] = "pst";
     g["model"] = stem;
     g["source"] = file.string();
-    g["path"] = "ode";
     // the exact matrices, so the station gives them (Model::linear()) over the ports and states it names
     json ins = json::array(), outs = json::array(), states = json::array();
     for (const auto& u : l.inputs) ins.push_back(ident(u));
@@ -588,10 +587,7 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   if (found.size() != 1)
     throw say(found.empty() ? "articula.msg.pst-no-class" : "articula.msg.pst-many-classes",
               {{"source", sources[0]}, {"path", from.string()}, {"label", label}});
-  const json g{{"source", source.string()},
-               {"model", found[0]},
-               {"mode", "pst"},
-               {"path", "auto"}};  // auto: the equations path, its reason said, not "asked for --path ode" (QA N1)
+  const json g{{"source", source.string()}, {"model", found[0]}, {"mode", "pst"}};
   const json r = op_export(omc, g, session);
   // the new package lands only now, the old one (in place) kept beside it as <name>.old.pst
   json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});

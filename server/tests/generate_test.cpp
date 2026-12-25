@@ -126,16 +126,6 @@ TEST_CASE("export --from-pst in place never writes over an old package it kept",
   fs::remove_all(dir);
 }
 
-TEST_CASE("there is no FMU path: --path fmu is refused before omc runs, saying what to do (#186)", "[modelica]") {
-  mo::Omc omc;  // never started: the refusal comes first
-  CHECK_THROWS_WITH(
-      mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "fmu"}),
-      "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is "
-      "native code. Export on the equations path: --path auto or ode");
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "native"}),
-                    "--path is auto or ode, not native");
-}
-
 TEST_CASE("generate picks the ODE path when it can and says why when it can't", "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-modelica-test";
@@ -200,8 +190,7 @@ end Bounce;
         std::string::npos);
 
   // a when-clause takes the ODE path (F3b, #183): its reinit, among omc's simple equations, from the flat model
-  const auto bounce =
-      mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode", .dry = true});
+  const auto bounce = mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .dry = true});
   CHECK(bounce.files.at("domain/bounce.cpp").find("xr[1] = ") != std::string::npos);
   CHECK(mo::check(omc, dir / "Bounce.mo", "Bounce").ok);
   fs::remove_all(dir);
@@ -277,7 +266,7 @@ end Clamp;
 )";
   std::ofstream(dir / "Clamp.mo") << source;
   mo::Omc omc(in_tmp());
-  const auto r = mo::generate(omc, {.source = dir / "Clamp.mo", .out = dir / "clamp-cpp", .path = "ode"});
+  const auto r = mo::generate(omc, {.source = dir / "Clamp.mo", .out = dir / "clamp-cpp"});
   CHECK(r.path == "ode");
   const std::string domain = read_text(dir / "clamp-cpp" / "domain" / "clamp.cpp");
   INFO(domain);
@@ -451,10 +440,8 @@ end Ends;
   std::ofstream(dir / "Decay.mo")
       << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
   mo::Omc omc(in_tmp());
-  for (const char* path : {"auto", "ode"})
-    CHECK_THROWS_WITH(
-        mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends", .path = path}),
-        Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends"}),
+                    Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
   CHECK_FALSE(fs::exists(dir / "ends"));
   // an FMU-path export's folder, from Articula 0.3
   fs::create_directories(dir / "decay" / "fmu");

@@ -316,7 +316,7 @@ function OutputPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice
           onChange={(on) => set({ protected: on || undefined })}
         />
       </SettingRow>
-      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, every solver step too">
+      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, the solver's own steps instead">
         <Switch
           label="Equidistant grid"
           checked={v.equidistant !== false}

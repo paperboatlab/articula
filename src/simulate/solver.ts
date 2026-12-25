@@ -248,7 +248,7 @@ export const OPTIONS: SolverOptionInfo[] = [
     key: "start",
     label: "Start time",
     unit: "s",
-    hint: "Where the run begins; stop is set in the run dock.",
+    hint: "Where the run begins; the stop time is beside Simulate.",
     group: "Time",
     valid: (v) => Number.isFinite(v),
   },

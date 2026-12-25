@@ -302,7 +302,7 @@ int cmd_server(const std::vector<std::string_view>& args, const fs::path& exe_di
 
   app = find_app_dir(app, exe_dir);
   if (app.empty()) {
-    std::cerr << "note: Studio dist/ not found; serving articula/0 only\n";
+    std::cerr << "note: Articula's dist/ not found; serving articula/0 only\n";
   }
 
   return mo::serve_articula(port, app, {}, file);

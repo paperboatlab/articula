@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "ids": [
     {
       "id": "articula.page.start",
@@ -509,6 +509,11 @@
       "title": "no file {path}"
     },
     {
+      "id": "articula.msg.file-too-large",
+      "kind": "message",
+      "title": "{name} is too large: {size} MB, and an import reads at most 16 MB"
+    },
+    {
       "id": "articula.msg.already-exists",
       "kind": "message",
       "title": "{path} already exists"
@@ -704,9 +709,19 @@
       "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)"
     },
     {
+      "id": "articula.msg.value-not-read",
+      "kind": "message",
+      "title": "Nothing changed: OpenModelica can't read the value"
+    },
+    {
       "id": "articula.msg.omc-restarts",
       "kind": "message",
       "title": "{error}; OpenModelica restarts for the next call"
+    },
+    {
+      "id": "articula.msg.omc-gone",
+      "kind": "message",
+      "title": "OpenModelica stopped before it was done. It was not started again by itself."
     },
     {
       "id": "articula.msg.omc-failed",

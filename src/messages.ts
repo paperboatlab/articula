@@ -623,6 +623,15 @@ export const MESSAGES = msg([
     fix: "Files shows what is there; open it from there.",
   },
   {
+    id: "articula.msg.file-too-large",
+    level: "error",
+    from: "server",
+    title: "{name} is too large: {size} MB, and an import reads at most 16 MB",
+    params: { name: "the file", size: "its size in MB" },
+    meaning: "An import reads the whole file or nothing of it.",
+    fix: "Keep fewer rows or columns, or split the file.",
+  },
+  {
     id: "articula.msg.already-exists",
     level: "error",
     from: "server",
@@ -972,6 +981,14 @@ export const MESSAGES = msg([
     fix: "Nothing to do in the page; a script can use omc itself.",
   },
   {
+    id: "articula.msg.value-not-read",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: OpenModelica can't read the value",
+    meaning: "What was typed or imported isn't Modelica: a comma too many, an empty [ ], a word that is missing.",
+    fix: "Correct the value and set it again.",
+  },
+  {
     id: "articula.msg.omc-restarts",
     level: "error",
     from: "server",
@@ -980,6 +997,15 @@ export const MESSAGES = msg([
     meaning:
       "omc answered something that can't be read: it may have run out of memory. A new session starts for the next call, with what this one had loaded.",
     fix: "Try again; if it comes back, close other programs or simulate a smaller model.",
+  },
+  {
+    id: "articula.msg.omc-gone",
+    level: "error",
+    from: "server",
+    title: "OpenModelica stopped before it was done. It was not started again by itself.",
+    meaning:
+      "OpenModelica ended while it ran or built the model: it crashed, ran out of memory, or its container stopped.",
+    fix: "Start it again. If it ends the same way, close other programs, or simulate a shorter time or fewer intervals.",
   },
   {
     id: "articula.msg.omc-failed",

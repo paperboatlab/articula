@@ -672,6 +672,21 @@ export function useStudioStore(
     [placeOf],
   );
 
+  /** `asked` with `inner` said of each new part whose class asks for it. omc's addComponent writes it unasked; in the
+   *  file's own text it has to be said (#643). */
+  const withInner = useCallback(
+    async <T extends Edit>(asked: T[]) => {
+      const each = asked.map(async (one): Promise<(T | string)[]> => {
+        const [, part, cls, of] =
+          (typeof one === "string" && /^addComponent\((\w+), ([\w.]+), ([\w.]+), annotate=/.exec(one)) || [];
+        const asks = cls && (await classLook(omc, looks.current, cls, "")).inner !== undefined;
+        return asks ? [one, x.setInner(of!, part!)] : [one];
+      });
+      return (await Promise.all(each)).flat();
+    },
+    [omc],
+  );
+
   /** `change` made in the shared hub's live text, then written and read back. */
   const inLive = useCallback(
     async (change: (text: LiveFile) => unknown) => {
@@ -695,8 +710,9 @@ export function useStudioStore(
       const due = () => asked.filter((one) => typeof one === "string" || "of" in one || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
-        const exprs: string[] = [];
-        for (const one of due()) if (typeof one === "string" || !("of" in one)) exprs.push(await callOf(one, of));
+        const calls: string[] = [];
+        for (const one of due()) if (typeof one === "string" || !("of" in one)) calls.push(await callOf(one, of));
+        const exprs = await withInner(calls);
         if (exprs.length) await inLive((text) => drawLive(omc, text, from, cls, { exprs }));
         return "";
       }
@@ -714,6 +730,8 @@ export function useStudioStore(
       const { saves, edited } = ledger.current;
       const saved = (changes: Change[]) => !!takenBack(journal.current, saves, changes)?.journal.since;
       if (step && had) edits = goBack(had.name, asGraph(had), step, before, edited, saved);
+      edits = await withInner(edits);
+      still();
       const first = !dirtyNow.current && baseline.current === null;
       if (first) baseline.current = before;
       const did: Change = { sent: [], took: [] };
@@ -765,7 +783,7 @@ export function useStudioStore(
       if (!dirtyNow.current) journal.current = rest;
       return step && !edits.length ? "Nothing to take back: it was changed elsewhere since" : "";
     },
-    [omc, live, inLive, own, callOf, refresh, catchUp, setDirty, keepEdited],
+    [omc, live, inLive, own, callOf, withInner, refresh, catchUp, setDirty, keepEdited],
   );
 
   const failed = useCallback(
@@ -777,13 +795,13 @@ export function useStudioStore(
   );
   /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it. */
   const edit = useCallback(
-    (exprs: Edit[] | ((now: StudioModel) => Edit[])) => {
+    (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>)) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
       const inItsTurn = async () => {
         if (typeof exprs !== "function") return run(exprs, of);
-        const asked = m ? exprs(shows(of) ? current.current! : m) : [];
+        const asked = m ? await exprs(shows(of) ? current.current! : m) : [];
         return asked.length ? run(asked, of) : "";
       };
       return locked.current
@@ -1056,8 +1074,7 @@ export function useStudioStore(
       },
       async addComponent(cls, partName, at, wires = [], mods = {}) {
         await edit([
-          x.addComponent(name, cls, partName, at),
-          ...Object.entries(mods).map(([param, value]) => x.setModifier(name, `${partName}.${param}`, value)),
+          x.addComponent(name, cls, partName, at, { mods }),
           ...wires.map(([a, b]) => x.addConnection(name, a, b)),
         ]);
       },
@@ -1213,10 +1230,12 @@ export function useStudioStore(
       },
       async place(cls, from, dropped) {
         let name: string | null = null;
-        return edit((m) => {
+        return edit(async (m) => {
+          const { inner } = await classLook(omc, looks.current, cls, "");
           name = freshName(
             cls,
             m.components.map((c) => c.name),
+            inner,
           );
           return [x.addComponent(m.name, cls, name, freeSpot(m, from, dropped))];
         }).then(

@@ -196,10 +196,58 @@ json op_icon(Omc& omc, const json& in) {
   json out = imp.to_json();
   out["art"] = imp.art;
   if (!imp.bases.empty() && !is_msl(cls)) out["bases"] = imp.bases;
+  // a part that others look for by a name, as those of MultiBody look for a `world`: that name (#643)
+  if (text_of(omc.call("getDefaultComponentPrefixes(" + cls + ")")).find("inner") != std::string::npos)
+    out["inner"] = text_of(omc.call("getDefaultComponentName(" + cls + ")"));
   if (is_msl(cls)) {
     std::lock_guard lock(cache_mutex);
     cache[cls] = out;
     add_icon_cache(disk, cls, out);
+  }
+  return out;
+}
+
+// The classes of a package at every depth, for a search of parts: no packages, and none that a part keeps inside of it. A
+// class with others inside may be a part (World has a function, #640): omc says of all of them in one call which are
+// packages. `load`: the Modelica Standard Library is read first, where it isn't yet.
+json op_parts(Omc& omc, const json& in) {
+  const std::string pkg = in.value("package", "");
+  if (pkg.empty() || pkg.find_first_of(" ;(){}\"") != std::string::npos)
+    throw say("articula.msg.bad-request", {{"why", "parts needs a package's name"}});
+  if (in.value("load", false)) ensure_library(omc, pkg);
+  // the MSL's are kept until another one is loaded: it never changes under Studio
+  static std::mutex kept_mutex;
+  static std::string kept_of;
+  static json kept;
+  std::string of;
+  if (pkg == "Modelica") {
+    of = omc.call("getSourceFile(Modelica)") + omc.call("getVersion(Modelica)");
+    std::lock_guard lock(kept_mutex);
+    if (of == kept_of) return kept;
+  }
+  std::vector<std::string> names;
+  for (const auto& v : parse_value(omc.call("getClassNames(" + pkg + ", recursive=true)")).items)
+    names.push_back(v.atom);
+  const auto around = [](const std::string& name) { return name.substr(0, name.rfind('.')); };
+  const std::set<std::string> all(names.begin(), names.end());
+  std::set<std::string> packages;  // those with classes inside, until omc says which are none
+  for (const auto& name : names)
+    if (all.contains(around(name))) packages.insert(around(name));
+  std::string ask;
+  for (const auto& name : packages) ask += (ask.empty() ? "{isPackage(" : ", isPackage(") + name + ")";
+  if (!packages.empty())
+    if (const OmValue is = parse_value(omc.call(ask + "}")); is.items.size() == packages.size())
+      for (auto name = packages.begin(); const auto& one : is.items)
+        name = one.atom == "false" ? packages.erase(name) : std::next(name);
+  packages.insert(pkg);
+  json parts = json::array();
+  for (const auto& name : names)
+    if (!packages.contains(name) && packages.contains(around(name))) parts.push_back(name);
+  json out = {{"names", std::move(parts)}};
+  if (!of.empty() && !names.empty()) {
+    std::lock_guard lock(kept_mutex);
+    kept_of = of;
+    kept = out;
   }
   return out;
 }

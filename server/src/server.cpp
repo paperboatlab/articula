@@ -479,6 +479,7 @@ const std::map<std::string, Op>& ops() {
       {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
       {"parse_text", {.run = route(op_parse_text), .disk_only = false}},
       {"icon", {.run = route(op_icon), .disk_only = false}},
+      {"parts", {.run = route(op_parts), .disk_only = false}},
       {"diagram", {.run = route(op_diagram), .disk_only = false}},
       {"components", {.run = route(op_components), .disk_only = false}},
       {"put_back", {.run = route(op_put_back), .disk_only = false}},
@@ -582,6 +583,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      if (!cls.empty() && answer.starts_with("Error occurred building AST")) throw say("articula.msg.value-not-read");
       if (!cls.empty() && answer != "false" && !answer.empty())
         omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});
       out["result"] = answer;

@@ -138,6 +138,12 @@ TEST_CASE("a move changes the Placement that stands after constrainedby (#539)",
 TEST_CASE("a new component goes after the last public element", "[draw]") {
   CHECK(in_tank("addComponent(R2, R, Tank, " + at + ")") ==
         but(tank, "// trailing", "// trailing\n  R R2 annotation(\n    Placement(visible = true, " + placed + "));"));
+  // with its values in the same call (Import ▸), a matrix by its rows
+  const std::string space = "modification=$Code((A = [0, 1; -2, -3], B = [0; 1]))";
+  CHECK(mo::drawn("model E end E;", "E", {"addComponent(s, S.Space, E, " + space + ")"}) ==
+        "model E S.Space s(A = [0, 1; -2, -3], B = [0; 1]); end E;");
+  CHECK(in_tank("addComponent(R2, R, Tank, modification=$Code((R = 2)), " + at + ")") ==
+        but(in_tank("addComponent(R2, R, Tank, " + at + ")"), "R R2 ", "R R2(R = 2) "));
   CHECK(mo::drawn("model E \"d\"\nend E;\n", "E", {"addComponent(x, Real, E)"}) ==
         "model E \"d\"\n  Real x;\nend E;\n");
   CHECK(mo::drawn("model E end E;", "E", {"addComponent(x, Real, E)"}) == "model E Real x; end E;");
@@ -175,6 +181,14 @@ TEST_CASE("a delete takes the declaration and keeps every comment", "[draw]") {
 TEST_CASE("a change that can't be made in place is refused, and says why", "[draw]") {
   CHECK(refusal(tank, "Tank", "addComponent(h, Real, Tank)") == "articula.msg.draw-refused");
   CHECK(refusal(tank, "Tank", "addComponent(R, Real, Tank)") == "articula.msg.draw-refused");
+  // a value is one value, whatever it holds: no second statement behind a `;`, no bracket more or less
+  for (const std::string& value : {"[0, 1; 2, 3]; Real y", "[0, 1; 2, 3]) annotation(x = (1)", "[1; 2)]", "[1; 2",
+                                   "1; 2", "[1; 2] /* ; */", "[1; 2], q = 3"}) {
+    INFO(value);
+    CHECK(refusal(tank, "Tank", "setComponentModifierValue(Tank, drain.R, $Code(=" + value + "))") != "");
+    CHECK(refusal(tank, "Tank", "addComponent(s, S, Tank, modification=$Code(=" + value + "))") != "");
+  }
+  CHECK(refusal(tank, "Tank", "addComponent(s, S, Tank, " + at + ", modification=$Code((A = 1)))") != "");
   CHECK(refusal(tank, "Tank", "deleteComponent(nothing, Tank)") == "articula.msg.draw-gone");
   CHECK(refusal(tank, "Tank", moving("nothing")) == "articula.msg.draw-gone");
   CHECK(refusal(tank, "Tank", "deleteComponent(h, Other)") == "articula.msg.draw-refused");
@@ -436,6 +450,7 @@ TEST_CASE("the changed text is the model omc's own call makes", "[omc][draw]") {
               "// old place\n      iconTransformation(extent = {{1, 1}, {2, 2}})", "visible = true"),
           " /* kept for later */", "");
   for (const std::string& call : {moving("drain"), moving("fill"), "addComponent(R2, R, Tank, " + at + ")",
+                                  "addComponent(R2, R, Tank, modification=$Code((R = 2)), " + at + ")",
                                   std::string("addComponent(x, Real, Tank)"), std::string("deleteComponent(J, Tank)"),
                                   std::string("deleteComponent(z, Tank)")}) {
     INFO(call);
@@ -607,6 +622,29 @@ TEST_CASE("a variable is added and hidden as the Variables sheet asks", "[draw]"
   CHECK(in_rig("setComponentProperties(Rig, J, " + hidden) ==
         but(but(rig, "J(min = 0) = 0.1, K", "K"), "// alone\n",
             "// alone\nprotected\n  parameter Real J(min = 0) = 0.1;\n"));
+}
+
+TEST_CASE("a part that others look for by its name is added as `inner` (#643)", "[draw]") {
+  const std::string world =
+      "addComponent(world, Modelica.Mechanics.MultiBody.World, Rig, annotate=Placement(visible=true))";
+  const auto inner = [](const std::string& name) {
+    return "setComponentProperties(Rig, " + name +
+           ", {false, false, false, false, false}, {\"\"}, {true, false}, {\"\"})";
+  };
+  const std::string with = mo::drawn(rig, "Rig", {world, inner("world")});
+  CHECK(with == but(mo::drawn(rig, "Rig", {world}), "Modelica.Mechanics.MultiBody.World world",
+                    "inner Modelica.Mechanics.MultiBody.World world"));
+  CHECK(mo::drawn(with, "Rig", {inner("world")}) == with);  // said already, as omc's listing has it
+  // in a package file, beside other classes, with Windows line endings
+  const std::string lab =
+      "package Lab\r\n  model Drop\r\n    Real x;\r\n  end Drop;\r\n\r\n  model Rest end Rest;\r\nend Lab;\r\n";
+  const std::string add = "addComponent(world, M.World, Lab.Drop, annotate=Placement(visible=true))";
+  const std::string say =
+      "setComponentProperties(Lab.Drop, world, {false, false, false, false, false}, {\"\"}, {true, false}, {\"\"})";
+  CHECK(mo::drawn(lab, "Lab.Drop", {add, say}) ==
+        but(mo::drawn(lab, "Lab.Drop", {add}), "M.World world", "inner M.World world"));
+  CHECK(refusal(rig, "Rig", inner("J")) == "articula.msg.draw-refused");
+  CHECK(refusal(rig, "Rig", inner("nobody")) == "articula.msg.draw-gone");
 }
 
 TEST_CASE("a parameter made private keeps its prefixes, and leaves the others of its statement (#591)", "[draw]") {

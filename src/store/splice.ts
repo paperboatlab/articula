@@ -75,9 +75,11 @@ const LETTER: Record<string, string> = {
   ConstantCurrent: "I",
 };
 
-/** R, L, C… the part's letter and the first free number: Resistor → R1, R2. */
-export function freshName(cls: string, taken: Iterable<string>): string {
+/** R, L, C… the part's letter and the first free number: Resistor → R1, R2. `own`: the name its class asks for, where
+ *  others look for it by that (World → world), while it is free. */
+export function freshName(cls: string, taken: Iterable<string>, own?: string): string {
   const have = new Set(taken);
+  if (own && /^[A-Za-z_]\w*$/.test(own) && !have.has(own)) return own;
   const short = cls.slice(cls.lastIndexOf(".") + 1);
   const letter = LETTER[short] ?? (short[0] ?? "x").toUpperCase();
   for (let n = 1; ; n++) if (!have.has(`${letter}${n}`)) return `${letter}${n}`;

@@ -41,6 +41,7 @@ import { StudioContext, type StudioModel } from "./model/types.ts";
 import { inSharedHub } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { type FilesNews, OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
+import { useFollowTree } from "./shell/followTree.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Focus, Stage } from "./shell/commands.ts";
@@ -358,6 +359,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       live = false;
     };
   }, [omc, place?.root, workspaceTick]);
+  useFollowTree(omc, place?.root, setWorkspace);
 
   // Git, for the Text view's gutter and the rail's M/U (inside a hub no app shows Git)
   const git = useGit(

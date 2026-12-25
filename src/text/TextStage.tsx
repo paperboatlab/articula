@@ -689,6 +689,7 @@ function FileStage({
           <ChangedOnDisk
             name={fileOf(model)}
             since="Text read it, and what you typed isn't saved"
+            joins
             onLoad={() => {
               take(theirs);
               // the other views show the file too

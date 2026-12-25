@@ -8,6 +8,7 @@ export function ChangedOnDisk({
   name,
   gone,
   since,
+  joins,
   onLoad,
   onKeep,
   onNotNow,
@@ -17,6 +18,8 @@ export function ChangedOnDisk({
   gone?: boolean;
   /** How the sentence ends: since when it changed, and what of theirs isn't saved. */
   since: string;
+  /** Keep mine is about the lines both changed: what they did in others stays. Without it, yours is saved over theirs. */
+  joins?: boolean;
   onLoad?: () => void;
   onKeep: () => void;
   onNotNow: () => void;
@@ -44,8 +47,9 @@ export function ChangedOnDisk({
         </p>
       ) : (
         <p>
-          It was changed since {since}. Load from disk drops yours; Keep mine saves yours over it. Not now saves
-          neither: Articula asks again when you save.
+          It was changed since {since}. Load from disk drops yours. Keep mine{" "}
+          {joins ? "keeps yours in the lines both changed, and their other changes stay" : "saves yours over it"}. Not
+          now saves neither: Articula asks again when you save.
         </p>
       )}
     </Dialog>

@@ -360,6 +360,41 @@ test("a run stopped while it is built leaves no run of somebody else under its v
   }
 });
 
+test("a run deleted and brought back has its curve again", { skip: skipPage, timeout: 60_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runback-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const card = (name: string) => page.locator(".run-list .pb-picture-card", { hasText: name });
+    const face = (name: string) => card(name).locator(".pb-picture-card-face");
+    const add = async (name: string) => {
+      await face(name).click({ modifiers: ["ControlOrMeta"] });
+      await page.getByRole("region", { name: "2 runs" }).waitFor();
+      await page.waitForTimeout(500);
+      const [file] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Save the plotted curves (CSV)" }).click(),
+      ]);
+      return fs.readFileSync(await file.path(), "utf8").split("\n")[0];
+    };
+    // the later of the two is the open one: the earlier one's curves are asked for on their own
+    await face("Run 3").click();
+    await page.getByRole("region", { name: "Run 3" }).waitFor();
+    assert.match(await add("Run 1"), /\(run 1\).*\(run 3 /);
+    await card("Run 1").hover();
+    await card("Run 1").getByRole("button", { name: "Delete Run 1" }).click();
+    await card("Run 1").waitFor({ state: "detached" });
+    await page.evaluate(() => (window as unknown as Win).toast.actions[0].run());
+    await card("Run 1").waitFor();
+    assert.match(await add("Run 1"), /\(run 1\).*\(run 3 /, "the curve of the run that is back");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("runs are compared: each has its colour, the table says what differs, every variable has a plot", {
   skip: skipPage,
   timeout: 120_000,

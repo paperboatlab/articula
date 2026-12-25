@@ -938,6 +938,8 @@ export function Simulate({
   useEffect(() => onChanged?.(pending.length), [pending.length, onChanged]);
   const ticket = useRef(0);
   const toastId = useRef<number | undefined>(undefined);
+  /** The curves asked for, each as "model run name". */
+  const askedFor = useRef(new Set<string>());
   // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
   const plotsAt = (m: string) => `articula.plots:${keyOf(modelAt(m))}`;
   const key = plotsAt(view);
@@ -972,6 +974,9 @@ export function Simulate({
   const listed = (m: string, { model: name, runs: now, next }: KeptRuns) => {
     lists.current[m] = now;
     const has = (run: number | undefined) => now.some((r) => r.run === run);
+    // what was read of a run that goes goes with it, below: brought back, its curves are asked for again
+    for (const id of askedFor.current)
+      if (id.startsWith(`${m} `) && !has(Number(id.slice(m.length + 1).split(" ")[0]))) askedFor.current.delete(id);
     const { open = 0, figure: was = NO_FIGURE } = sessions[m] ?? {};
     const lost = !!open && !has(open); // it was deleted, or made room for a new one
     const left = was.picked.filter(has);
@@ -1139,7 +1144,6 @@ export function Simulate({
   useEffect(() => ask(), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => newest(target), [target]); // eslint-disable-line react-hooks/exhaustive-deps
   // the curves the shown plot needs of the runs before; each is asked for once
-  const askedFor = useRef(new Set<string>());
   useEffect(() => {
     if (!figureShown) return;
     // where a run lacks a variable, what another version of the model had tells which of its names are new

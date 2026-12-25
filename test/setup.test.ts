@@ -146,8 +146,13 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
     for (const theme of ["light", "dark"] as const) {
       if (!process.env.PB_SHOTS) break;
       await page.emulateMedia({ colorScheme: theme });
-      await page.waitForTimeout(800); // the colours change over some frames
-      await page.waitForTimeout(500);
+      // the colours change over some frames: until each has ended
+      await page.waitForTimeout(100);
+      await page.waitForFunction(() =>
+        document
+          .getAnimations()
+          .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
+      );
       await shot(page, `setup-refused-${theme}`);
     }
     assert.equal(

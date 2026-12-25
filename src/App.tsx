@@ -305,7 +305,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     [omc],
   );
   const hub = place?.kind === "hub" ? hubs?.find((h) => h.id === place.hub) : undefined;
-  const { canExport, exportReady, exportWhy, stageOptions } = useClassViews({
+  const { canExport, exportReady, exportWhy, markOf, stageOptions } = useClassViews({
     model,
     omc,
     setStageView,
@@ -842,6 +842,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 laid,
                 lastCheck,
                 libClass,
+                markOf,
                 libraries,
                 model,
                 moveEntry,

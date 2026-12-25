@@ -43,7 +43,7 @@ import { STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
-import { StageView } from "./StageView.tsx";
+import { StageView, type StageViewProps } from "./StageView.tsx";
 import type { LibTab } from "./strip.ts";
 import type { TrashList } from "./trash.ts";
 import type { Doc, GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
@@ -87,6 +87,7 @@ export type WorkbenchProps = {
   laid: Record<Side | "v", boolean>;
   lastCheck: LastCheck | null;
   libClass: LibTab | null;
+  markOf: StageViewProps["markOf"];
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
@@ -210,6 +211,7 @@ export function Workbench(o: WorkbenchProps) {
     laid,
     lastCheck,
     libClass,
+    markOf,
     libraries,
     model,
     moveEntry,
@@ -397,6 +399,7 @@ export function Workbench(o: WorkbenchProps) {
                     keep,
                     lastCheck,
                     libClass,
+                    markOf,
                     model,
                     omc,
                     openDocument,

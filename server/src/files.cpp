@@ -76,7 +76,7 @@ std::string class_kind(const fs::path& file) {
     while (word == "partial" || word == "expandable" || word == "operator" || word == "pure" || word == "impure")
       words >> word;
     if (word == "model" || word == "block" || word == "connector" || word == "record" || word == "function" ||
-        word == "package")
+        word == "package" || word == "type")
       return word;
     return "class";
   }

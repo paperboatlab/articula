@@ -33,6 +33,9 @@ export const BUILTIN: Connectors = {
   BooleanOutput: { kind: "output", handle: "circle", alt: "filled", size: 8, weight: 1.2 },
 };
 
+/** An expandable connector (a bus), as the server's `icon` op describes the one of a part. */
+const EXPANDABLE: ConnectorDef = { kind: "expandable", handle: "square", size: 8, weight: 1.2 };
+
 /**
  * The look of class `cls` for an instance called `id`. A connector class (a top-level
  * `RealInput u`) is drawn as its own small plate with one port named after the instance.
@@ -53,7 +56,8 @@ export async function classLook(
       // no answer, or a class omc doesn't know (yet): asked again the next time
       if (!got || !restriction) cache.delete(cls);
       const { icon, art, connectors = {}, inner } = got ?? {};
-      return { icon, art, connectors, inner, connector: restriction === "connector" };
+      if (restriction === "expandable connector") connectors[short(cls)] = EXPANDABLE;
+      return { icon, art, connectors, inner, connector: restriction.endsWith("connector") };
     })();
     cache.set(cls, entry);
   }

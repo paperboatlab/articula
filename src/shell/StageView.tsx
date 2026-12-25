@@ -18,7 +18,8 @@ import { type ShapeRun, Viewport3D } from "../viewport3d/Viewport3D.tsx";
 import type { Stage } from "./commands.ts";
 import { HELP, toast } from "./docs.ts";
 import { classOf, isLib, libId, type LibTab } from "./strip.ts";
-import type { Doc, GitState } from "./workspace.ts";
+import { Glyph } from "./Rail.tsx";
+import type { Doc, GitState, WorkspaceEntry } from "./workspace.ts";
 
 export type StageViewProps = {
   actions: Actions;
@@ -38,6 +39,8 @@ export type StageViewProps = {
   keep: (id: string | null) => void;
   lastCheck: { reply: string; messages: Message[] } | null;
   libClass: LibTab | null;
+  /** How a tab's class is marked, as its row in Files is. */
+  markOf: (doc: Doc) => Pick<WorkspaceEntry, "kind" | "classKind">;
   model: StudioModel;
   omc: OmcClient;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
@@ -83,6 +86,7 @@ export function StageView(o: StageViewProps) {
     keep,
     lastCheck,
     libClass,
+    markOf,
     model,
     omc,
     openDocument,
@@ -122,7 +126,7 @@ export function StageView(o: StageViewProps) {
             ? {
                 id,
                 label: d.name,
-                icon: <span className="ck ck-model">M</span>,
+                icon: <Glyph entry={markOf(d)} />,
                 dirty: id === model.file && (actions.unsaved || textDirty),
                 pinned: pinned.has(id),
                 closable: shownDocs.length > 1,

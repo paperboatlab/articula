@@ -6,11 +6,11 @@
 #include <cctype>
 #include <map>
 #include <optional>
-#include <regex>
 
 #include "articula/allow.hpp"
 #include "articula/omc.hpp"
 #include "articula/screen.hpp"
+#include "articula/splice.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
 #include "shared.hpp"
@@ -23,7 +23,8 @@ namespace fs = std::filesystem;
 
 thread_local int asked = 0;
 
-// The function `expr` calls ("" when it is no call).
+}  // namespace
+
 std::string_view called(std::string_view expr) {
   const std::size_t open = expr.find('(');
   if (open == std::string_view::npos) return {};
@@ -33,9 +34,7 @@ std::string_view called(std::string_view expr) {
   return name;
 }
 
-// What stands between the commas of the bracket that opens at `open`, up to where it closes (`end`: past it; none when
-// it doesn't close).
-std::vector<std::string_view> between(std::string_view expr, std::size_t open, std::size_t* end = nullptr) {
+std::vector<std::string_view> between(std::string_view expr, std::size_t open, std::size_t* end) {
   std::vector<std::string_view> out;
   std::size_t start = open + 1;
   int depth = 0;
@@ -62,6 +61,8 @@ std::vector<std::string_view> between(std::string_view expr, std::size_t open, s
   }
   return out;
 }
+
+namespace {
 
 // Whether `expr` is one call, or a list that asks several at once (`{isPackage(A), isPackage(B)}`), and each function
 // it has omc call is one that `fits`.
@@ -181,14 +182,21 @@ namespace {
 
 // The parts of a dotted name, `.a.'b.c'` being a and 'b.c'; none when it isn't one.
 std::vector<std::string> parts_of(std::string_view name) {
-  static const std::regex part(R"(\.?([A-Za-z_]\w*|'(?:[^'\\]|\\.)+'))");
   std::vector<std::string> out;
-  std::string_view rest = name;
-  for (std::cmatch m; !rest.empty(); rest.remove_prefix(static_cast<std::size_t>(m.length()))) {
-    if (!std::regex_search(rest.data(), rest.data() + rest.size(), m, part, std::regex_constants::match_continuous) ||
-        (!out.empty() && rest.front() != '.'))
-      return {};
-    out.push_back(m[1]);
+  for (std::size_t i = 0; i < name.size();) {
+    if (name[i] == '.') ++i;
+    else if (!out.empty()) return {};
+    const std::size_t from = i;
+    if (i < name.size() && name[i] == '\'') {
+      for (++i; i < name.size() && name[i] != '\''; ++i)
+        if (name[i] == '\\') ++i;
+      if (i >= name.size() || i == from + 1) return {};  // it never ends, or nothing is in it
+      ++i;
+    } else {
+      while (i < name.size() && word_byte(name[i])) ++i;
+      if (i == from || std::isdigit(static_cast<unsigned char>(name[from]))) return {};
+    }
+    out.emplace_back(name.substr(from, i - from));
   }
   return out;
 }

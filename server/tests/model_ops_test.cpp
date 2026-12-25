@@ -1032,9 +1032,10 @@ TEST_CASE("T, ▭, ╱ add a graphic where the page asks for it (gap 05)", "[art
         "Line(points = {{10000, -10000}, {10070, -10000}})");  // held, not LONG_MIN
   // the page names a tool and a place, never Modelica: anything else is refused before omc
   mo::Omc never;
-  CHECK(mo::handle(never, R"({"id": 1, "op": "add_graphic", "model": "M", "tool": "system", "x": 0, "y": 0})")
+  CHECK(mo::handle(never,
+                   R"({"id": 1, "op": "set_graphic", "model": "M", "graphic": {"tool": "system", "x": 0, "y": 0}})")
             .find("a text, a rect or a line") != std::string::npos);
-  CHECK(mo::handle(never, R"j({"id": 1, "op": "add_graphic", "model": "M", "tool": "text", "x": "1)"})j")
+  CHECK(mo::handle(never, R"j({"id": 1, "op": "set_graphic", "model": "M", "graphic": {"tool": "text", "x": "1)"}})j")
             .find("needs x and y") != std::string::npos);
 }
 
@@ -1306,12 +1307,20 @@ TEST_CASE("draw answers a live text with the diagram's edits in it, and writes n
       "model Rig\r\n  In u;\r\n  annotation(Icon(graphics = {\r\n    Rectangle(extent = {{-100, 100}, {100, -100}}), "
       "// "
       "the plate\r\n    Line(points = {{-80, 0}, {80, 0}})}));\r\nend Rig;\r\n";
-  const json note = draw(icon, {{"graphic", {{"tool", "rect"}, {"x", 10}, {"y", 20}}}});
+  const json note = draw(icon, {{"graphics", {{{"tool", "rect"}, {"x", 10}, {"y", 20}}}}});
   INFO(note.dump());
   REQUIRE(note["ok"] == true);
   const std::string noted = note["result"]["text"];
   CHECK(noted.starts_with(icon.substr(0, icon.find("}));"))));
   CHECK(noted.find("Diagram(graphics = {Rectangle(") != std::string::npos);
+  // … and one that is there moved with a part that goes
+  const std::string was = "Rectangle(extent = {{10, 20}, {70, -15}})";
+  const json together = draw(
+      noted, {{"exprs", {"deleteComponent(u, Rig)"}}, {"graphics", {{{"at", 0}, {"was", was}, {"by", {-10, 0}}}}}});
+  INFO(together.dump());
+  REQUIRE(together["ok"] == true);
+  CHECK(together["result"]["text"].get<std::string>().find("{{0, 20}, {60, -15}}") != std::string::npos);
+  CHECK(together["result"]["text"].get<std::string>().find("In u") == std::string::npos);
   const json plate = {{"t", "rect"}, {"x", 0}, {"y", 0}, {"w", 100}, {"h", 100}};
   const json line = {{"t", "line"}, {"p", {{10, 50}, {90, 50}}}};
   json moved = {{"t", "line"}, {"p", {{10, 60}, {90, 60}}}, {"from", 1}}, stays = plate;
@@ -1333,9 +1342,10 @@ TEST_CASE("draw answers a live text with the diagram's edits in it, and writes n
   theirs.replace(theirs.find("{{-80, 0}, {80, 0}}"), 19, "{{-80, 40}, {80, 40}}");
   CHECK(draw(theirs, {{"icon", drawing}})["msg"] == "articula.msg.draw-gone");
   for (const json& edit :
-       {json{{"graphic", {{"tool", "rect"}}}}, json{{"icon", {{"was", {{"g", {plate}}}}}}}, json{{"icon", 1}},
+       {json{{"graphics", {{{"tool", "rect"}}}}}, json{{"graphics", {{{"at", 0}, {"was", was}}}}},
+        json{{"icon", {{"was", {{"g", {plate}}}}}}}, json{{"icon", 1}},
         json{{"icon", {{"was", {{"g", {plate}}}}, {"now", {{"g", std::vector<json>(2001, plate)}}}}}}})
-    CHECK(draw(icon, edit)["msg"] == "articula.msg.bad-request");
+    CHECK(draw(noted, edit)["msg"] == "articula.msg.bad-request");
 
   const json one = {{"exprs", {"deleteComponent(a, Rig)"}}};
   CHECK(draw("model Rig\n  Amp a", one)["msg"] == "articula.msg.does-not-parse");

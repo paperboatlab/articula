@@ -55,6 +55,7 @@
 #include "articula/guard.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "articula/splice.hpp"
 #include "articula/write.hpp"
 #include "text.hpp"
 
@@ -253,12 +254,33 @@ json op_parts(Omc& omc, const json& in) {
   return out;
 }
 
-// The model's own Diagram(graphics), as `icon` gives a class's Icon: layers the page draws under the parts (gap 05)
+namespace {
+
+std::string listing(Omc& omc, const std::string& model) { return text_of(omc.call("list(" + model + ")")); }
+
+// What puts a listing of `model` back in its package
+std::string within(const std::string& model) {
+  const std::size_t dot = model.rfind('.');
+  return dot == std::string::npos ? "" : "within " + model.substr(0, dot) + ";\n";
+}
+
+}  // namespace
+
+// The model's own Diagram(graphics), as `icon` gives a class's Icon: layers the page draws under the parts (gap 05).
+// `words`: each graphic's, by the place `at` that it has in `art`; left out where they can't be changed one by one.
 json op_diagram(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
   if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
     throw say("articula.msg.bad-request", {{"why", "diagram needs a class name"}});
-  return json{{"art", icon_art({parse_value(class_graphics(omc, cls, "Diagram"))})}};
+  json out{{"art", icon_art({parse_value(class_graphics(omc, cls, "Diagram"))}, true)}};
+  // their words, for an edit of one: where the text has them one by one, as omc counts them
+  if (out["art"].empty()) return out;
+  std::vector<std::string> words;
+  try {
+    words = diagram_words(within(cls) + listing(omc, cls), cls);
+  } catch (const Said&) {}
+  if (words.size() == out["art"][0]["of"]) out["words"] = words;
+  return out;
 }
 
 // What the class says of each of its components: its annotation, and the condition of its `if`.
@@ -273,14 +295,6 @@ json op_components(Omc& omc, const json& in) {
 }
 
 namespace {
-
-std::string listing(Omc& omc, const std::string& model) { return text_of(omc.call("list(" + model + ")")); }
-
-// What puts a listing of `model` back in its package
-std::string within(const std::string& model) {
-  const std::size_t dot = model.rfind('.');
-  return dot == std::string::npos ? "" : "within " + model.substr(0, dot) + ";\n";
-}
 
 // omc sets the later lines of a comment or a description further in each time it lists them: `text`, a listing, with
 // each line as far out as `again`, the listing of what `text` was read as, has put it in.
@@ -301,12 +315,18 @@ std::string set_out(const std::string& text, const std::string& again) {
 
 namespace {
 
-// The words of a graphic drawn on the diagram, `{tool, x, y}`. The page sends a tool and a place; the Modelica is the
+// The words of a new graphic on the diagram, `{tool, x, y}`. The page sends a tool and a place; the Modelica is the
 // server's.
 std::string graphic_of(const json& g) {
   if (!g.contains("x") || !g["x"].is_number() || !g.contains("y") || !g["y"].is_number())
-    throw say("articula.msg.bad-request", {{"why", "add_graphic needs x and y"}});
+    throw say("articula.msg.bad-request", {{"why", "a graphic needs x and y"}});
   return new_graphic(g.value("tool", ""), g["x"].get<double>(), g["y"].get<double>());
+}
+
+// `text` with a graphic on the diagram of its class `model`: a new one, over what it has, or a change of one of them.
+std::string graphic_in(const std::string& text, const std::string& model, const json& graphic) {
+  return graphic.contains("tool") ? with_graphic(text, model, "Diagram", graphic_of(graphic))
+                                  : with_drawing(text, model, graphic);
 }
 
 // `text` with the icon of its class `model` as the page drew it, `{was, now, bases, extent, old}`; `gone` gets the words
@@ -343,7 +363,7 @@ std::string with_call(const std::string& text, const std::string& model, const j
     if (!now) throw say("articula.msg.draw-refused", {{"why", "the text before that save doesn't take it"}});
     return carried(text, kept_as(call.at("file")), *now);
   }
-  if (call.contains("graphic")) return with_graphic(text, model, "Diagram", graphic_of(call["graphic"]));
+  if (call.contains("graphic")) return graphic_in(text, model, call["graphic"]);
   if (call.contains("icon")) return icon_in(text, model, call["icon"], gone);
   // the class as omc listed it: no text of the file's says that
   if (call.at("parts").empty() && call.at("wires").empty())
@@ -439,10 +459,7 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 // leaves them there as well, and drops `final`, `inner` and `outer` (#591). And a new name: omc's call leaves the old
 // one in modifiers, `x(start = k)`, and in the icon's texts (#592).
 std::string page_call(Omc& omc, const std::string& expr) {
-  static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
-  static const std::regex deletes(R"(^\s*delete(Component|Connection)\()");
-  static const std::regex written(R"(^\s*(setComponentProperties|renameComponentInClass)\()");
-  static const std::regex asks(R"(^\s*getElementAnnotation\(\s*([\w.]+)\.(\w+)\s*\)\s*$)");
+  const std::string_view call = called(expr);
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
     const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
     std::vector<Omc::Edit> edits = omc.edits(source).made;
@@ -450,24 +467,33 @@ std::string page_call(Omc& omc, const std::string& expr) {
     hold(omc, model, text.substr(within(model).size()), read_with(omc, source, edits));
     return "true";
   };
-  std::smatch m;
-  if (std::regex_search(expr, written)) {
+  if (call == "setComponentProperties" || call == "renameComponentInClass") {
     const std::string model = edited_class(expr);
     return in_text(model, drawn(within(model) + listing(omc, model), model, {expr}));
   }
-  if (std::regex_search(expr, m, deletes)) {
+  if (call == "deleteComponent" || call == "deleteConnection") {
     const std::string model = edited_class(expr);
     std::string text;
     try {
       const std::string was = within(model) + listing(omc, model);
-      if (goes_in_text(was, model, expr) || (m[1] == "Component" && goes_public(was, model)))
+      if (goes_in_text(was, model, expr) || (call == "deleteComponent" && goes_public(was, model)))
         text = drawn(was, model, {expr});
     } catch (const Said&) {}  // text that isn't read here
     return text.empty() ? omc.call(expr) : in_text(model, text);
   }
-  const bool move = std::regex_search(expr, m, moves);
-  if (!move && !std::regex_search(expr, m, asks)) return omc.call(expr);
-  const std::string part = m[move ? 1 : 2], model = m[move ? 2 : 1], of = model + "." + part;
+  const bool move = call == "updateComponent";
+  if (!move && call != "getElementAnnotation") return omc.call(expr);
+  std::size_t end = 0;
+  const std::vector<std::string_view> given = between(expr, expr.find('('), &end);
+  std::string part, model;
+  if (move && given.size() > 3) part = given[0], model = given[2];
+  if (!move && given.size() == 1 && expr.find_first_not_of(" \t\r\n", end) == std::string::npos)
+    if (const std::size_t dot = given[0].rfind('.'); dot != std::string_view::npos)
+      part = given[0].substr(dot + 1), model = given[0].substr(0, dot);
+  const auto dotted = [](char c) { return c == '.' || word_byte(c); };
+  if (part.empty() || model.empty() || !std::ranges::all_of(part, word_byte) || !std::ranges::all_of(model, dotted))
+    return omc.call(expr);
+  const std::string of = model + "." + part;
   const std::string answer = omc.call("getElementAnnotation(" + of + ")"), now = text_of(answer);
   if (now.empty()) return move ? omc.call(expr) : answer;  // no component of the class's own: omc says so
   std::string after, text;
@@ -535,13 +561,18 @@ json made_in_text(Omc& omc, const std::string& model, const json& call, const js
 
 }  // namespace
 
-// T, ▭, ╱ on the canvas (gap 05): a graphic on the model's Diagram, over what it has.
-json op_add_graphic(Omc& omc, const json& in) {
+// T, ▭, ╱ on the canvas (gap 05): `graphic`, a new one on the model's Diagram, over what it has, `{tool, x, y}`; or a
+// change of one of them, as with_drawing takes it.
+json op_set_graphic(Omc& omc, const json& in) {
   const std::string model = user_model(in);
-  graphic_of(in);  // refuse a bad one before asking omc
-  made_in_text(omc, model, {{"graphic", {{"tool", in["tool"]}, {"x", in["x"]}, {"y", in["y"]}}}},
-               in.value("calls", json()));
-  return json::object();
+  try {
+    const json& graphic = in.at("graphic");
+    if (graphic.contains("tool")) graphic_of(graphic);  // refuse a bad one before asking omc
+    made_in_text(omc, model, {{"graphic", graphic}}, in.value("calls", json()));
+    return json::object();
+  } catch (const json::exception&) {
+    throw say("articula.msg.bad-request", {{"why", "set_graphic needs a new graphic, or a change of one"}});
+  }
 }
 
 // The diagram's edits in the text a page has of a model's file: a shared hub's live text, which the page then changes by
@@ -554,11 +585,13 @@ json op_draw(const json& in) {
     const json& edit = in.at("edit");
     const json exprs = edit.value("exprs", json::array());
     if (text.size() > most) throw say("articula.msg.bad-request", {{"why", "the text is too long to draw in"}});
-    if (exprs.size() > 1000 || !(edit.contains("exprs") || edit.contains("graphic") || edit.contains("icon")))
-      throw say("articula.msg.bad-request", {{"why", "draw needs an edit: exprs, graphic or icon"}});
+    const json graphics = edit.value("graphics", json::array());
+    if (exprs.size() + graphics.size() > 1000 ||
+        !(edit.contains("exprs") || edit.contains("graphics") || edit.contains("icon")))
+      throw say("articula.msg.bad-request", {{"why", "draw needs an edit: exprs, graphics or icon"}});
     text = drawn(text, model, exprs.get<std::vector<std::string>>());
     json gone = json::array();
-    if (edit.contains("graphic")) text = with_graphic(text, model, "Diagram", graphic_of(edit["graphic"]));
+    for (const json& graphic : graphics) text = graphic_in(text, model, graphic);
     if (edit.contains("icon")) text = icon_in(text, model, edit["icon"], gone);
     return {{"text", text}, {"gone", gone}};
   } catch (const json::exception&) {
@@ -604,7 +637,8 @@ json op_generate(Omc& omc, const json& in, const Session& session) {
       session.push(wire(json{{"op", "progress"}, {"id", id}, {"stage", stage}, {"fraction", fraction}}));
     };
   const GenerateResult r = generate(omc, o);
-  json out{{"model", r.model}, {"path", r.path}, {"reason", r.reason}, {"out", r.out.string()}, {"notices", r.notices}};
+  json out{{"model", r.model},      {"path", r.path},       {"reason", r.reason},
+           {"out", r.out.string()}, {"notices", r.notices}, {"left_out", r.left_out}};
   if (o.dry) out["files"] = r.files;
   return out;
 }
@@ -621,7 +655,7 @@ std::string new_graphic(const std::string& tool, double x, double y) {
   if (tool == "rect")
     return "Rectangle(extent = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 60) + ", " + n(b - 35) + "}})";
   if (tool == "line") return "Line(points = {{" + n(a) + ", " + n(b) + "}, {" + n(a + 70) + ", " + n(b) + "}})";
-  throw say("articula.msg.bad-request", {{"why", "add_graphic draws a text, a rect or a line"}});
+  throw say("articula.msg.bad-request", {{"why", "a graphic is a text, a rect or a line"}});
 }
 
 std::map<std::string, json> read_icon_cache(const fs::path& file, const std::string& key) {

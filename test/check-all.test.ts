@@ -92,7 +92,7 @@ test("Check all: an under-determined class is no pass, and only models, blocks a
   };
   assert.equal(passes(rev), false);
   assert.equal(passes(rev, true), true);
-  // a fixed state's initial equation: one more equation than unknowns, and checkModel passes it
+  // an equation too many: checkModel passes it, and no simulation runs
   assert.equal(
     passes({
       reply: "Check of Lib.B completed successfully.\nClass Lib.B has 10 equation(s) and 9 variable(s).",
@@ -100,6 +100,6 @@ test("Check all: an under-determined class is no pass, and only models, blocks a
       unknowns: 9,
       messages: [],
     }),
-    true,
+    false,
   );
 });

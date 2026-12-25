@@ -12,6 +12,7 @@ import type {
   StudioModel,
   Undrawn,
 } from "../model/types.ts";
+import { words } from "../component/dialog.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
 import { asWritten } from "./diff.ts";
@@ -321,6 +322,7 @@ export async function readByCalls(
         causality: atom(c[10]),
         visibility: atom(c[3]) === "protected" ? "protected" : "public",
         ...(atom(c[2]) ? { comment: atom(c[2]) } : {}),
+        ...(list(c[11]).map(atom).some(Boolean) ? { array: true } : {}),
       });
     // top-level parameters and plain variables are not parts: Real, or a `type` such as
     // Modelica.Units.SI.Inductance, or anything declared parameter/constant
@@ -392,9 +394,7 @@ export async function readByCalls(
     .op<OwnIcon & { connectors?: StudioModel["connectors"] }>("icon", { class: name })
     .catch((): OwnIcon => ({}));
   // its own Diagram(graphics), read without evaluating the class
-  const { art: diagram } = await omc
-    .op<{ art?: ArtLayer[] }>("diagram", { class: name })
-    .catch(() => ({ art: [] as ArtLayer[] }));
+  const diagram = await diagramOf(omc, name);
   return {
     name,
     ...(file ? { file } : {}),
@@ -404,7 +404,7 @@ export async function readByCalls(
     ...(vars.length ? { vars } : {}),
     entries,
     ...iconOf(own),
-    ...(diagram?.length ? { diagram } : {}),
+    ...diagram,
     connectors,
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
@@ -430,6 +430,14 @@ function iconExtentOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "ic
     Math.max(y1, y2),
   ];
   return iconExtent.join() === plateExtent(own.icon).join() ? {} : { iconExtent };
+}
+
+/** The class's own Diagram(graphics), read without evaluating the class, and their words. */
+async function diagramOf(omc: OmcCalls, name: string): Promise<Pick<StudioModel, "diagram" | "drawn">> {
+  const { art = [], words } = await omc
+    .op<{ art?: ArtLayer[]; words?: string[] }>("diagram", { class: name })
+    .catch(() => ({ art: [], words: undefined }));
+  return art.length ? { diagram: art, ...(words ? { drawn: words } : {}) } : {};
 }
 
 /** The model's icon as the server's `icon` answered it, for either way of reading a model. `iconBases`: how the shapes of
@@ -499,8 +507,9 @@ type Inst = {
   connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
 };
 
+// a subscript is a number, or omc's expression: a loop's `e[i]`
 const crefText = (c: Cref) =>
-  c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.join(",")}]` : "")).join(".");
+  c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.map(words).join(",")}]` : "")).join(".");
 /** A declaration's own binding as written (`= 300.15`), "" without one. */
 const declared = (m: Mods | boolean | undefined) =>
   typeof m === "string" ? m : typeof m === "object" && typeof m.$value === "string" ? m.$value : "";
@@ -610,6 +619,7 @@ function inheritedVars(cls: Inst, over: (Mods | undefined)[] = []): ModelVar[] {
           inherited: shortName(base.name),
           ...(v.comment ? { comment: v.comment } : {}),
           ...(bound && value ? { value } : {}),
+          ...(v.dims?.absyn?.length ? { array: true } : {}),
         };
       });
     return [...own, ...inheritedVars(base, said)];
@@ -661,6 +671,7 @@ async function fromInstance(
         causality: e.prefixes?.direction ?? "unspecified",
         visibility: e.prefixes?.public === false ? "protected" : "public",
         ...(e.comment ? { comment: e.comment } : {}),
+        ...(e.dims?.absyn?.length ? { array: true } : {}),
       });
       continue;
     }
@@ -739,9 +750,7 @@ async function fromInstance(
   if (inherited) undrawn.inherited = inherited;
   const own = await omc.op<OwnIcon>("icon", { class: name }).catch((): OwnIcon => ({}));
   // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
-  const diagram = inst.annotation?.Diagram?.graphics?.length
-    ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art
-    : [];
+  const diagram = inst.annotation?.Diagram?.graphics?.length ? await diagramOf(omc, name) : {};
   return {
     name,
     ...(file ? { file } : {}),
@@ -752,7 +761,7 @@ async function fromInstance(
     entries,
     ...iconOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
     connectors,
-    ...(diagram.length ? { diagram } : {}),
+    ...diagram,
     ...(undrawn.hidden || undrawn.inherited ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };

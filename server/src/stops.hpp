@@ -27,6 +27,7 @@ class Stops {
     Going(const Going&) = delete;
     Going& operator=(const Going&) = delete;
     std::stop_token token() const { return stop_.get_token(); }
+    std::stop_source stop() const { return stop_; }
     bool stopped() const { return stop_.stop_requested(); }
 
    private:

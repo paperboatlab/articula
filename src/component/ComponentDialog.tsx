@@ -8,6 +8,7 @@ import {
   enabled,
   layout,
   modifierExample,
+  shownUnit,
   modifierParts,
   parseModifiers,
   rgb,
@@ -147,7 +148,7 @@ export function ComponentDialog({
             />
             fixed
           </label>
-          <span className="cd-unit">{r.unit}</span>
+          <span className="cd-unit">{shownUnit(r.unit)}</span>
           <button
             type="button"
             className="studio-key cd-reset"
@@ -230,7 +231,7 @@ export function ComponentDialog({
         </div>
         <div className="sctl">
           {ctl}
-          <span className="cd-unit">{r.unit}</span>
+          <span className="cd-unit">{shownUnit(r.unit)}</span>
           <span className={`cd-from${isSet ? " set" : ""}`}>{from}</span>
           <button
             type="button"

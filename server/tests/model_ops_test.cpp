@@ -107,6 +107,9 @@ end Decay;
          session);
   CHECK(again2["result"]["rebuilt"] == false);  // the same setup: the build again
   CHECK(again2["result"]["t"].back().get<double>() == Catch::Approx(2.0));
+  const std::string version = again["result"]["kept"]["version"];
+  CHECK(longer["result"]["kept"]["version"] == version);  // built again, of the same model
+  CHECK(again2["result"]["kept"]["version"] == version);
   // an equation edited since the build (#109's review): not fresh, and a rerun builds again, never the old executable
   CHECK(op(omc, {{"id", 60}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
   REQUIRE(omc.call(R"(loadString("model Decay
@@ -128,6 +131,7 @@ end Decay;"))") == "true");
   INFO(edited.dump());
   REQUIRE(edited["ok"] == true);
   CHECK(edited["result"]["rebuilt"] == true);
+  CHECK(edited["result"]["kept"]["version"] != version);
   CHECK(edited["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-0.1)).epsilon(0.01));
   CHECK(op(omc, {{"id", 63}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
   REQUIRE(omc.call(R"(loadString("model Decay
@@ -135,6 +139,7 @@ end Decay;"))") == "true");
   Real x(start = 1, fixed = true);
 equation
   der(x) = -k * x;
+  annotation(Diagram(graphics = {Text(extent = {{0, 0}, {10, 10}}, textString = \"moved\")}));
 end Decay;"))") == "true");
   CHECK(op(omc, {{"id", 64}, {"op", "build_fresh"}, {"model", "Nope"}}, session)["result"]["fresh"] == false);
   // a rebuild takes the overrides too; a bad name or value is refused before omc
@@ -144,6 +149,8 @@ end Decay;"))") == "true");
       session);
   REQUIRE(built["ok"] == true);
   CHECK(built["result"]["rebuilt"] == true);
+  CHECK(built["result"]["kept"]["version"] ==
+        version);  // the equation is back, and the drawing is no part of the model
   CHECK(built["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-3.0)).epsilon(0.02));
   CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}},
            session)["error"]

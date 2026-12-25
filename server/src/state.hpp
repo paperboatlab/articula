@@ -77,6 +77,8 @@ struct ServerState {
     std::filesystem::path writing;  // the result file of the run that goes, for how far it is; empty: none
     std::mutex built_mutex;
     std::map<std::string, Built> built;  // by model
+    // Which version of a model its runs are of (Kept): a number for its flat text, by model, with the code it was made of.
+    std::map<std::string, std::pair<std::string, std::string>> versions;
     std::mutex held_mutex;
     // What a run holds a model's inputs at (op_inputs), by model, with the code omc held as that was worked out.
     std::map<std::string, std::pair<std::string, json>> held;

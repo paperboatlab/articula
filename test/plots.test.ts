@@ -4,15 +4,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  allNames,
   beforeOf,
   choose,
   COLOURS,
   differing,
   drawn,
+  isPlots,
   lacking,
+  likely,
+  missing,
+  nameIn,
   NO_FIGURE,
+  ofOtherVersions,
   only,
   pick,
+  putFor,
   setAxis,
   setKind,
   plotCsv,
@@ -156,6 +163,67 @@ test("what a figure still has to read of its runs: curves, what a run is about, 
   ]);
   const { t, series } = only(run(1), ["v", "w"]);
   assert.deepEqual({ t, series }, { t: [0, 1], series: { v: [0, -1] } });
+});
+
+/** A run of a version of the model, with its variables. */
+const has = (id: number, version: string, names: string[], k = 1): Kept => ({
+  ...run(id),
+  version,
+  names,
+  series: Object.fromEntries(names.map((n) => [n, [0, k]])),
+});
+const W: Plot = { name: "Plot 1", kind: "time", picks: ["load.w", "i"] };
+
+test("a chosen variable that a run lacks: which, in which runs, and what it likely is called there", () => {
+  const old = has(1, "a", ["load.w", "load.phi", "fan.x", "i"]);
+  const two = has(2, "b", ["rotor.w", "rotor.phi", "fan.phi", "fan.x", "i"]);
+  assert.deepEqual(missing(W, [old, two]), [{ name: "load.w", runs: [2] }]);
+  assert.deepEqual(missing(W, [{ ...run(3), series: {} }]), [], "one that isn't read yet lacks none");
+  assert.deepEqual(missing({ ...W, kind: "xy", picks: ["", "i"] }, [two]), []);
+  assert.equal(likely("load.w", two, [old, two]), "rotor.w");
+  assert.equal(likely("load.phi", two, [old, two]), undefined, "two are new");
+  assert.equal(likely("load.w", two, [two]), undefined, "no run had it: nothing tells what is new");
+  const three = has(3, "c", ["load.w", "rotor.w", "i"]);
+  assert.equal(likely("load.w", two, [three, two]), undefined, "a run with load.w had that one too");
+  const rate = has(4, "d", ["der(rotor.w)", "rotor.w"]);
+  assert.equal(likely("load.w", rate, [old]), "rotor.w", "a rate is another variable");
+  assert.equal(likely("der(load.w)", rate, [has(1, "a", ["der(load.w)"])]), "der(rotor.w)");
+  // the newest run of each other version, for what is new to be told by
+  assert.deepEqual(ofOtherVersions([old, two, three, has(5, "a", []), has(6, "b", [])], [6]), [5, 3]);
+});
+
+test("another in the place of a variable: the runs that lack it have that one in the same plot, as the same curve", () => {
+  const runs = [has(1, "a", ["load.w", "i"]), has(2, "b", ["rotor.w", "i"], 2), has(3, "c", ["load.w", "rotor.w"], 3)];
+  const plot = putFor(W, "load.w", "rotor.w");
+  assert.deepEqual(plot, { ...W, also: { "load.w": ["rotor.w"] } });
+  assert.deepEqual(
+    runs.map((r) => nameIn(r, plot, "load.w")),
+    ["load.w", "rotor.w", "load.w"],
+    "a model that has it again has its curve again",
+  );
+  assert.deepEqual(missing(plot, runs.slice(0, 2)), []);
+  assert.deepEqual(looks(drawn(plot, runs, alone(2), color)), [[undefined, "rotor.w c0 solid", "i c1 solid"]]);
+  const both = drawn(plot, runs, choose(NO_FIGURE, [1, 2]), color);
+  assert.deepEqual(looks(both), [
+    ["load.w", "Run 1 c0 solid", "Run 2 c1 solid"],
+    ["i", "Run 1 c0 solid", "Run 2 c1 solid"],
+  ]);
+  assert.deepEqual(both[0].also, [{ name: "rotor.w", runs: [2] }]);
+  assert.deepEqual(
+    lacking(plot, [{ ...runs[1], series: {} }], alone(2)),
+    [{ run: 2, names: ["rotor.w", "i"], about: false }],
+    "it is asked for under the name it has there",
+  );
+  assert.equal(
+    plotCsv(plot, runs, choose(NO_FIGURE, [1, 2])).split("\n")[0],
+    "time (run 1),load.w (run 1),i (run 1),time (run 2),rotor.w (run 2),i (run 2)",
+  );
+  // one that was plotted by itself is no longer; another in its place is asked first; it goes with the variable
+  assert.deepEqual(putFor({ ...W, picks: ["load.w", "rotor.w"] }, "load.w", "rotor.w").picks, ["load.w"]);
+  assert.deepEqual(allNames(putFor(plot, "load.w", "fan.w")), ["load.w", "rotor.w", "fan.w", "i"]);
+  assert.deepEqual(pick(plot, "load.w"), { ...W, picks: ["i"] });
+  assert.deepEqual(pick(plot, "i").also, plot.also);
+  assert.ok(isPlots([plot]) && !isPlots([{ ...W, also: { "load.w": 1 } }]));
 });
 
 test("a figure's CSV: per run its time and variables, side by side", () => {

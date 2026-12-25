@@ -12,6 +12,9 @@ export type Plot = {
   picks: string[];
   /** x–y only: the time plot's variables, put back when it is a time plot again (x–y keeps two of them). */
   time?: string[];
+  /** What takes the place of a variable in the runs that lack it: a part was given another name, and old and new runs are
+   *  in one plot. */
+  also?: Record<string, string[]>;
 };
 
 /** Curves of a run, over its time. */
@@ -33,7 +36,52 @@ export type Kept = Read & {
   over: Record<string, number | boolean>;
   /** Who ran it, in a shared hub, when not this person. */
   by?: string;
+  /** Which version of the model it ran. */
+  version?: string;
 };
+
+/** A variable of a plot in a run: under its own name, or under one that takes its place there; none that it has. */
+export const nameIn = (run: Pick<Kept, "names" | "series">, plot: Plot, name: string): string | undefined =>
+  [name, ...(plot.also?.[name] ?? [])].find((n) => run.series[n] || run.names?.includes(n));
+
+/** The variables of a plot that some of these runs lack, and which runs. One that isn't read yet lacks none. */
+export const missing = (plot: Plot, runs: Kept[]): { name: string; runs: number[] }[] =>
+  plot.picks
+    .filter(Boolean)
+    .map((name) => ({ name, runs: runs.filter((r) => r.names && !nameIn(r, plot, name)).map((r) => r.id) }))
+    .filter((m) => m.runs.length);
+
+/** "arm.load.w" is "w", as "der(load.w)" is. */
+export const lastName = (n: string) => n.slice(n.lastIndexOf(".") + 1).replace(/\)$/, "");
+const isRate = (n: string) => n.startsWith("der(");
+
+/** What `name` likely is called in the run `lacks`: the only variable of the same last name that the runs with `name`
+ *  didn't have. None when there are two, or no run that had it to tell by. */
+export function likely(name: string, lacks: Kept, runs: Kept[]): string | undefined {
+  const had = runs.filter((r) => r.names?.includes(name));
+  if (!had.length) return undefined;
+  const old = new Set(had.flatMap((r) => r.names ?? []));
+  const now = (lacks.names ?? []).filter(
+    (n) => lastName(n) === lastName(name) && isRate(n) === isRate(name) && !old.has(n),
+  );
+  return now.length === 1 ? now[0] : undefined;
+}
+
+/** The newest run of each version of the model but these runs': what they had tells which names are new. */
+export function ofOtherVersions(runs: Kept[], than: number[]): number[] {
+  const seen = new Set(runs.filter((r) => than.includes(r.id)).map((r) => r.version));
+  return [...runs].reverse().flatMap((r) => (seen.has(r.version) ? [] : (seen.add(r.version), [r.id])));
+}
+
+/** `plot` with `by` in the place of `name`, for the runs that lack it. */
+export const putFor = (plot: Plot, name: string, by: string): Plot => ({
+  ...plot,
+  picks: plot.picks.filter((n) => n !== by),
+  also: { ...plot.also, [name]: [...(plot.also?.[name] ?? []).filter((n) => n !== by), by] },
+});
+
+/** All the names a plot goes by. */
+export const allNames = (plot: Plot): string[] => plot.picks.flatMap((n) => [n, ...(plot.also?.[n] ?? [])]);
 
 /** The runs of a figure: those chosen, the oldest first, and the place of each one's colour, which it keeps for as long
  *  as it is chosen; and the one before a new one, dashed. */
@@ -71,7 +119,9 @@ export function lacking(
     .filter((r) => isIn(figure, r) && r.id !== whole)
     .map((r) => ({
       run: r.id,
-      names: plot.picks.filter((n) => n && !r.series[n] && (!r.names || r.names.includes(n))),
+      names: allNames(plot).filter(
+        (n) => n && !r.series[n] && (!r.names || plot.picks.some((x) => nameIn(r, plot, x) === n)),
+      ),
       about: !r.names,
     }))
     .filter((x) => x.names.length || x.about);
@@ -95,7 +145,9 @@ export const isPlots = (v: unknown): v is Plot[] =>
       typeof p.name === "string" &&
       (p.kind === "time" || p.kind === "xy") &&
       Array.isArray(p.picks) &&
-      p.picks.every((x: unknown) => typeof x === "string"),
+      p.picks.every((x: unknown) => typeof x === "string") &&
+      (p.also === undefined ||
+        (typeof p.also === "object" && Object.values(p.also ?? {}).every((x) => Array.isArray(x)))),
   );
 
 /** A run's words in a legend and a CSV: "run 2 · alpha0=0.3", or "run 3 · Ada" for somebody else's. */
@@ -117,14 +169,23 @@ export function setAxis(plot: Plot, axis: "x" | "y", name: string): Plot {
   return { ...plot, picks: next[0] ? next.filter((v): v is string => !!v) : ["", name] };
 }
 
-/** A check in the variables browser: time plots toggle it; x–y keeps two, x then y (a third replaces y). */
-export function pick(plot: Plot, name: string): Plot {
-  const has = plot.picks.includes(name);
-  if (plot.kind === "time")
-    return { ...plot, picks: has ? plot.picks.filter((x) => x !== name) : [...plot.picks, name] };
-  if (has) return { ...plot, picks: plot.picks.filter((x) => x && x !== name) };
+/** A check in the variables browser: time plots toggle it; x–y keeps two, x then y (a third replaces y). One that goes
+ *  takes what stood in its place along. */
+export function pick({ also, ...plot }: Plot, name: string): Plot {
+  if (plot.picks.includes(name)) {
+    const { [name]: _, ...left } = also ?? {};
+    return {
+      ...plot,
+      picks: plot.picks.filter((x) => (x || plot.kind === "time") && x !== name),
+      ...(Object.keys(left).length ? { also: left } : {}),
+    };
+  }
+  return { ...plot, picks: withOne(plot, name), ...(also ? { also } : {}) };
+}
+function withOne(plot: Plot, name: string): string[] {
+  if (plot.kind === "time") return [...plot.picks, name];
   const [x] = plot.picks;
-  return { ...plot, picks: x ? [x, name] : [name, ...plot.picks.slice(1)].filter(Boolean) };
+  return x ? [x, name] : [name, ...plot.picks.slice(1)].filter(Boolean);
 }
 
 /** The run that is dashed under the new one `open`: the one before it, when it ran with other overrides. */
@@ -137,58 +198,51 @@ export function beforeOf(runs: Kept[], open: number): number | undefined {
 const values = (v: (number | null)[]) => v.map((x) => x ?? Number.NaN);
 const DASHED = { lineStyle: "dashed", lineWidth: 1 } as const;
 
-/** One plot of a figure, and the variable it is of when each has its own. */
-export type Drawn = { name?: string; series: PlotSeries[] };
+/** One plot of a figure; when each variable has its own, which it is, and the runs that have it under another name. */
+export type Drawn = { name?: string; series: PlotSeries[]; also?: { name: string; runs: number[] }[] };
 
 /** What a figure draws. One run: a colour for each variable, and the run before it dashed; x–y a colour for each run.
  *  Several: a colour for each run, and over time a plot for each variable. `color(k)`: the k-th colour. */
 export function drawn(plot: Plot, runs: Kept[], figure: InFigure, color: (k: number) => string | undefined): Drawn[] {
   const visible = runs.filter((r) => isIn(figure, r));
-  const [x, y] = plot.picks;
-  if (figure.picked.length > 1) {
-    const of = (r: Kept, x: number[], y: (number | null)[]): PlotSeries => {
-      const place = figure.places[r.id];
-      return { x, y: values(y), label: `Run ${r.id}`, color: color(place), ...(place < COLOURS ? {} : DASHED) };
-    };
-    if (plot.kind === "xy")
-      return [
-        {
-          series: visible.filter((r) => r.series[x] && r.series[y]).map((r) => of(r, values(r.series[x]), r.series[y])),
-        },
-      ];
-    return plot.picks.map((name) => ({
-      name,
-      series: visible.filter((r) => r.series[name]).map((r) => of(r, r.t, r.series[name])),
-    }));
-  }
-  const dashed = (r: Kept) => (r.id === figure.before ? DASHED : {});
-  if (plot.kind === "xy")
+  const curve = (r: Kept, name: string | undefined) => (name ? r.series[nameIn(r, plot, name) ?? ""] : undefined);
+  const several = figure.picked.length > 1;
+  const dashed = (r: Kept) => (r.id === figure.before || figure.places[r.id] >= COLOURS ? DASHED : {});
+  if (plot.kind === "xy") {
+    const [x, y] = plot.picks;
     return [
       {
-        series: visible
-          .filter((r) => r.series[x] && r.series[y])
-          .map((r) => ({
-            x: values(r.series[x]),
-            y: values(r.series[y]),
-            label: runLabel(r),
-            color: color(r.id === figure.before ? 1 : 0),
-            ...dashed(r),
-          })),
+        series: visible.flatMap((r) => {
+          const [xs, ys] = [curve(r, x), curve(r, y)];
+          if (!xs || !ys) return [];
+          const place = several ? figure.places[r.id] : r.id === figure.before ? 1 : 0;
+          const label = several ? `Run ${r.id}` : runLabel(r);
+          return [{ x: values(xs), y: values(ys), label, color: color(place), ...dashed(r) }];
+        }),
       },
     ];
-  const names = plot.picks.filter((n) => visible.some((r) => r.series[n]));
+  }
+  if (several)
+    return plot.picks.map((name) => ({
+      name,
+      also: (plot.also?.[name] ?? [])
+        .map((n) => ({ name: n, runs: visible.filter((r) => nameIn(r, plot, name) === n).map((r) => r.id) }))
+        .filter((a) => a.runs.length),
+      series: visible.flatMap((r) => {
+        const v = curve(r, name);
+        if (!v) return [];
+        return [{ x: r.t, y: values(v), label: `Run ${r.id}`, color: color(figure.places[r.id]), ...dashed(r) }];
+      }),
+    }));
   return [
     {
       series: visible.flatMap((r) =>
-        names
-          .filter((n) => r.series[n])
-          .map((n) => ({
-            x: r.t,
-            y: values(r.series[n]),
-            color: color(names.indexOf(n)),
-            label: r.id === figure.before ? `${n} · the run before` : n,
-            ...dashed(r),
-          })),
+        plot.picks.flatMap((name, i) => {
+          const v = curve(r, name);
+          if (!v) return [];
+          const label = `${nameIn(r, plot, name)}${r.id === figure.before ? " · the run before" : ""}`;
+          return [{ x: r.t, y: values(v), color: color(i), label, ...dashed(r) }];
+        }),
       ),
     },
   ];
@@ -225,15 +279,13 @@ export function plotCsv(plot: Plot, runs: Kept[], figure: InFigure): string {
   const cols: { head: string; v: (number | null)[] }[] = [];
   for (const r of runs.filter((x) => isIn(figure, x))) {
     const tag = runLabel(r);
-    if (plot.kind === "xy") {
-      const [x, y] = plot.picks;
-      if (x && y && r.series[x] && r.series[y])
-        cols.push({ head: `${x} (${tag})`, v: r.series[x] }, { head: `${y} (${tag})`, v: r.series[y] });
-    } else {
-      const names = plot.picks.filter((n) => r.series[n]);
-      if (names.length)
-        cols.push({ head: `time (${tag})`, v: r.t }, ...names.map((n) => ({ head: `${n} (${tag})`, v: r.series[n] })));
-    }
+    const names = plot.picks.flatMap((n) => {
+      const own = n && nameIn(r, plot, n);
+      return own && r.series[own] ? [own] : [];
+    });
+    const all = names.map((n) => ({ head: `${n} (${tag})`, v: r.series[n] }));
+    if (plot.kind === "xy" ? names.length === 2 : names.length)
+      cols.push(...(plot.kind === "xy" ? [] : [{ head: `time (${tag})`, v: r.t }]), ...all);
   }
   const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const rows = Math.max(0, ...cols.map((c) => c.v.length));

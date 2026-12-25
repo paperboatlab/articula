@@ -238,7 +238,7 @@ void Kept::drop(std::vector<Run>& runs, std::size_t at) {
 }
 
 json Kept::add(int folder, const About& about, const json& result) {
-  Run run{.about = about, .over = result.value("over", json::object())};
+  Run run{.about = about, .over = result.value("over", json::object()), .version = result.value("version", "")};
   {
     std::lock_guard lock(mutex_);
     if (folder != folder_) return nullptr;
@@ -295,6 +295,7 @@ json Kept::row(const Run& run, const Person& person) {
   const About& a = run.about;
   json out{{"run", run.n},   {"at", a.at},       {"ms", a.ms},      {"start", a.start},
            {"stop", a.stop}, {"rows", run.rows}, {"over", run.over}};
+  if (!run.version.empty()) out["version"] = run.version;
   if (!run.failure.is_null()) out["failure"] = run.failure;
   if (!a.who.id.empty()) {
     out["who"] = {{"name", a.who.name}, {"color", a.who.color}};

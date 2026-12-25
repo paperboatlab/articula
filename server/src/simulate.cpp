@@ -678,6 +678,23 @@ std::string build_fingerprint(Omc& omc) {
   return std::to_string(std::hash<std::string>{}(all));
 }
 
+/** Which version of `model` a run is of: a number for its flat text, which stays when a block is only moved. Worked out
+    again once the code changed (`fingerprint`). */
+std::string version_of(Omc& omc, const std::string& model, const std::string& fingerprint) {
+  auto& simulate = server_state().simulate;
+  {
+    const std::lock_guard lock(simulate.built_mutex);
+    if (const auto it = simulate.versions.find(model); it != simulate.versions.end() && it->second.first == fingerprint)
+      return it->second.second;
+  }
+  const std::string flat = text_of(omc.call("instantiateModel(" + model + ")", Omc::kToItsEnd));
+  omc.errors();  // the build said them
+  std::string version = std::to_string(std::hash<std::string>{}(flat));
+  const std::lock_guard lock(simulate.built_mutex);
+  simulate.versions[model] = {fingerprint, version};
+  return version;
+}
+
 /** A run that built but stopped (articula#124), from omc's log: what kind ("assert", "init" or "other"), when, its
     own words, where in the model, the assert's condition; and the log, folded under the card. Lines are
     `STREAM | level | text`, continued as `| | | text`. */
@@ -1020,6 +1037,7 @@ json simulate_run(Omc& omc, const json& in) {
   };
   std::string mat, answer;
   fs::path init;                // the build's list of variables
+  std::string fingerprint;      // the code it was made of
   std::string failed;           // the log of a run that built but stopped (articula#124): read what it wrote, say why
   json unused = json::array();  // the overrides the run went without, and why
   bool rebuilt = true;
@@ -1056,6 +1074,7 @@ json simulate_run(Omc& omc, const json& in) {
       }
       answer = "resultFile = \"" + last.result + "\"";
       mat = last.result;
+      fingerprint = last.fingerprint;
       rebuilt = false;
     }
   }
@@ -1116,7 +1135,9 @@ json simulate_run(Omc& omc, const json& in) {
     if (rebuilt) {
       if (json m = messages_json(omc.messages()); !m.empty()) out["messages"] = std::move(m);
       if (!overrides.empty()) unused = untaken(omc, model, init, prefix, overrides);
+      if (fingerprint.empty()) fingerprint = build_fingerprint(omc);
     }
+    out["version"] = version_of(omc, model, fingerprint);
     if (!unused.empty()) out["unused"] = unused;
     auto [parameters, units] = listed_in(init, prefix);
     json over = json::object();
@@ -1174,7 +1195,7 @@ json simulate_run(Omc& omc, const json& in) {
            {"rebuilt", rebuilt}};
   if (!failed.empty()) out["failure"] = failure_of(omc, failed);
   if (rebuilt) {
-    const std::string fingerprint = build_fingerprint(omc);
+    fingerprint = build_fingerprint(omc);
     std::lock_guard lock(server_state().simulate.built_mutex);
     server_state().simulate.built[model] = {mat, prefix, signature, fingerprint};
   }

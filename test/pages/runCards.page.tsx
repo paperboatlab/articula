@@ -1,6 +1,7 @@
 // runCards.test.ts's page: the Simulate pane of Drive with a fake server that keeps runs of Drive and of Rig, and the
 // place for a figure beside it. window.end(time) ends the run asked for, stopped at a time or not; window.theirs() is one
-// that Ada ran; ?look is a guest who may only look.
+// that Ada ran; window.rename() gives a part of Drive another name, for the runs from then on, and ?renamed has one that
+// ran since; ?look is a guest who may only look.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -16,6 +17,7 @@ const w = window as unknown as {
   end: (time?: number) => void;
   how: (stage: string, time?: number) => void;
   theirs: () => void;
+  rename: () => void;
   asked: { over: Record<string, number>; results: string[]; pictures: string[] };
   toast: Omit<Toast, "id">;
 };
@@ -29,6 +31,7 @@ const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
   stop: 2,
   rows: 101,
   over,
+  version: "a",
   ...more,
 });
 const all: Record<string, KeptRuns> = {
@@ -48,13 +51,20 @@ const change = (model: string, runs: KeptRun[], next = all[model].next) => {
   all[model] = { runs, next };
   tell(model, all[model]);
 };
-const NAMES = ["time", "load.w", "load.phi", "motor.i"];
-const UNITS = { "load.w": "rad/s", "motor.i": "A" };
-const curves = (n: number, names: string[]) => {
+/** The variables of each version of the model: load is rotor in the second, and it has a fan. */
+const VARIABLES: Record<string, string[]> = {
+  a: ["time", "load.w", "load.phi", "motor.i"],
+  b: ["time", "rotor.w", "rotor.phi", "motor.i", "fan.phi"],
+};
+let version = "a";
+w.rename = () => (version = "b");
+const namesOf = (model: string, n: number) => VARIABLES[all[model].runs.find((r) => r.run === n)?.version ?? "a"];
+const UNITS = { "load.w": "rad/s", "rotor.w": "rad/s", "motor.i": "A" };
+const curves = (model: string, n: number, names: string[]) => {
   const t = Array.from({ length: 101 }, (_, i) => i / 50);
   const of = (name: string) =>
     t.map((x) => (name === "motor.i" ? 18 * x * Math.exp(-3 * x) : n * (1 - Math.exp(-3 * x))));
-  return { t, series: Object.fromEntries(names.filter((x) => NAMES.includes(x)).map((x) => [x, of(x)])) };
+  return { t, series: Object.fromEntries(names.filter((x) => namesOf(model, n).includes(x)).map((x) => [x, of(x)])) };
 };
 /** The parameters a run had: the model's, but for its own. */
 const having = (model: string, n: number) => {
@@ -67,8 +77,8 @@ const having = (model: string, n: number) => {
 const result = (model: string, n: number) => {
   const kept = all[model].runs.find((r) => r.run === n)!;
   const failure = kept.failure && { ...kept.failure, text: "the shaft turns too fast", log: "assert\nlog" };
-  const about = { names: NAMES, parameters: having(model, n), units: UNITS };
-  return { ...curves(n, NAMES), ...about, kept, ...(failure ? { failure } : {}) };
+  const about = { names: namesOf(model, n), parameters: having(model, n), units: UNITS };
+  return { ...curves(model, n, about.names), ...about, kept, ...(failure ? { failure } : {}) };
 };
 
 const actions = {
@@ -86,7 +96,7 @@ const actions = {
       w.end = (time) => {
         const n = all[model].next;
         const stopped = time === undefined ? {} : { failure: { kind: "stopped", time } };
-        change(model, [...all[model].runs, row(n, more.overrides, stopped)], n + 1);
+        change(model, [...all[model].runs, row(n, more.overrides, { ...stopped, version })], n + 1);
         done(result(model, n));
       };
     });
@@ -96,11 +106,11 @@ const actions = {
   onKeptRuns: (fn: typeof tell) => ((tell = fn), () => undefined),
   runResult: async (model: string, n: number) => (w.asked.results.push(`${model} ${n}`), result(model, n)),
   runCurves: async (model: string, n: number, names: string[], about: boolean) => ({
-    ...curves(n, names),
-    ...(about ? { names: NAMES, parameters: having(model, n), units: UNITS } : {}),
+    ...curves(model, n, names),
+    ...(about ? { names: namesOf(model, n), parameters: having(model, n), units: UNITS } : {}),
   }),
   runPicture: async (model: string, n: number, name: string) => (
-    w.asked.pictures.push(`${model} ${n} ${name}`), curves(n, [name])
+    w.asked.pictures.push(`${model} ${n} ${name}`), curves(model, n, [name])
   ),
   removeRuns: async (model: string, numbers: number[], back?: boolean) => {
     if (back)
@@ -123,6 +133,9 @@ w.theirs = () => {
   const n = all.Drive.next;
   change("Drive", [...all.Drive.runs, row(n, { L: 0.1 }, { who: { name: "Ada", color: 2 }, mine: false })], n + 1);
 };
+
+if (location.search.includes("renamed"))
+  all.Drive = { runs: [...all.Drive.runs, row(5, {}, { version: "b" })], next: 6 };
 
 const number = (id: string, value: number, unit: string) => ({ id, name: id, type: "number", default: value, unit });
 const model = {

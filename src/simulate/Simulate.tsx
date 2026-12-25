@@ -35,13 +35,19 @@ import {
 } from "@paperboatlab/ui";
 import { FigurePanel } from "./FigurePanel.tsx";
 import {
+  allNames,
   beforeOf,
   choose,
   isPlots,
   lacking,
+  lastName,
+  missing,
   NO_FIGURE,
+  nameIn,
+  ofOtherVersions,
   only,
   pick,
+  putFor,
   type InFigure,
   type Kept,
   type Plot,
@@ -405,12 +411,19 @@ function Parameters({
 function Variables({
   run,
   picks,
+  lost,
+  swap,
   coloured,
   onPick,
   children,
 }: {
   run: Run | null;
-  picks: string[];
+  /** What the plot has of this run, each variable by its name here; none where the run lacks it. */
+  picks: (string | undefined)[];
+  /** The plot's variables that the run lacks. */
+  lost: string[];
+  /** The next tick takes the place of a variable that the run lacks. */
+  swap?: { name: string; onCancel: () => void };
   /** Each has its colour in the plot: not while several runs have theirs. */
   coloured: boolean;
   onPick: (name: string) => void;
@@ -418,6 +431,8 @@ function Variables({
 }) {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const swapping = swap?.name;
+  useEffect(() => setFilter(swapping ? lastName(swapping) : ""), [swapping]);
   if (!run) return <p className="vars-none">Simulate ({describe("Ctrl R")}) to see the variables.</p>;
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = run.names.filter((n) => n !== "time" && words.every((w) => n.toLowerCase().includes(w)));
@@ -428,7 +443,7 @@ function Variables({
     return v?.[v.length - 1];
   };
   const row = (n: string, nested: boolean) => {
-    const i = picks.indexOf(n);
+    const i = swap ? -1 : picks.indexOf(n);
     return (
       <label
         key={n}
@@ -444,6 +459,16 @@ function Variables({
   };
   return (
     <div className="vars">
+      {swap && (
+        <p className="vars-swap" role="status">
+          <span>
+            In the place of <b>{swap.name}</b>
+          </span>
+          <Key size="sm" kind="quiet" onClick={swap.onCancel}>
+            Cancel
+          </Key>
+        </p>
+      )}
       <label className="well vars-find">
         <input
           placeholder={`Filter ${run.names.length - 1} variables`}
@@ -453,7 +478,22 @@ function Variables({
         />
       </label>
       <div className="vars-list" role="group" aria-label="Variables">
-        {children}
+        {lost.length > 0 && !swap && run.kept && (
+          <div className="vgroup lost" role="group" aria-label={`Not in Run ${run.kept.run}`}>
+            <p className="vgh">
+              Not in Run {run.kept.run}
+              <small className="vc">{lost.length}</small>
+            </p>
+            {lost.map((n) => (
+              <label key={n} className="var nested" title={`${n}: plotted for the runs that have it`}>
+                <input type="checkbox" checked onChange={() => onPick(n)} />
+                <span className="vn">{n}</span>
+                <span className="vv">–</span>
+              </label>
+            ))}
+          </div>
+        )}
+        {!swap && children}
         {[...groups].map(([g, names]) =>
           !g || (names.length === 1 && names[0] === g) ? (
             names.map((n) => row(n, false))
@@ -473,7 +513,7 @@ function Variables({
               >
                 <Icon className="caret" name={words.length > 0 || open.has(g) ? "chevron-down" : "chevron-right"} />
                 {g}
-                <small>{names.filter((n) => picks.includes(n)).length || ""}</small>
+                <small>{(!swap && names.filter((n) => picks.includes(n)).length) || ""}</small>
                 <small className="vc">{names.length}</small>
               </button>
               {(words.length > 0 || open.has(g)) && names.map((n) => row(n, true))}
@@ -498,6 +538,7 @@ const forFigure = ({ run, list, read }: Pick<Session, "run" | "list" | "read">):
   list.map((r) => ({
     id: r.run,
     over: r.over,
+    version: r.version,
     ...(r.mine === false ? { by: r.who?.name } : {}),
     ...((run?.kept?.run === r.run ? run : read[r.run]) ?? { t: [], series: {} }),
   }));
@@ -790,7 +831,13 @@ export function Simulate({
   const setPlots = (p: Plot[]) => (setPlotsState(p), writeStored(key, p));
   const plot = plots[Math.min(cur, plots.length - 1)];
   const setPlot = (p: Plot) => setPlots(plots.map((x) => (x === plot ? p : x)));
-  const picks = plot.picks;
+  // the open run's names of what the plot has, and what it lacks
+  const picks = plot.picks.map((n) => (seen.run ? nameIn(seen.run, plot, n) : n));
+  const lost = seen.run ? plot.picks.filter((n, i) => n && !picks[i]) : [];
+  // the variable that the next tick takes the place of
+  const [swapFor, setSwapFor] = useState<string | null>(null);
+  useEffect(() => setSwapFor(null), [view, cur, seen.open]);
+  const swap = (name: string, by: string) => (setPlot(putFor(plot, name, by)), setSwapFor(null));
 
   useEffect(() => {
     onRunningChange?.(ownRunning);
@@ -852,7 +899,7 @@ export function Simulate({
   };
 
   /** What of `m`'s plots there is to keep of a run that makes room for another. */
-  const picked = (m: string) => plotsOf(m).flatMap((p) => p.picks);
+  const picked = (m: string) => plotsOf(m).flatMap(allNames);
   /** A run's results in its model's session. `using`: the overrides of this window's own run, whose figure opens; null for
    *  one it didn't ask for. Answers whether it is a new run: a Re-simulate whose changes OpenModelica left out is the one
    *  before over again (articula#633). */
@@ -885,15 +932,19 @@ export function Simulate({
       if (failure) onStop?.(failure);
       if (using) setOther(null), setFigureOpen(true);
     }
-    plotSome(m, result.names, (p) => p.picks.some((n) => result.names.includes(n)));
+    plotSome(m, result.names);
     return isNew;
   };
-  /** A first run plots a few variables, so there is something to look at: unless the plot shown `has` some. */
-  const plotSome = (m: string, names: string[], has: (p: Plot) => boolean) => {
+  /** A first run plots a few variables, so there is something to look at. What was chosen stays, whatever the run has:
+   *  but for a model's only run, when it has none of what was chosen another day, or in another folder. */
+  const plotSome = (m: string, names: string[]) => {
     const now = m === view ? plots : plotsOf(m);
     const at = m === view ? now.indexOf(plot) : 0;
-    if (has(now[at])) return;
-    const next = now.map((p, i) => (i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3) } : p));
+    const only = (lists.current[m]?.length ?? 0) < 2;
+    if (only ? now[at].picks.some((n) => names.includes(n)) : now[at].picks.length) return;
+    const next = now.map((p, i) =>
+      i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined } : p,
+    );
     writeStored(`articula.plots:${m}`, next);
     if (m === view) setPlotsState(next);
   };
@@ -928,7 +979,7 @@ export function Simulate({
     if (sessions[m]?.open !== n) return; // another was opened meanwhile
     patch(m, (s) => inPlace(s, result, picked(m)));
     if (shownModel.current === m) onRun?.(result);
-    plotSome(m, result.names, (p) => p.picks.length > 0);
+    plotSome(m, result.names);
   };
   /** Runs deleted, for everybody, until Undo in the toast brings them back. */
   const remove = (m: string, numbers: number[]) => {
@@ -948,7 +999,15 @@ export function Simulate({
   const askedFor = useRef(new Set<string>());
   useEffect(() => {
     if (!figureShown) return;
-    for (const { run: n, names, about } of lacking(plot, runs, seen.figure, seen.open)) {
+    // where a run lacks a variable, what another version of the model had tells which of its names are new
+    const toTell = missing(
+      plot,
+      runs.filter((r) => seen.figure.picked.includes(r.id)),
+    )
+      .filter((m) => !runs.some((r) => r.names?.includes(m.name)))
+      .flatMap((m) => ofOtherVersions(runs, m.runs).find((n) => !runs.find((r) => r.id === n)?.names) ?? [])
+      .map((run) => ({ run, names: [], about: true }));
+    for (const { run: n, names, about } of [...lacking(plot, runs, seen.figure, seen.open), ...toTell]) {
       const id = (name: string) => `${view} ${n} ${name}`;
       const first = about && !askedFor.current.has(id(""));
       const wanted = names.filter((name) => !askedFor.current.has(id(name)));
@@ -1160,7 +1219,7 @@ export function Simulate({
         model: m,
         runs: sessions[m]?.list ?? [],
         going: goingOf(m),
-        picks: (m === view ? plots : plotsOf(m))[0].picks,
+        picks: allNames((m === view ? plots : plotsOf(m))[0]),
       }),
     )
     .filter((g) => g.runs.length || g.going);
@@ -1342,6 +1401,8 @@ export function Simulate({
             onPlots={setPlots}
             onCur={setCur}
             onPick={(runs) => pickRuns(view, runs)}
+            onUse={swap}
+            onChoose={setSwapFor}
             onOpenLine={onOpenLine}
             onClose={() => setFigureOpen(false)}
           />,
@@ -1371,9 +1432,12 @@ export function Simulate({
       <Variables
         run={seen.run}
         picks={picks}
+        lost={lost}
+        swap={swapFor ? { name: swapFor, onCancel: () => setSwapFor(null) } : undefined}
         coloured={rows.length < 2}
         onPick={(n) => {
-          setPlot(pick(plot, n));
+          if (swapFor) return swap(swapFor, n);
+          setPlot(pick(plot, plot.picks[picks.indexOf(n)] ?? n));
           // there is somewhere to see it
           if (!figureShown && !picks.includes(n)) pickRuns(view, rows.length ? seen.figure.picked : [seen.open]);
         }}

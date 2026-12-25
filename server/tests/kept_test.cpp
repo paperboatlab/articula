@@ -72,6 +72,7 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
                  {"parameters", {{"J", {{"value", 0.3}, {"unit", "kg.m2"}}}}},
                  {"units", {{"load.w", "rad/s"}}},
                  {"over", {{"J", 0.3}}},
+                 {"version", "7"},
                  {"messages", {{{"level", "warning"}, {"text", "two\nlines"}}}},
                  {"failure", {{"kind", "assert"}, {"time", 1.5}, {"text", "too fast"}, {"log", "…"}}}};
   const mo::Person ada{"a1", "Ada", 2}, bo{"b1", "Bo", 3};
@@ -83,6 +84,7 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
                     {"stop", 2.0},
                     {"rows", 3},
                     {"over", {{"J", 0.3}}},
+                    {"version", "7"},
                     {"failure", {{"kind", "assert"}, {"time", 1.5}}},
                     {"who", {{"name", "Ada"}, {"color", 2}}},
                     {"mine", true}});

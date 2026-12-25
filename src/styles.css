@@ -1339,8 +1339,59 @@ body.dragging-card .library {
 .fig-name b {
   font-weight: 500;
 }
+.fig-name :is(small, span) {
+  color: var(--text-muted);
+}
 .fig-name small {
   font: inherit;
+}
+.fig-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+}
+.fig-name span b {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+/* a chosen variable that a run lacks (articula#653) */
+.fig-gone {
+  margin: 2px 10px 4px;
+  padding: 4px 6px 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-size: var(--size-2xs);
+}
+.fig-gone > .pb-icon {
+  flex: none;
+  color: var(--text-muted);
+}
+.fig-gone > span {
+  flex: 1;
+  min-width: 0;
+}
+.fig-gone b,
+.vars-swap b {
+  font: 500 var(--size-2xs) var(--font-mono);
+}
+.vars-swap {
+  margin: 8px 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--size-2xs);
+}
+.vgroup.lost .vgh {
+  margin: 0;
+  cursor: default;
+}
+.vgroup.lost :is(.vn, .vv) {
   color: var(--text-muted);
 }
 /* the runs, a card each: never more than half of the panel, the variables under them */
@@ -1353,6 +1404,21 @@ body.dragging-card .library {
 }
 .run-list .pb-picture-card + .pb-picture-card {
   margin-top: 2px;
+}
+/* between two runs of other versions of the model */
+.run-changed {
+  margin: 6px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--size-2xs);
+  color: var(--text-muted);
+}
+.run-changed::before,
+.run-changed::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--line-strong);
 }
 .run-trace {
   fill: none;

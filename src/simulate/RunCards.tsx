@@ -1,9 +1,10 @@
 // The runs of the models (server/src/kept.hpp), a card each (articula#653): the newest first, those of the model shown
 // first, those of the others folded away. A card has a small picture of the first curve plotted, its number, what it had
 // otherwise than the model and when; a press shows its figure beside the diagram, a press on the open one closes it.
-// Ctrl and a click, Shift and a click, or the tick on a card compare several of a model, each in its colour.
+// Ctrl and a click, Shift and a click, or the tick on a card compare several of a model, each in its colour. A line stands
+// between two that ran another version of the model.
 import { clockTime, PictureCard, PictureCardGroup, useCardPicks } from "@paperboatlab/ui";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import type { Curves, InFigure } from "./plots.ts";
 import { runColour, runState, runWords, trace } from "./runWords.ts";
@@ -52,6 +53,7 @@ function RunPicture({
 
 const count = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
 const idOf = (model: string, run: number) => `${model} ${run}`;
+const changedBetween = (a: KeptRun, b: KeptRun) => !!a.version && !!b.version && a.version !== b.version;
 
 export function RunCards({
   groups,
@@ -122,31 +124,33 @@ export function RunCards({
                 onOpen={() => undefined}
               />
             )}
-            {cards.map((r) => (
-              <PictureCard
-                key={r.run}
-                picture={
-                  <RunPicture
-                    model={model}
-                    run={r}
-                    picks={picks}
-                    place={several ? figure.places[r.run] : undefined}
-                    read={read}
-                  />
-                }
-                paper
-                name={`Run ${r.run}`}
-                sub={runWords(r)}
-                time={clockTime(r.at)}
-                state={runState(r)}
-                on={figure?.picked.includes(r.run)}
-                several={several}
-                onOpen={(how) => press(ids, idOf(model, r.run), how)}
-                onTick={() => press(ids, idOf(model, r.run), "toggle")}
-                onRemove={onRemove && (() => onRemove(model, [r.run]))}
-                labels={{ tick: `Compare Run ${r.run}` }}
-                title={runWords(r)}
-              />
+            {cards.map((r, i) => (
+              <Fragment key={r.run}>
+                {i > 0 && changedBetween(r, cards[i - 1]) && <p className="run-changed">model changed</p>}
+                <PictureCard
+                  picture={
+                    <RunPicture
+                      model={model}
+                      run={r}
+                      picks={picks}
+                      place={several ? figure.places[r.run] : undefined}
+                      read={read}
+                    />
+                  }
+                  paper
+                  name={`Run ${r.run}`}
+                  sub={runWords(r)}
+                  time={clockTime(r.at)}
+                  state={runState(r)}
+                  on={figure?.picked.includes(r.run)}
+                  several={several}
+                  onOpen={(how) => press(ids, idOf(model, r.run), how)}
+                  onTick={() => press(ids, idOf(model, r.run), "toggle")}
+                  onRemove={onRemove && (() => onRemove(model, [r.run]))}
+                  labels={{ tick: `Compare Run ${r.run}` }}
+                  title={runWords(r)}
+                />
+              </Fragment>
             ))}
           </PictureCardGroup>
         );

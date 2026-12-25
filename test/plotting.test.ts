@@ -118,3 +118,53 @@ test("Plotting (#119): the runs as cards, the figure of the open one, plot tabs,
     await close();
   }
 });
+
+const RIG = `model Rig
+  model Shaft
+    parameter Real k = 2;
+    Real w(start = 1, fixed = true);
+  equation
+    der(w) = -k * w;
+  end Shaft;
+  Shaft load annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+end Rig;
+`;
+
+test("a part with another name since (#653): the figure says what the new run lacks, and old and new compare", {
+  skip,
+  timeout: 600_000,
+}, async () => {
+  const tmp = tempDir("articula-renamed-");
+  const file = path.join(tmp, "work", "Rig.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, RIG);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const part = (name: string) => page.locator(`.react-flow__node[data-id="${name}"]`);
+    const simulate = async (run: number) => {
+      await openNotch(page);
+      await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
+      await ended(page, run);
+      await page.getByRole("region", { name: `Run ${run}`, exact: true }).waitFor();
+    };
+    await part("load").waitFor({ timeout: 180_000 });
+    await simulate(1);
+    await page.locator(".sim-plot").getByText("load.w", { exact: true }).waitFor();
+    assert.equal(await page.locator(".fig-gone").count(), 0);
+
+    fs.writeFileSync(file, RIG.replace("Shaft load", "Shaft rotor"));
+    await part("rotor").waitFor({ timeout: 60_000 });
+    await simulate(2);
+    await page.getByText("model changed").waitFor();
+    await page.locator(".fig-gone", { hasText: "load.w is not in Run 2" }).waitFor();
+    await page.getByRole("button", { name: "Use rotor.w" }).click();
+    await page.locator(".sim-plot").getByText("rotor.w", { exact: true }).waitFor();
+    await press(page, 1, true);
+    const both = page.locator(".fig-one", { hasText: "rotor.w in Run 2" });
+    await both.locator("canvas").first().waitFor();
+    assert.match(await both.locator(".fig-name").innerText(), /^load\.w/);
+    await shot(page, "plots-renamed");
+  } finally {
+    await close();
+  }
+});

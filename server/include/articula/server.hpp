@@ -81,8 +81,9 @@
 //                                                  {op: "progress", id, stage, time?}, stage compiling|simulating, `time`
 //                                                  how far it is; one stopped by `cancel` answers what it had by then,
 //                                                  with `failure` {kind: "stopped", time}
-//   runs      {}                                → {model: {runs: [{run, at, ms, start, stop, rows, over, failure?, who?,
-//                                                  mine?}], next}}  each model's newest 20 (src/kept.hpp), until another
+//   runs      {}                                → {model: {runs: [{run, at, ms, start, stop, rows, over, version?,
+//                                                  failure?, who?, mine?}], next}}  each model's newest 20
+//                                                  (src/kept.hpp; two of one `version` ran the same model), until another
 //                                                  folder is opened, and the number its next run gets; pushed to every
 //                                                  page as {op: "runs", model, runs, next} when a model's change
 //   run_result {model, run, vars?, points?,     → what simulate answered of one of them; {t, series} alone for `vars`,

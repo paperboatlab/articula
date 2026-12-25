@@ -1,9 +1,20 @@
 // The figure of the open run, beside the diagram (articula#653): its plots, each a tab (plots.ts), over time or one
 // variable against another, and what stopped it when it didn't reach its end. It is there while a run is open. Of several
 // runs: the table of what they differ in, which has their colours, and a plot for each variable.
-import { clockTime, download, Key, Panel, Segmented, Select, Spinner, Tabs, type usePanelFit } from "@paperboatlab/ui";
+import {
+  clockTime,
+  download,
+  Icon,
+  Key,
+  Panel,
+  Segmented,
+  Select,
+  Spinner,
+  Tabs,
+  type usePanelFit,
+} from "@paperboatlab/ui";
 import { Plot2D, type Plot2DLayer, type PlotAxes, type PlotSeries } from "@paperboatlab/ui/plot";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import { HELP } from "../shell/docs.ts";
 import type { RunFailure } from "../store/index.tsx";
@@ -14,6 +25,8 @@ import {
   drawn,
   type InFigure,
   type Kept,
+  likely,
+  missing,
   type Plot,
   plotCsv,
   setAxis,
@@ -77,19 +90,67 @@ function Differences({ runs, figure, onOut }: { runs: Kept[]; figure: InFigure; 
   );
 }
 
+const runsOf = (runs: number[]) => runs.map((n) => `Run ${n}`).join(", ");
+
+/** A chosen variable that some of the runs lack, said where its curve would be, with what may take its place. */
+function Gone({
+  name,
+  runs,
+  by,
+  onUse,
+  onChoose,
+}: {
+  name: string;
+  runs: number[];
+  by: string | undefined;
+  onUse: (name: string, by: string) => void;
+  onChoose: (name: string) => void;
+}) {
+  return (
+    <p className="fig-gone" role="status">
+      <Icon name="warning" />
+      <span>
+        <b>{name}</b> is not in {runsOf(runs)}
+      </span>
+      {by && (
+        <Key size="sm" title={`Plot ${by} there, in the same plot`} onClick={() => onUse(name, by)}>
+          Use {by}
+        </Key>
+      )}
+      <Key size="sm" kind="quiet" title="Tick another variable for it" onClick={() => onChoose(name)}>
+        Choose…
+      </Key>
+    </p>
+  );
+}
+
 /** A plot for each variable of several runs, one under the other; their time moves together. */
-function Compared({ plots, unit }: { plots: Drawn[]; unit: (name: string) => string | undefined }) {
+function Compared({
+  plots,
+  unit,
+  gone,
+}: {
+  plots: Drawn[];
+  unit: (name: string) => string | undefined;
+  gone: (name: string) => ReactNode;
+}) {
   const [time, setTime] = useState<[number, number] | null>(null);
   const view = useMemo(() => ({ x: time }), [time]);
   const xlim = timeOf(plots);
   return (
     <div className="fig-plots">
-      {plots.map(({ name = "", series }, i) => (
+      {plots.map(({ name = "", series, also = [] }, i) => (
         <section key={name} className="fig-one" aria-label={name}>
           <p className="fig-name">
             <b>{name}</b>
             {unit(name) && <small>{unit(name)}</small>}
+            {also.map((a) => (
+              <span key={a.name}>
+                · <b>{a.name}</b> in {runsOf(a.runs)}
+              </span>
+            ))}
           </p>
+          {gone(name)}
           <div className="sim-plot">
             {series.length ? (
               <Plot2D
@@ -99,7 +160,7 @@ function Compared({ plots, unit }: { plots: Drawn[]; unit: (name: string) => str
                 onViewChange={({ atHome, limits }) => setTime(atHome ? null : [limits[0], limits[1]])}
               />
             ) : (
-              <Spinner size={16} />
+              !gone(name) && <Spinner size={16} />
             )}
           </div>
         </section>
@@ -132,6 +193,8 @@ export function FigurePanel({
   onPlots,
   onCur,
   onPick,
+  onUse,
+  onChoose,
   onOpenLine,
   onClose,
   ...panel
@@ -153,6 +216,9 @@ export function FigurePanel({
   onPlots: (plots: Plot[]) => void;
   onCur: (k: number) => void;
   onPick: (runs: number[]) => void;
+  /** `by` takes the place of a variable that a run lacks; or the person ticks one. */
+  onUse: (name: string, by: string) => void;
+  onChoose: (name: string) => void;
   onOpenLine?: (failure: RunFailure) => void;
   onClose: () => void;
 }) {
@@ -163,6 +229,16 @@ export function FigurePanel({
   const made = drawn(plot, runs, figure, seriesColor);
   const empty = made.every((d) => !d.series.length);
   const xy = plot.kind === "xy";
+  const lost = missing(
+    plot,
+    runs.filter((r) => figure.picked.includes(r.id) && rows.some((x) => x.run === r.id && x.rows)),
+  );
+  const gone = (name: string) => {
+    const of = lost.find((m) => m.name === name);
+    const lacks = of && runs.find((r) => r.id === of.runs.at(-1));
+    if (!lacks) return undefined;
+    return <Gone key={name} {...of} by={likely(name, lacks, runs)} onUse={onUse} onChoose={onChoose} />;
+  };
   const axes: PlotAxes = xy
     ? {
         xlabel: { text: plot.picks[0] ?? "x" },
@@ -182,9 +258,11 @@ export function FigurePanel({
     ? undefined
     : !rows.some((r) => r.rows)
       ? "It stopped before its first row: there is nothing to plot."
-      : xy
-        ? `Check two variables at the right: x, then y.${plot.picks[0] ? ` x is ${plot.picks[0]}.` : ""}`
-        : "Check a variable at the right to plot it.";
+      : lost.length
+        ? ""
+        : xy
+          ? `Check two variables at the right: x, then y.${plot.picks[0] ? ` x is ${plot.picks[0]}.` : ""}`
+          : "Check a variable at the right to plot it.";
   return (
     <Panel
       help={HELP.simulate}
@@ -297,20 +375,28 @@ export function FigurePanel({
             </div>
           )}
           {several && !xy && plot.picks.length ? (
-            <Compared key={key} plots={made} unit={(name) => runs.map((r) => r.units?.[name]).find(Boolean)} />
+            <Compared
+              key={key}
+              plots={made}
+              unit={(name) => runs.map((r) => r.units?.[name]).find(Boolean)}
+              gone={gone}
+            />
           ) : (
-            <div className="sim-plot">
-              {empty ? (
-                <p className="vars-none">{none ?? <Spinner size={16} />}</p>
-              ) : (
-                <Plot2D
-                  key={key}
-                  series={xy ? [] : made[0].series}
-                  layers={xy ? made[0].series.map(asLine) : []}
-                  axes={axes}
-                />
-              )}
-            </div>
+            <>
+              {lost.map((m) => gone(m.name))}
+              <div className="sim-plot">
+                {empty ? (
+                  none !== "" && <p className="vars-none">{none ?? <Spinner size={16} />}</p>
+                ) : (
+                  <Plot2D
+                    key={key}
+                    series={xy ? [] : made[0].series}
+                    layers={xy ? made[0].series.map(asLine) : []}
+                    axes={axes}
+                  />
+                )}
+              </div>
+            </>
           )}
         </>
       )}

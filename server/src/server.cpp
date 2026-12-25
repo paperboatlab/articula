@@ -742,6 +742,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   Omc omc(std::move(options));
   if (shared) {
     stop_with_stdin();
+    files::no_links_in(shared->root);          // others work in it too: a file in it is opened beneath it
     work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
   } else {
     if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));
@@ -933,8 +934,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           // the server may be started on a new model's file; once it was there, one that is gone is made no second time
           std::error_code ec;
           if (!file.empty() && fs::exists(file, ec)) started = true;
-          const Session session{answer, started && !fs::exists(file, ec) ? fs::path() : file, person,
-                                [&](const std::string& text) { push(text, &ws); }};
+          const Session session{.push = answer,
+                                .file = started && !fs::exists(file, ec) ? fs::path() : file,
+                                .person = person,
+                                .tell = [&](const std::string& text) { push(text, &ws); },
+                                // while it is answered, this connection's thread hears nothing: only sending finds
+                                // that the page went
+                                .there = [&] { return ws.ping("").success; }};
           const fs::path was = current_place().root;
           if (std::string reply = handle(omc, msg->str, session); !reply.empty()) answer(reply);
           // the open folder or hub switched: the other pages hear it

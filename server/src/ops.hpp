@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#include <paperboat/files/files.hpp>
 
 #include "articula/omc.hpp"
 #include "articula/said.hpp"
@@ -24,6 +25,7 @@
 namespace articula {
 
 namespace fs = std::filesystem;
+namespace files = paperboat::files;  // a file opened, made, moved or removed beneath its folder
 using nlohmann::json;
 
 #ifdef _WIN32

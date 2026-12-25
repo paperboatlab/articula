@@ -341,6 +341,10 @@ TEST_CASE("Git marks before the first commit, and none where the state can't be 
     CHECK(git["untracked"] == json::array({f.at("A.mo"), f.at("B.mo"), f.at("New.mo")}));
     CHECK(git["modified"] == json::array());
   }
+  SECTION("a file that somebody writes now") {
+    write(f.tree / ".New.mo.writing", "123-4");  // its hold (FileHold), which is no file of the folder's
+    check_marks(f, state(f.tree));
+  }
   SECTION("no repository") {
     fs::remove_all(f.tree / ".git");
     CHECK(state(f.tree).is_null());

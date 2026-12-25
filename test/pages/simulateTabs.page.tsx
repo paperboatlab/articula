@@ -5,13 +5,14 @@ import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
+import type { Of } from "../../src/omc/omc.ts";
 import type { Actions } from "../../src/store/index.tsx";
 import { WithFigure } from "./withFigure.tsx";
 
 // Tank's run ends when the test says (window.release()), so a tab can change while it runs
 let release = () => undefined as void;
 const actions = {
-  simulate: async (_t: number, _i: unknown, _s: unknown, _o: unknown, model: string) =>
+  simulate: async (_t: number, _i: unknown, _s: unknown, _o: unknown, { model }: Of) =>
     model === "Tank"
       ? (await new Promise<void>((ok) => (release = ok)),
         {
@@ -45,7 +46,7 @@ w.show = (name) =>
     <WithFigure
       actions={actions}
       model={{ name, entries: [], params: [], components: [], connections: [] } as unknown as StudioModel}
-      models={["Motor", "Tank"]}
+      models={[{ name: "Motor" }, { name: "Tank" }]}
       onStop={(f) => w.stops.push(f?.text ?? null)}
       onRun={(r) => void w.runs.push(r ? (r.failure ? "Tank" : "Motor") : null)}
     />,

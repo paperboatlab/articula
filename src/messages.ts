@@ -931,7 +931,7 @@ export const MESSAGES = msg([
     params: { path: "the file" },
     meaning:
       "Another window or another program renamed, moved or deleted the file after Articula read it. A save would bring it back, so nothing was written.",
-    fix: "Save it again writes it where it was, with your changes; Files › ⋯ › Trash has it as it was.",
+    fix: "Save as writes it, with your changes, where you choose. Files › ⋯ › Trash has a deleted one as it was.",
   },
   {
     id: "articula.msg.changed-outside",
@@ -1012,10 +1012,20 @@ export const MESSAGES = msg([
     id: "articula.msg.not-allowed",
     level: "error",
     from: "server",
-    title: "not allowed: {call} (Studio may call only the articula/0 allow-list)",
+    title: "not allowed: {call}",
     params: { call: "the omc function" },
     meaning: "The page may call only the omc functions Articula lists; this one isn't among them.",
     fix: "Nothing to do in the page; a script can use omc itself.",
+  },
+  {
+    id: "articula.msg.value-call",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: a value can't call {call}",
+    params: { call: "the function, as the value names it" },
+    meaning:
+      "A value may call Modelica's own functions, such as sqrt, and the functions of the libraries and models that are loaded. This is none of them, or it runs a program.",
+    fix: "Check how the function's name is written, with its package: Modelica.Math.atan3.",
   },
   {
     id: "articula.msg.value-not-read",
@@ -1469,16 +1479,16 @@ export const MESSAGES = msg([
     id: "articula.msg.paperboat-failed",
     level: "error",
     from: "server",
-    title: "paperboat {what} failed (exit {code}){hint}{said}full log: {log}",
+    title: "paperboat {what} failed (exit {code}){hint}{said}{log}",
     params: {
       what: "the command",
       code: "its exit code",
       hint: "where to look when paperboat wasn't found",
       said: "the last lines it wrote",
-      log: "its log file",
+      log: "where its full log is, if it was kept",
     },
     meaning: "The paperboat command failed.",
-    fix: "Read the lines and the log; they say why.",
+    fix: "Read the lines; they say why.",
   },
   {
     id: "articula.msg.paperboat-missing",

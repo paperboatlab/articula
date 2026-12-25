@@ -1,7 +1,7 @@
 // What a model needs (paperboat#259, P7, articula#204): its uses() annotation (the server's `uses` op, omc's getUses)
 // asked of `paperboat package check` (the `package_check` op; the CLI holds the one version rule every app shares), and
 // the kit's NeedsNotice rows, title and words from the answer. Pure: Needs.tsx holds the notice and runs the installs.
-import { needMet, type NeedCheck, type NeedRow } from "@paperboatlab/ui/packages";
+import { needMet, needWhat, type NeedCheck, type NeedRow } from "@paperboatlab/ui/packages";
 
 /** One library a model's uses() names: the version it asks for, and the one this session has loaded (`have`). */
 export type Use = { name: string; version: string; have?: string };
@@ -26,7 +26,7 @@ export const moNeeds = (uses: Use[]): Need[] =>
   }));
 
 /** The libraries that come with omc (the MSL and its parts). */
-const MSL = new Set(["Modelica", "ModelicaServices", "Complex", "ModelicaReference"]);
+export const MSL = new Set(["Modelica", "ModelicaServices", "Complex", "ModelicaReference"]);
 
 /** The check's rows, each "Modelica library" under its name; a met one Paperboat has no record of is the one omc has
  *  loaded: the MSL "loaded (comes with omc)", another "loaded". */
@@ -40,11 +40,51 @@ export function needRows(checks: NeedCheck[]): NeedRow[] {
 
 const unmet = (rows: NeedCheck[]) => rows.filter((r) => !needMet(r));
 
-/** "PumpStation.mo uses 2 libraries you don't have.", or the one by name. */
+/** A library of the OpenModelica index, its versions newest first (the `packages` op's `index`). */
+export type Indexed = { name: string; versions: string[] };
+/** A row; `omc`: its install is the OpenModelica index's, as Model › Libraries… installs, not a Paperboat package. */
+export type Row = NeedRow & { omc?: boolean };
+
+/** A version's three numbers, a release's own "+…" left aside; null for a branch or a build of one to come. */
+const numbers = (version: string) => {
+  const m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\+.*)?$/.exec(version);
+  return m ? [+m[1], +(m[2] ?? 0), +(m[3] ?? 0)] : null;
+};
+const newer = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+
+/** The release of `versions` that a need for `range` gets: that one, else the newest of its major number that is no
+ *  older; any range, the newest. */
+export function versionFor(versions: string[], range: string): string | undefined {
+  const releases = versions.filter((v) => numbers(v)).sort((a, b) => newer(numbers(b)!, numbers(a)!));
+  if (!range) return releases[0];
+  const want = numbers(range);
+  if (!want) return undefined;
+  return (
+    releases.find((v) => newer(numbers(v)!, want) === 0) ??
+    releases.find((v) => numbers(v)![0] === want[0] && newer(numbers(v)!, want) > 0)
+  );
+}
+
+/** The rows that Paperboat offers nothing for, each with what the OpenModelica index has of it. Not what comes with omc:
+ *  another version of it would change the library under every open model. */
+export function fromIndex(rows: NeedRow[], index: Indexed[]): Row[] {
+  return rows.map((r) => {
+    if (needMet(r) || r.install || MSL.has(r.name)) return r;
+    const version = versionFor(index.find((l) => l.name === r.name)?.versions ?? [], r.range);
+    if (!version) return r;
+    const install = { package: r.name, version, update: !!r.have };
+    const has = `the OpenModelica index has ${version}`;
+    return r.have
+      ? { ...r, omc: true, install, detail: `you have ${r.have}: ${has}` }
+      : { ...r, state: "missing", omc: true, install, detail: `isn't installed: ${has}` };
+  });
+}
+
+/** "PumpStation.mo uses 2 libraries you don't have.", or the one by name: with its version where you have another. */
 export function needsTitle(file: string, rows: NeedCheck[]): string {
   const left = unmet(rows);
   return left.length === 1
-    ? `${file} uses ${left[0].name}, which you don't have.`
+    ? `${file} uses ${left[0].have ? needWhat(left[0]) : left[0].name}, which you don't have.`
     : `${file} uses ${left.length} libraries you don't have.`;
 }
 

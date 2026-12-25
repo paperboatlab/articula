@@ -21,8 +21,9 @@ class Runs {
   // Tells every page how the run is now. The server sets it before a page is there.
   std::function<void()> changed;
 
-  // A run of `model` to the time `stop` begins: its number. Throws run-busy while one goes.
-  int begin(const Person& who, const std::string& model, double stop);
+  // A run of `model` to the time `stop` begins: its number. Throws run-busy while one goes. `file`: the one the model is
+  // in, as another file may hold one of its name.
+  int begin(const Person& who, const std::string& model, double stop, const std::string& file = {});
   // What run `n` is at: "compiling", or "simulating" and up to which time. Nothing once it ended.
   void stage(int n, const std::string& stage, std::optional<double> time = {});
   // How run `n` ended: "done" (kept.hpp has its results), "failed" with why, or "cancelled".
@@ -36,7 +37,7 @@ class Runs {
  private:
   struct Run {
     int n = 0;
-    std::string model;
+    std::string model, file;
     double stop = 0;
     Person who;
     std::string stage, error;

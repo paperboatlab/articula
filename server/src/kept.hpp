@@ -14,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -34,11 +35,13 @@ class Kept {
   Kept(const Kept&) = delete;
   Kept& operator=(const Kept&) = delete;
 
-  // Tells every page that the runs of a model changed. The server sets it before a page is there.
-  std::function<void(const std::string& model)> changed;
+  // A model's runs go by its file, as another one may have a model of its name; by its name while it has none. `of`,
+  // here and below, is the one or the other. Tells every page that a model's changed: the server sets it before a page
+  // is there.
+  std::function<void(const std::string& of)> changed;
 
   struct About {
-    std::string model;
+    std::string model, file = {};
     Person who = {};  // in a shared hub
     double start = 0, stop = 0;
     std::int64_t at = 0, ms = 0;  // when it began, since 1970, and how long it took
@@ -46,29 +49,36 @@ class Kept {
     bool unchanged = false;       // the built model again, with a value that omc didn't take (articula#633)
   };
 
-  // Which folder is open, as a number: a run says it as it begins.
-  int folder() const;
-  // Keeps a run that began in `folder`, with what `simulate` answers of it, under the next number of its model. Its row
+  // What a run says as it begins: which folder is open, as a number, and how many files were renamed or moved in it.
+  struct Began {
+    int folder = 0;
+    std::size_t moves = 0;
+  };
+  Began began() const;
+  // A file was renamed or moved, and its runs with it: those that are on their way too. `model`: its name by now.
+  void moved(const std::string& from, const std::string& to, const std::string& model);
+  // Keeps a run that `began`, with what `simulate` answers of it, under the next number of its model. Its row
   // of the list; null when another folder was opened meanwhile. One that is `unchanged` and like the last of its model
   // is that one over again: its row, and none is added.
-  nlohmann::json add(int folder, const About& about, const nlohmann::json& result);
-  // The runs of `model`, the oldest first, as the page of `person` hears them, and the number that its next one gets:
-  // {runs: [{run, at, ms, start, stop, rows, over, pinned?, version?, failure?: {kind, time?}, who?, mine?}], next}; two
-  // of one `version` ran the same model.
-  nlohmann::json list(const std::string& model, const Person& person) const;
-  // The same of every model that ran: {model: {runs, next}}.
+  nlohmann::json add(const Began& began, About about, const nlohmann::json& result);
+  // The runs of a model, the oldest first, as the page of `person` hears them, and the number that its next one gets:
+  // {file, model?, runs: [{run, at, ms, start, stop, rows, over, pinned?, version?, failure?: {kind, time?}, who?, mine?}], next},
+  // with `of` as the `file`; no `model` without a run. Two of one `version` ran the same model.
+  nlohmann::json list(const std::string& of, const Person& person) const;
+  // The same of every model that ran, one after the other.
   nlohmann::json lists(const Person& person) const;
   // What `simulate` answered of a run, with its row as `kept`; only `t` and the `series` of `vars` when those are named,
   // and of their rows only what a small picture shows, `points` across. A name the run lacks is left out. `about`: all of
   // its `names`, its `parameters` and the `units` with those. Throws run-gone.
-  nlohmann::json result(const std::string& model, int run, const Person& person, const nlohmann::json& vars = nullptr,
+  nlohmann::json result(const std::string& of, int run, const Person& person, const nlohmann::json& vars = nullptr,
                         int points = 0, bool about = false);
   // Deletes some of a model's runs, or brings those back that were: a deleted one is the first to make room.
-  void remove(const std::string& model, const std::vector<int>& runs, bool back = false);
+  void remove(const std::string& of, const std::vector<int>& runs, bool back = false);
   // Pins a run, which writes it into the folder, or unpins it: it is one of the others again.
-  void pin(const std::string& model, int run, bool on);
+  void pin(const std::string& of, int run, bool on);
   // Another folder is opened: none of the last one's is kept, and those pinned in this one are there.
-  void open(const Pins& pins);
+  // `root`: the folder, as the page names its files.
+  void open(const Pins& pins, const std::filesystem::path& root);
   // No folder is open any more, or the server ends: none is kept.
   void clear();
 
@@ -92,22 +102,29 @@ class Kept {
     bool goes_before(const Run& other) const { return gone != other.gone ? gone : order < other.order; }
   };
   static nlohmann::json row(const Run& run, const Person& person);
-  nlohmann::json listed(const std::string& model, const Person& person) const;
-  Run* find(const std::string& model, int run);
+  nlohmann::json listed(const std::string& of, const Person& person) const;
+  Run* find(const std::string& of, int run);
   void drop(std::vector<Run>& runs, std::size_t at);
   std::set<std::string> make_room(std::uint64_t order);
-  bool bring(const std::string& model, int run);
-  void set_pin(const std::string& model, int run, bool on, bool deleting = false);
+  bool bring(const std::string& of, int run);
+  void set_pin(const std::string& of, int run, bool on, bool deleting = false);
   void forget();
+  std::string in_folder(const std::string& file) const;
+  std::string file_there(const nlohmann::json& about) const;
   std::filesystem::path place();
 
   const std::uintmax_t most_;
   mutable std::mutex mutex_;
   std::mutex pinning_, bringing_;  // one at a time; taken before mutex_, pinning_ first
   std::optional<Pins> pins_;       // of the open folder, when it can have some
+  std::filesystem::path root_;     // that folder
   int folder_ = 1;
+  struct Move {
+    std::string from, to, model;
+  };
+  std::vector<Move> moves_;  // of files in it
   std::uint64_t made_ = 0;
-  std::map<std::string, std::vector<Run>> runs_;  // by model
+  std::map<std::string, std::vector<Run>> runs_;  // by the model's file, else its name
   std::map<std::string, int> last_;               // each model's last number: one is never given twice
   std::uintmax_t bytes_ = 0;
   std::filesystem::path place_;  // made with the first run

@@ -2,7 +2,7 @@
 // document tabs need. Pure, so the tree logic is testable without a DOM.
 
 /** The class keyword the .mo declares, for the rail's glyph. */
-export type ClassKind = "model" | "block" | "connector" | "record" | "function" | "package" | "class";
+export type ClassKind = "model" | "block" | "connector" | "record" | "function" | "package" | "type" | "class";
 
 export type WorkspaceEntry = {
   name: string;
@@ -33,12 +33,14 @@ export type Workspace = {
   cut?: boolean;
 };
 
-const KINDS: readonly string[] = ["model", "block", "connector", "record", "function", "package", "class"];
+const KINDS: readonly string[] = ["model", "block", "connector", "record", "function", "package", "type"];
 
-/** The open class's kind: omc's restriction of it (`own`), so a model the tree doesn't list (a hub's
- *  pedal/ToneFilter.mo, opened by ?open= or Ctrl O) is still a model; before omc answers, its row's. */
+/** The open class's kind: omc's restriction of it (`own`, whose last word says it: an "expandable connector", a "pure
+ *  function"), so a model the tree doesn't list (a hub's pedal/ToneFilter.mo, opened by ?open= or Ctrl O) is still a
+ *  model; before omc answers, its row's. */
 export function openClassKind(own: string, entry?: WorkspaceEntry): ClassKind | undefined {
-  return own ? (KINDS.includes(own) ? (own as ClassKind) : undefined) : entry?.classKind;
+  const kind = own.slice(own.lastIndexOf(" ") + 1);
+  return own ? (KINDS.includes(kind) ? (kind as ClassKind) : "class") : entry?.classKind;
 }
 
 /** The Files tree's words when it has no row: where the folder's models are, when they sit in plain folders. */
@@ -80,6 +82,20 @@ export function workspaceName(workspace: Workspace | null): string {
 export const isOther = (row: WorkspaceEntry | OtherEntry): row is OtherEntry =>
   row.kind === "folder" || row.kind === "file";
 
+const folderOf = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
+
+/** The .mo files of the folders that are no package, which the server lists among the others: models all the same. Not
+ *  those of a package inside such a folder. */
+export function plainModels({ others = [] }: Pick<Workspace, "others">): WorkspaceEntry[] {
+  const packages = new Set(others.filter((o) => o.name === "package.mo").map((o) => folderOf(o.path)));
+  return others
+    .filter((o) => o.kind === "file" && /\.mo$/.test(o.name) && !packages.has(folderOf(o.path)))
+    .map((o) => ({ name: o.name.slice(0, -3), path: o.path, kind: "class", depth: o.depth }));
+}
+
+/** The class a class file's row holds: its name, but for one that the trash put beside a newcomer, "Tank (restored)". */
+export const classIn = (name: string) => name.replace(/ \(restored(?: \d+)?\)$/, "");
+
 /** The tree's rows from top to bottom: a folder's other folders and files come after its classes. `modelicaOnly`: of
  *  those, the .mo files and the folders that hold one. */
 export function treeRows({ entries, others = [] }: Workspace, modelicaOnly = false): (WorkspaceEntry | OtherEntry)[] {
@@ -95,6 +111,25 @@ export function treeRows({ entries, others = [] }: Workspace, modelicaOnly = fal
     return shown.slice(from, next);
   };
   return [...entries.flatMap((entry, i) => [...before(i), entry]), ...before(entries.length)];
+}
+
+/** The file a folder or hub opened with nothing named shows at once: the class its example's check writes results for
+ *  (`file = "build/<class>_res.csv"` in `manifest`, its example.toml), else the first .mo the tree lists; with no other
+ *  one, a package's package.mo. */
+export function openingFile(tree: Workspace, manifest = ""): string | undefined {
+  const plain = new Set(plainModels(tree).map((one) => one.path));
+  const files = treeRows(tree)
+    .filter((row) => row.kind === "class" || plain.has(row.path))
+    .map((row) => row.path);
+  const named = /^file\s*=\s*"build\/([\w.]+)_res\.(?:csv|mat)"/m.exec(manifest)?.[1].split(".") ?? [];
+  // the class's own file, else the one-file package that holds it
+  for (let n = named.length; n > 0; n--) {
+    const at = `${named.slice(0, n).join("/")}.mo`;
+    const file = files.find((one) => inWorkspace(one, tree.root) === at);
+    if (file) return file;
+  }
+  const packaged = tree.entries.find((one) => one.kind === "package");
+  return files[0] ?? (packaged && `${packaged.path}/package.mo`);
 }
 
 /** Opens a document, or updates its name, keeping the order the user opened it in. */

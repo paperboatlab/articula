@@ -22,6 +22,7 @@ import {
   checkModelBalance,
   needsWords,
   requiredParams,
+  countedWords,
   balanceOf,
   checkedBalance,
   findDanglingFlowPorts,
@@ -29,11 +30,13 @@ import {
   fixDanglingPort,
   openAfterSave,
   peekOf,
+  UNPARSED,
   runStationExport,
   undrawnNote,
   type BalanceResult,
   type DanglingPort,
   type ExportOutcome,
+  type Need,
 } from "./notch.ts";
 import "./notch.css";
 import { HELP } from "../shell/docs.ts";
@@ -76,12 +79,15 @@ export function RunNotch({
   waits,
   checked,
   unchecked,
-  onBalanced,
+  onUnbalanced,
+  libraries,
 }: {
+  /** Bumped by each library loaded: the model is checked again with it. */
+  libraries?: number;
   /** The last Check's result (Model › Check, or after a save of the text): the balance says what it said. */
   checked?: { reply: string; messages: { level: string; text: string }[] } | null;
-  /** Whether the model is balanced as the badge says it, and the badge is not waiting on a check: Simulate's (#275). */
-  onBalanced?: (balanced: boolean) => void;
+  /** Whether a check found the model unbalanced, as the badge says it: Simulate's (#275). Not while one runs. */
+  onUnbalanced?: (unbalanced: boolean) => void;
   /** The text has edits no check has seen yet: the key at rest says "not checked". */
   unchecked?: boolean;
   /** The last run stopped (Simulate's, articula#124): the key at rest says when, in the danger tone. */
@@ -121,7 +127,8 @@ export function RunNotch({
     words: "checking balance…",
   });
   // parameters with no value: omc balances the model, assuming 0, so the balance doesn't say (#253)
-  const [needs, setNeeds] = useState<string[]>([]);
+  const [required, setRequired] = useState<Need[]>([]);
+  const needs = required.map((n) => n.name);
   const [running, setRunning] = useState<{
     port: number;
     up: boolean;
@@ -149,17 +156,19 @@ export function RunNotch({
     params: api.model.params,
     entries: api.model.entries,
     revision,
+    libraries,
   });
 
   // Keyed on the model and omc only: api itself is rebuilt on every status push, and
-  // checkModel causes one, so depending on api re-checks forever.
+  // checkModel causes one, so depending on api re-checks forever. The model object too: it is read again after each
+  // edit, and one that the signature doesn't show (a redeclare in a part) changes the balance all the same.
   const omc = api.omc;
   const modelName = api.model.name;
   useEffect(() => {
     let cancelled = false;
     setBalancing(true);
     const timer = setTimeout(() => {
-      void checkModelBalance({ omc, model: { name: modelName } }).then((res) => {
+      void checkModelBalance({ omc, model: { name: modelName }, onFile: api.onFile }).then((res) => {
         if (!cancelled) setBalance(res), setBalancing(false);
       });
     }, 300);
@@ -167,13 +176,16 @@ export function RunNotch({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [omc, modelName, modelSignature]);
+  }, [omc, modelName, modelSignature, api.model]);
 
   const parts = api.model.components;
   useEffect(() => {
     let live = true;
     const timer = setTimeout(
-      () => void requiredParams(omc, parts).then((n) => live && setNeeds((was) => (was.join() === n.join() ? was : n))),
+      () =>
+        void requiredParams(omc, parts).then(
+          (n) => live && setRequired((was) => (JSON.stringify(was) === JSON.stringify(n) ? was : n)),
+        ),
       300,
     );
     return () => {
@@ -187,9 +199,9 @@ export function RunNotch({
     let live = true;
     const res = checkedBalance(checked);
     // Revolute's fewer equations: a component's (#144)
-    void (res.kind === "under" ? balanceOf(checked.reply, omc, modelName) : Promise.resolve(res)).then(
-      (b) => live && (setBalance(b), setBalancing(false)),
-    );
+    void (
+      res.kind === "under" || res.kind === "over" ? balanceOf(checked.reply, omc, modelName) : Promise.resolve(res)
+    ).then((b) => live && (setBalance(b), setBalancing(false)));
     return () => {
       live = false;
     };
@@ -200,8 +212,8 @@ export function RunNotch({
   const isBalanced = balance.kind === "balanced";
   // omc wasn't asked (the folder's code is held): no count to be wrong, and a run, which allows the code, isn't kept back
   const held = balance.kind === "error" && !!balance.held;
-  const settledBalanced = (isBalanced || held) && !balancing;
-  useEffect(() => onBalanced?.(settledBalanced), [settledBalanced]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unbalanced = !isBalanced && !held && !balancing;
+  useEffect(() => onUnbalanced?.(unbalanced), [unbalanced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleFix = async (item: DanglingPort) => {
     const err = await fixDanglingPort(api, item);
@@ -345,7 +357,9 @@ export function RunNotch({
             : `running in Simplicial on :${running.port}`;
 
   // the key visual at rest, the busiest state first
-  const errors = held ? 0 : notchErrors(dangling.length, isBalanced);
+  // while the text doesn't parse, what the last check found is about another text: only the reason shows
+  const found = waits ? [] : dangling;
+  const errors = held ? 0 : notchErrors(found.length, isBalanced);
   const peek = (
     <Peek
       simulating={simulating}
@@ -408,18 +422,27 @@ export function RunNotch({
   ];
 
   // a balanced count with a parameter unset is not ready: the pill says that, not the count (#253)
-  const missing = isBalanced && !balancing ? needsWords(needs) : "";
+  const missing = !waits && isBalanced && !balancing ? needsWords(needs) : "";
+  // of the counts' words, those in brackets go first where the room is small
+  const [short, rest] = balance.equations === null ? [balance.words] : balance.words.split(/(?= \()/);
   const pill = (
     <output
       className={`run-balance${held || (isBalanced && !missing) ? "" : " unbalanced"}${balancing || held ? " wait" : ""}`}
       aria-label="Equation and unknown balance"
-      title={missing ? `No value for ${needs.join(", ")}: omc assumes 0 · ${balance.words}` : balance.words}
+      title={missing ? `${countedWords(required)} · ${balance.words}` : balance.words}
     >
       <span className="dot" aria-hidden="true" />
       <span>
-        {balancing
-          ? "checking…"
-          : missing || (isBalanced ? `${balance.equations} / ${balance.unknowns}` : balance.words)}
+        {balancing ? (
+          "checking…"
+        ) : missing || isBalanced ? (
+          missing || `${balance.equations} / ${balance.unknowns}`
+        ) : (
+          <>
+            {short}
+            {rest && <span className="run-wide">{rest}</span>}
+          </>
+        )}
       </span>
     </output>
   );
@@ -429,10 +452,10 @@ export function RunNotch({
       type="button"
       className={`run-errors${isBalanced || held ? " hint" : ""}`}
       aria-expanded={errorsOpen}
-      aria-label={`${dangling.length} unconnected: Fix them`}
+      aria-label={`${found.length} unconnected: Fix them`}
       onClick={() => setErrorsOpen((o) => !o)}
     >
-      {dangling.length}
+      {found.length}
       <span className="run-word"> unconnected</span> ▾
     </button>
   );
@@ -446,7 +469,7 @@ export function RunNotch({
             : "simulating"
           : progress
             ? progress.stage
-            : `${missing || balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}
+            : (waits ?? `${missing || balance.words}${found.length ? ` · ${found.length} unconnected` : ""}`)}
       </span>
       <Notch
         help={HELP.notch}
@@ -464,21 +487,22 @@ export function RunNotch({
           <NotchSep />
           <span className="run-mid" data-notch-fit>
             {waits && (
-              <span className="run-err one run-waits" title={waits}>
-                <span>{waits}</span>
+              <span className="run-err run-waits" title={waits}>
+                <span className="run-long">{waits}</span>
+                <span className="run-short">{UNPARSED}</span>
               </span>
             )}
-            {(!dangling.length || !isBalanced || needs.length > 0) && pill}
-            {dangling.length === 1 && (
-              <span className={`run-err one${isBalanced ? " hint" : ""}`} title={dangling[0].label}>
+            {!waits && (!found.length || !isBalanced || needs.length > 0) && pill}
+            {found.length === 1 && (
+              <span className={`run-err one${isBalanced ? " hint" : ""}`} title={found[0].label}>
                 <span>
-                  {dangling[0].portPath}
+                  {found[0].portPath}
                   <span className="run-wide"> unconnected</span>
                 </span>
-                {fixKey(dangling[0])}
+                {fixKey(found[0])}
               </span>
             )}
-            {dangling.length > 0 && <span className={dangling.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}
+            {found.length > 0 && <span className={found.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}
             {progress && <span className="run-stage">{progress.stage}</span>}
             {stationWords && !progress && (
               <span
@@ -511,7 +535,7 @@ export function RunNotch({
           />
         </span>
       </Notch>
-      {errorsOpen && dangling.length > 0 && (
+      {errorsOpen && found.length > 0 && (
         <Popover
           anchor={errKey}
           label="Unconnected connectors"
@@ -521,7 +545,7 @@ export function RunNotch({
           className="run-errs"
           onClose={() => setErrorsOpen(false)}
         >
-          {dangling.map((item) => (
+          {found.map((item) => (
             <span key={item.portPath} className={`run-err${isBalanced ? " hint" : ""}`}>
               <span>{item.label}</span>
               {fixKey(item)}

@@ -197,6 +197,14 @@ json read_csv(const fs::path& file) {
   return out;
 }
 
+std::string as_text(const json& about) {
+  toml::table table = to_table(about);
+  table.insert_or_assign("at", to_time(about.at("at").get<std::int64_t>()));
+  std::ostringstream text;
+  text << "# A run that is pinned in Articula. Its curves are in the .pbr beside it.\n" << table << '\n';
+  return text.str();
+}
+
 struct Scratch {
   fs::path file;
   ~Scratch() {
@@ -250,13 +258,12 @@ files::Beneath Pins::at(const fs::path& file) const { return files::Beneath::und
 std::vector<Pins::Pin> Pins::list() const {
   std::vector<Pin> out;
   const auto add = [&](const files::Beneath& folder, const std::string& name) {
-    const std::string own = folder.at().filename().string();
     const files::Beneath file = folder.in(name), pbr = file.beside(name.substr(0, name.size() - 5) + ".pbr");
     if (pbr.what() != What::file || file.bytes() > kMostAbout) return;
     json about = to_json(toml::parse(file.whole()));
-    // one that was moved, or was never written here, isn't of the model whose folder it is in
-    if (folder_of(about.at("model").get<std::string>()) != own) return;
-    if (about.at("run").get<int>() < 1 || !about.at("at").is_number() || !about.at("rows").is_number()) return;
+    if (about.at("model").get<std::string>().empty() || about.at("run").get<int>() < 1 || !about.at("at").is_number() ||
+        !about.at("rows").is_number())
+      return;
     if (std::ranges::all_of(std::initializer_list<const char*>{"over", "parameters", "failure", "who"},
                             [&](const char* key) { return !about.contains(key) || about[key].is_object(); }))
       out.push_back({pbr.at(), std::move(about)});
@@ -318,11 +325,7 @@ Pins::Pin Pins::put(const json& about, const json& result, const fs::path& scrat
       return file;
     };
     there = put(".pbr", read_whole(made.file));
-    toml::table table = to_table(about);
-    table.insert_or_assign("at", began);
-    std::ostringstream text;
-    text << "# A run that is pinned in Articula. Its curves are in the .pbr beside it.\n" << table << '\n';
-    put(".toml", text.str());
+    put(".toml", as_text(about));
     return {there->at(), about};
   } catch (const std::exception& e) {
     const std::string said = why(e);
@@ -347,6 +350,14 @@ json Pins::read(const fs::path& file, const fs::path& scratch) const {
   } catch (const std::exception& e) {
     throw say("articula.msg.pin-unread", {{"path", in_folder(file)}, {"why", why(e)}});
   }
+}
+
+void Pins::follow(const fs::path& file, const std::string& in_folder, const std::string& model) const {
+  const files::Beneath toml = at(file).beside(file.stem().string() + ".toml");
+  if (toml.what() != What::file) return;
+  json about = to_json(toml::parse(toml.whole()));
+  about["model"] = model, about["file"] = in_folder;
+  toml.put(as_text(about));
 }
 
 void Pins::remove(const fs::path& file) const {

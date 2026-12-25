@@ -72,12 +72,14 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `git.cpp` | The folder's Git state (the rail's M/U, the Text view's gutter), read without the folder's own settings: Git runs on an empty git directory of the server's own that borrows the folder's objects. |
 | `model.cpp` | Ops on the open model: load and check it, its messages, icon and diagram, a graphic added, what a Delete took put back, generate a station. |
 | `simulate.cpp` | Simulate: build once, run with inputs and overrides, read results and why a run failed, Cancel. |
+| `shape_files.cpp`, `shape_files.hpp` | A MultiBody shape that is a mesh: where its address leads on this computer, the files the mesh names itself, and the bytes of both for the page (`GET /api/shape-file`). In a shared hub only what is in the hub or an installed library. |
 | `export.cpp` | Export: a station served and stopped, Export as ▸ (station, linear, FMU, flat, equations, results), `--from-pst`. |
 | `omc.cpp`, `omc.hpp` | `Omc`: the session lease, `eval` with a timeout, restart and replay after a lost session, the path map, `allowed()` (the allow-list for expressions from the page), omc's value parser, and `PackageWatch` (library installs seen through paperboatd). |
 | `icon.cpp`, `connectors.cpp`, `import.hpp` | The importer: a class's `Icon(graphics)` into the kit's `IconDef` and its whole `art`, connectors and their domains. Icons of the Modelica Standard Library are cached under `$PAPERBOAT_HOME/cache/articula/`. |
 | `seticon.cpp` | The importer's inverse: an `IconDef` written back as a Modelica `Icon` annotation (the `set_icon` op). |
 | `generate.cpp`, `generate.hpp` | The station generator: a Modelica model as a C++ station for Simplicial, from omc's back-end equations (torn sets, events, external C functions, MultiBody shapes). |
 | `pst.cpp`, `pst.hpp` | Reads a station package (`.pst`, a zip) for `articula export --from-pst`. |
+| `boards.cpp`, `boards.hpp` | The Boards of the open folder or hub, as texts with a revision (the kit's `BoardTexts`): `.articula/boards/<board>.toml`, in a hub `.paperboat/articula/boards/`, and what a pinned card keeps in `<board>/<card>.json`. A change made on an older text is answered with the one there now; a text that can't be written is held and tried again. |
 | `trash.cpp`, `trash.hpp` | The trash shared by every Paperboat app (same format and rules as the kit's). |
 | `write.cpp` | A user's file read (`open_file`) and written in one step (`write_file`), with Paperboat's `paperboat::files`: beneath its folder, in a shared hub beneath the hub and through no link. The library is built from paperboat's `src/files` at the commit in `cmake/pins.cmake`. |
 | `win32.cpp`, `win32.hpp` | The Windows branches for processes, libraries and the environment. |
@@ -109,7 +111,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `simulate/` | Simulate: the run, plots (`plots.ts`), the variables browser, the solver and its settings (`solver.ts`); the right card that holds it, with the source above (`SimulatePanel.tsx`). |
 | `source/` | Read-only views beside the canvas: the flat model and the generated C++. |
 | `transfer/` | Export as ▸ and Import ▸; `useTransfer` (`useTransfer.ts`): the dialog opened on a kind, the last run, the export's picker over a hub. |
-| `viewport3d/` | The 3D view of a MultiBody run. |
+| `viewport3d/` | The 3D view of a MultiBody run: `shapes.ts` (each shape placed at one instant, pure), `shapeFiles.ts` (the meshes it is drawn from, read by the kit's `meshFiles` in `mesh-worker.js` beside the page). |
 | `version.ts` | The version shown in About: `package.json`'s, which `scripts/build.ts` gives the page (the server's CMake reads it there too). |
 
 ## Messages, help ids and the docs export
@@ -171,7 +173,7 @@ home, containers or hubs.
 - One workspace per server, and omc's lease follows it. A file from outside switches the workspace to its folder or
   hub, in the same window.
 - An example opened in place is read-only: every op that writes a file refuses a path in it, and omc's lease is
-  read-only there. See [Getting started](docs/getting_started.md).
+  read-only there. See [Open an example](docs/guides/organise/open-examples.md).
 - The server has a new id each time it starts and sends it first on every WebSocket and in `X-Paperboat-Server`
   on every HTTP reply; a request naming another id is refused (409), so a page never talks to a later server on
   the same port.

@@ -20,7 +20,7 @@ import {
   type Weight,
 } from "@paperboatlab/ui/canvas";
 import type { ArtLayer, EntryPoint, StudioModel } from "../model/types.ts";
-import { plateExtent } from "../store/read.ts";
+import { CAUSAL, plateExtent } from "../store/read.ts";
 
 /** Rows x columns, as a matrix is counted: "1x2" is one row of two cells (wide), "2x1" two rows (tall). */
 export type PlateSizeKey = "1x1" | "1x2" | "2x1";
@@ -607,14 +607,25 @@ export function sanitizeIconDef(icon: IconDef, entries?: EntryPoint[]): IconDef 
   return iconValid(candidate) ? candidate : { w: 1, h: 1, g: [] };
 }
 
+/** The block's pins, as a station of the model has them: the model's own inputs and outputs, and those of the classes it
+ *  extends, which are ports of its icon that no part of its own has. */
+export function pinsOf(model: StudioModel): EntryPoint[] {
+  const parts = new Set(model.components.map((c) => c.name));
+  const inherited = (model.icon?.ports ?? []).flatMap((port): EntryPoint[] => {
+    const causal = CAUSAL.exec(port.class);
+    if (!causal || parts.has(port.id)) return [];
+    return [{ name: port.id, kind: causal[2] === "Input" ? "input" : "output", target: "" }];
+  });
+  return [...model.entries, ...inherited];
+}
+
 /** The Paperboat block: a plain plate, the short name, and its input/output pins. Not the Modelica
  *  icon; that lives in the Icon view. */
 export function paperboatIcon(model: StudioModel, overridePorts?: IconPort[]): IconDef {
   const short = model.name.split(".").pop() ?? model.name;
-  const entryIds = new Set(model.entries.map((e) => e.name));
-  const ports = (overridePorts ?? syncPortsWithEntries(model.icon, model.entries).ports ?? []).filter((p) =>
-    entryIds.has(p.id),
-  );
+  const pins = pinsOf(model);
+  const ids = new Set(pins.map((e) => e.name));
+  const ports = (overridePorts ?? syncPortsWithEntries(model.icon, pins).ports ?? []).filter((p) => ids.has(p.id));
   return {
     w: 1,
     h: 1,
@@ -628,16 +639,17 @@ export function paperboatIcon(model: StudioModel, overridePorts?: IconPort[]): I
 
 export function buildPaperboatBlockDef(model: StudioModel, overridePorts?: IconPort[]): BlockDef {
   const shortName = model.name.split(".").pop() ?? model.name;
+  const pins = pinsOf(model);
   return {
     type: shortName.toLowerCase(),
     label: shortName,
     kind: "function",
     linked: true,
     feedthrough: false,
-    inputs: model.entries
+    inputs: pins
       .filter((e) => e.kind === "input")
       .map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
-    outputs: model.entries
+    outputs: pins
       .filter((e) => e.kind === "output")
       .map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
     params: [],

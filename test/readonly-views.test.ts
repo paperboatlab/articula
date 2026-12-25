@@ -100,3 +100,26 @@ test("an example's Paperboat block: the pins show, read-only", () => {
   assert.equal(tags(example, "studio-look-at-input read-only", "readOnly").length, 1);
   assert.deepEqual(tags(render(PaperboatBlock), "readOnly"), []);
 });
+
+test("a Paperboat block lists the pins it has from the classes it extends, which their class places", () => {
+  // as Child, which only extends a base with an input and an output: no part and no entry of its own
+  const port = (id: string, cls: string, side: string) => ({ id, class: cls, side, at: 50 });
+  const icon = { w: 1, h: 1, g: [], ports: [port("u", "RealInput", "left"), port("y", "RealOutput", "right")] };
+  const studio = api();
+  const child = {
+    ...studio,
+    model: { ...studio.model, name: "Child", entries: [], components: [], icon },
+  } as unknown as StudioApi;
+  const html = renderToStaticMarkup(
+    createElement(StudioContext.Provider, { value: child }, createElement(PaperboatBlock)),
+  );
+  assert.doesNotMatch(html, /No pins yet/);
+  for (const [id, kind] of [
+    ["u", "input"],
+    ["y", "output"],
+  ]) {
+    assert.match(html, new RegExp(`<span class="paperboat-block-name">${id}</span><span class="var-tag">${kind}<`));
+    assert.equal(tags(html, `aria-label="${id} side"`, 'aria-readonly="true"').length, 1, "placed by its class");
+    assert.equal(tags(html, `aria-label="${id} at"`, "readOnly").length, 1);
+  }
+});

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import http, { type IncomingMessage } from "node:http";
+import net, { type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
@@ -58,6 +59,22 @@ test("nobody reaches anything without a session", { skip }, async (t) => {
     assert.equal((await fetch(at + url)).status, 401, url);
   assert.equal(await upgrade(share.port, "/", {}), undefined);
   assert.equal((await fetch(`${at}/_hold`, { method: "POST", headers: { "x-who": "ada" } })).status, 403);
+});
+
+// The system can hand the next listener the port that was just let go (on Linux now and then): here it always does
+test("the share's own front never takes the port picked for the server", { skip }, async (t) => {
+  const { listen, close } = net.Server.prototype;
+  let released = 0;
+  t.mock.method(net.Server.prototype, "close", function (this: net.Server, done?: () => void) {
+    released = (this.address() as AddressInfo | null)?.port ?? released;
+    return close.call(this, done);
+  });
+  t.mock.method(net.Server.prototype, "listen", function (this: net.Server, ...args: unknown[]) {
+    if (args[0] === 0 && released) [args[0], released] = [released, 0];
+    return listen.apply(this, args as Parameters<typeof listen>);
+  });
+  const { at } = await shared(t);
+  assert.equal((await fetch(`${at}/api/file`, { headers: { "x-who": "ada" } })).status, 200);
 });
 
 test("a signed-in person's requests go on with who they are, and with nothing they claim", { skip }, async (t) => {

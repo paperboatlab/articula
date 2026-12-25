@@ -343,9 +343,9 @@ std::string_view name(OmcState state) {
   return "failed";
 }
 
-// Whose calls this thread makes (Omc::Work), and whether it takes back what they did (Omc::Undo).
+// Whose calls this thread makes (Omc::Work), and whether they are made after a Stop too (Omc::Undo, Omc::Rest).
 thread_local std::stop_token its_work;
-thread_local bool undoing = false;
+thread_local bool regardless = false;
 
 struct Omc::Impl {
   Options options;
@@ -842,7 +842,7 @@ struct Omc::Impl {
   }
 
   static void refuse_stopped() {
-    if (!undoing && its_work.stop_requested()) throw OmcError("cancelled");
+    if (!regardless && its_work.stop_requested()) throw OmcError("cancelled");
   }
   // The queue's lock, once it is this thread's turn: work that was stopped waits for none.
   std::unique_lock<std::recursive_timed_mutex> turn() {
@@ -859,7 +859,7 @@ struct Omc::Impl {
     std::stop_token before;
     explicit AtWork(Impl& i) : impl(i) {
       std::lock_guard lock(impl.ending);
-      before = std::exchange(impl.at_work, undoing ? std::stop_token() : its_work);
+      before = std::exchange(impl.at_work, regardless ? std::stop_token() : its_work);
     }
     ~AtWork() {
       std::lock_guard lock(impl.ending);
@@ -873,7 +873,7 @@ struct Omc::Impl {
   std::string call(std::string_view expr, std::chrono::milliseconds timeout, const std::function<void()>& check = {}) {
     const auto lock = turn();
     const AtWork at_work_now(*this);
-    if (undoing && runtime < 0) return "";
+    if (regardless && runtime < 0) return "";
     // what was judged of the code, and its class names, are forgotten once a call that may change it is through: its own
     // check looks before it does
     struct Forgets {
@@ -1260,13 +1260,16 @@ Omc::Work::~Work() { its_work = std::move(before_); }
 Omc::Undo::Undo(Omc& omc, std::string expr) : omc_(omc), expr_(std::move(expr)) {}
 Omc::Undo::~Undo() {
   if (expr_.empty()) return;
-  const bool before = std::exchange(undoing, true);
+  const bool before = std::exchange(regardless, true);
   try {
     omc_.call(expr_);
   } catch (const std::exception&) {  // omc went away, and what it held with it
   }
-  undoing = before;
+  regardless = before;
 }
+
+Omc::Rest::Rest() : before_(std::exchange(regardless, regardless || its_work.stop_requested())) {}
+Omc::Rest::~Rest() { regardless = before_; }
 
 bool Omc::ending(const std::stop_token& work, const std::function<void()>& end) {
   std::lock_guard lock(impl_->ending);
@@ -1773,9 +1776,9 @@ std::optional<json> package_change(const json& event, const std::vector<std::str
 
 std::optional<json> engine_event(const json& event) {
   if (!event.is_object() || !event.contains("event") || !event["event"].is_string()) return std::nullopt;
-  static const std::set<std::string> said = {"engine.starting",        "engine.started",       "engine.start_failed",
-                                             "engine.machine_missing", "engine.machine_made",  "runtime.pulling",
-                                             "runtime.pull_failed",    "packages.native_only", "runtime.emulated"};
+  static const std::set<std::string> said = {
+      "engine.starting", "engine.started",      "engine.start_failed",  "engine.machine_missing", "engine.machine_made",
+      "runtime.pulling", "runtime.pull_failed", "packages.native_only", "runtime.emulated",       "list.changed"};
   const std::string name = event["event"];
   if (said.contains(name)) return event;
   // a lease's `why_native` comes with the runtime's start; most starts say nothing of it
@@ -1810,12 +1813,14 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
           link->changed.wait_for(lock, std::chrono::seconds(3), [&] { return link->stopped || link->wanted; });
           link->wanted = false;
         };
+        bool missed = false;  // there was none for a while: its list may have changed unheard
         while (!stop.stop_requested()) {
           int fd = -1;
           try {
             fd = connect_unix(control_socket());  // a running paperboatd only
           } catch (const std::exception&) {}
           if (fd < 0) {
+            missed = true;
             rest();
             continue;
           }
@@ -1832,9 +1837,13 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
               if (n <= 0) break;  // paperboatd went away: look for the next one
               buf.append(chunk, static_cast<std::size_t>(n));
               for (std::size_t at; (at = buf.find('\n')) != std::string::npos;) {
-                const json e = json::parse(buf.substr(0, at), nullptr, false);
+                json e = json::parse(buf.substr(0, at), nullptr, false);
                 buf.erase(0, at + 1);
                 if (e.is_object() && e.contains("id") && e["id"] == 1) link->set(&Link::subscribed, true);
+                if (missed && e.is_object() && e.contains("id")) {  // subscribed again: the page asks again
+                  missed = false;
+                  e = json::object({{"event", "list.changed"}});
+                }
                 if (auto change = package_change(e, kinds)) try {
                     on_change(*change);
                   } catch (const std::exception& ex) {
@@ -1850,6 +1859,7 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
             }
           ::close(fd);
           link->set(&Link::subscribed, false);
+          missed = true;
           if (on_gone && !stop.stop_requested()) on_gone();
           rest();
         }

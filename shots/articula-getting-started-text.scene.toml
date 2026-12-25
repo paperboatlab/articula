@@ -1,0 +1,46 @@
+version = 1
+app = "articula"
+name = "articula-getting-started-text"
+size = [1460, 440]
+
+[open]
+launch = "articula"
+folder = "models"
+wait = { label = "Folder: models \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Coffee", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+click = { text = "Text", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+sleep = 6
+
+[[step]]
+press = "Control+Shift+c"
+
+[[step]]
+sleep = 20
+
+[[step]]
+press = "Escape"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".cm-gutters", nth = 1 }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".editor-tabs-strip" }, { css = "[aria-label=\"View\"].seg" }, { css = ".notch-peek" }]
+pad = 12

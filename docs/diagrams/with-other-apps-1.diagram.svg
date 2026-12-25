@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 672 200" width="672" height="200">
+<style>
+.s{fill:#ffffff;stroke:#45524d;stroke-width:1.5}
+.label .s{fill:none;stroke:none}
+.w{fill:none;stroke:#5f6d68;stroke-width:1.5}
+.ah{fill:#5f6d68}
+text{fill:#1c2321;font:13px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-anchor:middle}
+.wl{font-size:12px;fill:#4d5a55}
+@media (prefers-color-scheme: dark){.s{fill:#1e2422;stroke:#a3b1ac}.w{stroke:#8e9c97}.ah{fill:#8e9c97}text{fill:#e4ebe8}.wl{fill:#a3b1ac}}
+</style>
+<metadata id="malachite-diagram">
+{"malachite-diagram":1,"shapes":[
+{"id":"J","kind":"box","x":0,"y":0,"w":120,"h":44,"text":"Julix"},
+{"id":"A","kind":"box","x":260,"y":0,"w":120,"h":44,"text":"Articula"},
+{"id":"S","kind":"box","x":520,"y":0,"w":120,"h":44,"text":"Simplicial"},
+{"id":"M","kind":"box","x":260,"y":124,"w":120,"h":44,"text":"Malachite"},
+{"id":"l1","kind":"label","x":312,"y":68,"w":130,"h":28,"text":"model, results"}
+],"arrows":[
+{"from":"A","to":"J","text":"linear model"},
+{"from":"A","to":"S","text":"station"},
+{"from":"A","to":"M","text":""}
+]}
+</metadata>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 1 9 5 0 9z"/></marker></defs>
+<g><path class="w" d="M260 22H120" marker-end="url(#ah)"/><text class="wl" x="190" y="16">linear model</text></g>
+<g><path class="w" d="M380 22H520" marker-end="url(#ah)"/><text class="wl" x="450" y="16">station</text></g>
+<g><path class="w" d="M320 44V124" marker-end="url(#ah)"/></g>
+<g class="box"><rect class="s" x="0" y="0" width="120" height="44" rx="6"/><text y="26.5"><tspan x="60">Julix</tspan></text></g>
+<g class="box"><rect class="s" x="260" y="0" width="120" height="44" rx="6"/><text y="26.5"><tspan x="320">Articula</tspan></text></g>
+<g class="box"><rect class="s" x="520" y="0" width="120" height="44" rx="6"/><text y="26.5"><tspan x="580">Simplicial</tspan></text></g>
+<g class="box"><rect class="s" x="260" y="124" width="120" height="44" rx="6"/><text y="150.5"><tspan x="320">Malachite</tspan></text></g>
+<g class="label"><rect class="s" x="312" y="68" width="130" height="28" rx="3"/><text y="86.5"><tspan x="377">model, results</tspan></text></g>
+</svg>

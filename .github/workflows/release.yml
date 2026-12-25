@@ -137,7 +137,7 @@ jobs:
           v=$(node -p 'require("./package.json").version')
           python3 .paperboat/scripts/index_entry.py index-entry \
             "linux-x86_64=archives/articula-$v.tar.gz" "darwin-arm64=archives/articula-$v-darwin-arm64.tar.gz" \
-            --repo "https://github.com/$GITHUB_REPOSITORY" --license GPL-3.0-only --requires ">=0.13.1" \
+            --repo "https://github.com/$GITHUB_REPOSITORY" --license GPL-3.0-only --requires ">=0.17.0" \
             --paperboat "$RUNNER_TEMP/pb/root/usr/bin/paperboat"
           tar -czf "index-entry-articula-$v.tar.gz" -C index-entry "$(ls index-entry)"  # the folder the script writes: packages-2
       - uses: actions/upload-artifact@v4
@@ -149,8 +149,8 @@ jobs:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@503b133e9f0f65248223e74f93959d786e0faaf9
-    with: { app: articula, artifacts: release, ref: 503b133e9f0f65248223e74f93959d786e0faaf9 }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@3ab12a05b93788b9918848397ddb8128029737b3
+    with: { app: articula, artifacts: release, ref: 3ab12a05b93788b9918848397ddb8128029737b3 }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm, index-entry]

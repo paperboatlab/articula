@@ -5,14 +5,12 @@
 // install does (package_install), then opens it.
 import { useCallback, useEffect, useState } from "react";
 import {
-  EXAMPLES_TO_INSTALL_LABEL,
-  exampleLine,
   installOffer,
   offeredAddons,
+  offeredVersion,
   type Example,
   type ExampleOfferAdapter,
   type OfferedAddon,
-  type SearchItem,
   type useToasts,
 } from "@paperboatlab/ui";
 import type { MessageId } from "../messages.ts";
@@ -29,6 +27,20 @@ export type Offer = {
   index?: string;
   adds?: OfferedAddon[];
 };
+
+/** Installs a package as every install does, to its end; without a version, the one the dry run gives. */
+export async function installPackage(
+  omc: Pick<OmcClient, "op">,
+  pkg: string,
+  version: string | undefined,
+  line: (text: string) => void,
+) {
+  const { job } = await omc.op<{ job: number }>("package_install", {
+    package: pkg,
+    version: version || (offeredVersion(await omc.op("package_plan", { package: pkg })) ?? ""),
+  });
+  await waitJob(omc, job, line, pkg);
+}
 
 export function useExamples(
   omc: OmcClient,
@@ -84,13 +96,8 @@ export function useExamples(
           state: "working",
         });
         try {
-          const { job } = await omc.op<{ job: number }>("package_install", { package: o.pkg, version });
-          await waitJob(
-            omc,
-            job,
-            (line) =>
-              show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }),
-            o.pkg,
+          await installPackage(omc, o.pkg, version, (line) =>
+            show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }),
           );
           await readExamples();
           show({
@@ -128,13 +135,5 @@ export function useExamples(
       error: (cause) => (cause instanceof Error ? cause.message : String(cause)),
     };
   };
-  // Ctrl K's line over the keys for an example of a package you don't have: what Enter does
-  const footer = (sel: SearchItem | undefined) => {
-    const e =
-      sel?.group === EXAMPLES_TO_INSTALL_LABEL
-        ? examples.find((x) => `example:${x.id}` === sel.id && x.source === "index")
-        : undefined;
-    return e ? exampleLine(e) : undefined;
-  };
-  return { examples, offer, offerExample, closeOffer: () => setOffer(null), openExample, offerAdapter, footer };
+  return { examples, offer, offerExample, closeOffer: () => setOffer(null), openExample, offerAdapter };
 }

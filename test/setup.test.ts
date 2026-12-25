@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
+import { ended, press } from "./run-cards.ts";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("setup.test.ts", { omc: true });
@@ -75,9 +76,7 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     // the run takes the setup's override: x(1) = e^-1, not e^-2 (the notch is open still: the focus went back to its key)
     await openNotch(page);
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
+    await ended(page, 1);
     const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
     assert.ok(Math.abs(x - Math.exp(-1)) < 0.01, `x(1) = ${x}`);
 
@@ -132,10 +131,9 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
     assert.equal(await heun.getAttribute("aria-checked"), "true");
     assert.equal(await intervals.inputValue(), "40");
     await dlg.getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
+    await ended(page, 1);
     assert.equal(fs.readFileSync(file, "utf8"), text);
+    await press(page, 1); // its figure is over the diagram, and the notch
 
     // a flag that Heun sets itself, which the run refuses: the setup says so, and the model isn't given it
     await open();
@@ -173,6 +171,58 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
     const saved = fs.readFileSync(file, "utf8");
     assert.match(saved, /gbm = "heun", gbctrl = "const", noRestart = "\(\)"/);
     assert.doesNotMatch(saved, /esdirk3/);
+  } finally {
+    await close();
+  }
+});
+
+test("an override in the model that is no number is told, and Done leaves the model what it says", {
+  skip,
+  timeout: 600_000,
+}, async () => {
+  const tmp = tempDir("articula-setup-override-");
+  const file = path.join(tmp, "work", "Decay.mo"),
+    text = MODEL.replace(
+      "end Decay",
+      '  annotation(experiment(StopTime = 1, Interval = 0.05), __OpenModelica_simulationFlags(s = "dassl", override = "k=2*3"));\nend Decay',
+    );
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, text);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const dlg = page.getByRole("dialog", { name: "Simulation setup" });
+    const open = async () => {
+      await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+        timeout: 180_000,
+      });
+      await openNotch(page);
+      await page.locator(".notch-full .run-solver").click();
+      await dlg.waitFor();
+    };
+    await open();
+    assert.equal(
+      await dlg.locator(".setup-note").innerText(),
+      "Not kept in the model: the override k=2*3 isn't a number.",
+    );
+    const intervals = dlg.getByRole("textbox", { name: "Output intervals" });
+    await intervals.fill("40");
+    await intervals.press("Tab");
+    await dlg.getByRole("tab", { name: "Simulation flags" }).click();
+    await dlg.getByText("name = number, comma-separated: k=2*3 isn't").waitFor();
+    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.waitFor({ state: "detached" });
+    // put right it is kept, and it is the first change that the model has had
+    await open();
+    await dlg.getByRole("tab", { name: "Simulation flags" }).click();
+    await dlg.getByRole("textbox", { name: "Override" }).fill("k=6");
+    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.waitFor({ state: "detached" });
+    await page.keyboard.press("ControlOrMeta+s");
+    for (let i = 0; i < 100 && fs.readFileSync(file, "utf8") === text; i++)
+      await new Promise((r) => setTimeout(r, 100));
+    const saved = fs.readFileSync(file, "utf8");
+    assert.match(saved, /Interval = 0\.025/);
+    assert.match(saved, /override = "k=6"/);
   } finally {
     await close();
   }

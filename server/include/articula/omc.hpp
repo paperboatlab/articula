@@ -158,6 +158,18 @@ class Omc {
     Omc& omc_;
     std::string expr_;
   };
+  // Where a Stop has ended this thread's call (a run), what that wrote can still be read: while this lives, its calls
+  // are made all the same, and no Stop ends them. Not in a new session, as above.
+  class Rest {
+   public:
+    Rest();
+    ~Rest();
+    Rest(const Rest&) = delete;
+    Rest& operator=(const Rest&) = delete;
+
+   private:
+    bool before_;
+  };
   // Runs `end`, which ends what omc is at, if that is a call of `work` (an empty one: of no work, or nothing at all).
   // No other call begins meanwhile. False: it isn't.
   bool ending(const std::stop_token& work, const std::function<void()>& end);

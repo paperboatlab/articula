@@ -244,6 +244,15 @@ void kill_tree(int pid) {
 
 int current_pid() { return static_cast<int>(GetCurrentProcessId()); }
 
+bool alive(int pid) {
+  const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+  if (!process) return GetLastError() == ERROR_ACCESS_DENIED;
+  DWORD code = 0;
+  const bool runs = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
+  CloseHandle(process);
+  return runs;
+}
+
 fs::path exe_path() {
   std::wstring buf(MAX_PATH, L'\0');
   for (;;) {

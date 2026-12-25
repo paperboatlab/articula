@@ -8,6 +8,7 @@ import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { skipServer, startApp, tempDir } from "./browser.ts";
 import { openNotch } from "./notch-open.ts";
+import { cards } from "./run-cards.ts";
 
 const skip = skipServer("followFile.test.ts", { omc: true });
 
@@ -147,9 +148,21 @@ test("the diagram and the icon follow the file, and the zoom, the picked part an
     assert.equal(await node(page, "c").count(), 0);
     assert.equal(await dialog.count(), 0, "the dialog of a part that is gone closes");
     const parts = await page.locator(".react-flow__node[data-id]").count();
-    await page.keyboard.press("Delete"); // of nothing: the picked part went
-    await page.waitForTimeout(500);
-    await until("nothing of it is unsaved", async () => !(await marked()));
+    // Delete, of nothing: the picked part went. Not even for a moment is something unsaved (#666)
+    await page.evaluate(() => {
+      const titles: string[] = ((window as unknown as { titles: string[] }).titles = []),
+        was = document.title;
+      new MutationObserver(() => document.title !== was && titles.push(document.title)).observe(document.head, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    });
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(1500);
+    const titles = await page.evaluate(() => (window as unknown as { titles: string[] }).titles);
+    assert.deepEqual(titles, [], "the window's title doesn't change");
+    assert.ok(!(await marked()), "nothing of it is unsaved");
     assert.equal(await page.locator(".react-flow__node[data-id]").count(), parts, "and nothing else goes");
   } finally {
     await close();
@@ -319,12 +332,11 @@ test("code that comes from outside asks to be allowed, and again when it changes
     await page.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 120_000 });
     await openNotch(page);
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
-    const ended = async () => /completed/.test((await page.locator(".sim-status").allInnerTexts()).join());
     await page.waitForTimeout(500);
     write(whole({ d: at(70, -60) }));
     await until("the file shows after the run", async () => {
       if ((await place("d")) === still) return false;
-      assert.ok(await ended(), "the run had ended");
+      assert.deepEqual(await cards(page), ["Run 1 · as the model"], "the run had ended");
       return true;
     });
 

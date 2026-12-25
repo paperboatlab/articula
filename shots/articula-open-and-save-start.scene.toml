@@ -1,0 +1,29 @@
+version = 1
+app = "articula"
+name = "articula-open-and-save-start"
+
+[open]
+launch = "articula"
+folder = "start-page/pendulum"
+wait = { label = "Folder: pendulum · switch or close" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { label = "Folder: pendulum · switch or close" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { text = "Close folder" }
+
+[[step]]
+sleep = 6
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+sleep = 2

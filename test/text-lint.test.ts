@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Text } from "@codemirror/state";
-import { diagnosticsOf, notLoaded } from "../src/text/textLint.ts";
+import { diagnosticsOf, markedLine, notLoaded } from "../src/text/textLint.ts";
 
 test("the Text view's marks: a missing ; where it belongs, omc's other words where omc points (gap 09)", () => {
   const doc = Text.of(["model Tank", "  Real h;", "equation", "  der(h) = 1   ", "", "end Tank;"]);
@@ -30,4 +30,11 @@ test("the Text view's marks: a missing ; where it belongs, omc's other words whe
     notLoaded([{ level: "error", text: "Missing token: SEMICOLON" }]),
     /^Saved, but omc can't read it \(Missing token: SEMICOLON\): see the mark/,
   );
+});
+
+test("the diagram names the line of the mark, which a missing ; has before where omc points", () => {
+  const arm = "model Arm\r\n  parameter Real g = 9.81\r\n\r\n  Real phi;\r\nend Arm;\r\n";
+  const semi = { level: "error" as const, text: "Missing token: SEMICOLON", line: 4, column: 3 };
+  assert.equal(markedLine(arm, semi), 2);
+  assert.equal(markedLine(arm, { level: "error", text: "Something else", line: 4, column: 3 }), 4);
 });

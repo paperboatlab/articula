@@ -1,0 +1,106 @@
+version = 1
+app = "articula"
+name = "articula-change-parameters-runs"
+
+[open]
+launch = "articula"
+folder = "spring"
+wait = { label = "Folder: spring \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "MassSpringDamper", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
+
+[[step]]
+click = { css = ".var-row-head", nth = 3 }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = "input[aria-label=\"d\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "2"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+sleep = 2
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = "[aria-label=\"Re-simulate\"]" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { css = ".var-row-head", nth = 3 }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".panel-head b", in = { css = "section.panel.simside" } }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".panel-head", in = { css = "section.panel.simside" } }, { css = ".var-row.open" }]
+pad = 6
+
+[[mark]]
+kind = "number"
+n = 1
+on = { text = "run 2 \u00b7 d=2" }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = ".var-row.open b" }
+place = "left"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { text = "Keep in model" }
+place = "right"
+dx = 8

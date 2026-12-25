@@ -1,0 +1,170 @@
+version = 1
+app = "articula"
+name = "articula-interface-simulate"
+size = [1440, 1320]
+
+[open]
+launch = "articula"
+folder = "spring"
+wait = { label = "Folder: spring \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "MassSpringDamper", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
+
+[[step]]
+click = { css = ".var-row-head", nth = 3 }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = "input[aria-label=\"d\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "2"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+sleep = 2
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = "[aria-label=\"Re-simulate\"]" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { text = "Both", in = { css = "[aria-label=\"Focus\"].seg" } }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "New plot" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "document.querySelector('.vars-list label[title=\"x\"] input').click()"
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { text = "Plot 1", in = { css = "section.panel.simside" } }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { text = "Causal ODE (C++)", in = { css = "section.panel.simside" } }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = "section.panel.simside" }
+pad = -1
+
+[[mark]]
+kind = "number"
+n = 1
+on = { css = "[aria-label=\"Focus\"].seg" }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = "[aria-label=\"Source view\"].seg" }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { label = "New plot" }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 4
+on = { css = "[aria-label=\"Plot kind\"].seg" }
+place = "left"
+dx = -8
+
+[[mark]]
+kind = "number"
+n = 5
+on = { text = "CSV" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 6
+on = { text = "run 2 \u00b7 d=2" }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 7
+on = { css = ".vars-find" }
+place = "left"
+dx = 170
+
+[[mark]]
+kind = "number"
+n = 8
+on = { css = ".var-group-title" }
+place = "right"
+dx = -300
+
+[[mark]]
+kind = "number"
+n = 9
+on = { css = "label[title=\"der(v)\"]" }
+place = "right"
+dx = -290

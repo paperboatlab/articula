@@ -4,7 +4,7 @@ import { byMenu } from "@paperboatlab/ui";
 import { exampleCommands, searchCommand, type Command } from "@paperboatlab/ui";
 import { StringStream, type StreamParser } from "@codemirror/language";
 import { cpp } from "@codemirror/legacy-modes/mode/clike";
-import { commandItems, MENUS } from "../src/shell/menus.ts";
+import { commandRows, MENUS } from "../src/shell/menus.ts";
 
 /** What the read-only views colour: each token's text and style, through the editor's own stream parser. */
 function tokenize<S>(code: string, parser: StreamParser<S>): { type: string; text: string }[] {
@@ -117,7 +117,7 @@ test("menu: File menu is the first menu and provides core model lifecycle comman
     },
     { id: "undo", label: "Undo", menu: "edit", group: "history", shortcut: "Ctrl+Z", run: () => {} },
     { id: "redo", label: "Redo", menu: "edit", group: "history", shortcut: "Ctrl+Shift+Z", run: () => {} },
-    { id: "side", label: "Source and Simulate", menu: "view", group: "panes", run: () => {} },
+    { id: "side", label: "Simulate panel", menu: "view", group: "panes", run: () => {} },
   ];
 
   const menus = byMenu(commands, MENUS);
@@ -209,7 +209,7 @@ test("Ctrl K: a command's row says what the command says, and its menu", () => {
     menu: "file",
     description: "Starts a new, empty model.",
   };
-  const [row] = commandItems([save]);
+  const [row] = commandRows([save]);
   assert.equal(row.description, "Starts a new, empty model.");
   assert.equal(row.menu, "File");
 });
@@ -227,7 +227,7 @@ test("Ctrl K: Open example: <name> for each example, in no menu, Enter opens it 
     },
   ];
   const commands: Command[] = [searchCommand(() => {}), ...exampleCommands(examples, (id) => opened.push(id))];
-  const items = commandItems(commands).filter((i) => i.label.toLowerCase().includes("example"));
+  const items = commandRows(commands).filter((i) => i.label.toLowerCase().includes("example"));
   assert.deepEqual(
     items.map((i) => i.label),
     ["Open example: 05 Double pendulum"],

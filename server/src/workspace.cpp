@@ -1,6 +1,7 @@
 // The workspace (a folder, a hub, or none: the Start page), switched at runtime, and what goes with it: hubs,
 // recent.json, settings.json, the hub's other apps.
 
+#include "articula/allow.hpp"
 #include "articula/posix.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
@@ -197,11 +198,13 @@ json op_app_open(const json& in) {
   std::error_code ec;
   const fs::path base = fs::weakly_canonical(root, ec), file = fs::weakly_canonical(fs::path(root) / path, ec);
   const fs::path rel = file.lexically_relative(base);
-  if (root.empty() || path.empty() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec))
+  if (!path.empty() && (root.empty() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec)))
     throw say("articula.msg.bad-request", {{"why", "app_open: a file in the workspace"}});
-  const std::string url =
-      paperboat_json("app open " + app + " " + quoted_folder(root) + " --no-open", "app open").value("url", "");
+  // no file: the app on the folder; no folder either: its Start page
+  const std::string on = root.empty() ? "--start" : quoted_folder(root);
+  const std::string url = paperboat_json("app open " + app + " " + on + " --no-open", "app open").value("url", "");
   if (url.empty()) throw say("articula.msg.app-no-page", {{"app", app}});
+  if (path.empty()) return {{"url", url}};
   std::string open;  // the path, percent-encoded but for what a path keeps
   for (const unsigned char c : rel.generic_string()) {
     if (std::isalnum(c) || std::strchr("-._~/", c)) open += static_cast<char>(c);
@@ -454,16 +457,41 @@ json op_settings_write(const json& in) {
 
 // ── Switching: Open folder, Connect to a hub, Close; and a file from outside (op_open).
 
+// Where the pinned runs of a folder or a hub are (pins.hpp).
+Pins pins_of(const Place& place) {
+  const fs::path root = real_path(place.root);
+  return {root, (place.kind == "hub" ? root / ".paperboat" / "articula" : root / ".articula") / "runs"};
+}
+
+// Where the Boards of a folder or a hub are (boards.hpp); none on the Start page.
+std::optional<Boards::Place> boards_of(const Place& place) {
+  if (place.kind.empty()) return std::nullopt;
+  const fs::path root = real_path(place.root);
+  if (!place.example)
+    return Boards::Place{root, place.kind == "hub" ? ".paperboat/articula/boards" : ".articula/boards"};
+  const fs::path cache = paperboat_home() / "cache" / "articula";
+  std::error_code ec;
+  fs::create_directories(cache, ec);
+  return Boards::Place{cache, "boards/" + allow::sha256(root.string()).substr(0, 16), true};
+}
+
 // An example opened in place (paperboat#75) is read-only: omc gets it read-only (the lease's default; a
 // container enforces it), and it stays out of the recent list (its Copy is the user's).
 json work_in(Omc& omc, const Place& given) {
   Place next = given;
   example_folders(true);  // the examples as they are now: one may have been fetched since
   if (!next.kind.empty()) next.example = example_at(next.root);
+  bool other = false;
   {
     std::lock_guard lock(server_state().workspace.mutex);
+    other = server_state().workspace.place.root != next.root;
     server_state().workspace.place = next;
   }
+  if (other) {  // the runs were of the folder that was open; those pinned in this one are there
+    if (next.kind.empty() || next.example) server_state().kept.clear();
+    else server_state().kept.open(pins_of(next), next.root);
+  }
+  server_state().boards.open(boards_of(next));
   omc.set_project(next.root, !next.example);
   // what the trash has kept longer than it keeps things leaves as the folder opens
   if (!next.kind.empty() && !next.example) {
@@ -624,6 +652,12 @@ json op_about() {
 json op_apps() { return cli_list("app list"); }
 
 json op_sessions() { return cli_list("session list"); }
+
+// `paperboat list`, for Ctrl K. Null: a Paperboat before 0.16.1 has none, and the page asks again later.
+json op_list() {
+  json rows = cli_list("list");
+  return rows.empty() ? json() : rows;
+}
 
 fs::path default_workspace() {
   if (const char* given = std::getenv("ARTICULA_WORKSPACE"); given && *given) return given;

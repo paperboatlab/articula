@@ -1,6 +1,6 @@
 // In a browser: a shared hub's run in the Simulate pane, everyone's who has the model open: whose it is, stopping
-// somebody else's asks first, their results are kept, and whoever's run is stopped by another is told by whom. Needs
-// a Chrome or Chromium (set CHROME); skipped without.
+// somebody else's asks first, the runs the server keeps are there for who comes later, read whole for the newest alone,
+// and whoever's run is stopped by another is told by whom. Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,6 +14,9 @@ type Win = {
   fail: (why: string) => void;
   cancels: (number | null)[];
   results: number[];
+  curves: [number, string[]][];
+  keep: (n: number, who: string, over?: Record<string, number>, stoppedAt?: number) => void;
+  line: (up: boolean) => void;
   owners: (string | null)[];
   toasts: string[];
 };
@@ -44,20 +47,35 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
       page.evaluate((k) => (window as unknown as Record<string, unknown>)[k], key) as Promise<Win[K]>;
     const stop = page.getByRole("button", { name: "Stop", exact: true });
     const simulate = page.getByRole("button", { name: "Simulate", exact: true });
-    const status = page.locator(".sim-status");
+    const card = (n: number) =>
+      page.getByRole("group", { name: "Motor" }).locator(".pb-picture-card", { hasText: `Run ${n}` });
+    const says = (n: number) => card(n).locator(".pb-picture-card-sub").textContent();
+    const figure = (n: number) => page.getByRole("region", { name: `Run ${n}`, exact: true });
     const question = page.getByRole("dialog", { name: "Ada is simulating Motor. Stop it?" });
     await simulate.waitFor();
+    const keep = (n: number, who: string, over = {}, stoppedAt?: number) =>
+      page.evaluate((said) => (window as unknown as Win).keep(...said), [n, who, over, stoppedAt] as const);
 
-    // a model that isn't open here: nothing of its run shows
+    // the runs that were there before this window, a card each with who ran it when that is another; the newest is read
+    // for its variables, and no figure opens that nobody asked for
+    await card(1).getByText("Ada · as the model").waitFor();
+    assert.equal(await says(2), "J = 0.3");
+    await page.getByLabel("Filter variables").waitFor();
+    assert.deepEqual(await heard("results"), [2]);
+    assert.equal(await figure(2).isVisible(), false);
+
+    // a model that isn't open here: its run is a card of that model, and the notch goes on
     await hear(run(1, "compiling", { model: "Tank", seconds: 1 }));
+    await page.getByRole("group", { name: "Tank" }).waitFor();
     assert.equal(await stop.count(), 0);
     await hear(run(1, "done", { model: "Tank" }));
+    await page.getByRole("group", { name: "Tank" }).waitFor({ state: "detached" });
 
     await hear(run(2, "compiling", { seconds: 3 }));
     await stop.waitFor();
     await page.locator(".run-whose", { hasText: "Ada's run" }).waitFor();
     await page.getByRole("img", { name: "Ada" }).waitFor();
-    assert.match(await status.innerText(), /^compiling… [34]\.\d s$/);
+    assert.match((await says(3)) ?? "", /^Ada · compiling… [34]\.\d s$/);
     assert.equal((await heard("owners")).at(-1), "Ada's run");
     await shot(page, "shared-run-watched");
 
@@ -73,25 +91,30 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     assert.deepEqual(await heard("cancels"), [2]);
     await hear(run(2, "cancelled", { stoppedBy: { name: "Bo", color: 3 } }));
     await simulate.waitFor();
-    assert.equal(await status.innerText(), "cancelled");
+    assert.equal(await card(3).count(), 0, "it had calculated nothing");
     assert.equal((await heard("owners")).at(-1), null);
     assert.deepEqual(await heard("toasts"), [], "another's run stopped: nothing to tell this person");
 
-    // a run that ends takes its question with it
+    // a run that ends takes its question with it; it says how far it is
     await hear(run(3, "simulating", { seconds: 1.0004321 }));
-    await stop.click();
+    assert.match((await says(3)) ?? "", /^Ada · simulating… 1\.\d s$/);
+    await hear(run(3, "simulating", { seconds: 2, time: 12.5 }));
+    await card(3).getByText("12.5 of 40 s").waitFor();
+    await card(3).getByRole("button", { name: "Stop Run 3" }).click(); // on the card as in the notch
     await question.waitFor();
+    await keep(3, "Ada");
     await hear(run(3, "done"));
     await question.waitFor({ state: "detached" });
-    await status.getByText("completed in").waitFor();
-    assert.match(await status.innerText(), /^completed in \d+ ms$/, "whole milliseconds");
-    await page.getByLabel("Filter variables").waitFor();
-
-    // its results are kept beside the one before, each named by who ran it
-    await hear(run(4, "simulating", { seconds: 1 }));
-    await hear(run(4, "done"));
-    await page.getByRole("group", { name: "Runs" }).getByRole("button", { name: "run 2 · Ada" }).waitFor();
-    assert.deepEqual(await heard("results"), [3, 4]);
+    // its variables are read, once; a figure that is open stays when another run comes
+    await card(3).getByText("Ada · as the model").waitFor();
+    assert.deepEqual(await heard("results"), [2, 3]);
+    await card(1).click();
+    await figure(1).waitFor();
+    assert.deepEqual(await heard("results"), [2, 3, 1]);
+    await keep(4, "Ada", { d: 0.2 });
+    await card(4).getByText("Ada · d = 0.2").waitFor();
+    await figure(1).waitFor();
+    assert.deepEqual(await heard("results"), [2, 3, 1]);
 
     await hear(run(5, "simulating", { seconds: 1 }));
     await hear(run(5, "failed", { error: "Division by zero" }));
@@ -114,7 +137,24 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     await page.evaluate(() => (window as unknown as Win).fail("cancelled"));
     await simulate.waitFor();
     assert.equal((await heard("toasts")).at(-1), "Bo stopped the simulation of Motor");
-    assert.equal(await status.innerText(), "cancelled");
+    assert.equal(await page.getByRole("alert").count(), 0);
+
+    // the connection goes with one's own run on its way: back, what ended meanwhile is there, and the failure isn't
+    await simulate.click();
+    await page.evaluate(() => (window as unknown as Win).line(false));
+    await page.evaluate(() => (window as unknown as Win).fail("Articula's server went away"));
+    await page.getByRole("alert").waitFor();
+    await keep(5, "You", { J: 0.4 });
+    await page.evaluate(() => (window as unknown as Win).line(true));
+    await card(5).getByText("J = 0.4").waitFor();
+
+    // one's own run stopped here: what it had calculated is there, and that isn't a failure
+    await simulate.click();
+    await stop.click();
+    await page.evaluate(() => (window as unknown as Win).fail("stopped"));
+    assert.equal((await heard("toasts")).at(-1), "Simulation stopped");
+    await keep(6, "You", {}, 12.5);
+    await card(6).locator(".stopped", { hasText: "stopped at 12.5 s" }).waitFor();
     assert.equal(await page.getByRole("alert").count(), 0);
   } finally {
     await browser.close();

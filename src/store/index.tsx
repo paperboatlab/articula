@@ -21,9 +21,12 @@ import type {
   Xy,
 } from "../model/types.ts";
 import { drawingAt, drawingId } from "../model/drawings.ts";
-import { type FilesNews, isOtherFile, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
-import type { OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import { type FilesNews, isOtherFile, type KeptRuns, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
+import type { KeptRun, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import type { Curves, Read } from "../simulate/plots.ts";
+import type { Wrote } from "../text/steps.ts";
 import { parseValue } from "../omc/parse.ts";
+import { markedLine } from "../text/textLint.ts";
 import {
   asWritten,
   goBack,
@@ -113,14 +116,26 @@ type Pen = { mine: Drawing; theirs: IconTheirs[]; base: IconDef; saves: number }
 /** The history a model has: its file's and its class's, as a file can have several classes and two files one of a name. */
 const historyOf = (m?: StudioModel | null) => (m ? `${m.file ?? ""}#${m.name}${m.unread ? " unread" : ""}` : undefined);
 /** Why nothing but Text works on a file that omc can't read. */
-const UNREAD = "The text has a mistake: correct it in Text first";
+export const UNREAD = "The text has a mistake: correct it in Text first";
 /** The server's answer to `open`; `unread`: what omc says of a text that it can't read. */
 type Opened = { file: string; model: string; unread?: Message[] };
-/** What shows of a file that omc can't read: its text, to be corrected. */
-const unreadModel = ({ file, model, unread = [] }: Opened): StudioModel => ({
-  ...{ name: model, file, components: [], connections: [], params: [], entries: [], connectors: {} },
-  unread: { line: unread.find((one) => one.level === "error" && one.line)?.line ?? 0 },
-});
+/** What shows of a file that omc can't read: its text, to be corrected, and the line where Text marks the mistake. */
+async function unreadModel(
+  omc: Pick<OmcClient, "readFile">,
+  { file, model, unread = [] }: Opened,
+): Promise<StudioModel> {
+  const mistake = unread.find((one) => one.level === "error" && one.line);
+  const line = mistake
+    ? await omc.readFile(file).then(
+        (text) => markedLine(text, mistake),
+        () => Number(mistake.line), // gone meanwhile
+      )
+    : 0;
+  return {
+    ...{ name: model, file, components: [], connections: [], params: [], entries: [], connectors: {} },
+    unread: { line },
+  };
+}
 type OwnNode = Node<Own>;
 type PenNode = Node<Drawing>;
 const NO_EDGES: Edge[] = [];
@@ -143,7 +158,8 @@ const NO_ICON: IconDef = { w: 1, h: 1, g: [] };
 
 /** A run that built but stopped (articula#124): an assert, a failed initialization or else; when, its words, where. */
 export type RunFailure = {
-  kind: "assert" | "init" | "other";
+  /** "stopped": by a person, with what it had calculated by then. */
+  kind: "assert" | "init" | "other" | "stopped";
   time?: number;
   text: string;
   condition?: string;
@@ -212,17 +228,18 @@ export type Actions = {
   /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (held at its start value,
    *  else 0, when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
-  /** `onStage`: compiling, then simulating, as the server sees them, and `said`, what the run's program says as it goes:
-   *  each message once, and all of them again as the result's `said`. `of`: an open model (#73), else the current one. */
-  /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
-   *  still fits (articula#109). `rebuilt`: whether omc compiled. */
+  /** `onStage`: compiling, then simulating and up to which time, as the server sees them, and `said`, what the run's program
+   *  says as it goes: each message once, and all of them again as the result's `said`. `of`: an open model (#73), else the current one. */
+  /** `more.overrides`: parameters for this run only (-override), and `more.hand`: those of them that a person set for it,
+   *  beside the setup's; `more.rerun`: the last build again, no compile, when it still fits (articula#109). `rebuilt`:
+   *  whether omc compiled. */
   simulate(
     stop: number,
     inputs?: Record<string, Stimulus>,
     solver?: SolverChoice,
-    onStage?: (stage: string, said?: Message[]) => void,
+    onStage?: (stage: string, said?: Message[], time?: number) => void,
     of?: Of,
-    more?: { overrides?: Record<string, number>; rerun?: boolean },
+    more?: { overrides?: Record<string, number>; hand?: string[]; rerun?: boolean },
   ): Promise<{
     t: number[];
     series: Record<string, (number | null)[]>;
@@ -234,16 +251,35 @@ export type Actions = {
     said?: Message[];
     /** The overrides that OpenModelica didn't take, and why (articula#633): the run has the model's own values there. */
     unused?: { name: string; value: number; why: string }[];
+    /** The parameters it had, those that can be set for a run. */
+    parameters?: Record<string, { value: number | boolean | string; unit?: string }>;
+    /** The units of its variables, of those that have one. */
+    units?: Record<string, string>;
+    /** Its place among the model's runs; none when the folder was closed meanwhile. */
+    kept?: KeptRun;
   }>;
-  /** Stop the running simulation; its simulate() rejects with "cancelled". In a shared hub: one's own, or the run
-   *  `run`, somebody else's. */
+  /** Stop the running simulation; its simulate() has what was calculated by then, or rejects with "cancelled" when that
+   *  is nothing. In a shared hub: one's own, or the run `run`, somebody else's. */
   cancelSimulate(run?: number): Promise<void>;
   /** A shared hub's runs, everyone's, as they go and end; returns stop. The desktop says none. */
   onSharedRun(fn: (run: SharedRun) => void): () => void;
   /** A shared hub's connection, lost and back (OmcClient.onLine); returns stop. */
   onSharedLine(fn: (up: boolean) => void): () => void;
-  /** What the shared run `run` answered, for a window that watched it. */
-  sharedResult(run: number): ReturnType<Actions["simulate"]>;
+  /** The runs that the server keeps: those of every window, and of everybody in a shared hub. By `of`, here and below:
+   *  the model's file, as another one may have a model of its name, else its name. */
+  keptRuns(): Promise<Record<string, KeptRuns>>;
+  /** A model's, each time they change; returns stop. */
+  onKeptRuns(fn: (of: string, kept: KeptRuns) => void): () => void;
+  /** Deletes some of a model's runs, by their numbers, or brings those back that were. */
+  removeRuns(of: string, runs: number[], back?: boolean): Promise<void>;
+  /** Writes a run into the folder, where it stays, or takes it out again. */
+  pinRun(of: string, run: number, pinned: boolean): Promise<void>;
+  /** What `simulate` answered of one of them. */
+  runResult(of: string, run: number): ReturnType<Actions["simulate"]>;
+  /** The curves `vars` of one of them; a variable it lacks is left out. */
+  runCurves(of: string, run: number, vars: string[], about: boolean): Promise<Read>;
+  /** One curve of one of them, no finer than a card's picture shows. */
+  runPicture(of: string, run: number, name: string): Promise<Curves>;
   /** Whether Re-simulate can run `of`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(of: Of): Promise<boolean>;
   /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
@@ -266,6 +302,9 @@ export type Actions = {
   saveAs(file: string): Promise<void>;
   /** The shown model's file isn't in its place: what was last read stays, and every change is refused. */
   gone: Gone | null;
+  /** What this window's own saves from outside the Text view wrote into `file` since this was last asked: its text
+   *  before and after each. */
+  wrote(file: string): Wrote[];
   /** A save found the file gone before the window had heard of it. */
   lose(): void;
   /** The file is in its place again (written there anew). */
@@ -405,6 +444,7 @@ const LEFT = new Error("another model shows");
 
 /** Two windows with a class of one name in two files take it from each other: how often each is at it again. */
 const TURNS = 5;
+const WRITES_HELD = 50; // of those that the Text view hasn't taken in
 /** `job`, and again after `load` each time omc's class of that name is another file's. */
 async function byTurns<T>(job: () => Promise<T>, load: () => Promise<unknown>): Promise<T> {
   for (let turn = 1; ; turn++) {
@@ -440,6 +480,7 @@ export function useStudioStore(
   const baseline = useRef<string | null>(null);
   /** What was changed since then, in order: made again on the file when omc's class is lost (`reload`). */
   const journal = useRef<Journal>({ steps: [] });
+  const ownWrites = useRef<(Wrote & { file: string })[]>([]); // what saves here wrote that Text hasn't taken in
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
   const setDirty = useCallback((d: boolean) => {
@@ -767,7 +808,7 @@ export function useStudioStore(
       if (!m) return null;
       const again = m.unread && (await omc.op<Opened>("open", { file: m.file, unread: true }));
       const next = again?.unread
-        ? unreadModel(again)
+        ? await unreadModel(omc, again)
         : await read(omc, again?.model ?? m.name, m.file, undefined, reload);
       await before?.();
       // another model shown while this one was read stays
@@ -826,6 +867,7 @@ export function useStudioStore(
   /** The last run asked for here: its model stays as omc has it until it ends. */
   const runs = useRef<Promise<unknown>>(Promise.resolve());
   const stops = useRef(0); // how often a run was stopped here
+  const jobs = useRef(new Set<string>()); // the runs this window asked for that haven't ended, by name
   const behind = useRef(false); // the file changed while something was unsaved here
   const taken = useRef<FilesNews[]>([]); // what the others took from where it was, the last one last
   const lost = useRef(""); // what is said of the shown model's file while it is gone
@@ -1174,8 +1216,8 @@ export function useStudioStore(
       const d = drawn.current?.model === m.name ? drawn.current : null;
       if (d) await putIcon(m, d);
       if (live) return; // a shared hub's text has every other edit already
-      const { others, was, now } = await own(() =>
-        omc.op<{ others?: boolean; was?: string; now?: string }>("save", {
+      const { others, was, now, wrote } = await own(() =>
+        omc.op<{ others?: boolean; was?: string; now?: string; wrote?: Wrote }>("save", {
           ...{ model: m.name, from: m.file },
           ...(asked ? {} : { unasked: true }),
           ...(base === undefined ? {} : { base }),
@@ -1192,6 +1234,7 @@ export function useStudioStore(
       forgetOwn();
       const into = file ?? m.file;
       if (into) keep(into);
+      if (into && wrote) ownWrites.current = [...ownWrites.current, { file: into, ...wrote }].slice(-WRITES_HELD);
       const { saves } = ledger.current;
       ledger.current.saves = was && now ? withSave(journal.current, saves, was, now) : [];
       setDirty(false);
@@ -1220,7 +1263,7 @@ export function useStudioStore(
           const { model, file } = opened;
           setStage({ step: "read", model, file });
           const m = opened.unread
-            ? unreadModel(opened)
+            ? await unreadModel(omc, opened)
             : await read(here.calls, model, file, (done, of) => {
                 if (live) setStage({ step: "read", model, file, part: [done, of] });
               });
@@ -1701,34 +1744,51 @@ export function useStudioStore(
         if (goneRef.current && goneRef.current.file === current.current?.file)
           return Promise.reject(new Error(locked.current));
         if (current.current?.unread && current.current.file === of.from) return Promise.reject(new Error(UNREAD));
-        const { overrides = {}, rerun = false } = more;
+        const { overrides = {}, hand = [], rerun = false } = more;
         const before = stops.current;
+        // its name, which Stop says: the server may still be answering the one before
+        const job = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        jobs.current.add(job);
         const run = onFile(of, async () => {
           if (stops.current !== before) throw new Error("cancelled"); // while its file was loaded
           return omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
             "simulate",
             {
               ...of,
+              job,
               stop,
               inputs,
               ...(solver && forOmc(solver)),
               ...(Object.keys(overrides).length ? { overrides } : {}),
+              ...(hand.length ? { hand } : {}),
               ...(rerun ? { rerun } : {}),
             },
-            onStage && ((stage, _, said) => onStage(stage, said)),
+            onStage && ((stage, _, said, time) => onStage(stage, said, time)),
           );
-        });
+        }).finally(() => jobs.current.delete(job));
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);
         return run;
       },
-      cancelSimulate(run) {
-        if (run === undefined) stops.current++;
-        return omc.cancel(run);
+      async cancelSimulate(run) {
+        if (run !== undefined) return omc.cancel(run);
+        stops.current++;
+        // with none here it is this person's, from another window
+        if (!jobs.current.size) return omc.cancel();
+        await Promise.all([...jobs.current].map((job) => omc.cancel(undefined, job)));
       },
       onSharedRun: (fn) => omc.onRun(fn),
       onSharedLine: (fn) => omc.onLine(fn),
-      sharedResult: (run) => omc.op("run_result", { run }),
+      keptRuns: () =>
+        omc
+          .read<({ file: string } & KeptRuns)[]>("runs")
+          .then((all) => Object.fromEntries(all.map(({ file, ...kept }) => [file, kept]))),
+      onKeptRuns: (fn) => omc.onKept(fn),
+      runResult: (file, run) => omc.read("run_result", { file, run }),
+      runCurves: (file, run, vars, about) => omc.read("run_result", { file, run, vars, about }),
+      runPicture: (file, run, name) => omc.read("run_result", { file, run, vars: [name], points: 54 }),
+      removeRuns: async (file, runs, back) => void (await omc.read("runs_remove", { file, runs, back: !!back })),
+      pinRun: async (file, run, pinned) => void (await omc.read("run_pin", { file, run, pinned })),
       buildFresh: (of) => onFile(of, () => omc.op<{ fresh: boolean }>("build_fresh", of)).then((r) => r.fresh),
       async heldInputs(of) {
         const as = current.current;
@@ -1886,6 +1946,11 @@ export function useStudioStore(
           .op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` })
           .then((r) => r.messages);
       },
+      wrote(file) {
+        const its = ownWrites.current.filter((w) => w.file === file);
+        ownWrites.current = ownWrites.current.filter((w) => w.file !== file);
+        return its;
+      },
       saveText(text, base, as) {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
@@ -1943,6 +2008,8 @@ export function useStudioStore(
           if (instead) setDrawn(null);
           setModel(m, undefined, instead);
           if (instead) penned(ledger.current.pen.base);
+          // read just now, so it is there: a look at it while this window moved the model away and back found it gone
+          if (goneRef.current && goneRef.current.file === m.file) back();
           setDirty(false);
           setDrawn(null);
           setSelection([]);
@@ -1958,7 +2025,7 @@ export function useStudioStore(
             onStep?.({ step: "read", model: opened.model, file: opened.file, ...(part ? { part } : {}) });
           reading();
           const m = opened.unread
-            ? unreadModel(opened)
+            ? await unreadModel(omc, opened)
             : await read(omc, opened.model, opened.file, (done, of) => reading([done, of]));
           if (!letGo) show(m);
           return m;

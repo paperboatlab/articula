@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 812 200" width="812" height="200">
+<style>
+.s{fill:#ffffff;stroke:#45524d;stroke-width:1.5}
+.label .s{fill:none;stroke:none}
+.w{fill:none;stroke:#5f6d68;stroke-width:1.5}
+.ah{fill:#5f6d68}
+text{fill:#1c2321;font:13px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-anchor:middle}
+.wl{font-size:12px;fill:#4d5a55}
+@media (prefers-color-scheme: dark){.s{fill:#1e2422;stroke:#a3b1ac}.w{stroke:#8e9c97}.ah{fill:#8e9c97}text{fill:#e4ebe8}.wl{fill:#a3b1ac}}
+</style>
+<metadata id="malachite-diagram">
+{"malachite-diagram":1,"shapes":[
+{"id":"P","kind":"box","x":0,"y":0,"w":120,"h":44,"text":"Window"},
+{"id":"S","kind":"box","x":220,"y":0,"w":120,"h":44,"text":"Server"},
+{"id":"D","kind":"box","x":440,"y":0,"w":120,"h":44,"text":"paperboatd"},
+{"id":"O","kind":"box","x":660,"y":0,"w":120,"h":44,"text":"OpenModelica"},
+{"id":"F","kind":"box","x":220,"y":124,"w":120,"h":44,"text":"Folder or hub"},
+{"id":"l1","kind":"label","x":274,"y":68,"w":130,"h":28,"text":"reads, writes"}
+],"arrows":[
+{"from":"P","to":"S","text":"JSON"},
+{"from":"S","to":"D","text":"session"},
+{"from":"D","to":"O","text":"starts"},
+{"from":"S","to":"F","text":""}
+]}
+</metadata>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 1 9 5 0 9z"/></marker></defs>
+<g><path class="w" d="M120 22H220" marker-end="url(#ah)"/><text class="wl" x="170" y="16">JSON</text></g>
+<g><path class="w" d="M340 22H440" marker-end="url(#ah)"/><text class="wl" x="390" y="16">session</text></g>
+<g><path class="w" d="M560 22H660" marker-end="url(#ah)"/><text class="wl" x="610" y="16">starts</text></g>
+<g><path class="w" d="M280 44V124" marker-end="url(#ah)"/></g>
+<g class="box"><rect class="s" x="0" y="0" width="120" height="44" rx="6"/><text y="26.5"><tspan x="60">Window</tspan></text></g>
+<g class="box"><rect class="s" x="220" y="0" width="120" height="44" rx="6"/><text y="26.5"><tspan x="280">Server</tspan></text></g>
+<g class="box"><rect class="s" x="440" y="0" width="120" height="44" rx="6"/><text y="26.5"><tspan x="500">paperboatd</tspan></text></g>
+<g class="box"><rect class="s" x="660" y="0" width="120" height="44" rx="6"/><text y="26.5"><tspan x="720">OpenModelica</tspan></text></g>
+<g class="box"><rect class="s" x="220" y="124" width="120" height="44" rx="6"/><text y="150.5"><tspan x="280">Folder or hub</tspan></text></g>
+<g class="label"><rect class="s" x="274" y="68" width="130" height="28" rx="3"/><text y="86.5"><tspan x="339">reads, writes</tspan></text></g>
+</svg>

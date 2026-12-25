@@ -36,7 +36,7 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
   "export.folder": ["host", "hub_files"], // the Export dialog's Change…
   "station.serve": ["host", "export", "open_simplicial"], // it answers on the host's own localhost
   "make-machine": ["host", "make_machine"],
-  simulate: ["run", "simulate"],
+  simulate: ["run", "simulate", "runs_remove", "run_pin"], // and the cards of the runs, which have no × and no pin then
   "file.export": ["run", "transfer"], // Export…, and every Export station…
   "export-as": ["run", "transfer"],
   cpp: ["run", "generate"],
@@ -49,6 +49,7 @@ export const UNOFFERED = [
   "package_plan", // nor is its package offered
   "app_open", // a guest's list of apps is Articula alone: no "Open in…" on another app's file
   "apps",
+  "list", // nor are what Paperboat lists: its rows open another app or install
   "results_app", // asked only while there is another app
   "sessions",
   "open_packages", // behind the missing-library and Make notices, which a guest never gets

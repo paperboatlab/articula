@@ -1,0 +1,44 @@
+# corners 16
+version = 1
+app = "articula"
+name = "articula-manage-libraries-dialog"
+size = [1440, 430]
+
+[open]
+launch = "articula"
+folder = "motor"
+wait = { label = "Folder: motor \u00b7 switch or close" }
+
+[[step]]
+click = { css = "[aria-label^=\"Runtimes\"]" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { text = "Libraries…", in = { css = ".popover.runtimes" } }
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".dialog-head h2" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = ".dialog" }
+pad = 0

@@ -59,7 +59,7 @@ const n = (v: number) =>
       ? (+v.toPrecision(12)).toExponential()
       : String(+v.toPrecision(12)); // 1e-6, not 0.000001
 
-/** "a=1, b=2" to {a: 1, b: 2}; a part that isn't name=number is dropped (the field says so). */
+/** "a=1, b=2" to {a: 1, b: 2}; a part that isn't name=number is dropped (the field says so, see badOverride). */
 export function overridesOf(text = ""): Record<string, number> {
   const out: Record<string, number> = {};
   for (const part of text.split(",")) {
@@ -68,6 +68,13 @@ export function overridesOf(text = ""): Record<string, number> {
   }
   return out;
 }
+
+/** The first part of an Override that is no name=number, as `k=2*3`: an expression a model's own setup may hold. */
+export const badOverride = (text = ""): string | undefined =>
+  text
+    .split(",")
+    .map((part) => part.trim())
+    .find((part) => part && !Object.keys(overridesOf(part)).length);
 
 /** The flags of a setup but for its "More flags", as their names and values: `()` for one without a value. */
 function ownFlags(v: SolverChoice): [string, string][] {
@@ -84,6 +91,7 @@ function ownFlags(v: SolverChoice): [string, string][] {
   if (v.protected) flags.push(["emit_protected", "()"]);
   if (v.equidistant === false) flags.push(["noEquidistantTimeGrid", "()"]);
   if (v.events === false) flags.push(["noEventEmit", "()"]);
+  if (v.filter) flags.push(["variableFilter", v.filter]);
   return flags;
 }
 
@@ -102,6 +110,13 @@ export function refusedFlag(choice: SolverChoice): string | undefined {
     if (taken.has(name)) return say("articula.msg.flag-own", { flag: f }).title;
     taken.add(name);
   }
+}
+
+/** Why a setup isn't kept in the model: a flag that a run refuses, or an override that is no number, which the model
+ *  would lose. */
+export function notKept(choice: SolverChoice): string | undefined {
+  const bad = badOverride(choice.override);
+  return refusedFlag(choice) ?? (bad && `the override ${bad} isn't a number`);
 }
 
 /** The model's annotations for a setup and a stop time: what Keep in the model writes, in OpenModelica's own names, so
@@ -150,10 +165,11 @@ export async function readSetup(call: (expr: string) => Promise<string>, model: 
     };
   }
   const annotation = "__OpenModelica_simulationFlags";
-  for (const f of await names(annotation))
-    (out.flags ??= {})[f] = atom(
-      parseValue(await call(`getAnnotationModifierValue(${model}, "${annotation}", "${f}")`)),
-    );
+  for (const f of await names(annotation)) {
+    const said = atom(parseValue(await call(`getAnnotationModifierValue(${model}, "${annotation}", "${f}")`)));
+    // omc answers a string as its source writes it, escapes and all: a filter's `\\(` is one backslash
+    (out.flags ??= {})[f] = said.replace(/\\(.)/g, "$1");
+  }
   return out;
 }
 
@@ -183,6 +199,8 @@ export function fromAnnotations(base: SolverChoice, read: ModelSetup): { solver:
     else if (k === "emit_protected") v.protected = true;
     else if (k === "noEquidistantTimeGrid") v.equidistant = false;
     else if (k === "noEventEmit") v.events = false;
+    // ".*" is everything, so no filter: a filtered run has no 3D shapes
+    else if (k === "variableFilter") v.filter = x === ".*" ? undefined : x;
     else more.push(x === "()" ? `-${k}` : `-${k}=${x}`);
   }
   if (read.flags) v.flags = more.join(" ") || undefined;

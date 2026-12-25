@@ -8,12 +8,16 @@ import { CompactBlock } from "@paperboatlab/ui/canvas";
 import { Key, NumberField } from "@paperboatlab/ui";
 import { type IconPort } from "@paperboatlab/ui/canvas";
 import { useStudio } from "../model/types.ts";
-import { buildPaperboatBlockDef, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
+import { buildPaperboatBlockDef, pinsOf, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
 import { SideSelect } from "./SideSelect.tsx";
 
+/** Why an inherited pin stays where it is. */
+const INHERITED = "an inherited pin: the class that declares it places it";
+
 function portsOf(model: ReturnType<typeof useStudio>["model"]): IconPort[] {
-  const ids = new Set(model.entries.map((e) => e.name));
-  return (syncPortsWithEntries(model.icon, model.entries).ports ?? []).filter((p) => ids.has(p.id));
+  const pins = pinsOf(model);
+  const ids = new Set(pins.map((e) => e.name));
+  return (syncPortsWithEntries(model.icon, pins).ports ?? []).filter((p) => ids.has(p.id));
 }
 
 export function PaperboatBlock() {
@@ -62,22 +66,24 @@ export function PaperboatBlock() {
           </p>
         ) : (
           ports.map((port) => {
-            const entry = api.model.entries.find((e) => e.name === port.id);
+            const own = api.model.entries.find((e) => e.name === port.id);
+            const entry = own ?? pinsOf(shownModel).find((e) => e.name === port.id);
+            const fixed = ro ?? (own ? undefined : INHERITED);
             return (
               <div key={port.id} className="paperboat-block-port">
                 <span className="paperboat-block-name">{port.id}</span>
                 <span className="var-tag">{entry?.kind ?? "pin"}</span>
                 <SideSelect
                   label={`${port.id} side`}
-                  readOnly={ro}
+                  readOnly={fixed}
                   value={port.side}
                   onChange={(side) => update(port.id, side, port.at)}
                 />
                 <NumberField
                   className="studio-look-at-input"
                   aria-label={`${port.id} at`}
-                  readOnly={!!ro}
-                  title={ro}
+                  readOnly={!!fixed}
+                  title={fixed}
                   value={port.at}
                   onChange={(at) => update(port.id, port.side, at)}
                 />

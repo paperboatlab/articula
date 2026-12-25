@@ -55,7 +55,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.9.1
+      PAPERBOAT_VERSION: v0.17.0 # what the release asks for: its stations draw a 3D view's mesh files
       GH_TOKEN: ${{ github.token }}
       ARTICULA_SHARED_STRICT: 1 # a missing tool fails a scenario here, never skips it
     steps:
@@ -110,9 +110,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: hub
-        uses: paperboatlab/malachite/.github/actions/hub-site@v0.14.0
+        uses: paperboatlab/malachite/.github/actions/hub-site@v0.18.0
         with:
-          malachite: v0.14.0 # with the action's tag above: a bump changes both
+          malachite: v0.18.0 # with the action's tag above: a bump changes both
           hub: docs
           check: true
           artifact: docs
@@ -164,7 +164,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.9.1
+      PAPERBOAT_VERSION: v0.17.0 # what the release asks for: its stations draw a 3D view's mesh files
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -213,7 +213,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.16.1 # what people have; the tests make hubs with `paperboat hub`, new in 0.12
+      PAPERBOAT_VERSION: v0.17.0 # what the release asks for; the tests make hubs with `paperboat hub`, new in 0.12
       GH_TOKEN: ${{ github.token }}
       ARTICULA_SERVER_STRICT: 1 # a missing tool fails a file here, never skips it
     steps:

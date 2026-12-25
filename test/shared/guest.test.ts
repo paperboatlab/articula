@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { launch, tempDir } from "../browser.ts";
+import { ended } from "../run-cards.ts";
 import { startFront } from "./front.ts";
 import { furutaLab, onDisk } from "./hub.ts";
 import { needs } from "./needs.ts";
@@ -54,7 +55,7 @@ for (const execute of [false, true])
       for (const [menu, item] of [
         ["model", "Simulate"],
         ["model", "Export…"],
-        ["view", "Causal ODE (C++)"],
+        ["view", "C++"],
       ])
         assert.equal(await off(page, menu, item), execute ? "" : RUN, item);
 
@@ -80,10 +81,7 @@ for (const execute of [false, true])
       assert.equal(await simulate.isDisabled(), !execute);
       if (execute) {
         await page.keyboard.press("Control+r");
-        await page
-          .getByText(/completed/)
-          .first()
-          .waitFor();
+        await ended(page, 1);
       } else {
         assert.equal(await simulate.getAttribute("title"), RUN);
         await page.keyboard.press("Control+r");
@@ -142,7 +140,8 @@ test("a guest opens the hub's files, saves a copy that replaces none, and copies
     // an example: a new folder of the hub, and its model
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox").fill("Copy example: 01");
-    await page.getByRole("option", { name: /Copy example: 01/ }).click();
+    // the command's own row: the guide's, "Look for …", has these words too
+    await page.getByRole("option", { name: /^Copy example: 01/ }).click();
     await page.locator(".toast", { hasText: "Copied 01" }).waitFor();
     await shows("model Decay");
     assert.match(onDisk(root)["01-decay/Decay.mo"], /model Decay/);

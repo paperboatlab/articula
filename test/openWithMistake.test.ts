@@ -35,7 +35,10 @@ test("a file with a typing mistake opens in Text, and is corrected there", { ski
   const { page, url, close } = await startApp(path.join(lab, "Tank.mo"), tmp);
   try {
     await stage(page, "Tank").waitFor({ timeout: 120_000 });
-    // a double click in Files
+    // a double click in Files, while Text shows another model's flat model
+    await view(page, "Text").click();
+    await page.getByRole("radio", { name: "Flat model", exact: true }).click();
+    await page.getByRole("region", { name: "Flat Modelica" }).getByText("class Tank").waitFor({ timeout: 60_000 });
     await page.getByRole("treeitem", { name: /\bArm(\.mo)?$/ }).dblclick();
     await openAtTheMistake(page);
     for (const theme of ["light", "dark"] as const) {
@@ -45,7 +48,8 @@ test("a file with a typing mistake opens in Text, and is corrected there", { ski
     }
     await view(page, "Diagram").click();
     const why = page.locator(".stage-empty", { hasText: "nothing can be drawn until it is corrected in Text" });
-    assert.match(await why.innerText(), /^Arm\.mo has a mistake on line [23]:/);
+    // the line of the mark in Text: the `;` is missing at the end of the second, omc stumbles on the third
+    assert.match(await why.innerText(), /^Arm\.mo has a mistake on line 2:/);
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await page.waitForTimeout(500); // the colours have changed
@@ -94,6 +98,11 @@ test("Articula started on a file with a typing mistake opens it, and one without
   const { page, url, close } = await startApp(path.join(lab, "Arm.mo"), tmp);
   try {
     await openAtTheMistake(page);
+    // Export says what Check says, and doesn't start
+    const said = page.getByText("The text has a mistake: correct it in Text first");
+    await page.keyboard.press("ControlOrMeta+e");
+    await said.first().waitFor();
+    assert.equal(await page.getByRole("dialog", { name: "Export" }).count(), 0);
     await page.goto(`${url}?open=Empty.mo`);
     await stage(page, "Empty").waitFor();
     await page.locator('.stage-text[aria-label="Empty text"] .cm-content').click();

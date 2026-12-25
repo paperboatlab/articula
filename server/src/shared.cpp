@@ -247,6 +247,9 @@ bool allows(const Shared& shared, const json&) {
   return false;
 }
 
+// The hub's Boards are everybody's, as its models are, and no .mo file.
+bool boards(const Shared&, const json&) { return false; }
+
 // The file a `loadFile` argument names: a string with no escape but `\\` and `\"`, so that what is checked is what omc
 // reads. None else.
 std::optional<std::string> file_of(std::string_view arg) {
@@ -400,13 +403,16 @@ const std::map<std::string, Rule>& rules() {
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
     for (const char* op :
-         {"about",        "build_fresh",  "cancel",     "catch_up",   "code",  "components", "config",     "diagram",
-          "examples",     "get_messages", "icon",       "parse_text", "parts", "recent",     "run_result", "settings",
-          "trash_delete", "trash_empty",  "trash_list", "tree",       "uses",  "workspace"})
+         {"about",    "build_fresh",  "cancel",      "catch_up",   "code",  "components", "config",     "diagram",
+          "examples", "get_messages", "icon",        "parse_text", "parts", "recent",     "run_result", "runs",
+          "settings", "trash_delete", "trash_empty", "trash_list", "tree",  "uses",       "workspace"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
-    for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
+    for (const char* op : {"export", "run_pin", "runs_remove", "simulate"}) rows.emplace(op, runs);
+    for (const char* op :
+         {"board_forget_pin", "board_keep_pin", "board_pin", "board_put", "board_remove", "board_rename", "boards"})
+      rows.emplace(op, boards);
     for (const char* op : {"put_back", "save", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",
@@ -416,6 +422,7 @@ const std::map<std::string, Rule>& rules() {
                            "example_open",
                            "hub_files",
                            "hubs",
+                           "list",
                            "make_machine",
                            "manage_runtimes",
                            "open_folder",
@@ -569,10 +576,14 @@ json guest_paths(const Shared& shared, json message, std::string_view op) {
   const bool has_text =
       object && result->contains("text") && (op == "read_file" || op == "config" || op == "read_data" || op == "draw");
   const bool has_head = object && result->contains("head") && op == "git";  // {file: its text at the last commit}
+  const char* const board = op == "boards" ? "files" : op.starts_with("board_") ? "conflict" : nullptr;
+  const bool has_board = object && board && result->contains(board);
   json kept;
+  if (has_board) kept = std::exchange((*result)[board], nullptr);
   if (has_text) kept = std::exchange((*result)["text"], nullptr);
   if (has_head) kept = std::exchange((*result)["head"], nullptr);
   show(shared, message);
+  if (has_board) message["result"][board] = std::move(kept);
   if (has_text) message["result"]["text"] = std::move(kept);
   if (has_head) {
     json head = json::object();
@@ -626,6 +637,7 @@ void guest_http(const Shared& shared, std::string_view method, std::string_view 
   if (path == "/api/screenshot" && method == "GET") return;
   if (path == "/api/screenshot" && method == "POST") return refuse_hosts_place(shared, shared.root / "screenshots");
   if (path == "/api/file" && method == "GET") return void(hub_path(shared, name, true));
+  if (path == "/api/shape-file" && method == "GET") return;  // a run's own, which shape_file gave a guest
   if ((method != "GET" && method != "HEAD") || path.starts_with("/api/")) throw say("articula.msg.host-only");
 }
 
@@ -716,7 +728,8 @@ std::optional<json> guest_news(const Shared& shared, json message, const std::se
   // runtime that isn't Paperboat's or the hub's. This server's own is omc.
   const json event = message.value("event", json::object());
   const std::string runtime = event.value("runtime", "");
-  if (event.value("event", "") == "packages.native_only") return std::nullopt;
+  if (const std::string name = event.value("event", ""); name == "packages.native_only" || name == "list.changed")
+    return std::nullopt;
   if (!runtime.empty() && runtime.substr(0, runtime.find('@')) != "omc" &&
       !GuestList::ask(shared.root).runtime(runtime))
     return std::nullopt;

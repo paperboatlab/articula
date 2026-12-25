@@ -6,7 +6,7 @@ export type Value = number | string;
 
 export type Shape = {
   ident: string;
-  type: string; // box, cylinder, sphere, cone, pipecylinder, beam, gearwheel, spring, file://…
+  type: string; // box, cylinder, sphere, cone, pipecylinder, beam, gearwheel, spring; or a mesh's address, modelica://…
   T: Value[]; // 9, row-major: world → shape frame
   r: Value[]; // 3, frame origin in world
   r_shape: Value[]; // 3, shape origin in the frame
@@ -17,6 +17,11 @@ export type Shape = {
   height: Value;
   extra: Value;
   color: Value[]; // 0..255
+  /** Of one that is a mesh: what the server gives its file by (shapeFiles.ts), or why it has none. */
+  file?: string;
+  why?: string;
+  /** Of one that is another file (a DXF): why its box stands for it. */
+  box?: string;
 };
 
 type Vec = [number, number, number];
@@ -91,9 +96,19 @@ export function kitShape(type: string): "box" | "sphere" | "cylinder" | "cone" {
   if (type === "cone") return "cone";
   if (type === "cylinder" || type === "pipecylinder" || type === "pipe" || type === "gearwheel" || type === "spring")
     return "cylinder";
-  // ponytail: beam and file:// CAD parts draw as their box; load meshes when CAD import lands (#44 §4)
-  return "box";
+  return "box"; // ponytail: a beam draws as its box
 }
+
+/** A shape that is a mesh: a file, whose own origin and numbers place it. */
+export const inFile = (s: Shape) => s.file !== undefined || s.why !== undefined;
+
+/**
+ * A mesh's 4×4 at one instant, as shapeMatrix gives it: the file's x goes along lengthDirection, its y along
+ * widthDirection. Its numbers are metres; with `extra` 1 they are multiplied by the length, the width and the height
+ * (the Modelica library's rule for a shape from a file), which have no say otherwise.
+ */
+export const meshMatrix = (s: Shape, at: (v: Value) => number): number[] =>
+  shapeMatrix(at(s.extra) ? s : { ...s, length: 1, width: 1, height: 1 }, at);
 
 export const KIT_SIZE = {
   box: [1, 1, 1],
@@ -102,22 +117,32 @@ export const KIT_SIZE = {
   cone: [0.5, 1, 0.5],
 } as const;
 
-/** The world box [min, max] around the shapes at sample `at`: the unit's eight corners through shapeMatrix. */
-export function bounds(shapes: Shape[], at: (v: Value) => number): [Vec, Vec] {
+/** The box of a shape that isn't a mesh, before shapeMatrix. */
+const UNIT = { min: [0, -0.5, -0.5], max: [1, 0.5, 0.5] };
+
+/** The world box [min, max] around the shapes at sample `at`: the eight corners of each through its matrix. `box`: a
+ *  mesh's, in its file's numbers; none for one that isn't drawn, which then doesn't count. */
+export function bounds(
+  shapes: Shape[],
+  at: (v: Value) => number,
+  box: (s: Shape) => { min: Vec; max: Vec } | undefined = () => undefined,
+): [Vec, Vec] {
   const lo: Vec = [Infinity, Infinity, Infinity];
   const hi: Vec = [-Infinity, -Infinity, -Infinity];
   for (const s of shapes) {
-    const m = shapeMatrix(s, at);
-    for (const x of [0, 1])
-      for (const y of [-0.5, 0.5])
-        for (const z of [-0.5, 0.5])
+    const b = inFile(s) ? box(s) : UNIT;
+    if (!b) continue;
+    const m = inFile(s) ? meshMatrix(s, at) : shapeMatrix(s, at);
+    for (const x of [b.min[0], b.max[0]])
+      for (const y of [b.min[1], b.max[1]])
+        for (const z of [b.min[2], b.max[2]])
           for (let k = 0; k < 3; k++) {
             const w = m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k];
             lo[k] = Math.min(lo[k], w);
             hi[k] = Math.max(hi[k], w);
           }
   }
-  return shapes.length
+  return lo[0] <= hi[0]
     ? [lo, hi]
     : [
         [0, 0, 0],
@@ -125,12 +150,18 @@ export function bounds(shapes: Shape[], at: (v: Value) => number): [Vec, Vec] {
       ];
 }
 
-/** The box around the shapes over the whole run: the view is fitted to where they go, not only where they start. */
-export function runBounds(shapes: Shape[], t: number[], series: Record<string, (number | null)[]>): [Vec, Vec] {
+/** The box around the shapes over the whole run: the view is fitted to where they go, not only where they start. `box`:
+ *  as in bounds(). */
+export function runBounds(
+  shapes: Shape[],
+  t: number[],
+  series: Record<string, (number | null)[]>,
+  box?: Parameters<typeof bounds>[2],
+): [Vec, Vec] {
   const step = Math.max(1, Math.floor(t.length / 200)); // enough samples for a box, however long the run
   const samples = t.map((_, i) => i).filter((i) => i % step === 0 || i === t.length - 1);
   const boxes = (samples.length ? samples : [0]).map((i) =>
-    bounds(shapes, (v) => (typeof v === "number" ? v : (series[v]?.[i] ?? 0))),
+    bounds(shapes, (v) => (typeof v === "number" ? v : (series[v]?.[i] ?? 0)), box),
   );
   return [
     [0, 1, 2].map((k) => Math.min(...boxes.map(([lo]) => lo[k]))) as Vec,

@@ -1,0 +1,43 @@
+version = 1
+app = "articula"
+name = "articula-use-a-library-class-card"
+size = [1440, 1140]
+
+[open]
+launch = "articula"
+folder = "motor"
+wait = { label = "Folder: motor · switch or close" }
+
+[[step]]
+dblclick = { text = "DCMotor", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { text = "Library", in = { css = "[aria-label=\"Files and library\"]" } }
+
+[[step]]
+wait = { css = ".lib-tree" }
+
+[[step]]
+eval = "(async () => { const s = (n) => new Promise((ok) => setTimeout(ok, n)); const find = async (n) => { for (;;) { const b = [...document.querySelectorAll('.lib-tree .tree-name')].find((e) => e.textContent === n); if (b) return b; await s(300); } }; for (const n of ['Modelica', 'Mechanics', 'Rotational']) { (await find(n)).parentElement.querySelector('.tree-caret').click(); await s(800); } (await find('Components')).click(); })()"
+
+[[step]]
+wait = { css = ".lib-cards" }
+
+[[step]]
+sleep = 6
+
+[[step]]
+eval = "(() => { const c = document.querySelectorAll('.lib-cards > *')[1]; const r = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.right - 14, clientY: r.top + 14 })); })()"
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = "[aria-label=\"Files and library\"]", pad = [12, 12] }, { css = ".lib-cards > :nth-child(3)", pad = [8, 3] }, { css = "[role=\"menu\"]", pad = [12, 12] }, { css = ".editor-tab", nth = 1, pad = [12, 12] }]
+pad = 0

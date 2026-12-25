@@ -1,0 +1,92 @@
+version = 1
+app = "articula"
+name = "articula-interface-top-bar"
+
+[open]
+launch = "articula"
+folder = "Furuta Lab"
+wait = { label = "Hub: Furuta Lab \u00b7 close" }
+
+[[step]]
+click = { text = "Tanks", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { text = "Tank", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { label = "Hide Furuta Lab" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Hide Simulate" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = "[aria-label=\"Menus\"]", pad = [116, 37] }, { label = "Panels: show or hide", pad = [13, 37] }]
+pad = 0
+
+[[mark]]
+kind = "number"
+n = 1
+on = { label = "Menus" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = ".ws-well" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { label = "Check the model (Ctrl Shift C)" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 4
+on = { css = "[aria-label^=\"Console\"]" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 5
+on = { css = "[aria-label^=\"Runtimes\"]" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 6
+on = { css = "[aria-label^=\"Notifications\"]" }
+place = "bottom"
+dy = 11
+
+[[mark]]
+kind = "number"
+n = 7
+on = { label = "Panels: show or hide" }
+place = "bottom"
+dy = 11

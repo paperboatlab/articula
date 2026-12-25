@@ -29,17 +29,16 @@ import { partItems } from "../library/partItems.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
-import type { View } from "../source/Split.tsx";
 import type { ConsoleTab } from "../state/console.ts";
 import type { Dialog } from "../state/dialogs.ts";
 import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
-import { articulaCommands, type Focus, type Stage, showSource } from "./commands.ts";
+import { articulaCommands, type Stage, type TextView } from "./commands.ts";
 import { f1Key, HELP, keyWords } from "./docs.ts";
 import { type Guest, guestCommands } from "./guest.ts";
 import { omHelp } from "./help.ts";
-import { commandItems } from "./menus.ts";
+import { commandRows } from "./menus.ts";
 import { inWorkspace, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type StudioCommandsOf = {
@@ -58,7 +57,6 @@ export type StudioCommandsOf = {
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   fileSteps: FileHistory;
   fit: ReturnType<typeof usePanelFit>;
-  focus: Focus;
   focusMode: { on: boolean; toggle: () => void; leave: () => void };
   guest: Guest | undefined;
   guard: (closing: string | undefined, then: (autosave: boolean) => Promise<void> | void) => void;
@@ -96,12 +94,12 @@ export type StudioCommandsOf = {
   saveAs: () => void;
   saveCurrent: (asked?: boolean) => Promise<void>;
   setEditor: (next: EditorSettings) => void;
-  setFocus: Dispatch<SetStateAction<Focus>>;
   setSide: (f: (shown: boolean) => boolean) => void;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTheme: (t: Theme) => void;
-  setView: Dispatch<SetStateAction<View>>;
   showFiles: () => void;
+  /** The Text view, on the model's own text or on what is made of it. */
+  showText: (text: TextView) => void;
   side: boolean;
   stageOptions: { value: Stage; label: string; hint: string }[];
   stageView: Stage;
@@ -109,7 +107,7 @@ export type StudioCommandsOf = {
   theme: Theme;
   toggleConsole: () => void;
   undoWords: { files: boolean; undo: string; redo: string };
-  view: View;
+  textView: TextView;
   workspace: Workspace | null;
 };
 
@@ -129,7 +127,6 @@ export function useStudioCommands(o: StudioCommandsOf) {
     fail,
     fileSteps,
     fit,
-    focus,
     focusMode,
     guard,
     guest,
@@ -166,12 +163,11 @@ export function useStudioCommands(o: StudioCommandsOf) {
     saveAs,
     saveCurrent,
     setEditor,
-    setFocus,
     setSide,
     setStageView,
     setTheme,
-    setView,
     showFiles,
+    showText,
     side,
     stageOptions,
     stageView,
@@ -179,7 +175,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     theme,
     toggleConsole,
     undoWords,
-    view,
+    textView,
     workspace,
   } = o;
   const { setQuestion, setMaking } = useWorkflow();
@@ -255,8 +251,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     running,
     stages: stageOptions,
     stage: stageView,
-    view,
-    focus,
+    text: textView,
     shown: (s) => (s === "l" ? fit.shown("l") : side),
     focusMode: { on: focusMode.on, onToggle: focusMode.toggle },
     theme,
@@ -304,7 +299,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       undo: actions.undo,
       redo: actions.redo,
       check: () => void runCheck(),
-      flat: () => showSource({ view: setView, focus: setFocus, side: setSide }, "flat"),
+      flat: () => showText("flat"),
       messages: () => openConsole("messages"),
       simulate: () => (
         setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))
@@ -318,8 +313,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       console: toggleConsole,
       notch: () => notch.current?.toggle(),
       stage: setStageView,
-      view: (v) => showSource({ view: setView, focus: setFocus, side: setSide }, v),
-      focus: (f) => (setFocus(f), setSide(() => true)),
+      text: showText,
       setTheme,
       help: () => openHelp(helpContext()),
       shortcuts: () => openSettings("shortcuts"),
@@ -384,7 +378,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   );
   const searchItems = useMemo<SearchItem[]>(
     () => [
-      ...commandItems(commands),
+      ...commandRows(commands),
       ...parts,
       ...(workspace?.entries ?? [])
         .filter((e) => e.kind === "class")

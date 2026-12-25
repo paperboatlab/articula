@@ -376,7 +376,11 @@ test("parts one adds right after another each have a name and a place of their o
     assert.ok(await until(() => added().length === 3), disk());
     assert.deepEqual(new Set(added().map(([name]) => name)), new Set(["A1", "A2", "A3"]));
     assert.equal(new Set(added().map(([, place]) => place)).size, 3, disk());
-    assert.ok(await until(async () => (await ben.locator(".react-flow__node").count()) === 6), "Ben sees all of them");
+    for (const page of [ada, ben])
+      assert.ok(
+        await until(async () => (await page.locator(".react-flow__node").count()) === 6),
+        "both see all of them",
+      );
     assert.deepEqual(await seen(ben), await seen(ada));
     await ada.locator(".canvas").focus();
     for (let left = 2; left >= 0; left--) {
@@ -739,6 +743,24 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
     for (let n = 0; n < 3; n++) await moves(() => ada.keyboard.press("ControlOrMeta+z"));
     assert.equal(disk(), typed, "Ada's moves are back, and Ben's lines stay");
     await moves(() => ada.keyboard.press("ControlOrMeta+Shift+z"));
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("each sees where the other is on the diagram, and what they picked", { skip, timeout: 90_000 }, async () => {
+  const { ada, ben, close, errors } = await twoOnRig();
+  try {
+    await node(ada, "a").click({ position: { x: 16, y: 6 } });
+    await ben.locator(".pb-peer-pointer", { hasText: "Ada" }).waitFor();
+    await ben.locator('.pb-peer-selection[data-block="a"]').waitFor();
+    assert.equal(await ada.locator(".pb-peer").count(), 0, "nobody sees their own");
+    await node(ben, "c").hover();
+    await ada.locator(".pb-peer-pointer", { hasText: "Ben" }).waitFor();
+    // in the text she is there, and no more here
+    await ada.getByRole("radio", { name: "Text" }).click();
+    await ben.locator(".pb-peer").waitFor({ state: "detached" });
     assert.deepEqual(errors(), []);
   } finally {
     await close();

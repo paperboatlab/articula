@@ -6,6 +6,7 @@ import {
   exampleCommands,
   focusCommand,
   helpCommand,
+  oneRowPerId,
   transferMenu,
   searchCommand,
   type Command,
@@ -19,28 +20,14 @@ import { editorKeyCommands, keepCommand, type EditorSettings } from "@paperboatl
 import { fileMenu, hubCommands, type Workspace } from "@paperboatlab/ui/workspace";
 import { MAKE_LABEL } from "@paperboatlab/ui/packages";
 import { F1_DOES } from "./docs.ts";
-import { withWords } from "./searchWords.ts";
+import { COMMAND_WORDS } from "./searchWords.ts";
 
 export { MENUS } from "./menus.ts";
 
 export type Stage = "diagram" | "icon" | "3d" | "text";
-export type Focus = "code" | "split" | "scopes";
+/** What the Text view shows: the model's own text, or what is made of it. */
+export type TextView = "model" | "flat" | "cpp";
 export type Side = "l" | "r";
-/** Focus after a command that shows the card's source (the flat model, the C++): Plots alone hides it, so Both. */
-export const withSource = (f: Focus): Focus => (f === "scopes" ? "split" : f);
-/** Show the flat model or the C++ in the right card: the card open, on a Focus that has the source (#280). */
-export function showSource(
-  set: {
-    view: (v: "flat" | "cpp") => void;
-    focus: (f: (f: Focus) => Focus) => void;
-    side: (f: (shown: boolean) => boolean) => void;
-  },
-  v: "flat" | "cpp",
-) {
-  set.view(v);
-  set.focus(withSource);
-  set.side(() => true);
-}
 /** The views of the model a class offers (the stage's Segmented and View's items). */
 export type StageOption = { value: Stage; label: string; hint: string };
 
@@ -80,8 +67,7 @@ export type CommandsOf = {
   running: boolean;
   stages: StageOption[];
   stage: Stage;
-  view: "flat" | "cpp";
-  focus: Focus;
+  text: TextView;
   shown: (side: Side) => boolean;
   focusMode: { on: boolean; onToggle: () => void };
   theme: Theme;
@@ -119,8 +105,7 @@ export type CommandsOf = {
     console: () => void;
     notch: () => void;
     stage: (s: Stage) => void;
-    view: (v: "flat" | "cpp") => void;
-    focus: (f: Focus) => void;
+    text: (v: TextView) => void;
     setTheme: (t: Theme) => void;
     help: () => void;
     shortcuts: () => void;
@@ -325,7 +310,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
     },
     {
       id: "side",
-      label: "Source and Simulate",
+      label: "Simulate panel",
       menu: "view",
       group: "panes",
       shortcut: "Ctrl Alt B",
@@ -370,27 +355,19 @@ export function articulaCommands(c: CommandsOf): Command[] {
       label: "Flat model",
       menu: "view",
       group: "source",
-      checked: c.view === "flat",
-      run: () => c.on.view("flat"),
+      checked: c.stage === "text" && c.text === "flat",
+      ...needModel,
+      run: () => c.on.text("flat"),
     },
     {
       id: "cpp",
-      label: "Causal ODE (C++)",
+      label: "C++",
       menu: "view",
       group: "source",
-      checked: c.view === "cpp",
-      run: () => c.on.view("cpp"),
+      checked: c.stage === "text" && c.text === "cpp",
+      ...needModel,
+      run: () => c.on.text("cpp"),
     },
-    ...(["code", "split", "scopes"] as Focus[]).map(
-      (f): Command => ({
-        id: `focus-${f}`,
-        label: f === "split" ? "Source and plots" : f === "code" ? "Source only" : "Plots only",
-        menu: "view",
-        group: "focus",
-        checked: c.focus === f,
-        run: () => c.on.focus(f),
-      }),
-    ),
     {
       id: "sheet",
       label: "Interface sheet",
@@ -450,5 +427,5 @@ export function articulaCommands(c: CommandsOf): Command[] {
   ];
   // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
   if (c.readOnly) for (const x of commands) if (WRITES.has(x.id)) Object.assign(x, { enabled: false, why: c.readOnly });
-  return withWords(commands);
+  return oneRowPerId(commands, COMMAND_WORDS);
 }

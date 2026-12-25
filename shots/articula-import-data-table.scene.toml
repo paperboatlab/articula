@@ -1,0 +1,52 @@
+# corners 14
+version = 1
+app = "articula"
+name = "articula-import-data-table"
+
+[open]
+launch = "articula"
+folder = "filling"
+wait = { label = "Folder: filling \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Filling", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { text = "Model", in = { label = "Menus" } }
+
+[[step]]
+hover = { text = "Import", in = { css = "[role=\"menu\"]" } }
+
+[[step]]
+click = { text = "Data table\u2026", in = { css = "[role=\"menu\"]", nth = 2 } }
+
+[[step]]
+click = { css = ".transfer-page input" }
+
+[[step]]
+type = "inflow"
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".dialog-head h2" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = ".dialog" }
+pad = 0

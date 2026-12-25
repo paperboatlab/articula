@@ -2,6 +2,8 @@
 // draws in the first window, as its diagram would; window.liveShow(false) takes the first window's Text view away, as
 // showing another file does; window.liveFile() is the file as the host has it; window.liveHush() stops the host
 // answering what is typed from then on; window.liveHeld(why) says why the file can't be written, and without it that it is.
+// window.liveReplace(text) is another program that writes the file; window.liveComing(coming) is another file on its way to
+// the first window's stage.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -10,6 +12,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { liveText } from "../../src/live/liveText.ts";
 import type { LiveFile } from "../../src/live/types.ts";
+import type { Coming } from "../../src/shell/hubs.ts";
 import type { StudioModel } from "../../src/model/types.ts";
 import type { Actions } from "../../src/store/index.tsx";
 import { TextStage } from "../../src/text/TextStage.tsx";
@@ -28,6 +31,8 @@ declare global {
     liveFile(): string;
     liveHush(): void;
     liveHeld(why?: string): void;
+    liveReplace(text: string): void;
+    liveComing(coming?: Coming): void;
   }
 }
 window.liveDraw = (old, insert) => {
@@ -37,6 +42,7 @@ window.liveDraw = (old, insert) => {
 window.liveFile = () => hub.text(FILE);
 window.liveHush = () => hub.hush(FILE);
 window.liveHeld = (why) => hub.held(FILE, why);
+window.liveReplace = (text) => hub.replace(FILE, text);
 
 const model = {
   name: "Arm",
@@ -46,20 +52,31 @@ const model = {
   params: [],
 } as unknown as StudioModel;
 
-function Stage({ id, live }: { id: string; live: LiveFile }) {
+function Stage({ id, live, coming }: { id: string; live: LiveFile; coming?: Coming }) {
   const actions = { live, parseText: async () => [] } as unknown as Actions;
   return (
     <div id={id} style={{ height: 320, display: "flex", flexDirection: "column" }}>
-      <TextStage model={model} actions={actions} active theme="light" settings={DEFAULT_EDITOR_SETTINGS} />
+      <TextStage
+        model={model}
+        actions={actions}
+        active
+        coming={coming}
+        view="model"
+        onView={() => {}}
+        theme="light"
+        settings={DEFAULT_EDITOR_SETTINGS}
+      />
     </div>
   );
 }
 function Page() {
   const [on, setOn] = useState(true);
   window.liveShow = setOn;
+  const [coming, setComing] = useState<Coming>();
+  window.liveComing = setComing;
   return (
     <>
-      {on && <Stage id="mira" live={mira} />}
+      {on && <Stage id="mira" live={mira} coming={coming} />}
       <Stage id="jonas" live={jonas} />
     </>
   );

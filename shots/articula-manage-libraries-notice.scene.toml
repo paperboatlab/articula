@@ -1,0 +1,37 @@
+version = 1
+app = "articula"
+name = "articula-manage-libraries-notice"
+size = [1100, 500]
+
+[open]
+launch = "articula"
+folder = "truck"
+wait = { label = "Folder: truck · switch or close" }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 12
+
+[[step]]
+click = { css = "[aria-label=\"Hide Simulate\"]" }
+
+[[step]]
+wait = { css = ".needs-notice" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".needs-notice" }, { css = ".editor-tabs-strip" }, { css = ".react-flow__node", pad = [0, 34] }]
+pad = 12

@@ -57,6 +57,7 @@ import type { Actions } from "../store/index.tsx";
 import { endOf, hasWire, isConnector, pathOf, portOf, split, wireError, without } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
+import { DiagramPeers } from "./DiagramPeers.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
@@ -171,9 +172,11 @@ type Props = {
   classes: ClassIndex;
   onOpen(name: string): void /** A double-click: the component dialog. */;
   onEdit(name: string): void;
+  /** Left false while another view is in front of it: its keys are off then. */
+  front?: boolean;
 };
 
-export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
+export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
   // a wire dropped on an array port: the picker for its element, at the port. `grow`: the size already asked for on the
@@ -502,31 +505,33 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   }, [selection, actions, api]);
 
   const deleteSelected = useCallback(() => {
-    if (wire || selection.length) {
-      void actions.remove(
-        selection.filter((s) => model.components.some((c) => c.name === s)),
-        wire ? [wire] : [],
-        selection.map(drawingAt).filter((at) => at !== null),
-      );
-      setWire(null);
-    }
-  }, [wire, selection, model.components, actions]);
+    // what is picked may have gone with a change from outside: with none of it left there is nothing to delete (#666)
+    const parts = selection.filter((s) => model.components.some((c) => c.name === s)),
+      wires = model.connections.filter((c) => wire?.a === c.a && wire.b === c.b),
+      drawings = selection.map(drawingAt).filter((at): at is number => at !== null && model.drawn?.[at] !== undefined);
+    if (parts.length || wires.length || drawings.length) void actions.remove(parts, wires, drawings);
+    else api.select([]);
+    setWire(null);
+  }, [wire, selection, model, actions, api]);
 
-  useCanvasHotkeys({
-    hasSelection: Boolean(selection.length || wire),
-    onInsert: () => (locked ? actions.say(api.readOnly!, true) : !quick && setQuick(true)),
-    onRotateCW: () => void rotateSelected(true),
-    onRotateCCW: () => void rotateSelected(false),
-    onFlipH: () => void flipSelected("x"),
-    onFlipV: () => void flipSelected("y"),
-    onDuplicate: () => void duplicateSelected(),
-    onDelete: deleteSelected,
-    onHelp: () => setGestures((open) => !open),
-    onEscape: () => {
-      setWire(null);
-      api.select([]);
+  useCanvasHotkeys(
+    {
+      hasSelection: Boolean(selection.length || wire),
+      onInsert: () => (locked ? actions.say(api.readOnly!, true) : !quick && setQuick(true)),
+      onRotateCW: () => void rotateSelected(true),
+      onRotateCCW: () => void rotateSelected(false),
+      onFlipH: () => void flipSelected("x"),
+      onFlipV: () => void flipSelected("y"),
+      onDuplicate: () => void duplicateSelected(),
+      onDelete: deleteSelected,
+      onHelp: () => setGestures((open) => !open),
+      onEscape: () => {
+        setWire(null);
+        api.select([]);
+      },
     },
-  });
+    front,
+  );
 
   // the text of the diagram that is reworded, for as long as it is that one, and says that
   const [held, setHeld] = useState<{ id: string; words?: string } | null>(null);
@@ -645,6 +650,14 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
               maskStrokeWidth={1}
             />
             <CanvasTools gestures={GESTURES} open={gestures} onOpen={setGestures} />
+            {typeof actions.live === "object" && (
+              <DiagramPeers
+                live={actions.live}
+                model={model.name}
+                picked={wire ? [...selection, `wire:${wire.a}|${wire.b}`] : selection}
+                wrap={root}
+              />
+            )}
             <Panel position="bottom-left" className="diagram-tools nodrag nopan">
               {(
                 [

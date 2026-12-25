@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Message } from "@paperboatlab/ui";
 import { buildPage, launch, shot, skipPage } from "./browser.ts";
+import { ended } from "./run-cards.ts";
 
 type Win = {
   says: (messages: Message[]) => void;
@@ -28,7 +29,7 @@ test("what a run says shows while it runs and stays after Stop", { skip: skipPag
     const list = () => page.evaluate(() => (window as unknown as Win).list);
     const simulate = page.getByRole("button", { name: "Simulate", exact: true });
     const note = page.locator("p.sim-note");
-    const status = page.locator(".sim-status");
+    const card = page.locator(".run-list .pb-picture-card", { hasText: "Run 2" });
 
     // a run with a warning from its build, and one from its program
     await simulate.click();
@@ -39,9 +40,9 @@ test("what a run says shows while it runs and stays after Stop", { skip: skipPag
         said: [{ level: "info", text: "solved" }],
       }),
     );
-    await status.getByText("completed in").waitFor();
+    await ended(page, 1);
     assert.deepEqual(await list(), ["warning: assumed a start value", "info: solved"]);
-    assert.equal(await note.count(), 0, "the plots are there now");
+    assert.equal(await note.count(), 0, "its figure is there now");
 
     // the next one starts with none of them, and says its own while it goes
     await simulate.click();
@@ -51,13 +52,13 @@ test("what a run says shows while it runs and stays after Stop", { skip: skipPag
     await note.getByText("the level is low").waitFor();
     await says(info(chatters));
     await note.getByText(chatters).waitFor();
-    assert.match(await status.innerText(), /^simulating… /);
+    await card.getByText("simulating…").waitFor();
     assert.deepEqual(await list(), ["info: the level is low", `info: ${chatters}`]);
     await shot(page, "run-says");
 
     // stopped: they stay, and its last words still come
     await page.getByRole("button", { name: "Stop", exact: true }).click();
-    await status.getByText("cancelled").waitFor();
+    await card.getByText("stopping…").waitFor();
     assert.equal(await note.innerText(), chatters);
     await says(info("and its last word"));
     await note.getByText("and its last word").waitFor();

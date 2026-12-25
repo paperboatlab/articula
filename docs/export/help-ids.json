@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "ids": [
     {
       "id": "articula.page.start",
@@ -41,7 +41,7 @@
     {
       "id": "articula.panel.simulate",
       "kind": "panel",
-      "title": "Source and Simulate"
+      "title": "Simulate"
     },
     {
       "id": "articula.panel.variables",
@@ -429,6 +429,21 @@
       "title": "Re-simulated {model}"
     },
     {
+      "id": "articula.msg.shape-not-drawn",
+      "kind": "message",
+      "title": "{shape} isn't drawn from {address}: {why}"
+    },
+    {
+      "id": "articula.msg.shape-drawn-without",
+      "kind": "message",
+      "title": "{shape} is drawn from {address} without {why}"
+    },
+    {
+      "id": "articula.msg.shape-as-box",
+      "kind": "message",
+      "title": "{shape} is drawn as a box and not from {address}: {why}"
+    },
+    {
       "id": "articula.msg.values-unused",
       "kind": "message",
       "title": "{model} ran without {values}"
@@ -449,9 +464,19 @@
       "title": "{who} stopped the simulation of {model}"
     },
     {
+      "id": "articula.msg.run-deleted",
+      "kind": "message",
+      "title": "Run {run} of {model} deleted"
+    },
+    {
+      "id": "articula.msg.runs-deleted",
+      "kind": "message",
+      "title": "{count} runs of {model} deleted"
+    },
+    {
       "id": "articula.msg.simulation-cancelled",
       "kind": "message",
-      "title": "Simulation cancelled"
+      "title": "Simulation stopped"
     },
     {
       "id": "articula.msg.into-workspace",
@@ -786,7 +811,7 @@
     {
       "id": "articula.msg.cancelled",
       "kind": "message",
-      "title": "cancelled"
+      "title": "stopped"
     },
     {
       "id": "articula.msg.stop-time",
@@ -929,11 +954,6 @@
       "title": "a linear station needs a state, an input and an output ({states}, {inputs}, {outputs})"
     },
     {
-      "id": "articula.msg.set-syntax",
-      "kind": "message",
-      "title": "set takes name = number: {name} = {value}"
-    },
-    {
       "id": "articula.msg.library-failed",
       "kind": "message",
       "title": "cannot {what}{said}"
@@ -1049,6 +1069,21 @@
       "title": "that run's results are gone: simulate again"
     },
     {
+      "id": "articula.msg.run-not-kept",
+      "kind": "message",
+      "title": "the run's results can't be written to {folder}"
+    },
+    {
+      "id": "articula.msg.not-pinned",
+      "kind": "message",
+      "title": "the run can't be pinned: {why}"
+    },
+    {
+      "id": "articula.msg.pin-unread",
+      "kind": "message",
+      "title": "the pinned run can't be read from {path}: {why}"
+    },
+    {
       "id": "articula.msg.use-draw",
       "kind": "message",
       "title": "a shared hub saves as you edit: a file isn't changed this way"
@@ -1067,6 +1102,31 @@
       "id": "articula.msg.hub-unread",
       "kind": "message",
       "title": "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told"
+    },
+    {
+      "id": "articula.msg.board-name",
+      "kind": "message",
+      "title": "{file} can't be the name of a Board's file"
+    },
+    {
+      "id": "articula.msg.board-unknown",
+      "kind": "message",
+      "title": "No Board called {file}"
+    },
+    {
+      "id": "articula.msg.board-unread",
+      "kind": "message",
+      "title": "Can't read {path}: {why}"
+    },
+    {
+      "id": "articula.msg.board-pin-unknown",
+      "kind": "message",
+      "title": "No pinned copy for {card}"
+    },
+    {
+      "id": "articula.msg.board-pin-invalid",
+      "kind": "message",
+      "title": "That isn't a pinned card's copy: {why}"
     },
     {
       "id": "articula.msg.bad-request",

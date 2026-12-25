@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-messages/1",
   "app": "articula",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "messages": [
     {
       "id": "articula.msg.omc-back",
@@ -567,6 +567,45 @@
       "fix": "Nothing to do."
     },
     {
+      "id": "articula.msg.shape-not-drawn",
+      "level": "error",
+      "from": "server",
+      "title": "{shape} isn't drawn from {address}: {why}",
+      "params": {
+        "shape": "the shape",
+        "address": "its shapeType",
+        "why": "what is wrong with the file, in a few words"
+      },
+      "meaning": "The shape of a part is a file (its shapeType), and that file isn't there or can't be read.",
+      "fix": "Check the address and that the file is there, then simulate again. A mesh is an STL, OBJ, PLY, GLB or glTF file."
+    },
+    {
+      "id": "articula.msg.shape-drawn-without",
+      "level": "warning",
+      "from": "server",
+      "title": "{shape} is drawn from {address} without {why}",
+      "params": {
+        "shape": "the shape",
+        "address": "its shapeType",
+        "why": "the files that are missing"
+      },
+      "meaning": "The mesh names files for its colours or its pictures, and some of them aren't there or can't be read.",
+      "fix": "Put the files where the mesh looks for them, in its folder or one in it, then simulate again."
+    },
+    {
+      "id": "articula.msg.shape-as-box",
+      "level": "warning",
+      "from": "server",
+      "title": "{shape} is drawn as a box and not from {address}: {why}",
+      "params": {
+        "shape": "the shape",
+        "address": "its shapeType",
+        "why": "what is wrong with the file, in a few words"
+      },
+      "meaning": "The shape of a part is a file of a kind Articula doesn't read, such as DXF. A box of its length, width and height stands for it.",
+      "fix": "Save the file as an STL, OBJ, PLY, GLB or glTF, and write that one's address as the shapeType."
+    },
+    {
       "id": "articula.msg.values-unused",
       "level": "warning",
       "from": "page",
@@ -616,15 +655,39 @@
         "who": "who stopped it",
         "model": "the model"
       },
-      "meaning": "Somebody else in the shared hub stopped your run, having been asked; nothing of it was kept.",
+      "meaning": "Somebody else in the shared hub stopped your run, having been asked. What it had calculated is kept.",
       "fix": "Simulate the model again."
+    },
+    {
+      "id": "articula.msg.run-deleted",
+      "level": "done",
+      "from": "page",
+      "title": "Run {run} of {model} deleted",
+      "params": {
+        "run": "its number",
+        "model": "the model"
+      },
+      "meaning": "The run and its results are deleted, for everybody in a shared hub.",
+      "fix": "Undo brings it back."
+    },
+    {
+      "id": "articula.msg.runs-deleted",
+      "level": "done",
+      "from": "page",
+      "title": "{count} runs of {model} deleted",
+      "params": {
+        "count": "how many",
+        "model": "the model"
+      },
+      "meaning": "The runs and their results are deleted, for everybody in a shared hub.",
+      "fix": "Undo brings them back."
     },
     {
       "id": "articula.msg.simulation-cancelled",
       "level": "info",
       "from": "page",
-      "title": "Simulation cancelled",
-      "meaning": "The run was stopped; nothing of it was kept.",
+      "title": "Simulation stopped",
+      "meaning": "You stopped the run. What it had calculated is kept.",
       "fix": "Nothing to do."
     },
     {
@@ -1063,7 +1126,7 @@
         "path": "the file"
       },
       "meaning": "The file was written after Articula read it: by a save from another view, or by another program. Saving your text or your Diagram changes over it would take that back, so nothing was written.",
-      "fix": "Load from disk drops yours; Keep mine saves it over the file."
+      "fix": "Load from disk drops yours. Keep mine keeps what you typed where both changed, and their other changes stay; from the Diagram it saves yours over the file."
     },
     {
       "id": "articula.msg.file-removed",
@@ -1317,8 +1380,8 @@
       "id": "articula.msg.cancelled",
       "level": "info",
       "from": "server",
-      "title": "cancelled",
-      "meaning": "The run was cancelled; nothing of it was kept.",
+      "title": "stopped",
+      "meaning": "The run was stopped before it had calculated anything.",
       "fix": "Nothing to do."
     },
     {
@@ -1405,7 +1468,7 @@
       "params": {
         "name": "the name"
       },
-      "meaning": "A run's parameter override names a parameter of the model.",
+      "meaning": "A value set for a run or an export names a parameter of the model.",
       "fix": "Choose it from the model's parameters."
     },
     {
@@ -1416,7 +1479,7 @@
       "params": {
         "name": "the parameter"
       },
-      "meaning": "A parameter override is a finite number.",
+      "meaning": "A value set for a run or an export is a finite number.",
       "fix": "Type a number."
     },
     {
@@ -1607,18 +1670,6 @@
       },
       "meaning": "A linear station is A, B, C, D: the model needs at least one state, one input and one output.",
       "fix": "Give the model an input and an output connector (RealInput, RealOutput)."
-    },
-    {
-      "id": "articula.msg.set-syntax",
-      "level": "error",
-      "from": "server",
-      "title": "set takes name = number: {name} = {value}",
-      "params": {
-        "name": "the name",
-        "value": "the value"
-      },
-      "meaning": "An export's set gives parameters as name = number.",
-      "fix": "Write each as name = number."
     },
     {
       "id": "articula.msg.library-failed",
@@ -1847,8 +1898,42 @@
       "level": "error",
       "from": "server",
       "title": "that run's results are gone: simulate again",
-      "meaning": "A shared hub keeps the results of the last simulation only.",
+      "meaning": "Articula keeps the newest 20 runs of each model, fewer when they are very large, until the folder is closed, and those that are pinned.",
       "fix": "Simulate the model again."
+    },
+    {
+      "id": "articula.msg.run-not-kept",
+      "level": "error",
+      "from": "server",
+      "title": "the run's results can't be written to {folder}",
+      "params": {
+        "folder": "where Articula keeps the runs"
+      },
+      "meaning": "The run ended, but its results could not be kept: most often the disk is full.",
+      "fix": "Make room on the disk, then simulate again."
+    },
+    {
+      "id": "articula.msg.not-pinned",
+      "level": "error",
+      "from": "server",
+      "title": "the run can't be pinned: {why}",
+      "params": {
+        "why": "the reason, in plain words"
+      },
+      "meaning": "A pinned run is written into the folder as a results file. That failed: the run is as it was, and none of it is in the folder.",
+      "fix": "Check the free space and the permissions of the folder. Paperboat has to be 0.17.0 or newer."
+    },
+    {
+      "id": "articula.msg.pin-unread",
+      "level": "error",
+      "from": "server",
+      "title": "the pinned run can't be read from {path}: {why}",
+      "params": {
+        "path": "the results file, in the folder",
+        "why": "the reason, in plain words"
+      },
+      "meaning": "A pinned run is a results file in the folder, and that one is gone, or isn't what was written.",
+      "fix": "Bring the file back, from Git or a backup, or delete the run."
     },
     {
       "id": "articula.msg.use-draw",
@@ -1884,6 +1969,62 @@
       "title": "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told",
       "meaning": "A shared hub's server writes nothing for a guest until it has read which folders hold the hub's packages.",
       "fix": "Try again in a moment. If it stays, ask the host to look at .paperboat/hub.toml."
+    },
+    {
+      "id": "articula.msg.board-name",
+      "level": "error",
+      "from": "server",
+      "title": "{file} can't be the name of a Board's file",
+      "params": {
+        "file": "the name asked for"
+      },
+      "meaning": "A Board is kept in one file in the folder's .articula/boards/ (in a hub, .paperboat/articula/boards/): its name is one name, with no folders in it, no dot first, and none of / \\ : * ? \" < > |.",
+      "fix": "Name the Board with letters and numbers."
+    },
+    {
+      "id": "articula.msg.board-unknown",
+      "level": "error",
+      "from": "server",
+      "title": "No Board called {file}",
+      "params": {
+        "file": "the Board's file name"
+      },
+      "meaning": "The Board's file is gone: removed or renamed, here or from outside Articula.",
+      "fix": "Look at the list of Boards again."
+    },
+    {
+      "id": "articula.msg.board-unread",
+      "level": "error",
+      "from": "server",
+      "title": "Can't read {path}: {why}",
+      "params": {
+        "path": "the Board's file, or the folder of the Boards",
+        "why": "what is in the way"
+      },
+      "meaning": "Something else is where the Board's file or the Boards' folder would be (a folder, a link, or a very large file), or the system doesn't let it be read. Articula doesn't write over it.",
+      "fix": "Move it away, or give the Board another name."
+    },
+    {
+      "id": "articula.msg.board-pin-unknown",
+      "level": "error",
+      "from": "server",
+      "title": "No pinned copy for {card}",
+      "params": {
+        "card": "the card's id on the Board"
+      },
+      "meaning": "A pinned card keeps a copy of its run beside the Board's file, in .articula/boards/<Board>/<card>.json (in a hub, .paperboat/articula/boards/<Board>/<card>.json). That copy is gone: removed by hand, or the Board's file was copied without its folder.",
+      "fix": "Unpin the card to follow the model again, then pin it after the next run."
+    },
+    {
+      "id": "articula.msg.board-pin-invalid",
+      "level": "error",
+      "from": "server",
+      "title": "That isn't a pinned card's copy: {why}",
+      "params": {
+        "why": "what is wrong with it"
+      },
+      "meaning": "The file beside the Board that a pinned card keeps its copy in was changed, and doesn't read as one.",
+      "fix": "Unpin the card and pin it again."
     },
     {
       "id": "articula.msg.bad-request",

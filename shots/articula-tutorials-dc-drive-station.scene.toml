@@ -1,0 +1,73 @@
+version = 1
+app = "articula"
+name = "articula-tutorials-dc-drive-station"
+
+[open]
+launch = "articula"
+folder = "articula-examples"
+wait = { label = "Folder: articula-examples \u00b7 switch or close" }
+
+[[step]]
+click = { text = "dc-drive-cpp", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { text = "modelica", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 1
+
+[[step]]
+dblclick = { text = "DCDrive.mo", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 10
+
+[[step]]
+click = { label = "Hide articula-examples" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Hide Simulate" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Fit to view" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { label = "Zoom out" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Zoom out" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".react-flow__node[data-id=\"v\"]" }, { css = ".react-flow__node[data-id=\"V1\"]" }, { css = ".react-flow__node[data-id=\"R1\"]" }, { css = ".react-flow__node[data-id=\"L1\"]" }, { css = ".react-flow__node[data-id=\"G1\"]" }, { css = ".react-flow__node[data-id=\"R2\"]" }, { css = ".react-flow__node[data-id=\"S2\"]" }, { css = ".react-flow__node[data-id=\"w\"]" }, { css = ".react-flow__node[data-id=\"A1\"]" }, { css = ".react-flow__node[data-id=\"phi\"]" }]
+pad = 16
+ratio = "16:10"

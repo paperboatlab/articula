@@ -9,15 +9,14 @@ import type { OmcClient, OmcStatus } from "../src/omc/omc.ts";
 import {
   Simulate,
   changedOf,
-  conditionVars,
   labelOf,
+  movedTo,
   outputWarnings,
   overridable,
   runSaid,
-  stopWhere,
-  stopWords,
   tookOf,
 } from "../src/simulate/Simulate.tsx";
+import { conditionVars, stopWhere, stopWords } from "../src/simulate/StopCard.tsx";
 import { useStudioStore, type Actions } from "../src/store/index.tsx";
 
 const STATUS: OmcStatus = { state: "ready", version: "OpenModelica 1.27.0" };
@@ -28,7 +27,10 @@ test("simulate sends the picked model to the op", async () => {
   const sent: [string, unknown][] = [];
   const omc = {
     here,
-    op: (op: string, args: unknown) => (sent.push([op, args]), Promise.resolve({ t: [], series: {}, names: [] })),
+    // but for its name, which is another each time
+    op: (op: string, { job: _, ...args }: Record<string, unknown>) => (
+      sent.push([op, args]), Promise.resolve({ t: [], series: {}, names: [] })
+    ),
   } as unknown as OmcClient;
   let actions: Actions | undefined;
   const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
@@ -177,7 +179,7 @@ test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and th
   const sent: unknown[] = [];
   const omc = {
     here,
-    op: (_: string, args: unknown) => (
+    op: (_: string, { job: _job, ...args }: Record<string, unknown>) => (
       sent.push(args), Promise.resolve({ t: [], series: {}, names: [], rebuilt: false })
     ),
   } as unknown as OmcClient;
@@ -201,6 +203,45 @@ test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and th
     { model: "Pendulum", stop: 1, inputs: {}, overrides: { alpha0: 0.3 }, rerun: true },
     { model: "Pendulum", stop: 1, inputs: {} },
   ]);
+});
+
+test("Stop names every run of this window that hasn't ended, also one that waits behind one still stopping", async () => {
+  const sent: { job?: string }[] = [];
+  const stopped: unknown[] = [];
+  const answers: (() => void)[] = [];
+  const omc = {
+    here,
+    op: (_: string, args: { job?: string }) =>
+      new Promise((done) => (sent.push(args), answers.push(() => done({ t: [], series: {}, names: [] })))),
+    cancel: async (...which: unknown[]) => void stopped.push(which),
+  } as unknown as OmcClient;
+  let actions: Actions | undefined;
+  const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
+  renderToStaticMarkup(createElement(Probe));
+  const simulate = () => actions!.simulate(1, {}, undefined, undefined, { model: "Pendulum" });
+  const one = simulate();
+  await actions!.cancelSimulate();
+  const two = simulate(); // at the server it waits behind the first, which is still stopping
+  await actions!.cancelSimulate();
+  assert.notEqual(sent[0].job, sent[1].job);
+  assert.deepEqual(stopped, [
+    [undefined, sent[0].job],
+    [undefined, sent[0].job],
+    [undefined, sent[1].job],
+  ]);
+  for (const answer of answers) answer();
+  await Promise.all([one, two]);
+  // none of its own is on its way: the run that goes, another window's in a shared hub; and somebody else's by its number
+  await actions!.cancelSimulate();
+  await actions!.cancelSimulate(7);
+  assert.deepEqual(stopped.slice(3), [[], [7]]);
+});
+
+test("another run opened: the parameters are its own, and what was changed and not run yet stays", () => {
+  assert.deepEqual(movedTo({ J: 0.3 }, {}, {}), { J: 0.3 });
+  assert.deepEqual(movedTo({ J: 0.3 }, { d: 0.2 }, { d: 0.2 }), { J: 0.3 }, "the values of the run before don't come");
+  assert.deepEqual(movedTo({ J: 0.3 }, { d: 0.2, J: 0.5 }, { d: 0.2 }), { J: 0.5 });
+  assert.deepEqual(movedTo({ d: 0.1 }, {}, { d: 0.2 }), {}, "back to the model's value is a change too");
 });
 
 test("what Re-simulate would change: the overrides that differ from the shown run's", () => {

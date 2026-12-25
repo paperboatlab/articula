@@ -1,0 +1,58 @@
+version = 1
+app = "articula"
+name = "articula-edit-as-text-error"
+size = [1440, 520]
+
+[open]
+launch = "articula"
+folder = "models"
+wait = { label = "Folder: models \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Coffee", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+click = { text = "Text", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { label = "Hide Simulate" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { css = ".cm-line", nth = 6 }
+
+[[step]]
+press = "End"
+
+[[step]]
+press = "Backspace"
+
+[[step]]
+sleep = 8
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "const e = document.querySelector('.cm-lintRange-error, .cm-lintPoint-error'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }))"
+
+[[step]]
+wait = { css = ".cm-tooltip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".cm-line", nth = 1 }, { css = ".cm-line", nth = 7 }, { css = ".cm-tooltip" }]
+pad = 8

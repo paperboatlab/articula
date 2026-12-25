@@ -30,12 +30,14 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i; // http://, https://, //host
 // what Malachite 0.7.0's export still sends to paperboatlab.org (a gap, listed for malachite; not a regression):
 // the kit's messages (kit.msg.*) are the platform guide's, and their help/<id>.html go on to it
 const KNOWN_REDIRECT = /^help\/kit\.msg\.[^/]+\.html$/;
-// absolute addresses reader.js holds that it never loads: SVG and XML namespaces, React's error text, and the base of
-// a pb: link into another guide (a link, opened in the browser; also in a message's example)
+// absolute addresses reader.js holds that it never loads: SVG and XML namespaces, React's error text, the base of a pb:
+// link into another guide (a link, opened in the browser; also in a message's example), and the base an address is made
+// with where there is no page
 const SCRIPT_TEXT = [
   /^http:\/\/www\.w3\.org\//,
   /^https:\/\/react\.dev\/errors\//,
   /^https:\/\/paperboatlab\.org\/docs\//,
+  /^http:\/\/127\.0\.0\.1\/$/,
 ];
 
 // --- 1. the files ---------------------------------------------------------------------------------------------------
@@ -148,28 +150,30 @@ try {
   const at = (p: string) => page.waitForFunction((want) => location.href.endsWith(want), p, { timeout: 5000 });
   const doc = page.locator("article.pb-reader-doc"); // the page as the reader draws it
   // the reader changes the address before it scrolls: wait until the heading is at the top of the view, then read where
-  // it is (after 5 s, wherever it is: the check fails with its position)
+  // it is (after 5 s, wherever it is: the check fails with its position). The heading as the reader draws it: the page as
+  // written has it too, and the browser jumps to it there before the reader draws over it
   const landed = async (heading: string) => {
     const inPlace = (sel: string) => {
-      const top = document.querySelector(sel)?.getBoundingClientRect().top ?? -1;
+      const top = document.querySelector(`article.pb-reader-doc ${sel}`)?.getBoundingClientRect().top ?? -1;
       return top >= 0 && top < 300;
     };
     await page.waitForFunction(inPlace, heading, { timeout: 5000 }).catch(() => {});
-    const top = await page.locator(heading).evaluate((h) => h.getBoundingClientRect().top);
+    const top = await doc.locator(heading).evaluate((h) => h.getBoundingClientRect().top);
     assert.ok(top >= 0 && top < 300, `the heading at the top of the view (${Math.round(top)} px)`);
   };
 
   await step("the start page draws the reader and its contents", async () => {
     await page.goto(base);
+    await at("getting-started.html");
     await page.locator(".pb-reader-toc").waitFor({ timeout: 10_000 });
     assert.ok((await page.locator(".pb-reader-toc .nm").count()) > 5, "a row for each chapter");
   });
   await step("a contents row moves to its page", async () => {
-    await page.locator(".pb-reader-toc .nm", { hasText: "Getting started" }).click();
-    await at("getting_started.html");
-    await doc.getByRole("heading", { name: "Getting started", level: 1 }).waitFor();
+    await page.locator(".pb-reader-toc .nm", { hasText: "Tutorials and examples" }).click();
+    await at("tutorials/index.html");
+    await doc.getByRole("heading", { name: "Tutorials and examples", level: 1 }).waitFor();
   });
-  // the page that shows a light and dark pair, if any: Articula's docs have none yet
+  // the page that shows a light and dark pair, if any
   const pairPage = files.find(
     (f) =>
       f.endsWith(".html") &&
@@ -180,8 +184,9 @@ try {
   else
     for (const scheme of ["light", "dark"] as const)
       await step(`a light and dark pair shows its ${scheme} picture in the ${scheme} theme`, async () => {
-        await page.goto(base + pairPage);
+        // the theme first: the page reads it as it starts, and may miss a change made while it does
         await page.emulateMedia({ colorScheme: scheme });
+        await page.goto(base + pairPage);
         const shown = doc.locator(`img.pair-${scheme}`).first(),
           other = doc.locator(`img.pair-${scheme === "light" ? "dark" : "light"}`).first();
         await shown.scrollIntoViewIfNeeded();
@@ -193,28 +198,28 @@ try {
   await page.emulateMedia({ colorScheme: "light" });
   await step("search finds a page and goes to it", async () => {
     await page.keyboard.press("Control+k");
-    await page.getByRole("combobox").fill("linear station");
+    await page.getByRole("combobox").fill("fix a stopped run");
     await page.getByRole("option").first().waitFor();
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => location.pathname.endsWith("export.html"), null, { timeout: 5000 });
+    await at("guides/run/fix-a-stopped-run.html");
   });
   await step("a link to a heading lands on it", async () => {
-    await page.goto(`${base}export.html`);
-    await doc.getByRole("link", { name: "Events", exact: true }).click();
-    await at("export.html#events");
-    await landed("#events");
+    await page.goto(`${base}reference/simulation-settings.html`);
+    await doc.getByRole("link", { name: "a short pulse", exact: true }).click();
+    await at("guides/run/set-up-a-simulation.html#catch-a-short-pulse");
+    await landed("#catch-a-short-pulse");
   });
   await step("a help id's page goes on to its page and lands on the heading", async () => {
     await page.goto(`${base}help/articula.panel.simulate.html`);
-    await at("workbench.html#simulating");
-    await landed("#simulating");
+    await at("reference/interface.html#source-and-simulate");
+    await landed("#source-and-simulate");
   });
   await step("a message's help id lands on its section of Messages", async () => {
     const help: Record<string, string> = JSON.parse(fs.readFileSync(path.join(root, "reader/help.json"), "utf8")).help;
     const id = Object.keys(help).find((i) => i.startsWith("articula.msg."));
     assert.ok(id, "an articula.msg.* id in reader/help.json");
     await page.goto(`${base}help/${id}.html`);
-    await at(`messages.html#${id}`);
+    await at(`reference/messages.html#${id}`);
     await page.locator(`[id="${id}"]`).waitFor();
   });
   await context.close();

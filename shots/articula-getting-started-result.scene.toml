@@ -1,0 +1,118 @@
+version = 1
+app = "articula"
+name = "articula-getting-started-result"
+
+[open]
+launch = "articula"
+folder = "models"
+wait = { label = "Folder: models \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Coffee", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+click = { css = "input[aria-label=\"Stop time\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "3600"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
+
+[[step]]
+eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const panel = document.querySelector('[data-help=\"articula.panel.simulate\"]') || document; const input = panel.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const shown = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...shown])]) { await set(n); const box = document.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); const now = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); if (now.sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['T'])"
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "[...document.querySelectorAll('.var-row-head')].find((h) => h.querySelector('b').textContent === 'tau').click()"
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = "input[aria-label=\"tau\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "1800"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+sleep = 2
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = "[aria-label=\"Re-simulate\"]" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".panel-head", in = { css = "section.panel.simside" } }, { css = "label[title=\"der(T)\"]" }]
+pad = 8
+
+[[mark]]
+kind = "number"
+n = 1
+on = { text = "run 2 \u00b7 tau=1800" }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = ".var-row b", nth = 2 }
+place = "right"
+dx = -347
+
+[[mark]]
+kind = "number"
+n = 3
+on = { text = "CSV" }
+place = "top"

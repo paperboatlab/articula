@@ -7,7 +7,7 @@ import { type Command, indexRows, type SearchItem, searchRows } from "@paperboat
 import { DEFAULT_EDITOR_SETTINGS } from "@paperboatlab/ui/editor";
 import { partItems } from "../src/library/partItems.ts";
 import { articulaCommands, type CommandsOf } from "../src/shell/commands.ts";
-import { commandItems, firstSteps } from "../src/shell/menus.ts";
+import { commandRows, startWith } from "../src/shell/menus.ts";
 import { COMMAND_WORDS, PART_WORDS } from "../src/shell/searchWords.ts";
 import { exportKinds, importKinds } from "../src/transfer/Transfer.tsx";
 
@@ -19,7 +19,7 @@ const commandsOf = (model: boolean, more: Partial<CommandsOf> = {}): Command[] =
     ...{ chosen: 0, makeWhy: "", stationWhy: "", exportKinds: exportKinds({ run: null }), importKinds: importKinds() },
     undo: { files: false, undo: "Undo", redo: "Redo", canUndo: true, canRedo: false },
     ...{ editor: DEFAULT_EDITOR_SETTINGS, setEditor: none, messages: 0, consoleShown: false, messagesShown: false },
-    ...{ running: false, stage: "diagram", view: "cpp", focus: "split", shown: () => true, theme: "system" },
+    ...{ running: false, stage: "diagram", text: "cpp", shown: () => true, theme: "system" },
     stages: (["diagram", "icon", "3d", "text"] as const).map((value) => ({
       value,
       label: value === "3d" ? "3D" : value[0].toUpperCase() + value.slice(1),
@@ -30,7 +30,7 @@ const commandsOf = (model: boolean, more: Partial<CommandsOf> = {}): Command[] =
     ...more,
   } as CommandsOf);
 const classes = [...PART_WORDS.keys()];
-const rowsOf = (commands: Command[]) => [...commandItems(commands), ...partItems(classes, none)];
+const rowsOf = (commands: Command[]) => [...commandRows(commands), ...partItems(classes, none)];
 const rows = rowsOf(commandsOf(true, { running: true }));
 const index = indexRows(rows.map((r) => ({ ...r, name: r.label, can: !r.disabled })));
 const found = (q: string) => searchRows(index, q).map((f) => f.row.name);
@@ -63,8 +63,8 @@ const TYPED: [want: string[], typed: string[]][] = [
     ["flat model", "flatten", "show equations", "expanded equations", "equations", "expand"],
   ],
   [
-    ["Plots only"],
-    ["plot view", "only plots", "results window", "show curves", "plot", "curves", "graphs", "results plot"],
+    ["Simulate panel"],
+    ["plot view", "plots", "results window", "show curves", "plot", "curves", "graphs", "results plot"],
   ],
   [
     ["Resistor"],
@@ -120,7 +120,7 @@ test("every command says what it does in one sentence and has other words; so ha
 
 test("a menu inside a menu is a row for each of its entries; none runs nothing", () => {
   const kind: string[] = [];
-  const all = commandItems(
+  const all = commandRows(
     commandsOf(true, {
       exportKinds: exportKinds({ run: null }).map((k) => ({
         ...k,
@@ -140,14 +140,14 @@ test("a menu inside a menu is a row for each of its entries; none runs nothing",
 });
 
 test("what Ctrl K starts with, with a model open and with none; a part that can't be added says what comes first", () => {
-  assert.deepEqual(firstSteps([...commandItems(commandsOf(true)), ...partItems(classes, none)]), [
+  assert.deepEqual(startWith([...commandRows(commandsOf(true)), ...partItems(classes, none)]), [
     "Modelica.Electrical.Analog.Basic.Resistor",
     "simulate",
     "libraries",
     "help",
   ]);
   const off = partItems(classes, none, { why: "open a model first", first: "file.new" });
-  assert.deepEqual(firstSteps([...commandItems(commandsOf(false)), ...off]), [
+  assert.deepEqual(startWith([...commandRows(commandsOf(false)), ...off]), [
     "file.new",
     "file.open",
     "libraries",

@@ -1,0 +1,46 @@
+# corners 14
+version = 1
+app = "articula"
+name = "articula-tutorials-messages"
+
+[open]
+launch = "articula"
+folder = "articula-examples"
+wait = { label = "Folder: articula-examples \u00b7 switch or close" }
+
+[[step]]
+click = { text = "messages", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 1
+
+[[step]]
+dblclick = { text = "MessagesDemo.mo", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 6
+
+[[step]]
+press = "Control+Shift+c"
+
+[[step]]
+sleep = 25
+
+[[step]]
+wait = { css = "[data-help=\"articula.dialog.console\"]" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = "[data-help=\"articula.dialog.console\"]" }
+pad = 0

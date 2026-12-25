@@ -513,7 +513,8 @@ struct Omc::Impl {
     if (d.empty())
       throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
     fs::create_directories(sock.parent_path());
-    posix::spawn_daemon(d, {"--socket", sock.string()}, (sock.parent_path() / "paperboatd.log").string());
+    posix::spawn_daemon(fs::absolute(d).string(), {"--socket", fs::absolute(sock).string()},
+                        (sock.parent_path() / "paperboatd.log").string());
     for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
       not_stopped();
       std::this_thread::sleep_for(100ms);

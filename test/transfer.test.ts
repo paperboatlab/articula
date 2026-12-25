@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { promisify } from "node:util";
 import { hasOmc, root, serverBin, tempDir } from "./browser.ts";
 import {
   relPath,
@@ -177,6 +178,31 @@ test("each FMI version the export offers is one OpenModelica makes, and 3.0 says
     assert.notEqual(refused.status, 0);
     assert.match(refused.stderr, /OpenModelica can't make an FMU for FMI 3\.0: it makes them for FMI 2\.0/);
     assert.ok(!fs.existsSync(path.join(dir, "no.fmu")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an FMU gets the file name that a person gives it, whatever is in it (#655)", {
+  skip: skipOmc,
+  timeout: 600_000,
+}, async () => {
+  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
+    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
+  const dir = tempDir("articula-fmu-");
+  try {
+    const file = path.join(dir, "Decay.mo");
+    fs.writeFileSync(file, "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n");
+    const names = ["pump-v2.fmu", "pump v2.fmu", "2pump.fmu", "größe.fmu"];
+    await Promise.all(
+      names.map(async (name) => {
+        const args = ["export", file, "--model", "Decay", "--as", "fmu", "--out", path.join(dir, "out", name)];
+        await promisify(execFile)(serverBin, args, { maxBuffer: 1 << 26 });
+        const zip = fs.readFileSync(path.join(dir, "out", name), "latin1");
+        assert.match(zip, /^PK[\s\S]*binaries\/\w+\/Decay\.(so|dylib)/, `${name}: the model's library is in it`);
+      }),
+    );
+    assert.deepEqual(fs.readdirSync(path.join(dir, "out")).sort(), names.sort());
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

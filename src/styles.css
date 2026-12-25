@@ -1720,3 +1720,8 @@ body.dragging-card .library {
   color: var(--text-muted);
   font-size: var(--size-2xs);
 }
+
+/* a menu is as wide as its items; a note under them wraps, however long (the notch's ⋯, what isn't drawn) */
+.menu .menu-note {
+  max-width: 280px;
+}

@@ -188,7 +188,9 @@ export function usePlace(o: PlaceOf) {
   const coming = useRef<{ file: string; shows: Promise<boolean> } | null>(null);
   /** Switch documents: save the current one first (unless it is being let go), so a tab is never a stale
    *  buffer. A file from outside the workspace switches it: the server says where to. */
+  const asked = useRef(false); // a document was asked for: none is opened on the window's own after that
   const openDocument = async (file: string, content?: string, autosave = true, look = false) => {
+    asked.current = true;
     setShownLib(null); // a model picked comes in front of a lock tab (articula#154)
     const known = docs.some((d) => d.file === file);
     if (known) placeTab(file, look);
@@ -512,6 +514,7 @@ export function usePlace(o: PlaceOf) {
     );
   };
   return {
+    asked,
     banner,
     downloadCopy,
     closeDocuments,

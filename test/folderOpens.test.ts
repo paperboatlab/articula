@@ -1,6 +1,7 @@
 // End to end in a browser: a window on a folder with nothing named shows a model at once. Needs the built page
 // (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium;
 // skipped without.
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -28,6 +29,24 @@ test("a folder opens its example's model, else its first one, and a link's file 
     fs.rmSync(manifest);
     await page.goto(url);
     await page.getByRole("main", { name: "Alpha" }).waitFor();
+    // a file picked while the example's manifest is still on its way stays
+    fs.writeFileSync(manifest, '[[check]]\nfile = "build/Rig_res.csv"\n');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/example\.toml/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.reload();
+    await page.locator('.file-row[data-path$="/Zulu.mo"]').click();
+    await page.getByRole("main", { name: "Zulu" }).waitFor();
+    const answered = page.waitForResponse(/example\.toml/);
+    release();
+    await answered;
+    await page.waitForTimeout(3000);
+    assert.equal(await page.getByRole("main", { name: "Zulu" }).count(), 1);
   } finally {
     await close();
   }

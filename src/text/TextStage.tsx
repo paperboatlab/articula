@@ -419,6 +419,8 @@ function FileStage({
   const looks = useRef<Promise<unknown>>(Promise.resolve()); // one read at a time, in the order asked
   const follow = useRef(actions.follow);
   follow.current = actions.follow;
+  // what a file holds that changed while another was shown, for its editor to take as it comes back
+  const since = useRef<string | null>(null);
   const missed = useRef(0); // the looks in a row that found no file
   const took = useRef(0); // the last reading of the file, in ms
   const shows = useRef(active);
@@ -435,7 +437,9 @@ function FileStage({
     setTheirs(null);
     setText(disk);
     setSaved(disk);
-    if (viewNow.current) reloadText(viewNow.current, disk);
+    // the lines that differ, then how the lines end: neither is a step of Ctrl Z, which takes back what was typed here
+    const view = viewNow.current;
+    if (view) mergeView(view, disk, false), reloadText(view, disk);
   }, []);
   /** What the file says by now goes in with what is typed here: a guest of a shared hub, or another program, wrote it
    *  in other lines. Where both changed the same ones nothing is done (false), unless the person chose what is typed
@@ -503,6 +507,7 @@ function FileStage({
     let live = true;
     setText(null);
     nowText.current = null;
+    since.current = null;
     setTheirs(null);
     declined.current = null;
     setError("");
@@ -512,9 +517,13 @@ function FileStage({
       .then(
         (value) => {
           if (!live) return;
-          setText(value);
+          // its editor comes with the text it had, which was saved as the file was left, and takes what came since as a
+          // look does: given the new text at once, it would make a step of Ctrl Z of it
+          const had = model.file ? states?.take(model.file, value) : undefined;
+          if (had && !had.same) since.current = value;
+          setText(since.current === null ? value : had!.text);
           setTextOf(model.file);
-          setSaved(value);
+          setSaved(since.current === null ? value : had!.text);
         },
         (e: Error) => live && setError(e.message),
       );
@@ -715,7 +724,13 @@ function FileStage({
             ariaLabel="Modelica source editor"
             language={modelica}
             base={base}
-            onView={setView}
+            onView={(shown) => {
+              setView(shown);
+              if (!shown || since.current === null) return;
+              viewNow.current = shown;
+              take(since.current);
+              since.current = null;
+            }}
           />
         )}
       </div>

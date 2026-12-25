@@ -80,3 +80,62 @@ test("the Text view keeps each file's undo across files and a rename; trashed an
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("what somebody else wrote into the file is no step of Ctrl Z, with words of one's own unsaved or without", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tguest-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("textUndo", dir);
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(url);
+    const code = page.locator(".cm-content");
+    const reads = async (has: string, what: string) => {
+      for (let i = 0; i < 100 && !(await code.innerText()).includes(has); i++) await page.waitForTimeout(50);
+      assert.ok((await code.innerText()).includes(has), what);
+    };
+    // the guest's line comes into the file: seen at the next look, which the window's return asks for
+    const guest = (line: string, file = "/w/A.mo") =>
+      page.evaluate(
+        ([at, words]) => {
+          window.disk[at] = window.disk[at].replace("end ", `  // ${words}\nend `);
+          window.dispatchEvent(new Event("focus"));
+        },
+        [file, line],
+      );
+    const undo = async () => {
+      await code.click();
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForTimeout(300);
+      return code.innerText();
+    };
+
+    await reads("model A", "shown");
+    await guest("one");
+    await reads("// one", "what came in, with nothing unsaved");
+    assert.match(await undo(), /\/\/ one/);
+
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // mine");
+    await guest("two");
+    await reads("// two", "what came in beside unsaved words");
+    const after = await undo();
+    assert.doesNotMatch(after, /mine/, "one's own words are taken back");
+    assert.match(after, /one[\s\S]*two/);
+
+    // into a file that isn't shown: it comes back with the line, which is no step either
+    await page.evaluate(() => window.show("/w/B.mo"));
+    await reads("model B", "another file");
+    await guest("three");
+    await page.evaluate(() => window.show("/w/A.mo"));
+    await reads("// three", "back");
+    assert.match(await undo(), /\/\/ three/);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

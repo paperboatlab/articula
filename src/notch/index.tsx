@@ -76,12 +76,12 @@ export function RunNotch({
   waits,
   checked,
   unchecked,
-  onBalanced,
+  onUnbalanced,
 }: {
   /** The last Check's result (Model › Check, or after a save of the text): the balance says what it said. */
   checked?: { reply: string; messages: { level: string; text: string }[] } | null;
-  /** Whether the model is balanced as the badge says it, and the badge is not waiting on a check: Simulate's (#275). */
-  onBalanced?: (balanced: boolean) => void;
+  /** Whether a check found the model unbalanced, as the badge says it: Simulate's (#275). Not while one runs. */
+  onUnbalanced?: (unbalanced: boolean) => void;
   /** The text has edits no check has seen yet: the key at rest says "not checked". */
   unchecked?: boolean;
   /** The last run stopped (Simulate's, articula#124): the key at rest says when, in the danger tone. */
@@ -187,9 +187,9 @@ export function RunNotch({
     let live = true;
     const res = checkedBalance(checked);
     // Revolute's fewer equations: a component's (#144)
-    void (res.kind === "under" ? balanceOf(checked.reply, omc, modelName) : Promise.resolve(res)).then(
-      (b) => live && (setBalance(b), setBalancing(false)),
-    );
+    void (
+      res.kind === "under" || res.kind === "over" ? balanceOf(checked.reply, omc, modelName) : Promise.resolve(res)
+    ).then((b) => live && (setBalance(b), setBalancing(false)));
     return () => {
       live = false;
     };
@@ -200,8 +200,8 @@ export function RunNotch({
   const isBalanced = balance.kind === "balanced";
   // omc wasn't asked (the folder's code is held): no count to be wrong, and a run, which allows the code, isn't kept back
   const held = balance.kind === "error" && !!balance.held;
-  const settledBalanced = (isBalanced || held) && !balancing;
-  useEffect(() => onBalanced?.(settledBalanced), [settledBalanced]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unbalanced = !isBalanced && !held && !balancing;
+  useEffect(() => onUnbalanced?.(unbalanced), [unbalanced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleFix = async (item: DanglingPort) => {
     const err = await fixDanglingPort(api, item);

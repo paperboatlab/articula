@@ -136,7 +136,7 @@ TEST_CASE("export --from-pst exports a station again from the Modelica inside it
   fs::remove_all(dir);
 }
 
-TEST_CASE("export and check take the file of a class in a package, and check fails for too few equations",
+TEST_CASE("export and check take the file of a class in a package, and check fails for too few equations or too many",
           "[cli][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-cli-package-test";
@@ -161,12 +161,30 @@ TEST_CASE("export and check take the file of a class in a package, and check fai
   CHECK(few == 1);
   CHECK_THAT(why,
              Catch::Matchers::StartsWith("Tanks.Short can't be simulated: it has 2 equation(s) for 3 variable(s)"));
+  std::ofstream(dir / "Tanks" / "Long.mo") << "within Tanks;\nmodel Long\n  Part a;\n  Real x;\nequation\n"
+                                              "  x = a.h;\n  x = 2*a.h;\nend Long;\n";
+  const auto [many, over] = run("check Tanks/Long.mo", dir);
+  INFO(over);
+  CHECK(many == 1);
+  CHECK_THAT(over,
+             Catch::Matchers::StartsWith("Tanks.Long can't be simulated: it has 3 equation(s) for 2 variable(s)"));
   // a mechanical part has fewer as well: the rest comes from what it is connected to
   std::ofstream(dir / "Hinge.mo")
       << "model Hinge\n  extends Modelica.Mechanics.MultiBody.Joints.Revolute;\nend Hinge;\n";
   const auto [part, hinge] = run("check Hinge.mo", dir);
   INFO(hinge);
   CHECK(part == 0);
+  // and a composite step more: some are of the graph it is put into
+  std::ofstream(dir / "Step.mo")
+      << "model Step\n  extends Modelica.StateGraph.Examples.Utilities.MakeProduct;\nend Step;\n";
+  const auto [inner, step] = run("check Step.mo", dir);
+  INFO(step);
+  CHECK(inner == 0);
+  // a connector is no model: its counts say nothing
+  std::ofstream(dir / "Port.mo") << "connector Port\n  Real v;\n  flow Real i;\nend Port;\n";
+  const auto [plain, port] = run("check Port.mo", dir);
+  INFO(port);
+  CHECK(plain == 0);
   fs::remove_all(dir);
 }
 #endif

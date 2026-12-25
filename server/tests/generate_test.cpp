@@ -232,8 +232,9 @@ end Tank;
   std::ofstream(dir / "Basics" / "Loop.mo") << R"(within Basics;
 model Loop
   Tank tank;
+  Real inflow;
 equation
-  tank.port.q = -0.5 * tank.port.p;
+  inflow = 0.5 * tank.port.p;
 end Loop;
 )";
   mo::Omc omc(in_tmp());

@@ -167,10 +167,10 @@ export function defaultPicks(names: string[], limit = 3): string[] {
     .slice(0, limit);
 }
 
-/** Why the model won't balance, in words: a top-level output wired to nothing may have no equation. None when the
- *  last Check balanced it: an output set by an equation of the model's own (`y = h`) has no wire (QA 0.3.1, 6.x). */
-export function outputWarnings(model: StudioModel, balanced?: boolean): string[] {
-  if (balanced) return [];
+/** Why the model won't balance, in words: a top-level output wired to nothing may have no equation. None unless a
+ *  check found it unbalanced: an output set by an equation of the model's own (`y = h`) has no wire (QA 0.3.1, 6.x). */
+export function outputWarnings(model: StudioModel, unbalanced?: boolean): string[] {
+  if (!unbalanced) return [];
   return model.entries
     .filter((e) => e.kind === "output" && !e.target)
     .map(
@@ -620,13 +620,13 @@ export function Simulate({
   onOpenLine,
   slot,
   waits,
-  balanced,
+  unbalanced,
   inView = true,
 }: {
   /** Whether the pane can be seen: false in a folded panel, behind the icon tools and with the focus on Source. */
   inView?: boolean;
-  /** The last Check balanced the model (the notch's badge): no output is called unwired. */
-  balanced?: boolean;
+  /** The notch's check found that the model isn't balanced: an output wired to nothing may be why. */
+  unbalanced?: boolean;
   /** Why Simulate waits (the Text view's text doesn't parse, gap 09): its key greys and says so. */
   waits?: string;
   /** An example opened in place: the words why its setup isn't kept in it. */
@@ -712,7 +712,7 @@ export function Simulate({
   const off = new Set(model.components.filter((c) => c.condition?.on === false).map((c) => c.name));
   const inputs = own ? model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name) : [];
   const [held, setHeld] = useState<Record<string, number[]>>({});
-  const warnings = own ? outputWarnings(model, balanced) : [];
+  const warnings = own ? outputWarnings(model, unbalanced) : [];
   // each model's runs, overrides and last failure (articula#146): a run's reply lands in the model it ran, and a tab
   // shows its own; the runs kept for the plots (articula#119) are each a chip that shows or hides it
   const [sessions, setSessions] = useState<Record<string, Session>>({});

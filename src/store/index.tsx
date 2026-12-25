@@ -375,6 +375,8 @@ const LEFT = new Error("another model shows");
 
 /** Whether a `saveText` failed because the text never reached the file, not because omc can't read what was written. */
 export const notWritten = (e: Error) => "notWritten" in e;
+/** Whether it failed after the model's own file was written: its text is what the file holds by now. */
+export const written = (e: Error) => "written" in e;
 
 /** `readOnly`: an example opened in place (paperboat#75), the words why nothing changes; every edit and every
  *  write is refused here before it reaches omc or the disk. Running it (check, simulate, export) is not. `states`: where
@@ -1626,7 +1628,7 @@ export function useStudioStore(
             } catch (e) {
               // Save as has already written the copy; a malformed file can fail only when omc opens it.
               if (as) throw Object.assign(new Error((e as Error).message), { copyWritten: true });
-              throw e;
+              throw Object.assign(e as Error, { written: true });
             }
             const had = current.current ?? m;
             if (was !== null)

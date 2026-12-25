@@ -128,3 +128,40 @@ test("a file with Windows line endings keeps them when another program changes i
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a text that was saved but can't be read is the file's: typing on isn't asked about, and the next save writes it", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tsave-"));
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(await buildPage("textSave", dir));
+    await page.locator(".cm-line", { hasText: "Real x" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Backspace"); // its ;
+    await page.evaluate(() => (window.state.unread = true));
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => window.state.writes.length === 1);
+    await page.evaluate(() => window.release());
+    await page.locator(".code-error").waitFor();
+    // typing on, over the next looks at the file
+    const asked = page.getByRole("dialog", { name: /changed on disk/ });
+    for (const key of "; // m, in metres".split("")) {
+      await page.keyboard.type(key);
+      await page.waitForTimeout(200);
+      assert.equal(await asked.count(), 0, "asked about one's own save");
+    }
+    await page.evaluate(() => (window.state.unread = false));
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => window.state.writes.length === 2);
+    await page.evaluate(() => window.release());
+    await page.waitForFunction(() => !window.editor?.dirty);
+    assert.equal(await page.evaluate(() => window.state.disk), "model A\n  Real x; // m, in metres\nend A;\n");
+    assert.equal(await page.locator(".code-error").count(), 0);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -186,7 +186,7 @@ void scan(std::string_view x, Fn fn) {
   }
 }
 
-std::vector<std::string> split_list(std::string_view text);
+std::vector<std::string> split_list(std::string_view text, char sep = ',');
 
 // The value of the element `name`, `I[2,3]`: omc writes the whole array, `{{…}, {…}}`, at each of its elements.
 std::string of_element(const std::string& name, std::string value) {
@@ -586,6 +586,7 @@ class Translator {
       : src_(src), name_(name) {}
 
   std::string run() { return Parser<Translator>(src_, *this).run(); }
+  std::string condition() { return cond(run()); }
 
  private:
   friend class Parser<Translator>;
@@ -668,7 +669,7 @@ class Translator {
     if (id == "initial" && t_hybrid && !t_hybrid->initial.empty()) {  // a when-condition: true at the start only
       p.want("(");
       p.want(")");
-      return t_hybrid->initial;
+      return boolean(t_hybrid->initial);
     }
     if (t_hybrid && quiet_ == 0)  // in the equations eval() runs (a parameter's binding is computed once)
       if (const auto why = refused_call(id, static_cast<bool>(t_hybrid->relation))) throw GenerateError(*why);
@@ -1436,6 +1437,15 @@ struct Spec {
     std::vector<std::string> values;
   };
   std::vector<Shape> shapes;
+  // The model's asserts, each whether it holds and its message, a std::string (C++ through eval()'s v, x and Params):
+  // those of parameters alone, which params_of() checks, and those watched while the station runs. `says`: any, a
+  // when-clause's too. Those left out: as the flat model has them, and why.
+  struct Assert {
+    std::string holds, message, text;
+  };
+  std::vector<Assert> fixed_asserts, asserts;
+  bool says = false;
+  std::vector<std::pair<std::string, std::string>> unchecked;
   std::vector<std::string> notices;
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   // The external functions (F4, articula#184), and those eval() or params_of() call, through their C wrappers
@@ -1540,13 +1550,13 @@ std::vector<std::string> flat_statements(const std::string& text) {
   return out;
 }
 
-// `a, f(b, c), {d, e}` split at its commas outside brackets and strings, each part trimmed.
-std::vector<std::string> split_list(std::string_view text) {
+// `a, f(b, c), {d, e}` split at its commas (or `sep`) outside brackets and strings, each part trimmed.
+std::vector<std::string> split_list(std::string_view text, char sep) {
   std::vector<std::string> out;
   int depth = 0;
   std::size_t from = 0;
   for (std::size_t i = 0; i <= text.size(); ++i) {
-    const char c = i < text.size() ? text[i] : ',';
+    const char c = i < text.size() ? text[i] : sep;
     if (c == '"') {
       for (++i; i < text.size() && text[i] != '"'; ++i)
         if (text[i] == '\\') ++i;
@@ -1554,7 +1564,7 @@ std::vector<std::string> split_list(std::string_view text) {
     }
     if (c == '(' || c == '[' || c == '{') ++depth;
     else if (c == ')' || c == ']' || c == '}') --depth;
-    else if (c == ',' && depth == 0) {
+    else if (c == sep && depth == 0) {
       if (std::string part = trim(text.substr(from, i - from)); !part.empty() || i < text.size())
         out.push_back(std::move(part));
       from = i + 1;
@@ -1878,6 +1888,64 @@ std::vector<WhenClause> when_clauses(std::string_view flat) {
   return out;
 }
 
+// An assert of the flat model but for a when-clause's, which when_clauses() has.
+struct FlatAssert {
+  std::string text;
+  bool initial = false;  // an initial equation's
+  bool nested = false;   // inside an if or a for
+};
+
+std::vector<FlatAssert> flat_asserts(std::string_view flat) {
+  std::vector<FlatAssert> out;
+  for (const auto& [head, text] : flat_sections(flat)) {
+    const bool initial = head.starts_with("initial ");
+    if (!initial && head != "equation" && head != "algorithm") continue;
+    int nest = 0;
+    bool when = false;
+    for (const auto& st : flat_statements(text)) {
+      if (st.starts_with("when ")) when = true;
+      if (st == "end when") when = false;
+      if (when) continue;
+      if (st.starts_with("if ") || st.starts_with("for ")) ++nest;
+      else if (st == "end if" || st == "end for") --nest;
+      if (is_call(st, "assert")) out.push_back({st, initial, nest > 0});
+      else if (const auto at = st.find(" assert("); nest > 0 && at != std::string::npos)  // `if c then assert(…)`
+        out.push_back({st.substr(at + 1), initial, true});
+    }
+  }
+  return out;
+}
+
+// An assert's condition, message and level, as Modelica text.
+struct AssertParts {
+  std::string condition, message, level;
+};
+AssertParts assert_parts(std::string_view st) {
+  const std::size_t open = st.find('('), close = st.rfind(')');
+  const auto parts = split_list(st.substr(open + 1, close - open - 1));
+  return {parts.empty() ? "true" : parts[0], parts.size() > 1 ? parts[1] : "\"\"", parts.size() > 2 ? parts[2] : ""};
+}
+
+// Whether C++ of the generator's reads what a run has, the time, a state, an input, a computed variable or a discrete
+// one: t, x, in, v, d.
+bool reads_the_run(std::string_view code) {
+  const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+  for (std::size_t i = 0; i < code.size();) {
+    if (!word(code[i])) {
+      ++i;
+      continue;
+    }
+    std::size_t end = i;
+    while (end < code.size() && word(code[end])) ++end;
+    const std::string_view w = code.substr(i, end - i);
+    if ((i == 0 || (code[i - 1] != '.' && code[i - 1] != ':')) &&
+        (w == "t" || w == "x" || w == "in" || w == "v" || w == "d"))
+      return true;
+    i = end;
+  }
+  return false;
+}
+
 // The model's external functions as its DAE declares them, their C not looked for yet (generate() finds it).
 Externals externals_of(const Dae& d) {
   Externals ex;
@@ -1941,6 +2009,7 @@ class SpecBuilder {
       if (!s.ode_blocker) {
         outputs();
         add_shapes();
+        asserts();
         states(initial);
         if (!initial.empty()) initial_residuals(initial);
         parameters();
@@ -2527,7 +2596,7 @@ class SpecBuilder {
           rose += (rose.empty() ? "" : " || ") + ("rose(" + std::to_string(s.conditions.size()) + ")");
           {
             const Holding h(&in_condition);
-            s.conditions.push_back(to_cpp(part, spell));
+            s.conditions.push_back(Translator(part, spell).condition());
           }
           s.condition_texts.push_back(part);
           s.at_start.push_back(part.find("initial()") != std::string::npos);
@@ -2540,10 +2609,13 @@ class SpecBuilder {
           std::set<std::string> reads;
         };
         std::vector<Assign> assigns;
-        std::vector<std::string> reinits;
+        std::vector<std::string> reinits, checks;
         const Holding h(&in_body);
         for (const auto& st : b.body) {
-          if (is_call(st, "assert")) continue;
+          if (is_call(st, "assert")) {
+            checks.push_back(st);
+            continue;
+          }
           if (is_call(st, "terminate")) throw GenerateError("it calls terminate(), which the ODE path doesn't take");
           if (is_call(st, "reinit")) {
             reinits.push_back(st);
@@ -2595,10 +2667,102 @@ class SpecBuilder {
           body += "      xr[" + std::to_string(it->second) + "] = " + to_cpp(parts_of[1], body_spell) + ";\n";
           s.reinit = true;
         }
+        for (const auto& st : checks)
+          if (const auto a = checked(st, body_spell)) {
+            body += "      if (!" + a->holds + ") end_run(t, " + a->message + ");\n";
+            s.says = true;
+          }
         s.when_code += std::string(j ? " else " : "") + "if (" + rose + ") {  // " +
                        std::string(j ? "elsewhen " : "when ") + b.condition + "\n" + body + "    }";
       }
       s.when_code += "\n";
+    }
+  }
+
+  // What an assert checks and says, as C++; none for one that a station can't keep, which is left out and said. Its
+  // relations are read as they are: that it stops holding is an event of its own.
+  std::optional<Spec::Assert> checked(const std::string& text,
+                                      const std::function<std::string(std::string_view, bool)>& spelt) {
+    const auto [condition, message, level] = assert_parts(text);
+    if (!level.empty() && !level.ends_with("AssertionLevel.error")) {
+      s.unchecked.emplace_back(text, "a station shows no warnings");
+      return std::nullopt;
+    }
+    const std::set<std::string> needed_before = needed, calls_before = s.calls;
+    try {
+      const Hybrid as_is{.relation = nullptr, .pre = hybrid.pre, .initial = ""};
+      const Holding h(&as_is);
+      Spec::Assert a{
+          .holds = Translator(condition, spelt).condition(), .message = message_of(message, spelt), .text = {}};
+      a.text = condition;
+      // the parameters it brings in are ones that a station can have: a String isn't
+      for (std::set<std::string> seen = needed_before; seen != needed;)
+        for (const std::set<std::string> now = needed; const auto& n : now) {
+          if (!seen.insert(n).second || prop_vars.contains(n)) continue;
+          const Var& v = *known.at(n);
+          if (v.type == "String" || v.type == "ExternalObject") throw GenerateError("it reads " + n + ", a " + v.type);
+          if (const std::string& bound = v.bind.empty() ? v.start : v.bind; !bound.empty()) to_cpp(bound, spell);
+        }
+      return a;
+    } catch (const GenerateError& e) {
+      needed = needed_before, s.calls = calls_before;
+      s.unchecked.emplace_back(text, e.what());
+      return std::nullopt;
+    }
+  }
+
+  // An assert's message, a std::string in C++: its Strings, a constant one by its value, and each String(x) as x's
+  // value; what else it joins stands as the model has it.
+  std::string message_of(const std::string& text, const std::function<std::string(std::string_view, bool)>& spelt) {
+    std::string out, literal;
+    const auto join = [&](const std::string& code) { out += (out.empty() ? "" : " + ") + code; };
+    const auto flush = [&] {
+      if (!literal.empty() || out.empty()) join("std::string(" + cpp_string(literal) + ")");
+      literal.clear();
+    };
+    const auto constant = [](const std::string& t) -> std::optional<std::string> {
+      if (!t.starts_with("\"")) return std::nullopt;
+      const auto toks = lex(t);
+      return toks.size() == 2 && toks[0].kind == Tok::Str ? std::optional(toks[0].s) : std::nullopt;
+    };
+    for (const auto& part : split_list(text, '+')) {
+      const auto it = known.find(part);
+      if (const auto c = constant(it == known.end()          ? part
+                                  : it->second->bind.empty() ? it->second->start
+                                                             : it->second->bind)) {
+        literal += *c;
+        continue;
+      }
+      if (is_call(part, "String")) try {
+          const auto open = part.find('(');
+          const std::string value = to_cpp(split_list(part.substr(open + 1, part.rfind(')') - open - 1)).at(0), spelt);
+          flush();
+          join("text_of(" + value + ")");
+          continue;
+        } catch (const std::exception&) {}
+      literal += part;
+    }
+    flush();
+    return out;
+  }
+
+  // The model's asserts: one of parameters alone is checked once, as the station is made; the others end its run where
+  // they stop holding.
+  void asserts() {
+    for (const auto& a : flat_asserts(flat)) {
+      if (a.nested) {
+        s.unchecked.emplace_back(a.text, "it is inside an if or a for");
+        continue;
+      }
+      auto c = checked(a.text, spell);
+      if (!c) continue;
+      const bool fixed_one = !reads_the_run(c->holds);
+      if (a.initial && !fixed_one) {
+        s.unchecked.emplace_back(a.text, "it is about the start only");
+        continue;
+      }
+      (fixed_one ? s.fixed_asserts : s.asserts).push_back(std::move(*c));
+      s.says = true;
     }
   }
 
@@ -2979,6 +3143,18 @@ void linearize(Spec& s, const LinearSpec& l) {
 // The doubles of a CombiTimeTable's event state (kMslTablesSuffix, articula#258).
 constexpr int kTableState = 6;
 
+// What a station with asserts ends its run with: the model's words, and when.
+constexpr const char* kEndRun = R"cpp(
+[[maybe_unused]] std::string text_of(double value) {
+  char text[32];
+  std::snprintf(text, sizeof text, "%.6g", value);
+  return text;
+}
+[[maybe_unused, noreturn]] void end_run(double t, const std::string& why) {
+  throw std::runtime_error(why + " (at " + text_of(std::round(t * 1e9) / 1e9) + " s)");
+}
+)cpp";
+
 std::string ode_cpp(const Spec& s) {
   std::string outputs = "  return {";
   for (std::size_t i = 0; i < s.outputs.size(); ++i)
@@ -2994,7 +3170,43 @@ std::string ode_cpp(const Spec& s) {
   // The hybrid part (F3, articula#183): eval() reads the discrete state d, held relations and pre() from it
   const bool hybrid = s.hybrid();
   const std::string with_d = hybrid ? ", d" : "", own_d = hybrid ? ", d()" : "";
+  // What the model asserts (Spec::Assert): of its parameters, checked in params_of(); of what a run has, a function of
+  // its own for each in events(), whose turn is an event that ends the run with the model's words.
+  for (const auto& a : s.fixed_asserts)
+    params += "  if (!" + a.holds + ") throw std::runtime_error(" + a.message + ");  // " + a.text + "\n";
+  std::string asserted, watch;
+  if (!s.asserts.empty()) {
+    const std::string n = std::to_string(s.asserts.size()),
+                      d_const = hybrid ? ",\n              [[maybe_unused]] const State& d" : "";
+    std::string holds, ends;
+    for (std::size_t k = 0; k < s.asserts.size(); ++k) {
+      holds +=
+          "      " + s.asserts[k].holds + (k + 1 < s.asserts.size() ? "," : "") + "  // " + s.asserts[k].text + "\n";
+      ends += "  if (!holds[" + std::to_string(k) + "]) end_run(t, " + s.asserts[k].message + ");\n";
+    }
+    asserted = "// Whether what the model asserts holds.\nstd::array<bool, " + n +
+               "> asserted([[maybe_unused]] double t, const State& x, const Values& in, const Params& p_" + d_const +
+               ") {\n  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d + ");\n  return {{\n" + holds +
+               "  }};\n}\n\n"
+               "// Ends the run with the model's words where one doesn't.\n"
+               "void check(double t, const State& x, const Values& in, const Params& p_" +
+               d_const + ") {\n  [[maybe_unused]] const Vars v = eval(t, x, in, p_" + with_d +
+               ");\n  const auto holds = asserted(t, x, in, p_" + with_d + ");\n" + ends + "}\n\n";
+    watch =
+        "    // what the model asserts, 1 while it holds; one that never held ends the run right after its start, when "
+        "the inputs are there\n"
+        "    for (const bool holds : asserted(t, x, in, p_" +
+        own_d + ")) g.push_back(holds || t <= 0.0 ? 1.0 : -1.0);\n";
+  }
   std::string events, members, construct;
+  if (!s.asserts.empty() && s.relations.empty())
+    members =
+        "  // What the model asserts, each a function whose turn is an event that ends the run.\n"
+        "  State events(double t, const State& x, const Values& in) const override {\n    State g;\n" +
+        watch +
+        "    return g;\n  }\n\n"
+        "  void on_event(std::size_t, double t, State& x, const Values& in) override { check(t, x, in, p_" +
+        own_d + "); }\n\n";
   if (hybrid) {
     const std::size_t nd = s.discrete_fields.size(), nr = s.relations.size(), nc = s.conditions.size();
     std::string d0, next, gs, above, equal, names, cs, starts_at;
@@ -3029,6 +3241,10 @@ std::string ode_cpp(const Spec& s) {
                       "      return c[j] && d[kWhen + j] == 0.0 && (crossed != kStart || kAtStart[j]);\n    };\n"
                       "    for (std::size_t j = 0; j < kConditions; ++j) next[kWhen + j] = c[j] ? 1.0 : 0.0;\n" +
                       s.when_code;
+    const std::string settled =
+        s.asserts.empty() ? "return;"
+                          : "{\n      if (crossed != kStart) check(t, x, in, p_, d);  // what the model asserts\n      "
+                            "return;\n    }";
     const std::string relations_settle =
         nr == 0 ? std::string()
                 : "    const double g[] = {\n" + gs +
@@ -3073,8 +3289,9 @@ std::string ode_cpp(const Spec& s) {
         "    [[maybe_unused]] const Vars v = eval(t, x, in, p_, d);\n"
         "    State next = d;\n" +
         (s.reinit ? "    State xr = x;\n" : "") + next + relations_settle + when_settle +
-        (s.reinit ? "    const bool moved = xr != x;\n    x = std::move(xr);\n    if (next == d && !moved) return;\n"
-                  : "    if (next == d) return;\n") +
+        (s.reinit
+             ? "    const bool moved = xr != x;\n    x = std::move(xr);\n    if (next == d && !moved) " + settled + "\n"
+             : "    if (next == d) " + settled + "\n") +
         "    d = std::move(next);\n  }\n"
         "  char when[32];\n  std::snprintf(when, sizeof when, \"%.17g\", t);\n"
         "  throw std::runtime_error(std::string(\"the event iteration at t = \") + when + \" did not settle in \" + "
@@ -3125,27 +3342,30 @@ std::string ode_cpp(const Spec& s) {
           "      throw;\n"
           "    }\n";
     }
-    members = (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), "
-                    "as Simplicial\n"
-                    "  // puts a function an event left at 0 on the side it came from: a run fires on a sign change "
-                    "into or through\n"
-                    "  // 0, never on one out of an exact 0, so a relation at 0 is on its held side and crosses when g "
-                    "leaves it.\n"
-                    "  State events(double t, const State& x, const Values& in) const override {\n"
-                    "    State g = crossings(t, x, in, p_, d());\n"
-                    "    for (std::size_t k = 0; k < kRelations; ++k)\n"
-                    "      if (g[k] == 0.0) g[k] = ((d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0) * 1e-300;\n"
-                    "    return g;\n  }\n\n"
-                    "  // A relation crossed: it takes the side its function is on now (at exactly 0, the other side "
-                    "from the one\n"
-                    "  // it held: it came from there), then the event iteration. Another relation's event at the same "
-                    "time may\n"
-                    "  // have settled it already, so it is not simply flipped.\n"
-                    "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n" +
-                        on_event_body + "  }\n\n"
-                  : std::string()) +
-              "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names +
-              "}; }\n\n";
+    if (!s.asserts.empty() && nr)  // after the relations' events, those of the asserts
+      on_event_body = "    if (which >= kRelations) return check(t, x, in, p_, d());\n" + on_event_body;
+    members +=
+        (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), "
+              "as Simplicial\n"
+              "  // puts a function an event left at 0 on the side it came from: a run fires on a sign change "
+              "into or through\n"
+              "  // 0, never on one out of an exact 0, so a relation at 0 is on its held side and crosses when g "
+              "leaves it.\n"
+              "  State events(double t, const State& x, const Values& in) const override {\n"
+              "    State g = crossings(t, x, in, p_, d());\n"
+              "    for (std::size_t k = 0; k < kRelations; ++k)\n"
+              "      if (g[k] == 0.0) g[k] = ((d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0) * 1e-300;\n" +
+                  watch +
+                  "    return g;\n  }\n\n"
+                  "  // A relation crossed: it takes the side its function is on now (at exactly 0, the other side "
+                  "from the one\n"
+                  "  // it held: it came from there), then the event iteration. Another relation's event at the same "
+                  "time may\n"
+                  "  // have settled it already, so it is not simply flipped.\n"
+                  "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n" +
+                  on_event_body + "  }\n\n"
+            : std::string()) +
+        "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names + "}; }\n\n";
     construct = " discrete() = discrete_start(state(), p_); ";  // a when initial() may reinit the state
   }
   std::string start = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" +
@@ -3258,10 +3478,11 @@ std::string ode_cpp(const Spec& s) {
   for (const auto& [id, unit] : s.states)
     states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
   return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" +
-         (shapes.empty() && s.time_tables.empty() ? "" : "#include <array>\n") +
+         (shapes.empty() && s.time_tables.empty() && s.asserts.empty() ? "" : "#include <array>\n") +
          "#include <cmath>\n#include <optional>\n" +
-         (shapes.empty() || solver || hybrid || !externs.empty() ? "" : "#include <string>\n") + "#include <vector>\n" +
-         (solver || hybrid || !externs.empty()
+         (shapes.empty() || solver || hybrid || s.says || !externs.empty() ? "" : "#include <string>\n") +
+         "#include <vector>\n" +
+         (solver || hybrid || s.says || !externs.empty()
               ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n"
               : "") +
          (externs.empty() ? ""
@@ -3269,7 +3490,7 @@ std::string ode_cpp(const Spec& s) {
                                 std::string(s.object_fields.empty() ? "" : "#include <memory>\n") + externs) +
          "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
-         (solver ? std::string(kTornSolver) : std::string()) +
+         (solver ? std::string(kTornSolver) : std::string()) + (s.says ? kEndRun : "") +
          "\n"
          "// " +
          s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
@@ -3283,7 +3504,7 @@ std::string ode_cpp(const Spec& s) {
          "  return p_;\n}\n\n"
          "Vars eval([[maybe_unused]] double t, [[maybe_unused]] const State& x, [[maybe_unused]] const Values& in,\n"
          "          [[maybe_unused]] const Params& p_" +
-         d_param + ") {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + events + start +
+         d_param + ") {\n  Vars v;\n" + inputs + eqs + "  return v;\n}\n\n" + asserted + events + start +
          "// The outputs, g(t, x, in): a function of the time, the state and the inputs, as f is.\n"
          "Values outputs_of(double t, const State& x, const Values& in, const Params& p_" +
          (hybrid ? ", const State& d" : "") +
@@ -4334,6 +4555,19 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     r.notices.push_back("a relation inside a nonlinear torn set (" + unheld +
                         ") makes no event here, where omc's simulation makes one");
   r.path = "ode";
+  // What the model asserts and the station doesn't check: each with its line, where it is in the model's own file
+  if (!spec.unchecked.empty()) {
+    const fs::path file = live ? fs::path(parse_value(omc.call("getSourceFile(" + r.model + ")")).atom) : o.source;
+    std::error_code ec;
+    const std::string source = fs::is_regular_file(file, ec) ? read_file(file) : std::string();
+    for (const auto& [text, why] : spec.unchecked) {
+      const std::size_t line = assert_line(source, text);
+      r.left_out.push_back("the station doesn't check " + text +
+                           (line ? ", line " + std::to_string(line) + " of " + file.filename().string() : "") + ": " +
+                           why);
+    }
+    r.notices.insert(r.notices.end(), r.left_out.begin(), r.left_out.end());
+  }
   const std::string externals = spec.calls.empty() ? "" : "its external functions compiled from their C sources";
   r.reason = o.path != "auto" ? "asked for --path " + o.path
              : spec.hybrid()
@@ -4411,6 +4645,45 @@ std::string ode_from_dae(std::string_view xml, const std::string& model, std::st
   Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, flat);
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return ode_cpp(s);
+}
+
+std::size_t assert_line(std::string_view source, std::string_view text) {
+  const auto quoted = [](std::string_view s, std::size_t at) {  // past the String at `at`
+    for (++at; at < s.size() && s[at] != '"'; ++at)
+      if (s[at] == '\\') ++at;
+    return std::min(at + 1, s.size());
+  };
+  const std::size_t from = text.find('"');
+  if (from == std::string_view::npos) return 0;
+  const std::string_view message = text.substr(from, quoted(text, from) - from);
+  for (std::size_t i = 0; i < source.size();) {
+    if (source[i] == '"') i = quoted(source, i);
+    else if (source.substr(i, 2) == "//") i = std::min(source.find('\n', i), source.size());
+    else if (source.substr(i, 2) == "/*") i = std::min(source.find("*/", i + 2), source.size() - 2) + 2;
+    else if (source.substr(i, 6) == "assert" &&
+             (i == 0 || !(std::isalnum(static_cast<unsigned char>(source[i - 1])) || source[i - 1] == '_'))) {
+      const std::size_t start = i;
+      for (i += 6; i < source.size() && source[i] != ';';) {
+        if (source[i] != '"') {
+          ++i;
+          continue;
+        }
+        const std::size_t end = quoted(source, i);
+        if (source.substr(i, end - i) == message)
+          return 1 +
+                 static_cast<std::size_t>(std::count(source.begin(), source.begin() + static_cast<long>(start), '\n'));
+        i = end;
+      }
+    } else ++i;
+  }
+  return 0;
+}
+
+std::vector<std::string> ode_left_out(std::string_view xml, const std::string& model, std::string_view flat) {
+  std::vector<std::string> out;
+  for (const auto& [text, why] : build(parse_dae(xml), model, {}, {}, {}, {}, flat).unchecked)
+    out.push_back(text + ": " + why);
+  return out;
 }
 
 std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model,

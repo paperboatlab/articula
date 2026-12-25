@@ -604,7 +604,8 @@ json op_generate(Omc& omc, const json& in, const Session& session) {
       session.push(wire(json{{"op", "progress"}, {"id", id}, {"stage", stage}, {"fraction", fraction}}));
     };
   const GenerateResult r = generate(omc, o);
-  json out{{"model", r.model}, {"path", r.path}, {"reason", r.reason}, {"out", r.out.string()}, {"notices", r.notices}};
+  json out{{"model", r.model},      {"path", r.path},       {"reason", r.reason},
+           {"out", r.out.string()}, {"notices", r.notices}, {"left_out", r.left_out}};
   if (o.dry) out["files"] = r.files;
   return out;
 }

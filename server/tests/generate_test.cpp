@@ -136,6 +136,45 @@ TEST_CASE("there is no FMU path: --path fmu is refused before omc runs, saying w
                     "--path is auto or ode, not native");
 }
 
+TEST_CASE("a station keeps its model's asserts, and the export names the line of one it can't", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-asserts-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Tank.mo") << R"(model Tank "Water in a tank"
+  parameter Real area = 1;
+  Real h(start = 1, fixed = true);
+  input Real u;
+  output Real y = h;
+  Modelica.Electrical.Analog.Basic.Resistor r(R = 2) "a part with an assert of its own";
+  Modelica.Electrical.Analog.Basic.Ground g;
+  Modelica.Electrical.Analog.Sources.ConstantVoltage v(V = 1);
+equation
+  connect(v.p, r.p);
+  connect(v.n, r.n);
+  connect(g.p, v.n);
+  area*der(h) = u - h;
+  assert(h < 2, "the tank overflows");
+  assert(area > 0, "the area must be positive");
+  assert(h > 0.1,
+    "nearly empty: " + String(h), AssertionLevel.warning);
+end Tank;
+)";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Tank.mo", .out = dir / "tank-cpp", .dry = true});
+  const std::string& code = r.files.at("domain/tank.cpp");
+  INFO(code);
+  CHECK(code.find("end_run(t, std::string(\"the tank overflows\"))") != std::string::npos);
+  CHECK(code.find("throw std::runtime_error(std::string(\"the area must be positive\"))") != std::string::npos);
+  CHECK(code.find("Temperature outside scope of model!") != std::string::npos);
+  CHECK(code.find("nearly empty") == std::string::npos);
+  REQUIRE(r.left_out.size() == 1);
+  CHECK(r.left_out[0].starts_with("the station doesn't check assert(h > 0.1, "));
+  CHECK(r.left_out[0].ends_with(", line 16 of Tank.mo: a station shows no warnings"));
+  CHECK(std::ranges::find(r.notices, r.left_out[0]) != r.notices.end());
+  fs::remove_all(dir);
+}
+
 TEST_CASE("generate picks the ODE path when it can and says why when it can't", "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-modelica-test";

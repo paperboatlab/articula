@@ -79,8 +79,9 @@ export type ModelVar = {
 /** A top-level causal entry point (+ Input on a port, + Probe on a variable). */
 export type EntryPoint = { name: string; kind: "input" | "output"; target: string; unit?: string };
 
-/** Declarations the canvas doesn't draw: `protected` parts are hidden. */
-export type Undrawn = { hidden: number };
+/** Declarations the canvas doesn't draw: `protected` parts are hidden, and so is what comes from a class it extends
+ *  (`inherited`, articula#171). */
+export type Undrawn = { hidden: number; inherited?: number };
 
 export type StudioModel = {
   name: string; // qualified class name being edited

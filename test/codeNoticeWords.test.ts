@@ -45,7 +45,7 @@ test("the folder's code: named by its own name and file, shown or allowed", () =
   assert.deepEqual(said({}), {
     words:
       "This folder has code that can run a program. readProbe in Greenhouse/package.mo. Until you allow it, " +
-      "the diagram is drawn without inherited parts or the values it computes.",
+      "the diagram is drawn without the values it computes.",
     keys: ["Show code", "Allow"],
   });
   assert.match(said({ class: "Greenhouse.'read.it'" }).words, / 'read\.it' in /);
@@ -61,7 +61,7 @@ test("code that was allowed and changed since says so", () => {
 test("a guest of a shared hub who may run code allows it as at their own desk; one who may not has no key", () => {
   const at = "This hub has code that can run a program. readProbe in Greenhouse/package.mo. ";
   assert.deepEqual(said({ shared: true }), {
-    words: `${at}Until you allow it, the diagram is drawn without inherited parts or the values it computes.`,
+    words: `${at}Until you allow it, the diagram is drawn without the values it computes.`,
     keys: ["Show code", "Allow"],
   });
   assert.equal(

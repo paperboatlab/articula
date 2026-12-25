@@ -570,6 +570,21 @@ function heldSizes(part: Element, ports: IconPort[]): Record<string, number> {
   }
   return out;
 }
+/** Whether a declaration is a value, listed beside the diagram, and not a part on it. */
+const isValue = (e: Element) =>
+  PRIMITIVE.has(typeof e.type === "string" ? e.type : e.type.name) ||
+  (typeof e.type !== "string" && e.type.restriction === "type") ||
+  variabilityOf(e) === "parameter" ||
+  variabilityOf(e) === "constant";
+/** How many parts it has from the classes it extends: the diagram doesn't draw them (articula#171). */
+const inheritedParts = (i: Inst): number =>
+  (i.elements ?? []).reduce(
+    (n, { $kind, baseClass }) =>
+      $kind === "extends" && typeof baseClass === "object"
+        ? n + components(baseClass).filter((e) => !isValue(e)).length + inheritedParts(baseClass)
+        : n,
+    0,
+  );
 
 /** classDefaults from a class as the instance has it: its parameters' own bindings, else their `start`. */
 function defaultsIn(cls: Inst): Record<string, string> {
@@ -608,7 +623,7 @@ async function fromInstance(
     const cls = typeof e.type === "string" ? e.type : e.type.name;
     const restriction = typeof e.type === "string" ? "" : (e.type.restriction ?? "");
     const variability = variabilityOf(e);
-    if (PRIMITIVE.has(cls) || variability === "parameter" || variability === "constant" || restriction === "type") {
+    if (isValue(e)) {
       vars.push({
         name: e.name,
         type: shortName(cls),
@@ -684,6 +699,8 @@ async function fromInstance(
   const values = new Map(params.map((p) => [p.id, String(p.default)]));
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
   const stopTime = stopTimeOf(inst) ?? 1;
+  const inherited = inheritedParts(inst);
+  if (inherited) undrawn.inherited = inherited;
   const own = await omc.op<OwnIcon>("icon", { class: name }).catch((): OwnIcon => ({}));
   // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
   const diagram = inst.annotation?.Diagram?.graphics?.length
@@ -700,7 +717,7 @@ async function fromInstance(
     ...iconOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
     connectors,
     ...(diagram.length ? { diagram } : {}),
-    ...(undrawn.hidden ? { undrawn } : {}),
+    ...(undrawn.hidden || undrawn.inherited ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };
 }

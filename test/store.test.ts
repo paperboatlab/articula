@@ -893,6 +893,27 @@ test("an outer part is read once, though omc's instance has an inner one it made
   );
 });
 
+test("parts from the classes a model extends aren't drawn, and are counted", async () => {
+  const omc = fake();
+  const R = "Modelica.Electrical.Analog.Basic.Resistor";
+  const part = (name: string, more = {}) => ({ $kind: "component", name, type: R, ...more });
+  const value = part("gain", { type: "Real", prefixes: { variability: "parameter" } });
+  const extended = (...elements: object[]) => ({ $kind: "extends", baseClass: { name: "Base", elements } });
+  // its own R1; from the base, R2 and a parameter; from the base's base, a protected R3
+  const inst = {
+    name: "M",
+    elements: [part("R1"), extended(part("R2"), value, extended(part("R3", { prefixes: { public: false } })))],
+  };
+  const call = async (expr: string) =>
+    expr.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(inst)) : omc.call(expr);
+  const m = await readModel({ ...omc, call }, "M", "/tmp/M.mo", new Map());
+  assert.deepEqual(
+    m.components.map((c) => c.name),
+    ["R1"],
+  );
+  assert.deepEqual(m.undrawn, { hidden: 0, inherited: 2 });
+});
+
 test("reading a model says how many of its components are read, as it goes (#97)", async () => {
   const said: [number, number][] = [];
   await readModel(fake(), "M", "/tmp/M.mo", new Map(), (done, of) => said.push([done, of]));
@@ -1103,8 +1124,16 @@ for (const [fx, most] of [
     calls = 0;
     const said: [number, number][] = [];
     const read = await readModel(omc, fx.model, file, new Map(), (done, of) => said.push([done, of]));
-    // the calls can't see a modifier's `each`; the instance can (gap 05)
-    assert.deepEqual({ ...read, components: read.components.map(({ each: _, ...c }) => c) }, byCalls);
+    // the calls can't see a modifier's `each` (gap 05), nor count the parts that are inherited; the instance can
+    const { undrawn, components: parts, ...rest } = read;
+    assert.deepEqual(
+      {
+        ...rest,
+        ...(undrawn?.hidden ? { undrawn: { hidden: undrawn.hidden } } : {}),
+        components: parts.map(({ each: _, ...c }) => c),
+      },
+      byCalls,
+    );
     // the open's progress streams from the one read too: each component, in order
     assert.deepEqual(
       said,

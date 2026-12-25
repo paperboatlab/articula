@@ -77,6 +77,9 @@
 //                                                  [{name, value, why}] the `overrides` that omc didn't take;
 //                                                  `parameters` {name: {value, unit?}} as it ran, `over` those of them
 //                                                  the model has otherwise, `kept` its row of `runs`
+//                                                  pushes {op: "progress", id, stage, fraction, said?} meanwhile, stage
+//                                                  compiling|simulating; `said` [{level, text}] what the run's
+//                                                  program says since the last one, in the result all of it
 //   runs      {model}                           → {runs: [{run, at, ms, start, stop, rows, over, failure?, who?, mine?}]}
 //                                                  the model's newest 20 (src/kept.hpp), until another folder is opened;
 //                                                  pushed to every page as {op: "runs", model, runs} when they change
@@ -104,20 +107,21 @@ struct Person {
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo
-// the server was started on (empty: none), in a shared hub who asks, a message to every other client (`tell`), and
-// when a person stops it.
+// the server was started on (empty: none), in a shared hub who asks, a message to every other client (`tell`), when
+// a person stops it, and whether the page that asked is still there.
 struct Session {
   std::function<void(const std::string&)> push = {};
   std::filesystem::path file = {};
   Person person = {};
   std::function<void(const std::string&)> tell = {};
   std::stop_token stop = {};
+  std::function<bool()> there = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).
 std::string handle(Omc& omc, const std::string& message, const Session& session = {});
 
-// T, ▭, ╱ (add_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units.
+// T, ▭, ╱ (set_graphic): a Text, Rectangle or Line at (x, y), in the diagram's units.
 std::string new_graphic(const std::string& tool, double x, double y);
 
 // The MSL icons the `icon` op imported, kept between launches (#97): reading a class's icon up its bases takes

@@ -61,19 +61,29 @@ import {
   LOGS,
   OPTIONS,
   overridesOf,
+  refusedFlag,
   saveSolver,
   setupAnnotations,
   SOLVERS,
   summary,
   type SolverChoice,
 } from "./solver.ts";
+import { MOVED, takeOver } from "./kept.ts";
 import type { Param, StudioModel } from "../model/types.ts";
 import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
 import { type KeptRun, runEnded, type SharedRun } from "../omc/omc.ts";
 import { HELP, toast } from "../shell/docs.ts";
 
-const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
+// a variable's name is plain text: the kit reads TeX otherwise, and a_rel gets a small r
+const PLOT_AXES: PlotAxes = {
+  xlabel: { text: "time (s)" },
+  grid: true,
+  legend: { show: true },
+  interpreter: "none",
+};
+/** How many of a run's messages are kept: the oldest goes. As many as the server keeps (simulate.cpp). */
+const SAID = 200;
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 type Run = Awaited<ReturnType<Actions["simulate"]>>;
@@ -171,10 +181,10 @@ export function defaultPicks(names: string[], limit = 3): string[] {
     .slice(0, limit);
 }
 
-/** Why the model won't balance, in words: a top-level output wired to nothing may have no equation. None when the
- *  last Check balanced it: an output set by an equation of the model's own (`y = h`) has no wire (QA 0.3.1, 6.x). */
-export function outputWarnings(model: StudioModel, balanced?: boolean): string[] {
-  if (balanced) return [];
+/** Why the model won't balance, in words: a top-level output wired to nothing may have no equation. None unless a
+ *  check found it unbalanced: an output set by an equation of the model's own (`y = h`) has no wire (QA 0.3.1, 6.x). */
+export function outputWarnings(model: StudioModel, unbalanced?: boolean): string[] {
+  if (!unbalanced) return [];
   return model.entries
     .filter((e) => e.kind === "output" && !e.target)
     .map(
@@ -312,7 +322,7 @@ function OutputPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice
           onChange={(on) => set({ protected: on || undefined })}
         />
       </SettingRow>
-      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, every solver step too">
+      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, the solver's own steps instead">
         <Switch
           label="Equidistant grid"
           checked={v.equidistant !== false}
@@ -335,6 +345,7 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
   const lv = v.lv ?? [];
   const badOverride =
     !!v.override?.trim() && v.override.split(",").some((part) => part.trim() && !Object.keys(overridesOf(part)).length);
+  const refused = refusedFlag(v);
   return (
     <>
       <SettingsSection title="Runtime flags">
@@ -367,8 +378,8 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
             />
           </label>
         </SettingRow>
-        <SettingRow label="More flags" hint="-name or -name=value, space-separated">
-          <label className="well">
+        <SettingRow label="More flags" hint={refused ?? "-name or -name=value, space-separated"}>
+          <label className={`well${refused ? " error" : ""}`}>
             <input
               aria-label="More flags"
               spellCheck={false}
@@ -605,6 +616,8 @@ type Session = {
   built: string;
   phase: Phase;
   error: string;
+  /** What the last run's program said, the newest of it: as it goes, and after it ends or is stopped. */
+  said: Message[];
 };
 const NO_SESSION: Session = {
   run: null,
@@ -616,15 +629,20 @@ const NO_SESSION: Session = {
   built: "",
   phase: { state: "idle" },
   error: "",
+  said: [],
 };
+
+const NO_SIGNALS: Record<string, Stimulus> = {};
 
 export function Simulate({
   actions,
   model,
   models = [],
+  keyOf = (name) => name,
   onRunningChange,
   onWatch,
   onRun,
+  onSaid,
   onToast,
   onChanged,
   onKeep,
@@ -633,13 +651,13 @@ export function Simulate({
   onOpenLine,
   slot,
   waits,
-  balanced,
+  unbalanced,
   inView = true,
 }: {
   /** Whether the pane can be seen: false in a folded panel, behind the icon tools and with the focus on Source. */
   inView?: boolean;
-  /** The last Check balanced the model (the notch's badge): no output is called unwired. */
-  balanced?: boolean;
+  /** The notch's check found that the model isn't balanced: an output wired to nothing may be why. */
+  unbalanced?: boolean;
   /** Why Simulate waits (the Text view's text doesn't parse, gap 09): its key greys and says so. */
   waits?: string;
   /** An example opened in place: the words why its setup isn't kept in it. */
@@ -660,6 +678,8 @@ export function Simulate({
   /** The open tabs' models (#73): more than one, and a Select picks which runs. Only open
    *  ones, as omc has a class only once its file is opened. */
   models?: string[];
+  /** What the browser keeps a model's plots, solver and signals under (kept.ts): its file, else its name. */
+  keyOf?: (model: string) => string;
   /** A run is background work: it toasts its start and its end (the kit's useToasts().show). */
   onToast?: (t: Omit<Toast, "id"> & { id?: number }) => number;
   onRunningChange?: (running: boolean) => void;
@@ -667,6 +687,8 @@ export function Simulate({
   onWatch?: (owner: NotchOwner | null) => void;
   /** The shown model's last run, or null for none: as a run ends, and again on a tab switch (articula#146). */
   onRun?: (run: Run | null) => void;
+  /** What the shown model's last run says, for the Messages list: as it says it, and again on a tab switch. */
+  onSaid?: (messages: Message[]) => void;
 }) {
   // which model runs: the current tab's, until another is picked; again when the tabs change
   const [target, setTarget] = useState(model.name);
@@ -675,8 +697,21 @@ export function Simulate({
   // the model's experiment(StopTime), until the field is edited; again when the model or its annotation changes
   const [stop, setStop] = useState(String(model.stopTime ?? 1));
   useEffect(() => setStop(String(model.stopTime ?? 1)), [model.name, model.stopTime]);
-  const [stimuli, setStimuli] = useState<Record<string, Stimulus>>({});
-  const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(target));
+  const kept = keyOf(target);
+  takeOver(target, kept);
+  const [signals, setSignals] = useState<Record<string, Record<string, Stimulus>>>({});
+  const stimuli = signals[kept] ?? NO_SIGNALS;
+  const setStimuli = (v: Record<string, Stimulus>) => setSignals((all) => ({ ...all, [kept]: v }));
+  // a file renamed or moved in Files keeps its signals
+  useEffect(() => {
+    const follow = (e: Event) => {
+      const [from, to] = (e as CustomEvent<[string, string]>).detail;
+      setSignals(({ [from]: was, [to]: _, ...rest }) => (was ? { ...rest, [to]: was } : rest));
+    };
+    window.addEventListener(MOVED, follow);
+    return () => window.removeEventListener(MOVED, follow);
+  }, []);
+  const [solver, setSolverState] = useState<SolverChoice>(() => loadSolver(kept));
   // kept in the model (articula#111): its experiment(…) and simulation flags, read back when it opens; on unless the
   // model is an example's (else this browser's)
   const [keep, setKeep] = useState(!readOnly);
@@ -684,7 +719,7 @@ export function Simulate({
   acts.current = actions;
   useEffect(() => {
     let live = true;
-    const saved = loadSolver(target);
+    const saved = loadSolver(kept);
     setSolverState(saved), setKeep(!readOnly && !saved.browser);
     void acts.current.readSetup?.(target).then(
       (read) => {
@@ -696,10 +731,10 @@ export function Simulate({
       () => undefined,
     );
     return () => void (live = false);
-  }, [target]);
-  const setSolver = (v: SolverChoice, kept = keep && own && !readOnly) => {
-    const next = { ...v, browser: kept ? undefined : true };
-    setSolverState(next), saveSolver(target, next);
+  }, [kept]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setSolver = (v: SolverChoice, inModel = keep && own && !readOnly) => {
+    const next = { ...v, browser: inModel ? undefined : true };
+    setSolverState(next), saveSolver(kept, next);
   };
   const [solverOpen, setSolverOpen] = useState(false);
   // what the model had when the setup opened: Done writes it back only when it changed
@@ -709,7 +744,8 @@ export function Simulate({
   }, [solverOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSetup = () => {
     setSolverOpen(false);
-    if (!keep || !own || readOnly) return;
+    // one that the next run refuses stays in this browser: the model isn't given what it can't run with
+    if (!keep || !own || readOnly || refusedFlag(solver)) return;
     const now = setupAnnotations(solver, Number(stop));
     if (JSON.stringify(now) !== opened.current)
       void actions.keepSetup(now).catch((e: Error) => patch(target, { error: e.message }));
@@ -725,7 +761,7 @@ export function Simulate({
   const off = new Set(model.components.filter((c) => c.condition?.on === false).map((c) => c.name));
   const inputs = own ? model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name) : [];
   const [held, setHeld] = useState<Record<string, number[]>>({});
-  const warnings = own ? outputWarnings(model, balanced) : [];
+  const warnings = own ? outputWarnings(model, unbalanced) : [];
   // each model's runs, overrides and last failure (articula#146): a run's reply lands in the model it ran, and a tab
   // shows its own; the runs kept for the plots (articula#119) are each a chip that shows or hides it
   const [sessions, setSessions] = useState<Record<string, Session>>({});
@@ -734,7 +770,7 @@ export function Simulate({
       const s = all[m] ?? NO_SESSION;
       return { ...all, [m]: { ...s, ...(typeof p === "function" ? p(s) : p) } };
     });
-  const { run, over, ran, list, read, shown, built: builtShape, phase, error } = sessions[target] ?? NO_SESSION;
+  const { run, over, ran, list, read, shown, built: builtShape, phase, error, said } = sessions[target] ?? NO_SESSION;
   const runs = useMemo(() => plottable({ run, list, read }), [run, list, read]);
   const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
   // omc runs one model at a time: Stop shows on every tab while one runs
@@ -759,6 +795,9 @@ export function Simulate({
   const shownModel = useRef(target);
   shownModel.current = target;
   useEffect(() => void (onStop?.(phase.state === "stopped" ? phase.failure : null), onRun?.(run)), [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a run that goes, or came to nothing, leaves no warnings of the one before it
+  const landedLast = !["running", "failed", "cancelled"].includes(phase.state);
+  useEffect(() => onSaid?.([...(landedLast ? runSaid(run) : []), ...said]), [target, run, said, landedLast]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
   // only Simulate (a rebuild) runs the changes then
   const shape = useMemo(
@@ -810,10 +849,10 @@ export function Simulate({
   const ticket = useRef(0);
   const toastId = useRef<number | undefined>(undefined);
   // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
-  const key = `articula.plots:${target}`;
+  const key = `articula.plots:${kept}`;
   const plotsOf = (m: string): Plot[] =>
-    readStored(`articula.plots:${m}`, isPlots) ?? [
-      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${m}`, isList) ?? [] },
+    readStored(`articula.plots:${keyOf(m)}`, isPlots) ?? [
+      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(m)}`, isList) ?? [] },
     ];
   const [plots, setPlotsState] = useState<Plot[]>(() => plotsOf(target));
   const [cur, setCur] = useState(0);
@@ -893,6 +932,7 @@ export function Simulate({
         phase: result.failure
           ? { state: "stopped", failure: result.failure }
           : { state: "done", ms: kept?.ms ?? Date.now() - since },
+        said: result.said ?? [], // none of a run that stopped: its card has the log
       };
     });
     const done = withBuildSaid(sessions[m]?.run, result);
@@ -935,15 +975,22 @@ export function Simulate({
     const since = Date.now();
     asking.current.push(m);
     stoppedBy.current = "";
-    patch(m, { phase: { state: "running", since, stage: "starting" }, error: "" });
+    patch(m, { phase: { state: "running", since, stage: "starting" }, error: "", said: [] });
     onStop?.(null);
     const using = own ? over : {};
     const id = (toastId.current = onToast?.({
       ...toast(rerun ? "articula.msg.resimulating" : "articula.msg.simulating", { model: target, stop: t }),
       state: "working",
     }));
-    const onStage = (stage: string) =>
-      mine === ticket.current && patch(m, ({ phase: p }) => ({ phase: p.state === "running" ? { ...p, stage } : p }));
+    const onStage = (stage: string, more: Message[] = []) =>
+      patch(m, ({ phase: p, said }) => {
+        const goes = mine === ticket.current && p.state === "running";
+        return {
+          ...(goes ? { phase: { ...p, stage } } : {}),
+          // its last words may come after Stop
+          ...(more.length && (goes || p.state === "cancelled") ? { said: [...said, ...more].slice(-SAID) } : {}),
+        };
+      });
     try {
       const result = await actions.simulate(
         t,
@@ -1224,12 +1271,7 @@ export function Simulate({
       : [];
   const axes: PlotAxes =
     plot.kind === "xy"
-      ? {
-          xlabel: { text: plot.picks[0] ?? "x" },
-          ylabel: { text: plot.picks[1] ?? "y" },
-          grid: true,
-          legend: { show: true },
-        }
+      ? { ...PLOT_AXES, xlabel: { text: plot.picks[0] ?? "x" }, ylabel: { text: plot.picks[1] ?? "y" } }
       : PLOT_AXES;
   const exportCsv = () => {
     const a = document.createElement("a");
@@ -1288,7 +1330,9 @@ export function Simulate({
                   <b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same
                 </span>
               </label>
-              {keep ? (
+              {keep && refusedFlag(solver) ? (
+                <p className="setup-note">Not kept in the model: {refusedFlag(solver)}.</p>
+              ) : keep ? (
                 <pre className="setup-ann">
                   {(({ experiment, flags }) => `annotation(${experiment},\n  ${flags});`)(
                     setupAnnotations(solver, Number(stop)),
@@ -1321,6 +1365,11 @@ export function Simulate({
       {error && (
         <p className="sim-note bad" role="alert">
           {error}
+        </p>
+      )}
+      {seen === phase && !landedLast && said.length > 0 && (
+        <p className="sim-note" role="status">
+          {said.at(-1)!.text}
         </p>
       )}
       {seen.state === "stopped" && (

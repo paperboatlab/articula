@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "ids": [
     {
       "id": "articula.page.start",
@@ -716,7 +716,12 @@
     {
       "id": "articula.msg.not-allowed",
       "kind": "message",
-      "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)"
+      "title": "not allowed: {call}"
+    },
+    {
+      "id": "articula.msg.value-call",
+      "kind": "message",
+      "title": "Nothing changed: a value can't call {call}"
     },
     {
       "id": "articula.msg.value-not-read",
@@ -971,7 +976,7 @@
     {
       "id": "articula.msg.paperboat-failed",
       "kind": "message",
-      "title": "paperboat {what} failed (exit {code}){hint}{said}full log: {log}"
+      "title": "paperboat {what} failed (exit {code}){hint}{said}{log}"
     },
     {
       "id": "articula.msg.paperboat-missing",

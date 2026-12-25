@@ -31,6 +31,13 @@ bool asked_to_run();
 const std::set<std::string_view>& reading_functions();
 bool evaluates_nothing(std::string_view expr);
 
+// The function `expr` calls ("" when it is no call).
+std::string_view called(std::string_view expr);
+
+// What stands between the commas of the bracket that opens at `open`, up to where it closes (`end`: past it; none when
+// it doesn't close).
+std::vector<std::string_view> between(std::string_view expr, std::size_t open, std::size_t* end = nullptr);
+
 // The first string in `expr`, unescaped: the file of a loadFile.
 std::string first_string(std::string_view expr);
 
@@ -44,6 +51,12 @@ std::vector<std::string> calls_in(std::string_view expr);
 // Whether one of `calls` names one of `classes`, omc's top-level ones: omc then runs that class's code, the folder's
 // own included, whatever it does.
 bool runs_a_class(const std::vector<std::string>& calls, const std::set<std::string>& classes);
+
+// Whether a value of the class `model` may call `name`, as it is written there; none when omc holds no function or record
+// of that name. Looked up as Modelica does, by the classes around `model`, what each extends or stands for, and its
+// imports. Never one of omc's own commands, by whatever name, nor what of an installed library runs something
+// (Omc::library_acts).
+std::optional<bool> may_call(Omc& omc, const std::string& model, std::string_view name);
 
 // Whether omc holds the same code after `expr` as before it: a call that only answers. Any other may have changed it.
 bool keeps_code(std::string_view expr);

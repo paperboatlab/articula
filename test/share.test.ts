@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -10,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { ChangeSet } from "@codemirror/state";
 import WebSocket from "ws";
 import { mountShared, type Person } from "../share/gateway.ts";
+import { held } from "../share/held.ts";
 import { meanwhile } from "./meanwhile.ts";
 
 const skip = process.platform === "win32" && "the stand-in server is a script";
@@ -291,6 +293,137 @@ test("while the server writes files nothing is taken, and then it goes on from w
   assert.equal((await hold(false, { moved: [["true.mo", "B.mo"]] })).status, 200);
   assert.equal((await hub.post("steps", typed(join.body, "// swing\n"))).status, 200);
   assert.match(hub.disk("A.mo"), /swing/);
+});
+
+test("what is typed while the host's own window writes the file stays, and so does what it wrote", {
+  skip,
+}, async (t) => {
+  const hub = await typing(t, { "A.mo": model });
+  const join = await hub.post("join", { path: "A.mo" });
+  // the server of the host's window (FileHold, server/src/write.cpp) has read the file, and will write it
+  const own = spawn(process.execPath, [
+    "-e",
+    `const fs = require("node:fs"), [file, mark] = process.argv.slice(1);
+    fs.writeFileSync(mark, "own", { flag: "wx" });
+    const text = fs.readFileSync(file, "utf8");
+    console.log("read");
+    setTimeout(() => {
+      fs.writeFileSync(file, text.replace("Real phi;", "Real phi(start = 1);"));
+      fs.rmSync(mark);
+    }, 300);`,
+    path.join(hub.root, "A.mo"),
+    path.join(hub.root, ".A.mo.writing"),
+  ]);
+  await once(own.stdout, "data");
+  // the window's change came first: the page puts its words after it, and sends them again
+  for (let from = join, sent = 0; sent !== 200; from = await hub.post("join", { path: "A.mo" }))
+    sent = (await hub.post("steps", typed(from.body, "// swing\n"))).status;
+  if (own.exitCode === null) await once(own, "exit");
+  assert.equal(
+    hub.disk("A.mo").replace(/\r/g, ""),
+    `// swing\n${model.replace("phi", "phi(start = 1)")}`.replace(/\r/g, ""),
+  );
+  assert.deepEqual(fs.readdirSync(hub.root).sort(), [".paperboat", "A.mo"]);
+});
+
+test("a hold that a crash left behind is taken away after its time, and a slow one's maker writes nothing under another's", {
+  skip,
+}, async (t) => {
+  const hub = await typing(t, { "A.mo": model });
+  const file = path.join(hub.root, "A.mo"),
+    mark = path.join(hub.root, ".A.mo.writing");
+  const join = await hub.post("join", { path: "A.mo" });
+  // on a disk whose clock is an hour behind: the time is counted from when the hold is first seen
+  fs.writeFileSync(mark, "123-4");
+  fs.utimesSync(mark, Date.now() / 1000 - 3600, Date.now() / 1000 - 3600);
+  const start = performance.now();
+  assert.equal((await hub.post("steps", typed(join.body, "// swing\n"))).status, 200);
+  assert.ok(performance.now() - start >= 5000);
+  assert.equal(hub.disk("A.mo"), `// swing\r\n${model}`);
+  assert.equal(fs.existsSync(mark), false);
+
+  held(file, ({ keep, stands }) => {
+    assert.equal(stands(), true);
+    fs.writeFileSync(mark, "567-8");
+    assert.equal(stands(), false);
+    // whoever took it is done in a moment: then the file is held again, and compared again by the one who writes
+    spawn(process.execPath, ["-e", `setTimeout(() => require("node:fs").rmSync(process.argv[1]), 200)`, mark]);
+    keep();
+    assert.equal(stands(), true);
+  });
+  assert.equal(fs.existsSync(mark), false);
+
+  // a results file has none: that name is the folder its writer works in, neither waited for nor taken away
+  const folder = path.join(hub.root, ".run.pbr.writing");
+  fs.mkdirSync(folder);
+  const now = performance.now();
+  held(path.join(hub.root, "run.pbr"), ({ keep, stands }) => {
+    keep();
+    assert.equal(stands(), true);
+  });
+  assert.ok(performance.now() - now < 1000);
+  assert.ok(fs.statSync(folder).isDirectory());
+});
+
+test("a link, a pipe or a folder under a hold's name keeps nobody waiting for longer than a crashed hold", {
+  skip: skip || (process.platform === "win32" && "no pipes with a name"),
+}, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "articula-hold-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const elsewhere = path.join(root, "elsewhere");
+  assert.equal(spawnSync("mkfifo", [elsewhere, path.join(root, ".Pipe.mo.writing")]).status, 0);
+  fs.symlinkSync(elsewhere, path.join(root, ".Link.mo.writing"));
+  // each in a program of its own: it stands still as long as it waits
+  const holds = async (name: string) => {
+    const code = `import(process.argv[1]).then(({ held }) =>
+      console.log(held(process.argv[2], ({ keep, stands }) => (keep(), stands()))));`;
+    const one = spawn(process.execPath, ["-e", code, path.resolve("share/held.ts"), name], {
+      timeout: 20_000,
+    });
+    let said = "";
+    one.stdout.on("data", (words) => (said += words));
+    const [status] = await once(one, "close");
+    return [status, said.trim()];
+  };
+  const both = ["Pipe.mo", "Link.mo"].map((name) => holds(path.join(root, name)));
+  assert.deepEqual(await Promise.all(both), [
+    [0, "true"],
+    [0, "true"],
+  ]);
+  assert.deepEqual(fs.readdirSync(root), ["elsewhere"]);
+
+  // a folder can't be taken away
+  fs.mkdirSync(path.join(root, ".Folder.mo.writing"));
+  const start = performance.now();
+  held(path.join(root, "Folder.mo"), ({ keep, stands }) => {
+    assert.equal(stands(), false);
+    assert.throws(keep, { message: ".Folder.mo.writing is in the way" });
+  });
+  assert.ok(performance.now() - start < 1000);
+  assert.deepEqual(fs.readdirSync(root).sort(), [".Folder.mo.writing", "elsewhere"]);
+});
+
+test("a model that can't be held is read, and that nothing was written is said at once", {
+  skip: skip || (process.getuid?.() === 0 && "an administrator writes in any folder"),
+}, async (t) => {
+  const hub = await typing(t, { "Models/A.mo": model });
+  const at = { path: "Models/A.mo" };
+  const start = performance.now();
+  fs.chmodSync(path.join(hub.root, "Models"), 0o555);
+  try {
+    const join = await hub.post("join", at);
+    assert.deepEqual([join.status, join.body.text], [200, model]);
+    assert.equal((await hub.post("steps", { ...typed(join.body, "// swing\n"), ...at })).status, 200);
+    const now = (await hub.post("join", at)).body;
+    assert.deepEqual([now.saved, now.text], [false, `// swing\r\n${model}`]);
+    assert.ok(performance.now() - start < 2000);
+    assert.equal(hub.disk(at.path), model);
+  } finally {
+    fs.chmodSync(path.join(hub.root, "Models"), 0o755);
+  }
+  const { body } = await hub.post("join", at);
+  assert.equal((await hub.post("save", { ...body, ...at })).body.saved, true);
+  assert.equal(hub.disk(at.path), `// swing\r\n${model}`);
 });
 
 test("a hold ends with the server that asked for it", { skip }, async (t) => {

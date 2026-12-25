@@ -1,28 +1,27 @@
 // The right card, beside the stage. On the Diagram, Text and 3D tabs it is Simulate: the source above and the plots
 // below (Focus picks Source, Both or Plots). On the Icon tab it holds the icon editor's tools (icon/IconPanel). The
 // kit's Panel keeps both mounted, so each comes back as it was: its scroll, what is typed, a run's plots.
-import { type Message, type NotchOwner, Panel, Segmented, type usePanelFit, type useToasts } from "@paperboatlab/ui";
+import { type NotchOwner, Panel, Segmented, type usePanelFit, type useToasts } from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { IconHead, IconPanel } from "../icon/IconPanel.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
-import { checkedBalance } from "../notch/notch.ts";
 import type { Focus } from "../shell/commands.ts";
 import { HELP } from "../shell/docs.ts";
+import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { useGuestWhy } from "../shell/guest.ts";
 import type { Doc } from "../shell/workspace.ts";
 import { Split, type View } from "../source/Split.tsx";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
-import { runSaid, Simulate } from "./Simulate.tsx";
+import { keptAs } from "./kept.ts";
+import { Simulate } from "./Simulate.tsx";
 
 import { usePage } from "../state/page.tsx";
 export type SimulatePanelProps = {
   actions: Actions;
   api: StudioApi;
-  /** The notch's badge says balanced, settled (a Check or its own count): no output is called unwired. */
-  balanced: boolean;
   editor: EditorSettings;
   fit: ReturnType<typeof usePanelFit>;
   focus: Focus;
@@ -30,11 +29,11 @@ export type SimulatePanelProps = {
   folder: string;
   /** The Icon tab shows: the panel holds the icon editor's tools. */
   icon: boolean;
-  lastCheck: { reply: string; messages: Message[] } | null;
   model: StudioModel;
   onRunning: (r: boolean) => void;
   onWatch: (owner: NotchOwner | null) => void;
   openStop: (f: RunFailure) => void;
+  place: Place | null | undefined;
   readOnly: string | undefined;
   setChanged: Dispatch<SetStateAction<number>>;
   setFocus: Dispatch<SetStateAction<Focus>>;
@@ -46,8 +45,9 @@ export type SimulatePanelProps = {
   shownDocs: Doc[];
   simSlot: HTMLElement | null;
   simWidth: number;
-  textDirty: boolean;
   textWaits: string | undefined;
+  /** The notch's check found the model unbalanced. */
+  unbalanced: boolean;
   view: View;
 };
 
@@ -57,17 +57,16 @@ export function SimulatePanel(o: SimulatePanelProps) {
   const {
     actions,
     api,
-    balanced,
     editor,
     fit,
     focus,
     folder,
     icon,
-    lastCheck,
     model,
     onRunning,
     onWatch,
     openStop,
+    place,
     readOnly,
     setChanged,
     setFocus,
@@ -79,8 +78,8 @@ export function SimulatePanel(o: SimulatePanelProps) {
     shownDocs,
     simSlot,
     simWidth,
-    textDirty,
     textWaits,
+    unbalanced,
     view,
   } = o;
   // the icon tools are drawn from their first visit on, and then stay as they were left
@@ -122,6 +121,11 @@ export function SimulatePanel(o: SimulatePanelProps) {
                 actions={actions}
                 model={model}
                 models={shownDocs.map((d) => d.name)}
+                keyOf={(name) => {
+                  // its file, once it is known whether that is in a hub
+                  const file = name === model.name ? model.file : shownDocs.find((d) => d.name === name)?.file;
+                  return file && place !== undefined ? keptAs(place, file) : name;
+                }}
                 onToast={show}
                 onRunningChange={onRunning}
                 onWatch={onWatch}
@@ -129,14 +133,11 @@ export function SimulatePanel(o: SimulatePanelProps) {
                 readOnly={readOnly}
                 waits={runOff ?? textWaits}
                 onStop={(stopped) => dispatch({ type: "messages/stopped", stopped })}
-                balanced={!textDirty && (balanced || (!!lastCheck && checkedBalance(lastCheck).kind === "balanced"))}
+                unbalanced={unbalanced}
                 onOpenLine={openStop}
                 onKeep={(name, value) => api!.setParam(name, String(value))}
-                onRun={(r) => (
-                  setShapeRun(r?.shapes?.length ? r : null),
-                  setLastRun(r),
-                  dispatch({ type: "messages/ran", messages: runSaid(r) })
-                )}
+                onRun={(r) => (setShapeRun(r?.shapes?.length ? r : null), setLastRun(r))}
+                onSaid={(messages) => dispatch({ type: "messages/ran", messages })}
               />
             </>
           ),

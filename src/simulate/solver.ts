@@ -2,6 +2,7 @@
 // kept per model in localStorage, or in the model itself (articula#111): `experiment(…)` and
 // `__OpenModelica_simulationFlags(…)`, as OMEdit keeps them.
 
+import { say } from "../messages.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import type { SolverInfo, SolverOptionInfo } from "./SolverSettings.tsx";
 
@@ -67,13 +68,8 @@ export function overridesOf(text = ""): Record<string, number> {
   return out;
 }
 
-/** The model's annotations for a setup and a stop time: what Keep in the model writes, in OpenModelica's own names, so
- *  that OMEdit runs it too. */
-export function setupAnnotations(choice: SolverChoice, stop: number): { experiment: string; flags: string } {
-  const v = forOmc(choice),
-    start = v.start ?? DEFAULTS.start,
-    intervals = v.intervals ?? DEFAULTS.intervals,
-    tolerance = v.tolerance ?? DEFAULTS.tolerance;
+/** The flags of a setup but for its "More flags", as their names and values: `()` for one without a value. */
+function ownFlags(v: SolverChoice): [string, string][] {
   const flags: [string, string][] = [["s", v.method]];
   if (v.iim) flags.push(["iim", v.iim]);
   if (v.lv?.length) flags.push(["lv", v.lv.join(",")]);
@@ -87,6 +83,34 @@ export function setupAnnotations(choice: SolverChoice, stop: number): { experime
   if (v.protected) flags.push(["emit_protected", "()"]);
   if (v.equidistant === false) flags.push(["noEquidistantTimeGrid", "()"]);
   if (v.events === false) flags.push(["noEventEmit", "()"]);
+  return flags;
+}
+
+const FLAG = /^-([A-Za-z]\w*)(?:=([\w.,:+=-]*))?$/;
+
+/** Why a run refuses a flag typed under More flags, in the server's words (simulate.cpp): it is none, or one that the
+ *  setup sets itself, as a fixed-step solver's `-gbm`. Such a setup isn't kept in the model. */
+export function refusedFlag(choice: SolverChoice): string | undefined {
+  const { flags = "", ...own } = choice;
+  const taken = new Set(["s", "r", "override", ...ownFlags(own).map(([k]) => k)]);
+  for (const f of forOmc({ ...own, flags })
+    .flags?.split(/\s+/)
+    .filter(Boolean) ?? []) {
+    const name = FLAG.exec(f)?.[1];
+    if (!name) return say("articula.msg.not-flag", { flag: f }).title;
+    if (taken.has(name)) return say("articula.msg.flag-own", { flag: f }).title;
+    taken.add(name);
+  }
+}
+
+/** The model's annotations for a setup and a stop time: what Keep in the model writes, in OpenModelica's own names, so
+ *  that OMEdit runs it too. */
+export function setupAnnotations(choice: SolverChoice, stop: number): { experiment: string; flags: string } {
+  const v = forOmc(choice),
+    start = v.start ?? DEFAULTS.start,
+    intervals = v.intervals ?? DEFAULTS.intervals,
+    tolerance = v.tolerance ?? DEFAULTS.tolerance;
+  const flags = ownFlags(v);
   for (const f of (v.flags ?? "").split(/\s+/).filter(Boolean)) {
     const m = /^-([A-Za-z]\w*)(?:=(.*))?$/.exec(f);
     if (m) flags.push([m[1], m[2] ?? "()"]);
@@ -248,7 +272,7 @@ export const OPTIONS: SolverOptionInfo[] = [
     key: "start",
     label: "Start time",
     unit: "s",
-    hint: "Where the run begins; stop is set in the run dock.",
+    hint: "Where the run begins; the stop time is beside Simulate.",
     group: "Time",
     valid: (v) => Number.isFinite(v),
   },

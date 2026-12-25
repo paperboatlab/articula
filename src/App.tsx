@@ -41,6 +41,7 @@ import { StudioContext, type StudioModel } from "./model/types.ts";
 import { inSharedHub } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { type FilesNews, OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
+import { useFollowTree } from "./shell/followTree.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Focus, Stage } from "./shell/commands.ts";
@@ -195,16 +196,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // parameters changed since the last run (articula#109): the notch's key says Re-simulate
   const [changed, setChanged] = useState(0);
   // a run started from the notch shows its plots: the Simulate panel comes out
-  const onRunning = useCallback(
-    (r: boolean) => {
-      setRunning(r);
-      if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
-      // a run started on the Icon tab is watched on the diagram, beside the plots; the drawing is kept
-      if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
-      if (r) dispatch({ type: "messages/ran", messages: [] }); // a run that throws leaves no last run's warnings behind
-    },
-    [dispatch],
-  );
+  const onRunning = useCallback((r: boolean) => {
+    setRunning(r);
+    if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+    // a run started on the Icon tab is watched on the diagram, beside the plots; the drawing is kept
+    if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
+  }, []);
   // the model's messages (state/messages.ts): Check's, the text's, the last run's and a stopped run's card
   const { checked, parsed, ranSaid, lastCheck, stopped, selected: selectedMessage } = state.messages;
   const messages = useMemo(
@@ -305,7 +302,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     [omc],
   );
   const hub = place?.kind === "hub" ? hubs?.find((h) => h.id === place.hub) : undefined;
-  const { canExport, exportReady, exportWhy, stageOptions } = useClassViews({
+  const { canExport, exportReady, exportWhy, markOf, stageOptions } = useClassViews({
     model,
     omc,
     setStageView,
@@ -362,6 +359,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       live = false;
     };
   }, [omc, place?.root, workspaceTick]);
+  useFollowTree(omc, place?.root, setWorkspace);
 
   // Git, for the Text view's gutter and the rail's M/U (inside a hub no app shows Git)
   const git = useGit(
@@ -604,6 +602,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     model,
     modelCache,
     openDocument,
+    place,
     readOnly,
     refreshWorkspace,
     say,
@@ -843,6 +842,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 laid,
                 lastCheck,
                 libClass,
+                markOf,
                 libraries,
                 model,
                 moveEntry,

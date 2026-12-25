@@ -1,6 +1,7 @@
 // Reading the model back from omc after every edit: the .mo stays the truth, the canvas is a
 // view of what omc says. Pure over an `OmcCalls`, so a test feeds it canned answers.
 
+import type { IconPort } from "@paperboatlab/ui/canvas";
 import type {
   ComponentInst,
   Connection,
@@ -11,6 +12,7 @@ import type {
   StudioModel,
   Undrawn,
 } from "../model/types.ts";
+import { words } from "../component/dialog.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
 import { asWritten } from "./diff.ts";
@@ -320,6 +322,7 @@ export async function readByCalls(
         causality: atom(c[10]),
         visibility: atom(c[3]) === "protected" ? "protected" : "public",
         ...(atom(c[2]) ? { comment: atom(c[2]) } : {}),
+        ...(list(c[11]).map(atom).some(Boolean) ? { array: true } : {}),
       });
     // top-level parameters and plain variables are not parts: Real, or a `type` such as
     // Modelica.Units.SI.Inductance, or anything declared parameter/constant
@@ -391,9 +394,7 @@ export async function readByCalls(
     .op<OwnIcon & { connectors?: StudioModel["connectors"] }>("icon", { class: name })
     .catch((): OwnIcon => ({}));
   // its own Diagram(graphics), read without evaluating the class
-  const { art: diagram } = await omc
-    .op<{ art?: ArtLayer[] }>("diagram", { class: name })
-    .catch(() => ({ art: [] as ArtLayer[] }));
+  const diagram = await diagramOf(omc, name);
   return {
     name,
     ...(file ? { file } : {}),
@@ -403,7 +404,7 @@ export async function readByCalls(
     ...(vars.length ? { vars } : {}),
     entries,
     ...iconOf(own),
-    ...(diagram?.length ? { diagram } : {}),
+    ...diagram,
     connectors,
     ...(undrawn.hidden ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
@@ -429,6 +430,14 @@ function iconExtentOf(own: OwnIcon, written?: number[][]): Pick<StudioModel, "ic
     Math.max(y1, y2),
   ];
   return iconExtent.join() === plateExtent(own.icon).join() ? {} : { iconExtent };
+}
+
+/** The class's own Diagram(graphics), read without evaluating the class, and their words. */
+async function diagramOf(omc: OmcCalls, name: string): Promise<Pick<StudioModel, "diagram" | "drawn">> {
+  const { art = [], words } = await omc
+    .op<{ art?: ArtLayer[]; words?: string[] }>("diagram", { class: name })
+    .catch(() => ({ art: [], words: undefined }));
+  return art.length ? { diagram: art, ...(words ? { drawn: words } : {}) } : {};
 }
 
 /** The model's icon as the server's `icon` answered it, for either way of reading a model. `iconBases`: how the shapes of
@@ -478,9 +487,10 @@ type Element = {
     variability?: string;
     direction?: string;
     public?: boolean;
+    final?: boolean;
     replaceable?: boolean | { annotation?: PartNote };
   };
-  dims?: { absyn?: string[] };
+  dims?: { absyn?: string[]; typed?: string[] }; // `typed`: the sizes as they come out: "2"
   annotation?: PartNote;
 };
 type PartNote = { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
@@ -497,8 +507,9 @@ type Inst = {
   connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
 };
 
+// a subscript is a number, or omc's expression: a loop's `e[i]`
 const crefText = (c: Cref) =>
-  c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.join(",")}]` : "")).join(".");
+  c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.map(words).join(",")}]` : "")).join(".");
 /** A declaration's own binding as written (`= 300.15`), "" without one. */
 const declared = (m: Mods | boolean | undefined) =>
   typeof m === "string" ? m : typeof m === "object" && typeof m.$value === "string" ? m.$value : "";
@@ -539,6 +550,82 @@ const placementIn = ({ annotation, prefixes }: Element) => {
   return annotation?.Placement ?? constraint?.Placement;
 };
 
+/** A component of a class as the instance has it, its own or a base's, and whether a `final` on the way holds it. */
+function member(
+  cls: Inst,
+  name: string,
+  over: (Mods | undefined)[] = [],
+): { element: Element; final: boolean } | undefined {
+  const finally_ = over.some((m) => typeof m === "object" && typeof m[name] === "object" && m[name].final === true);
+  for (const e of cls.elements ?? []) {
+    if (e.$kind === "component" && e.name === name)
+      return { element: e, final: finally_ || e.prefixes?.final === true };
+    const inherited =
+      e.$kind === "extends" && e.baseClass ? member(e.baseClass, name, [...over, e.modifiers]) : undefined;
+    if (inherited) return inherited;
+  }
+}
+
+/** The array ports of a part whose size can't be given: `final`, as the imported blocks' nout, or no parameter at all
+ *  (`y[3]`). The parameter and how many elements there are. */
+function heldSizes(part: Element, ports: IconPort[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof part.type === "string") return out;
+  for (const { id, array } of ports) {
+    if (!array) continue;
+    const size = Number(member(part.type, id)?.element.dims?.typed?.[0]);
+    const given = /^[A-Za-z_]\w*$/.test(array) && !member(part.type, array, [part.modifiers])?.final;
+    if (!given && Number.isInteger(size)) out[array] = size;
+  }
+  return out;
+}
+/** Whether a declaration is a value, listed beside the diagram, and not a part on it. */
+const isValue = (e: Element) =>
+  PRIMITIVE.has(typeof e.type === "string" ? e.type : e.type.name) ||
+  (typeof e.type !== "string" && e.type.restriction === "type") ||
+  variabilityOf(e) === "parameter" ||
+  variabilityOf(e) === "constant";
+/** How many parts it has from the classes it extends: the diagram doesn't draw them (articula#171). */
+const inheritedParts = (i: Inst): number =>
+  (i.elements ?? []).reduce(
+    (n, { $kind, baseClass }) =>
+      $kind === "extends" && typeof baseClass === "object"
+        ? n + components(baseClass).filter((e) => !isValue(e)).length + inheritedParts(baseClass)
+        : n,
+    0,
+  );
+
+/** The values a class has from the classes it extends, each as the outermost `extends` that says one has it: listed
+ *  beside the model's own, not edited there. */
+function inheritedVars(cls: Inst, over: (Mods | undefined)[] = []): ModelVar[] {
+  return (cls.elements ?? []).flatMap((e) => {
+    const base = e.$kind === "extends" ? e.baseClass : undefined;
+    if (typeof base !== "object") return [];
+    const said = [...over, e.modifiers];
+    const own = components(base)
+      .filter(isValue)
+      .map((v): ModelVar => {
+        const variability = variabilityOf(v);
+        const bound = variability === "parameter" || variability === "constant";
+        const value = [...said.map((m) => (typeof m === "object" ? m[v.name] : undefined)), v.modifiers]
+          .map(declared)
+          .find((s) => s !== "");
+        return {
+          name: v.name,
+          type: shortName(typeof v.type === "string" ? v.type : v.type.name),
+          variability,
+          causality: v.prefixes?.direction ?? "unspecified",
+          visibility: v.prefixes?.public === false ? "protected" : "public",
+          inherited: shortName(base.name),
+          ...(v.comment ? { comment: v.comment } : {}),
+          ...(bound && value ? { value } : {}),
+          ...(v.dims?.absyn?.length ? { array: true } : {}),
+        };
+      });
+    return [...own, ...inheritedVars(base, said)];
+  });
+}
+
 /** classDefaults from a class as the instance has it: its parameters' own bindings, else their `start`. */
 function defaultsIn(cls: Inst): Record<string, string> {
   const out: Record<string, string> = {};
@@ -576,7 +663,7 @@ async function fromInstance(
     const cls = typeof e.type === "string" ? e.type : e.type.name;
     const restriction = typeof e.type === "string" ? "" : (e.type.restriction ?? "");
     const variability = variabilityOf(e);
-    if (PRIMITIVE.has(cls) || variability === "parameter" || variability === "constant" || restriction === "type") {
+    if (isValue(e)) {
       vars.push({
         name: e.name,
         type: shortName(cls),
@@ -584,6 +671,7 @@ async function fromInstance(
         causality: e.prefixes?.direction ?? "unspecified",
         visibility: e.prefixes?.public === false ? "protected" : "public",
         ...(e.comment ? { comment: e.comment } : {}),
+        ...(e.dims?.absyn?.length ? { array: true } : {}),
       });
       continue;
     }
@@ -613,6 +701,7 @@ async function fromInstance(
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
     const defaults = await classDefaults(omc, cls);
+    const held = heldSizes(e, look.icon?.ports ?? []);
     components_.push({
       name: e.name,
       class: cls,
@@ -622,6 +711,7 @@ async function fromInstance(
       params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each),
       ...(each.length ? { each } : {}),
       ...(Object.keys(defaults).length ? { defaults } : {}),
+      ...(Object.keys(held).length ? { held } : {}),
       placement,
       ...(look.icon ? { icon: look.icon } : {}),
       ...(look.art?.length ? { art: look.art } : {}),
@@ -649,12 +739,18 @@ async function fromInstance(
   }
   const values = new Map(params.map((p) => [p.id, String(p.default)]));
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
+  // a constant is no parameter: its value is the one it is declared with
+  for (const e of comps) {
+    const v = vars.find((x) => x.name === e.name && x.variability === "constant");
+    if (v && declared(e.modifiers)) v.value = declared(e.modifiers);
+  }
+  for (const v of inheritedVars(inst)) if (!vars.some((o) => o.name === v.name)) vars.push(v);
   const stopTime = stopTimeOf(inst) ?? 1;
+  const inherited = inheritedParts(inst);
+  if (inherited) undrawn.inherited = inherited;
   const own = await omc.op<OwnIcon>("icon", { class: name }).catch((): OwnIcon => ({}));
   // its own Diagram(graphics), when it has any: the server's `diagram` reads them as it reads a class's Icon
-  const diagram = inst.annotation?.Diagram?.graphics?.length
-    ? (await omc.op<{ art: ArtLayer[] }>("diagram", { class: name }).catch(() => ({ art: [] }))).art
-    : [];
+  const diagram = inst.annotation?.Diagram?.graphics?.length ? await diagramOf(omc, name) : {};
   return {
     name,
     ...(file ? { file } : {}),
@@ -665,8 +761,8 @@ async function fromInstance(
     entries,
     ...iconOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
     connectors,
-    ...(diagram.length ? { diagram } : {}),
-    ...(undrawn.hidden ? { undrawn } : {}),
+    ...diagram,
+    ...(undrawn.hidden || undrawn.inherited ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),
   };
 }

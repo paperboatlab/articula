@@ -16,7 +16,7 @@ import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
-import { type Actions, notWritten } from "../store/index.tsx";
+import { type Actions, notWritten, written } from "../store/index.tsx";
 import type { LiveFile } from "../live/types.ts";
 import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
 
@@ -447,6 +447,13 @@ function FileStage({
           if ((e as { id?: string }).id === "articula.msg.file-removed") {
             setGone(true);
             return new Error((e as Error).message);
+          }
+          // the file has it: what is typed next was made from it, and the other views hear of the file at once
+          if (written(e as Error)) {
+            declined.current = null;
+            nowSaved.current = text;
+            setSaved(text);
+            told.current = { text: lines(text), said: follow.current() };
           }
           // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
           const messages = await parse.current(text).catch(() => [] as Message[]);

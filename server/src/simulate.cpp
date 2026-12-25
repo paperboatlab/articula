@@ -2,6 +2,7 @@
 // the MultiBody shapes.
 
 #include "ops.hpp"
+#include "run_log.hpp"
 #include "state.hpp"
 
 #include <algorithm>
@@ -653,12 +654,24 @@ std::string build_fingerprint(Omc& omc) {
   return std::to_string(std::hash<std::string>{}(all));
 }
 
+// The time a line names: "at time 0.6", "at time=0.372", "at time: 1.002".
+std::optional<double> time_in(const std::string& text) {
+  static const std::regex at(R"(at time[ :=]*([0-9][0-9.eE+-]*))");
+  std::smatch m;
+  if (!std::regex_search(text, m, at)) return std::nullopt;
+  return std::strtod(m[1].str().c_str(), nullptr);
+}
+
+}  // namespace
+
 /** A run that built but stopped (articula#124), from omc's log: what kind ("assert", "init" or "other"), when, its
     own words, where in the model, the assert's condition; and the log, folded under the card. Lines are
     `STREAM | level | text`, continued as `| | | text`. */
 json run_failure(const std::string& log) {
   json f{{"kind", "other"}, {"log", trim(log)}};
-  std::string error;
+  // `cause`: what a fault of the numbers says of itself, at the debug level, with no assert of the model's
+  std::string error, cause;
+  std::optional<double> ended;
   bool asserted = false;
   std::istringstream in(log);
   for (std::string line; std::getline(in, line);) {
@@ -698,11 +711,24 @@ json run_failure(const std::string& log) {
     if (is_error && error.empty() && !text.empty() && text.front() != '[')
       error = text;  // a location alone isn't the words
     if (is_error && head.find("LOG_INIT") != std::string::npos) f["kind"] = "init";
+    if (head.starts_with("LOG_ASSERT") && line.find("| debug") != std::string::npos && !text.empty())
+      cause = std::regex_replace(text, std::regex(R"(^\S+\.c:\d+: )"), "");  // omc's C file is no place of the model's
+    if (text.starts_with("Simulation terminated by an assert at time")) ended = time_in(text);
+  }
+  if (!asserted && !cause.empty()) {
+    f["kind"] = log.find("at initialization") != std::string::npos ? "init" : "assert";
+    if (const auto t = ended ? ended : time_in(cause)) f["time"] = *t;
   }
   if (!asserted && error.find("initialization") != std::string::npos) f["kind"] = "init";
-  if (!f.contains("text")) f["text"] = error.empty() ? trim(log.substr(0, log.find('\n'))) : error;
+  // "No event found, but assert was triggered" says what omc did next, not why
+  if (!f.contains("text")) {
+    const bool why = !error.empty() && !(error.starts_with("No event found") && !cause.empty());
+    f["text"] = why ? error : !cause.empty() ? cause : trim(log.substr(0, log.find('\n')));
+  }
   return f;
 }
+
+namespace {
 
 /** A run's failure, with `readonly` when its line is in an installed library's file (the MSL's): the page doesn't open
     that as the user's model. omc marks such a file :writable when the library was copied in, so its place says it. */
@@ -764,7 +790,7 @@ std::string sh_word(const std::string& s) {
   return out + "'";
 }
 
-json simulate_run(Omc& omc, const json& in);  // below
+json simulate_run(Omc& omc, const json& in, RunLog& log);  // below
 
 }  // namespace
 
@@ -784,11 +810,33 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& kept = server_state().kept;
   const int folder = kept.folder();
   const Stops::Going going(server_state().stops, session.person, std::nullopt);
-  // While omc works, say whether it compiles or simulates (progress pushes for this request).
+  RunLog log;
+  json messages = json::array();  // what the program said, for the window's Messages
+  // While omc works, say whether it compiles or simulates, and what the program says (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
     std::string said;
-    while (!stop.stop_requested()) {
+    const auto news = [&] {
+      json now = log.news();
+      if (now.empty()) return;
+      for (json& one : now) {
+        one["text"] = omc.host_path(one["text"]);
+        messages.push_back(one);
+      }
+      if (messages.size() > 200) messages.erase(messages.begin(), messages.end() - 200);  // as many as the page keeps
+      session.push(wire(json{{"op", "progress"},
+                             {"id", in.value("id", json())},
+                             {"stage", "simulating"},
+                             {"fraction", 0},
+                             {"said", std::move(now)}}));
+    };
+    for (int turn = 1; !stop.stop_requested(); ++turn) {
+      // Its page was closed or loaded again: nobody can see this run any more, nor stop it, and a new page would wait
+      // for it (articula#415). It ends as with Stop. A shared hub's goes on, as the others watch it.
+      if (!shared && session.there && turn % 7 == 0 && !session.there()) {
+        op_cancel(omc, going.stop());
+        return;
+      }
       const auto procs = run_processes(omc);
       const std::string stage = std::any_of(procs.begin(), procs.end(), [](const RunProc& p) { return p.simulator; })
                                     ? "simulating"
@@ -799,8 +847,10 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
         runs.stage(shared, stage);
         said = stage;
       }
+      news();
       std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
+    news();  // what it wrote last, before the run is answered
   });
   try {
     if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
@@ -810,7 +860,11 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     }
     const auto began = std::chrono::steady_clock::now();
     const auto at = std::chrono::system_clock::now();
-    json result = simulate_run(omc, in);
+    json result = simulate_run(omc, in, log);
+    watch.request_stop();
+    watch.join();
+    // a run that stopped has its whole log in `failure`
+    if (!messages.empty() && !result.contains("failure")) result["said"] = messages;
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394)
     if (going.stopped() && result.contains("failure")) throw say("articula.msg.cancelled");
@@ -840,7 +894,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
 
 namespace {
 
-json simulate_run(Omc& omc, const json& in) {
+json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
   const std::string model = user_model(in);
   const double stop = in.value("stop", 1.0);
   if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
@@ -950,6 +1004,11 @@ json simulate_run(Omc& omc, const json& in) {
   const auto built_as = [&](const char* end) {
     return fs::path(text_of(omc.call("cd()"))) / ((inputs.empty() ? model : harness) + end);
   };
+  // What the run before wrote goes first: a run that stops before it writes anything would give those curves as its own.
+  const auto starts_clean = [](fs::path result) {
+    std::error_code ec;
+    for (const char* end : {".mat", ".csv"}) fs::remove(result.replace_extension(end), ec);
+  };
   std::string mat, answer;
   fs::path init;                // the build's list of variables
   std::string failed;           // the log of a run that built but stopped (articula#124): read what it wrote, say why
@@ -972,6 +1031,8 @@ json simulate_run(Omc& omc, const json& in) {
       unused = untaken(omc, model, init, last.prefix, overrides);
       const std::string flags = override_flag(taken(overrides, unused), last.prefix);
       const std::string log = exe.string() + ".rerun.log";
+      run_log.starts(log);
+      starts_clean(last.result);
       std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) +
                         " " + sh_word("-s=" + method);
       if (!flags.empty()) cmd += " " + sh_word(flags);
@@ -1009,6 +1070,8 @@ json simulate_run(Omc& omc, const json& in) {
     if (const std::string set = override_flag(overrides, prefix); !set.empty()) flags += " " + set;
     for (const auto& f : run_flags) flags += " " + f;
     expr += ", simflags=" + quote(flags);
+    run_log.starts(built_as(".log"));
+    starts_clean(built_as("_res.mat"));
     answer = omc.call(expr + ")", Omc::kToItsEnd);
     init = built_as("_init.xml");
     const auto at = answer.find("resultFile = \"");
@@ -1025,19 +1088,26 @@ json simulate_run(Omc& omc, const json& in) {
   // the scopes read CSV: the run's variables (parameters can't be CSV columns)
   const bool csv_out = mat.ends_with(".csv");
   const std::string file = mat.empty() || csv_out ? mat : mat.substr(0, mat.size() - 4) + ".csv";
-  if (!mat.empty() && !csv_out &&
-      omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" +
-                   quote(mat) + ", readParameters=false, openmodelicaStyle=true))",
-               Omc::kToItsEnd) != "true" &&
-      failed.empty())
-    throw say("articula.msg.result-unreadable", {{"omc", omc.errors()}});
+  std::vector<OmcMessage> told;
+  if (!mat.empty() && !csv_out) {
+    // The file of a run that stopped may be empty, or end anywhere: what omc says of that is no fault of the model. What
+    // it said of the model is taken before.
+    if (!failed.empty()) told = omc.messages();
+    const bool read =
+        omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" +
+                     quote(mat) + ", readParameters=false, openmodelicaStyle=true))",
+                 Omc::kToItsEnd) == "true";
+    if (!read && failed.empty()) throw say("articula.msg.result-unreadable", {{"omc", omc.errors()}});
+    if (!read) omc.call("getErrorString()");
+  }
   std::ifstream csv(file);
   std::string header;
   // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages; and
   // the overrides the run went without; then the parameters as it ran, and which of them the model has otherwise
   const auto said = [&](json out) {
     if (rebuilt) {
-      if (json m = messages_json(omc.messages()); !m.empty()) out["messages"] = std::move(m);
+      std::ranges::move(omc.messages(), std::back_inserter(told));
+      if (json m = messages_json(told); !m.empty()) out["messages"] = std::move(m);
       if (!overrides.empty()) unused = untaken(omc, model, init, prefix, overrides);
     }
     if (!unused.empty()) out["unused"] = unused;

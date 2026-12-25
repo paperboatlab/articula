@@ -635,8 +635,7 @@ class GuestLibraries {
       : root_(shared.root), loaded_(loaded), known_(GuestList::ask(shared.root)) {}
   // `brings`: the package it comes in, where that is known: a package with one library has no row for the library.
   bool operator()(const std::string& library, std::string brings = {}) {
-    static const std::set<std::string> own = {"Modelica", "ModelicaServices", "Complex", "ModelicaReference"};
-    if (own.contains(library) || loaded_.contains(library) || known_.library(library)) return true;
+    if (comes_with_omc(library) || loaded_.contains(library) || known_.library(library)) return true;
     if (!used_) used_ = libraries_used(root_), asked_ = packages_asked_for(root_), owned_ = owned_libraries();
     if (const auto owner = owned_.find(library); brings.empty() && owner != owned_.end()) brings = owner->second;
     return used_->contains(library) || package(brings);

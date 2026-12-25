@@ -80,7 +80,7 @@ inline constexpr Message all[] = {
     {"articula.msg.pst-no-class", "{source} in {path} defines no class {label}"},
     {"articula.msg.pst-many-classes", "{source} in {path} defines more than one class {label}"},
     {"articula.msg.draw-failed", "cannot draw this in the class: {omc}"},
-    {"articula.msg.cancelled", "cancelled"},
+    {"articula.msg.cancelled", "stopped"},
     {"articula.msg.stop-time", "stop time must be above 0"},
     {"articula.msg.start-time", "the start time is before the stop time"},
     {"articula.msg.tolerance", "the tolerance is between 0 and 1"},

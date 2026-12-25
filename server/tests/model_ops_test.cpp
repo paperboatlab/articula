@@ -853,9 +853,9 @@ TEST_CASE("T, ▭, ╱ add a graphic where the page asks for it (gap 05)", "[art
 }
 
 // Cancel stops the model's executable and keeps omc's session (#390): omc then answers that the run failed, and
-// that answer is not the user's (articula#394): a run the user cancelled says "cancelled", never a failed run or a
-// failure card.
-TEST_CASE("a run the user cancelled answers cancelled, not as one that failed", "[articula][omc]") {
+// that answer is not the user's (articula#394). The run says how far it is as it goes, and what it had calculated by then
+// is kept, as a run that was stopped (articula#653).
+TEST_CASE("a run that is stopped says how far it was and keeps what it calculated", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / ("articula-cancelled-run-" + std::to_string(getpid()));
   fs::remove_all(dir);
@@ -874,30 +874,46 @@ TEST_CASE("a run the user cancelled answers cancelled, not as one that failed", 
                             file};
   REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
 
-  auto run = std::async(std::launch::async, [&] {
-    return op(
-        omc,
-        {{"id", 2}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e9}, {"intervals", 1000000}, {"tolerance", 1e-10}},
-        session);
-  });
-  // the executable is running: the page was told it simulates
-  bool simulating = false;
-  for (int i = 0; i < 1200 && !simulating; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    std::lock_guard lock(said);
-    for (const json& p : pushed)
-      simulating = simulating || (p.value("op", "") == "progress" && p["stage"] == "simulating");
+  const json slow{{"id", 2}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e6}, {"intervals", 1000000}};
+  // built, then the build again: each is stopped once it has said two times
+  for (const bool rerun : {false, true}) {
+    INFO("rerun " << rerun);
+    {
+      std::lock_guard lock(said);
+      pushed.clear();
+    }
+    json asked = slow;
+    asked["rerun"] = rerun;
+    auto run = std::async(std::launch::async, [&] { return op(omc, asked, session); });
+    std::vector<double> times;
+    for (int i = 0; i < 1200 && times.size() < 2; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      std::lock_guard lock(said);
+      times.clear();
+      for (const json& p : pushed)
+        if (p.value("op", "") == "progress" && p.contains("time")) times.push_back(p["time"]);
+    }
+    REQUIRE(times.size() >= 2);
+    CHECK(times[0] < times[1]);
+    CHECK(op(omc, {{"id", 3}, {"op", "cancel"}})["ok"] == true);
+    REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+    const json sim = run.get();
+    REQUIRE(sim["ok"] == true);
+    const json& result = sim["result"];
+    CHECK(result["rebuilt"] == !rerun);
+    CHECK(result["failure"]["kind"] == "stopped");
+    CHECK(result["failure"]["time"] == result["t"].back());
+    CHECK(result["t"].back() >= times[1]);
+    CHECK(result["t"].back() < 1e6);
+    CHECK(result["series"]["x"].size() == result["t"].size());
+    CHECK(result["series"]["x"][0] == 1.0);
+    CHECK(result["kept"]["failure"] == json{{"kind", "stopped"}, {"time", result["t"].back()}});
   }
-  REQUIRE(simulating);
-  CHECK(op(omc, {{"id", 3}, {"op", "cancel"}})["ok"] == true);
-  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
-  const json sim = run.get();
-  INFO(sim.dump());
-  CHECK(sim["ok"] == false);
-  CHECK(sim["msg"] == "articula.msg.cancelled");
-  CHECK_FALSE(sim.contains("result"));
   // the session is still there, with the model: the next run works
-  CHECK(op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session)["ok"] == true);
+  const json next = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session);
+  CHECK(next["ok"] == true);
+  CHECK(next["result"]["t"].back() == 1.0);
+  CHECK_FALSE(next["result"].contains("failure"));
   fs::remove_all(dir);
 }
 
@@ -930,7 +946,8 @@ TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") 
   REQUIRE(simulating);
   auto cancel = std::async(std::launch::async, [&] { return op(omc, {{"id", 3}, {"op", "cancel"}}); });
   REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
-  CHECK(run.get()["msg"] == "articula.msg.cancelled");
+  const json ended = run.get();  // stopped before its first row, or after some
+  CHECK((ended.value("msg", "") == "articula.msg.cancelled" || ended["result"]["failure"]["kind"] == "stopped"));
   const json next = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session);
   INFO(next.dump());
   CHECK(next["ok"] == true);

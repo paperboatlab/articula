@@ -1,6 +1,6 @@
 // sharedRun.test.ts's page: the Simulate pane in a shared hub, with a fake server: window.hear(run) is a run message,
 // Motor's tab is the only one open. A run this window asks for waits for window.fail(why). window.keep(n, who, over) is a
-// run the server kept and tells every page of; window.curves has those asked for by their variables.
+// run the server kept and tells every page of, stopped at a time or not; window.curves has those asked for by their variables.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -17,7 +17,7 @@ const w = window as unknown as {
   cancels: (number | null)[];
   results: number[];
   curves: [number, string[]][];
-  keep: (n: number, who: string, over?: Record<string, number>) => void;
+  keep: (n: number, who: string, over?: Record<string, number>, stoppedAt?: number) => void;
   line: (up: boolean) => void;
   owners: (string | null)[];
   toasts: string[];
@@ -56,15 +56,17 @@ const actions = {
   },
   keptRuns: async () => list,
   onKeptRuns: (fn: (model: string, runs: KeptRun[]) => void) => {
-    w.keep = (n, who, over) => {
-      list = [...list, row(n, who, over)];
+    w.keep = (n, who, over, time) => {
+      const failure = typeof time === "number" ? { failure: { kind: "stopped", time } } : {};
+      list = [...list, { ...row(n, who, over), ...failure }];
       fn("Motor", list);
     };
     return () => undefined;
   },
   runResult: async (_: string, n: number) => {
     w.results.push(n);
-    return { t: [0, 1], series: curves(n), names: ["emf.w", "emf.tau"], kept: list.find((r) => r.run === n) };
+    const kept = list.find((r) => r.run === n);
+    return { t: [0, 1], series: curves(n), names: ["emf.w", "emf.tau"], kept, failure: kept?.failure };
   },
   runCurves: async (_: string, n: number, vars: string[]) => {
     w.curves.push([n, vars]);

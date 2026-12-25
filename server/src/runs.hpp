@@ -23,8 +23,8 @@ class Runs {
 
   // A run of `model` to the time `stop` begins: its number. Throws run-busy while one goes.
   int begin(const Person& who, const std::string& model, double stop);
-  // What run `n` is at: "compiling", "simulating". Nothing once it ended.
-  void stage(int n, const std::string& stage);
+  // What run `n` is at: "compiling", or "simulating" and up to which time. Nothing once it ended.
+  void stage(int n, const std::string& stage, std::optional<double> time = {});
   // How run `n` ended: "done" (kept.hpp has its results), "failed" with why, or "cancelled".
   void end(int n, const std::string& how, const std::string& error = {});
   // Whether `who` stops the run that goes: their own, or the one they name, having been asked whether to stop it.
@@ -40,6 +40,7 @@ class Runs {
     double stop = 0;
     Person who;
     std::string stage, error;
+    std::optional<double> time;
     std::optional<Person> stopped_by;  // another than who runs it
     std::chrono::steady_clock::time_point since;
     bool ended = false;

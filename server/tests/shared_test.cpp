@@ -770,6 +770,10 @@ TEST_CASE("a shared hub simulates one model at a time, and each page hears whose
                      {"who", {{"name", "Ada"}, {"color", 2}}},
                      {"mine", false}});
   CHECK((*runs.message(ada))["run"]["mine"] == true);
+  runs.stage(n, "simulating", 1.2);  // how far it is
+  runs.stage(n, "simulating", 1.2);
+  CHECK(told == 3);
+  CHECK((*runs.message(bo))["run"]["time"] == 1.2);
 
   // another's run stops only when the page names it, having asked
   CHECK_FALSE(runs.stop(bo, std::nullopt));
@@ -777,11 +781,12 @@ TEST_CASE("a shared hub simulates one model at a time, and each page hears whose
   CHECK(runs.stop(bo, n));
   runs.end(n, "cancelled");
   CHECK((*runs.message(ada))["run"]["stoppedBy"] == json{{"name", "Bo"}, {"color", 3}});
+  CHECK_FALSE((*runs.message(ada))["run"].contains("time"));
   CHECK_FALSE(runs.going());
   CHECK_FALSE(runs.stop(ada, n));
   runs.stage(n, "simulating");  // ended: nothing more of it
   runs.end(n, "done");
-  CHECK(told == 3);
+  CHECK(told == 4);
 
   // one's own run stops unnamed
   const int m = runs.begin(bo, "Furuta.Arm", 1);

@@ -608,15 +608,15 @@
         "who": "who stopped it",
         "model": "the model"
       },
-      "meaning": "Somebody else in the shared hub stopped your run, having been asked; nothing of it was kept.",
+      "meaning": "Somebody else in the shared hub stopped your run, having been asked. What it had calculated is kept.",
       "fix": "Simulate the model again."
     },
     {
       "id": "articula.msg.simulation-cancelled",
       "level": "info",
       "from": "page",
-      "title": "Simulation cancelled",
-      "meaning": "The run was stopped; nothing of it was kept.",
+      "title": "Simulation stopped",
+      "meaning": "You stopped the run. What it had calculated is kept.",
       "fix": "Nothing to do."
     },
     {
@@ -1259,8 +1259,8 @@
       "id": "articula.msg.cancelled",
       "level": "info",
       "from": "server",
-      "title": "cancelled",
-      "meaning": "The run was cancelled; nothing of it was kept.",
+      "title": "stopped",
+      "meaning": "The run was stopped before it had calculated anything.",
       "fix": "Nothing to do."
     },
     {

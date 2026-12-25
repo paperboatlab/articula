@@ -1,10 +1,21 @@
 // The 3D view of a MultiBody run (#44): omc's visual shapes on the kit's stage (@paperboatlab/ui/stage), played back
 // against the run's time with a scrubber. Orbit with the left button, pan with the right, zoom on wheel.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Key, Select } from "@paperboatlab/ui";
 import { AXIS_COLORS, SceneView, type Entity, type View } from "@paperboatlab/ui/stage";
-import { bounds, entityMatrix, KIT_SIZE, kitShape, sampleAt, type Shape, type Value } from "./shapes.ts";
+import { coloured, type Say, useShapeFiles } from "./shapeFiles.ts";
+import {
+  bounds,
+  entityMatrix,
+  inFile,
+  KIT_SIZE,
+  kitShape,
+  meshMatrix,
+  sampleAt,
+  type Shape,
+  type Value,
+} from "./shapes.ts";
 
 export type ShapeRun = { t: number[]; series: Record<string, (number | null)[]>; shapes?: Shape[] };
 
@@ -22,7 +33,8 @@ const AXES = [
   ["z", [0, 0, 1], AXIS_COLORS.z],
 ] as const;
 
-export function Viewport3D({ run, theme }: { run: ShapeRun; theme: string }) {
+/** `say`: a line for the Console, for a mesh that can't be drawn. */
+export function Viewport3D({ run, theme, say }: { run: ShapeRun; theme: string; say?: Say }) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
@@ -37,25 +49,44 @@ export function Viewport3D({ run, theme }: { run: ShapeRun; theme: string }) {
 
   // the World's own arrows and letters (world.x_arrowLine, world.gravityArrow…): the plain axes stand in
   const shapes = useMemo(() => (run.shapes ?? []).filter((s) => !s.ident.startsWith("world.")), [run]);
+  const { meshes, files, settled } = useShapeFiles(shapes, say);
+  // how large a mesh is shows once it is read: the view is fitted again, unless somebody has turned it by then
+  const turned = useRef(false);
+  useEffect(() => {
+    if (settled && files.size && !turned.current) setFits((n) => n + 1);
+  }, [settled, files]);
   // the view: fitted to the shapes at t = 0, the floor under them
   const { view, reach } = useMemo(() => {
     const at = (v: Value) => (typeof v === "number" ? v : (run.series[v]?.[0] ?? 0));
-    const [lo, hi] = bounds(shapes, at);
+    const [lo, hi] = bounds(shapes, at, (s) => files.get(s.file ?? "")?.bounds);
     const centre = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2) as [number, number, number];
     const size = Math.max(0.5, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
     const eye = [centre[0] + 0.6 * size, centre[1] + 0.5 * size, centre[2] + size] as [number, number, number];
     const view: View = { mode: "3d", floor: lo[1] - 0.01, camera: { eye, target: centre, fov: FOV } };
     return { view, reach: size * 0.3 };
-  }, [run, shapes]);
+  }, [run, shapes, files]);
 
   const entities = useMemo(() => {
     const i = sampleAt(run.t, time);
     const at = (v: Value) => (typeof v === "number" ? v : (run.series[v]?.[i] ?? 0));
     const out: Record<string, Entity> = {};
     shapes.forEach((s, k) => {
-      const shape = kitShape(s.type);
       const id = `${k}:${s.ident}`;
       const color = "#" + s.color.map((v) => hex(typeof v === "number" ? v : 128)).join("");
+      if (inFile(s)) {
+        const file = files.get(s.file ?? ""); // none while it is read, and none for one that can't be
+        if (file)
+          out[id] = {
+            id,
+            shape: "mesh",
+            src: s.file,
+            pos: [0, 0, 0],
+            matrix: meshMatrix(s, at),
+            ...(coloured(file) ? {} : { color }),
+          };
+        return;
+      }
+      const shape = kitShape(s.type);
       out[id] = {
         id,
         shape,
@@ -77,7 +108,7 @@ export function Viewport3D({ run, theme }: { run: ShapeRun; theme: string }) {
           overlay: true,
         };
     return out;
-  }, [run, shapes, time, axes, reach]);
+  }, [run, shapes, files, time, axes, reach]);
 
   // the clock: simulation time runs at `speed` × wall time
   useEffect(() => {
@@ -174,10 +205,13 @@ export function Viewport3D({ run, theme }: { run: ShapeRun; theme: string }) {
       <div
         className="viewport3d-scene"
         title="Drag to orbit, right-drag to pan, wheel to zoom, F to frame; the cube turns the view, Home returns"
+        onPointerDownCapture={() => (turned.current = true)}
+        onWheelCapture={() => (turned.current = true)}
       >
         <SceneView
           key={`${theme}:${runNo}:${fits}`}
           entities={entities}
+          meshes={meshes}
           view={view}
           grid={grid}
           projection={projection}

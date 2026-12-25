@@ -1049,6 +1049,7 @@ json simulate_run(Omc& omc, const json& in) {
     });
     // the harness's m.world is the model's world
     for (auto& sh : out["shapes"]) sh["ident"] = unprefix(sh["ident"].get<std::string>());
+    give_shape_files(omc, out["shapes"]);
   }
   return said(std::move(out));
 }

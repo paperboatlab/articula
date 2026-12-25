@@ -1,0 +1,106 @@
+// In a browser: a MultiBody shape whose shapeType is a file is drawn from it in the 3D view, in the file's own colours or
+// else the shape's, the view fitted to it. One whose file isn't there, or is no mesh, is not drawn and said in the
+// Console. Needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); skipped without.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { buildPage, launch, need, shot, skipPage, tempDir } from "./browser.ts";
+
+/** A box from the origin, `side` metres, as an STL's text: a file with no colour. */
+function stl(side: number) {
+  const at = (i: number) => [i & 1, (i >> 1) & 1, i >> 2].map((v) => v * side).join(" ");
+  const faces = "023 031 457 476 015 054 267 273 046 062 137 175".split(" ");
+  const facets = faces.map(
+    (f) => `facet normal 0 0 0\nouter loop\n${[...f].map((c) => `vertex ${at(+c)}\n`).join("")}endloop\nendfacet\n`,
+  );
+  return `solid box\n${facets.join("")}endsolid box\n`;
+}
+const OBJ = `mtllib cap.mtl
+v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0
+usemtl blue
+f 1 2 3 4\nf 4 3 2 1
+`;
+const FILES: Record<string, string> = {
+  "0/arm.stl": stl(1),
+  "1/cap.obj": OBJ,
+  "1/cap.mtl": "newmtl blue\nKd 0 0 1\n",
+  "2/bad.stl": "solid nothing",
+};
+
+test("a shape that is a file is drawn from it, and one whose file isn't there is said in the Console", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = tempDir("articula-mesh-");
+  await buildPage("meshShapes", dir);
+  // the kit's build module, from where it is: it finds the worker's source beside itself
+  const build = pathToFileURL(need.resolve("@paperboatlab/ui/stage/build")).href;
+  const { meshWorker } = (await import(build)) as typeof import("@paperboatlab/ui/stage/build");
+  await meshWorker({ esbuild: need("esbuild"), outfile: path.join(dir, "mesh-worker.js") });
+  const asked: string[] = [];
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://x");
+    if (url.pathname === "/api/shape-file") {
+      const name = url.searchParams.get("name") ?? "";
+      asked.push(name);
+      return name in FILES ? res.end(FILES[name]) : res.writeHead(404).end();
+    }
+    const file = path.join(dir, path.basename(url.pathname));
+    if (!fs.existsSync(file)) return res.writeHead(404).end();
+    const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" }[path.extname(file)];
+    res.writeHead(200, { "content-type": type ?? "application/octet-stream" }).end(fs.readFileSync(file));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 820, height: 620 } });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    for (const theme of ["light", "dark"]) {
+      asked.length = 0;
+      await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/page.html?theme=${theme}`);
+      /** How much of the picture is of each colour: the arm in the shape's green, the cap in its own blue. */
+      const drawn = () =>
+        page.evaluate(() => {
+          const c = document.querySelector<HTMLCanvasElement>(".viewport3d-scene canvas")!;
+          const flat = document.createElement("canvas");
+          [flat.width, flat.height] = [c.width, c.height];
+          const g = flat.getContext("2d")!;
+          g.drawImage(c, 0, 0);
+          const { data } = g.getImageData(0, 0, c.width, c.height);
+          let [green, blue] = [0, 0];
+          for (let i = 0; i < data.length; i += 4) {
+            const [r, gr, b] = [data[i], data[i + 1], data[i + 2]];
+            if (gr > 60 && gr > 1.6 * r && gr > 1.6 * b) green++;
+            if (b > 60 && b > 1.6 * r && b > 1.6 * gr) blue++;
+          }
+          return { green: green / (data.length / 4), blue: blue / (data.length / 4) };
+        });
+      let last = { green: 0, blue: 0 };
+      // fitted to the two that are drawn: were the other two counted, they would be specks
+      for (const end = Date.now() + 30_000; Date.now() < end; await page.waitForTimeout(200)) {
+        last = await drawn();
+        if (last.green > 0.02 && last.blue > 0.01) break;
+      }
+      assert.ok(last.green > 0.02 && last.blue > 0.01, `${theme}: drawn ${JSON.stringify(last)}`);
+      await shot(page, `mesh-shapes-${theme}`);
+      assert.deepEqual([...asked].sort(), ["0/arm.stl", "1/cap.mtl", "1/cap.obj", "2/bad.stl"], "each file once");
+      const said = await page.evaluate(() => (window as unknown as { said: [string, string][] }).said);
+      assert.deepEqual(said.sort(), [
+        ["error", "bad.shape isn't drawn from modelica://Lab/Resources/bad.stl: bad.stl is damaged or cut off."],
+        ["error", "lost.shape isn't drawn from modelica://Lab/Resources/lost.stl: no file is there"],
+      ]);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

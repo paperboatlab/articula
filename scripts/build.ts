@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { docsVersion } from "@paperboatlab/ui/export/files";
+import { meshWorker } from "@paperboatlab/ui/stage/build";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -44,6 +45,8 @@ await esbuild.build({
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   logLevel: "warning",
 });
+// what reads a mesh's file, beside the page (the kit's meshFiles starts it)
+await meshWorker({ esbuild, outfile: path.join(dist, "mesh-worker.js") });
 const options: esbuild.BuildOptions = {
   entryPoints: [path.join(root, "src/main.tsx")],
   bundle: true,

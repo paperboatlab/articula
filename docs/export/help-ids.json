@@ -429,6 +429,16 @@
       "title": "Re-simulated {model}"
     },
     {
+      "id": "articula.msg.shape-not-drawn",
+      "kind": "message",
+      "title": "{shape} isn't drawn from {address}: {why}"
+    },
+    {
+      "id": "articula.msg.shape-drawn-without",
+      "kind": "message",
+      "title": "{shape} is drawn from {address} without {why}"
+    },
+    {
       "id": "articula.msg.values-unused",
       "kind": "message",
       "title": "{model} ran without {values}"

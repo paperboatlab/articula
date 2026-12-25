@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bounds, entityMatrix, sampleAt, shapeMatrix, type Shape, type Value } from "../src/viewport3d/shapes.ts";
+import {
+  bounds,
+  entityMatrix,
+  meshMatrix,
+  sampleAt,
+  shapeMatrix,
+  type Shape,
+  type Value,
+} from "../src/viewport3d/shapes.ts";
 
 const box: Shape = {
   ident: "b",
@@ -54,4 +62,34 @@ test("bounds holds every corner of the shapes", () => {
       [3.1, 0.6, 0.05],
     ],
   );
+});
+
+const mesh: Shape = { ...box, type: "modelica://Lab/arm.stl", file: "0/arm.stl" };
+
+test("a mesh is placed by its file's own origin, in metres, or with `extra` 1 times the length, width and height", () => {
+  const at = (v: Value) => (typeof v === "number" ? v : 3);
+  const tidy = (m: number[]) => m.map((n) => Math.round(n * 1e9) / 1e9 + 0);
+  // the axes of the box above, each 1 long, and its origin where the length starts
+  assert.deepEqual(tidy(meshMatrix(mesh, at)), [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 3, 0.1, 0, 1]);
+  assert.deepEqual(tidy(meshMatrix({ ...mesh, extra: 1 }, at)), tidy(shapeMatrix(box, at)));
+});
+
+test("bounds takes a mesh's own box, and leaves out one that isn't drawn", () => {
+  const at = (v: Value) => (typeof v === "number" ? v : 3);
+  const file = { min: [0, 0, 0] as const, max: [2, 1, 1] as const };
+  const tidy = (b: number[][]) => b.map((v) => v.map((n) => Math.round(n * 1e9) / 1e9 + 0));
+  const boxOf = () => ({
+    min: [...file.min] as [number, number, number],
+    max: [...file.max] as [number, number, number],
+  });
+  assert.deepEqual(tidy(bounds([mesh], at, boxOf)), [
+    [2, 0.1, 0],
+    [3, 2.1, 1],
+  ]);
+  const lost = { ...mesh, file: undefined, why: "no file is there" };
+  assert.deepEqual(tidy(bounds([box, lost, mesh], at)), tidy(bounds([box], at)));
+  assert.deepEqual(bounds([lost], at), [
+    [0, 0, 0],
+    [0, 0, 0],
+  ]);
 });

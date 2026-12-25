@@ -75,6 +75,10 @@ struct ServerState {
     std::mutex held_mutex;
     // What a run holds a model's inputs at (op_inputs), by model, with the code omc held as that was worked out.
     std::map<std::string, std::pair<std::string, json>> held;
+    std::mutex shape_mutex;
+    // The meshes of the runs' shapes (shape_files.cpp), each by its place here for as long as the server runs: a run is
+    // shown long after it ended.
+    std::vector<std::filesystem::path> shape_files;
   } simulate;
 
   // Stations started by "serve": port -> (`paperboat start` pid, its log).

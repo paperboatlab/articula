@@ -10,6 +10,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -124,6 +125,10 @@ json op_git(const json& in);
 json op_code(Omc& omc);
 json op_allow_code(Omc& omc, const json& in);
 
+// ── server.cpp: A query's value, or a file's name in a mesh, as it was before it was escaped (%20).
+
+std::string unescape(std::string_view s);
+
 // ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, the config file, a screenshot, data for an import.
 
 // A name the Files tree and the hub picker leave out, as the other apps' trees do: a leading dot, node_modules, a write
@@ -202,6 +207,19 @@ json op_run_result(const json& in);  // what a shared hub's last run answered, f
 json untaken(Omc& omc, const std::string& model, const std::filesystem::path& init, const std::string& prefix,
              const json& given);
 json taken(json given, const json& left);  // `given` without those
+
+// ── shape_files.cpp: The meshes a run's MultiBody shapes are drawn from, and the files such a mesh names itself.
+
+// Whether a shape's shapeType is a file's address, and not one of the library's own shapes.
+bool shape_in_file(const std::string& type);
+// The mesh at a shape's address, on this computer. Throws why there is none to draw, in a few words.
+fs::path shape_file(Omc& omc, const std::string& address);
+// The materials, pictures and data the mesh is drawn with, from its folder and all in it.
+std::set<std::string> files_beside(const fs::path& mesh);
+// A run's shapes that are files get `file`, what GET /api/shape-file gives the page the bytes by, or `why` there is none.
+void give_shape_files(Omc& omc, json& shapes);
+// The bytes of a mesh of a run, or of a file it names, by the name give_shape_files gave it.
+std::string shape_bytes(const std::string& name);
 
 // ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
 

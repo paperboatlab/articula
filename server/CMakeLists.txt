@@ -91,6 +91,7 @@ add_library(articula_lib
   src/git.cpp
   src/model.cpp
   src/simulate.cpp
+  src/shape_files.cpp
   src/export.cpp
   src/trash.cpp
   src/write.cpp
@@ -156,6 +157,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/splice_test.cpp
     tests/draw_test.cpp
     tests/shared_test.cpp
+    tests/shape_files_test.cpp
   )
   target_compile_definitions(articula_tests PRIVATE
     ARTICULA_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"

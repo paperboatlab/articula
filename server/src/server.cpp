@@ -185,6 +185,28 @@ std::string as_utf8(std::string bytes) {
   return out;
 }
 
+// A query's value as it was before the page escaped it (encodeURIComponent): %XX back to its byte; a bad escape stays.
+std::string unescape(std::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  const auto hex = [](char c) {
+    return c >= '0' && c <= '9'   ? c - '0'
+           : c >= 'a' && c <= 'f' ? c - 'a' + 10
+           : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                  : -1;
+  };
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    const int hi = s[i] == '%' && i + 2 < s.size() ? hex(s[i + 1]) : -1, lo = hi < 0 ? -1 : hex(s[i + 2]);
+    if (lo < 0) {
+      out += s[i];
+      continue;
+    }
+    out += static_cast<char>(hi * 16 + lo);
+    i += 2;
+  }
+  return out;
+}
+
 namespace {
 
 ix::HttpResponsePtr respond(int code, const std::string& type, std::string body) {
@@ -218,28 +240,6 @@ bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
   for (const std::string_view scheme : {"http://", "ws://"})
     if (o.starts_with(scheme)) return local_name(o.substr(scheme.size()), port);
   return false;
-}
-
-// A query's value as it was before the page escaped it (encodeURIComponent): %XX back to its byte; a bad escape stays.
-std::string unescape(std::string_view s) {
-  std::string out;
-  out.reserve(s.size());
-  const auto hex = [](char c) {
-    return c >= '0' && c <= '9'   ? c - '0'
-           : c >= 'a' && c <= 'f' ? c - 'a' + 10
-           : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                  : -1;
-  };
-  for (std::size_t i = 0; i < s.size(); ++i) {
-    const int hi = s[i] == '%' && i + 2 < s.size() ? hex(s[i + 1]) : -1, lo = hi < 0 ? -1 : hex(s[i + 2]);
-    if (lo < 0) {
-      out += s[i];
-      continue;
-    }
-    out += static_cast<char>(hi * 16 + lo);
-    i += 2;
-  }
-  return out;
 }
 
 // A page is on another folder or hub than the open one: `named` is the root it gave, when it gave one.
@@ -353,6 +353,22 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
                      : e.id == "articula.msg.bad-request" ? 400
                                                           : 403,
                      "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
+    } catch (const std::exception& e) {
+      return respond(500, "application/json", wire({{"error", e.what()}}));
+    }
+  }
+  // a mesh a run's shape is drawn from, or a file that one names: GET /api/shape-file?name=<as the run's answer has it>
+  if (request->method == "GET" && path == "/api/shape-file") {
+    const auto q = request->uri.find("?name=");
+    try {
+      auto response =
+          respond(200, "application/octet-stream",
+                  shape_bytes(q == std::string::npos ? std::string() : unescape(request->uri.substr(q + 6))));
+      response->headers["X-Content-Type-Options"] = "nosniff";
+      response->headers["Content-Disposition"] = "attachment";
+      return response;
+    } catch (const Said& e) {
+      return respond(404, "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
     } catch (const std::exception& e) {
       return respond(500, "application/json", wire({{"error", e.what()}}));
     }

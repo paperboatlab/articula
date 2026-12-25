@@ -67,6 +67,16 @@ TEST_CASE("Delete moves a class or a package to the trash, the format every app 
   CHECK(call({{"op", "trash_restore"}, {"entry", again}})["result"]["path"] == "P/A (restored).mo");
   CHECK(read(dir / "P" / "A.mo") == "within P;\nmodel A \"new\"\nend A;\n");
   CHECK(read(dir / "P" / "package.order") == "B\n");
+  // the restored one is renamed by its class's name, A: the list's line A stays the newcomer's
+  std::ofstream(dir / "P" / "package.order") << "B\nA\n";
+  const json renamed = call({{"op", "rename_class"},
+                             {"file", (dir / "P" / "A (restored).mo").string()},
+                             {"name", "A"},
+                             {"newName", "C"},
+                             {"within", "P"}});
+  REQUIRE(renamed["ok"] == true);
+  CHECK(read(dir / "P" / "C.mo") == "within P;\nmodel C\nend C;\n");
+  CHECK(read(dir / "P" / "package.order") == "B\nA\nC\n");
 
   // a rename the disk no longer allows: something is in the way, and the reason says so
   const json taken = call({{"op", "rename_class"},

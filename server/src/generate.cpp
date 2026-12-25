@@ -1172,6 +1172,61 @@ template <class Residual, class Jacobian>
 }
 )cpp";
 
+// The number `e` is while the unknowns are at their first guesses, `at`, whatever the model's other values are; none
+// when they decide it.
+std::optional<double> at_guess(const SymP& e, const std::function<std::optional<double>(const Sym&)>& at) {
+  if (!e) return 0.0;
+  std::vector<std::optional<double>> a;
+  for (const SymP& one : e->a) a.push_back(at_guess(one, at));
+  const auto zero = [&](std::size_t i) { return a[i] && *a[i] == 0.0; };
+  switch (e->kind) {
+    case Sym::Num: return number(e->s);
+    case Sym::Name:
+    case Sym::Der: return at(*e);
+    case Sym::Mul:
+      if (zero(0) || zero(1)) return 0.0;
+      break;
+    case Sym::Div:
+      if (zero(0) && !zero(1)) return 0.0;
+      break;
+    default: break;
+  }
+  if (!std::ranges::all_of(a, [](const auto& one) { return one.has_value(); })) return std::nullopt;
+  switch (e->kind) {
+    case Sym::Neg: return -*a[0];
+    case Sym::Add: return *a[0] + *a[1];
+    case Sym::Sub: return *a[0] - *a[1];
+    case Sym::Mul: return *a[0] * *a[1];
+    case Sym::Div: return *a[0] / *a[1];
+    case Sym::Pow: return std::pow(*a[0], *a[1]);
+    case Sym::Call:
+      if (e->s == "sin") return std::sin(*a[0]);
+      if (e->s == "cos") return std::cos(*a[0]);
+      return std::nullopt;
+    default: return std::nullopt;
+  }
+}
+
+// Whether an n×n matrix with these entries other than zero (row-major) can be solved: each row with an unknown of its
+// own. One that can't is singular whatever the entries are.
+bool solvable(const std::vector<bool>& filled, std::size_t n) {
+  std::vector<std::optional<std::size_t>> row_of(n);
+  std::vector<bool> tried;
+  const std::function<bool(std::size_t)> takes = [&](std::size_t i) {
+    for (std::size_t j = 0; j < n; ++j) {
+      if (!filled[i * n + j] || tried[j]) continue;
+      tried[j] = true;
+      if (!row_of[j] || takes(*row_of[j])) return row_of[j] = i, true;
+    }
+    return false;
+  };
+  for (std::size_t i = 0; i < n; ++i) {
+    tried.assign(n, false);
+    if (!takes(i)) return false;
+  }
+  return true;
+}
+
 // --- external functions (F4, articula#184) ---
 
 // An external function as the model's functions declare it (omc's back-end dump keeps each one's Modelica text): what
@@ -1447,6 +1502,7 @@ struct Spec {
   bool says = false;
   std::vector<std::pair<std::string, std::string>> unchecked;
   std::vector<std::string> notices;
+  std::vector<std::string> no_props;       // the parameters that are no prop, each with why
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   // The external functions (F4, articula#184), and those eval() or params_of() call, through their C wrappers
   Externals externals;
@@ -1517,6 +1573,37 @@ std::vector<std::pair<std::string, std::string>> flat_sections(std::string_view 
     else if (!out.empty()) out.back().second += std::string(line) + "\n";
   }
   return out;
+}
+
+// The private parameters, never props: `protected` in the flat model, of a class the model extends too.
+std::set<std::string> private_parameters(std::string_view flat) {
+  std::set<std::string> out;
+  constexpr std::string_view mark = "\n  protected ";
+  for (std::size_t at = 0; (at = flat.find(mark, at)) != std::string_view::npos;) {
+    at += mark.size();
+    std::string_view line = flat.substr(at, flat.find('\n', at) - at);
+    if (line.starts_with("final ")) line.remove_prefix(6);
+    if (!line.starts_with("parameter ")) continue;
+    line.remove_prefix(10);
+    line.remove_prefix(std::min(line.find(' '), line.size() - 1) + 1);  // its type
+    out.emplace(line.substr(0, line.starts_with('\'') ? line.find('\'', 1) + 1 : line.find_first_of(" (;")));
+  }
+  return out;
+}
+
+// The parameter that gets its value from an initial equation (`fixed = false`), as a FixedRotation's R_rel_inv.
+std::string solved_parameter(std::string_view flat) {
+  constexpr std::string_view mark = "fixed = false";
+  for (std::size_t at = 0; (at = flat.find(mark, at)) != std::string_view::npos; at += mark.size()) {
+    const std::size_t begin = flat.rfind('\n', at) + 1;
+    const std::string_view line =
+        flat.substr(begin, at - begin);  // up to the attribute: `parameter T r.R[1](unit = "1", `
+    const std::size_t is = line.find("parameter ");
+    if (is == std::string_view::npos || !(line.ends_with('(') || line.ends_with(", "))) continue;
+    const std::string_view name = line.substr(std::min(line.find(' ', is + 10), line.size() - 1) + 1);
+    return std::string(name.substr(0, name.find_first_of("[( ")));
+  }
+  return {};
 }
 
 // A section's statements, split at each `;` outside brackets: strings kept inside a call (assert's message), dropped
@@ -1965,21 +2052,18 @@ std::map<std::string, std::string> wrappers(const Spec& s) {
 // A model's Spec from its DAE, in steps: its names, its variables by kind, the enumerations' literals, the props and
 // ports; then the equations (assignments, torn sets, when-clauses), the outputs and shapes, the states, the initial
 // problem and the parameters. `components`: the model's top-level components in declaration order; probes among them;
-// `hidden`: the protected ones (private variables: computed inside, never props); `fixed`: parameters omc evaluated,
-// so no prop can change them (unfold()); `flat`: the model as instantiateModel prints it, for its initial equations
-// and when-clauses (none when empty); `externals`: the model's external functions with their C found (generate());
-// without, externals_of(d).
+// `fixed`: parameters omc evaluated, so no prop can change them (unfold()); `flat`: the model as instantiateModel prints
+// it, for its private parameters, initial equations and when-clauses (none when empty); `externals`: the model's
+// external functions with their C found (generate()); without, externals_of(d).
 class SpecBuilder {
  public:
   SpecBuilder(const Dae& dae, const std::string& model_name, const std::vector<std::string>& declared,
-              const std::set<std::string>& probed, const std::set<std::string>& protected_vars,
-              const std::set<std::string>& evaluated, std::string_view flat_model, const Externals* found,
-              const nlohmann::json& shape_list)
+              const std::set<std::string>& probed, const std::set<std::string>& evaluated, std::string_view flat_model,
+              const Externals* found, const nlohmann::json& shape_list)
       : d(dae),
         model(model_name),
         components(declared),
         probes(probed),
-        hidden(protected_vars),
         fixed(evaluated),
         flat(flat_model),
         externals(found),
@@ -2015,7 +2099,7 @@ class SpecBuilder {
         parameters();
       }
     } catch (const GenerateError& e) {
-      s.ode_blocker = e.what();
+      if (!s.ode_blocker) s.ode_blocker = e.what();  // the first reason: what follows from it says less
     }
     if (s.ode_blocker) s.param_lines.clear(), s.eq_lines.clear();
     return std::move(s);
@@ -2029,6 +2113,16 @@ class SpecBuilder {
     s.name = station_name(model);
     s.id = snake(s.name);
     s.cls = ident(s.label);
+
+    // omc's dynamic state selection: a set of candidates, of which a run takes other ones as it goes
+    for (const auto* list : {&d.ordered, &d.known, &d.alias})
+      if (std::ranges::any_of(*list, [](const Var& v) { return v.name.starts_with("$STATESET"); })) {
+        s.ode_blocker =
+            "its states change while it runs, and a station keeps the same ones. A closed chain of bodies does that, "
+            "and so do a Spherical joint and a body that moves freely, unless their enforceStates is true and their "
+            "useQuaternions is false";
+        return;
+      }
 
     if (flat.empty())  // a when-clause's branches are in the flat model only (omc's dump keeps the first)
       for (const auto& e : d.events) {
@@ -2101,23 +2195,32 @@ class SpecBuilder {
 
   // Props: the top-level parameters with a value (the fixed states' starts come with the states).
   void props() {
+    const std::set<std::string> priv = private_parameters(flat);
+    std::vector<const Var*> computed;
     for (const auto& v : d.known) {
-      if (!top_level(v) || v.variability != "parameter" || v.direction == "input" || hidden.contains(v.name)) continue;
+      if (!top_level(v) || v.variability != "parameter" || v.direction == "input" || priv.contains(v.name)) continue;
       if (v.type != "Real" && v.type != "Integer" && v.type != "Boolean") continue;
       const auto value = number(v.bind.empty() ? v.start : v.bind);
       if (fixed.contains(v.name)) {
-        s.notices.push_back(
+        s.no_props.push_back(
             "parameter " + v.name + " = " + (v.bind.empty() ? v.start : v.bind) +
             " is fixed in the station, not a prop: omc evaluates it, as it decides the model's structure "
             "(change it in the model and export again)");
         continue;
       }
       if (!value) {
-        s.notices.push_back("parameter " + v.name + " = " + v.bind + " is computed, not a prop");
+        computed.push_back(&v);
         continue;
       }
       s.props.push_back({v.name, v.unit, *value});
       prop_vars.insert(v.name);
+    }
+    if (computed.size() == 1)
+      s.no_props.push_back("parameter " + computed[0]->name + " = " + computed[0]->bind + " is computed, not a prop");
+    if (computed.size() > 1) {
+      std::string names;
+      for (const Var* v : computed) names += (names.empty() ? "" : ", ") + v->name;
+      s.no_props.push_back("parameters " + names + " are computed, not props");
     }
 
     std::stable_sort(s.props.begin(), s.props.end(), [&](const Prop& a, const Prop& b) {
@@ -2391,6 +2494,13 @@ class SpecBuilder {
         return spell(name, der);
       };
       const auto is_z = [&](const Sym& e) { return unknown(e.s, e.kind == Sym::Der).has_value(); };
+      // the first guess, as the station has it (`starts`, below)
+      const auto guess_at = [&](const Sym& e) -> std::optional<double> {
+        const auto j = unknown(e.s, e.kind == Sym::Der);
+        if (!j) return std::nullopt;
+        return state_index.contains(z[*j]->name) || z[*j]->start.empty() ? 0.0 : number(z[*j]->start);
+      };
+      std::vector<bool> filled(n * n);
       std::string residuals, jacobian;
       for (std::size_t i = 0; i < n; ++i) {
         const auto sides = split_equation(d.equations.at(block[i]));
@@ -2406,9 +2516,21 @@ class SpecBuilder {
                             " form a nonlinear torn set with a call the generator can't differentiate (" + e.fn + ")";
             return false;
           }
+          filled[i * n + j] = at_guess(dj, guess_at) != 0.0;
           jacobian += "    jac[" + std::to_string(i * n + j) +
                       "] = " + (dj ? to_cpp(print(dj), zspell) : std::string("0.0")) + ";\n";
         }
+      }
+      if (!solvable(filled, n)) {
+        std::string names;
+        for (const Var* v : z)
+          if (!v->name.starts_with("$") && v->name.find('[') == std::string::npos)
+            names += (names.empty() ? "" : ", ") + v->name;
+        s.ode_blocker =
+            "its equations for " + names +
+            " are solved together, and the station would stop at its start: at their start values these equations are "
+            "singular. A closed chain of bodies has such equations";
+        return false;
       }
       std::string starts;
       for (std::size_t j = 0; j < n; ++j) {
@@ -2871,9 +2993,15 @@ class SpecBuilder {
     const auto count = [](std::size_t n, const std::string& what) {
       return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
     };
+    if (const std::string solved = solved_parameter(flat); !solved.empty())
+      throw GenerateError("an initial equation gives the parameter " + solved +
+                          " its value, which a station can't work out yet (each FixedRotation has such a parameter)");
     if (initial.size() != s.init_states.size())
       throw GenerateError(count(initial.size(), "initial equation") + " for " + count(s.init_states.size(), "state") +
-                          " not fixed" + (names.empty() ? "" : " (" + names + ")"));
+                          " not fixed" + (names.empty() ? "" : " (" + names + ")") +
+                          (initial.size() < s.init_states.size()
+                               ? ": each of them needs one, or a start value with fixed = true"
+                               : ""));
     for (const auto& eq : initial) {
       const auto sides = split_equation(eq);
       if (!sides) throw GenerateError("the initial equation `" + eq + "` isn't an equation of two sides");
@@ -2929,7 +3057,6 @@ class SpecBuilder {
   const std::string& model;
   const std::vector<std::string>& components;
   const std::set<std::string>& probes;
-  const std::set<std::string>& hidden;
   const std::set<std::string>& fixed;
   std::string_view flat;
   const Externals* externals;
@@ -3001,10 +3128,9 @@ class SpecBuilder {
 };
 
 Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
-           const std::set<std::string>& probes, const std::set<std::string>& hidden,
-           const std::set<std::string>& fixed = {}, std::string_view flat = {}, const Externals* externals = nullptr,
-           const nlohmann::json& shapes = nlohmann::json::array()) {
-  return SpecBuilder(d, model, components, probes, hidden, fixed, flat, externals, shapes).run();
+           const std::set<std::string>& probes, const std::set<std::string>& fixed = {}, std::string_view flat = {},
+           const Externals* externals = nullptr, const nlohmann::json& shapes = nlohmann::json::array()) {
+  return SpecBuilder(d, model, components, probes, fixed, flat, externals, shapes).run();
 }
 
 // --- files ---
@@ -4235,16 +4361,13 @@ std::string load(Omc& omc, const fs::path& source, const std::string& model) {
   return found;
 }
 
-// The top-level components in order (the protected ones also in `hidden`), and those marked
+// The top-level components in order, and those marked
 // annotation(__paperboat(probe = true)).
-std::set<std::string> probes(Omc& omc, const std::string& model, std::vector<std::string>& components,
-                             std::set<std::string>& hidden) {
+std::set<std::string> probes(Omc& omc, const std::string& model, std::vector<std::string>& components) {
   std::set<std::string> out;
   const OmValue comps = parse_value(omc.call("getComponents(" + model + ")"));
-  for (const auto& c : comps.items) {
+  for (const auto& c : comps.items)
     if (c.size() > 1) components.push_back(c[1].atom);
-    if (c.size() > 3 && c[3].atom == "protected") hidden.insert(c[1].atom);
-  }
   for (const Declared& c : declared_in(omc, model))
     if (c.annotation.find("__paperboat") != std::string::npos && c.annotation.find("probe=true") != std::string::npos)
       out.insert(c.name);
@@ -4496,8 +4619,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
 
   progress("flatten", 0.25);
   std::vector<std::string> components;
-  std::set<std::string> hidden;
-  const std::set<std::string> probed = probes(omc, r.model, components, hidden);
+  const std::set<std::string> probed = probes(omc, r.model, components);
   // The equations of `model`, r.model or its unfolded copy: the same names either way.
   // A MultiBody model's shapes, for either path (F5, articula#185): a build of its own with -d=visxml, turned off again
   // so the equations below are the model's own.
@@ -4517,7 +4639,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     const Dae dae = parse_dae(read_file(dump[1].atom));
     Externals externals = externals_of(dae);  // their C, found through omc (articula#184)
     find_c(omc, externals);
-    return build(dae, r.model, components, probed, hidden, fixed, flat, &externals, mb.shapes);
+    return build(dae, r.model, components, probed, fixed, flat, &externals, mb.shapes);
   };
   Unfolded unfolded(omc, r.model);
   unfold(unfolded);
@@ -4604,6 +4726,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     r.notices.push_back("a relation inside a nonlinear torn set (" + unheld +
                         ") makes no event here, where omc's simulation makes one");
   r.path = "ode";
+  r.left_out = spec.no_props;
   // What the model asserts and the station doesn't check: each with its line, where it is in the model's own file
   if (!spec.unchecked.empty()) {
     const fs::path file = live ? fs::path(parse_value(omc.call("getSourceFile(" + r.model + ")")).atom) : o.source;
@@ -4615,8 +4738,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
                            (line ? ", line " + std::to_string(line) + " of " + file.filename().string() : "") + ": " +
                            why);
     }
-    r.notices.insert(r.notices.end(), r.left_out.begin(), r.left_out.end());
   }
+  r.notices.insert(r.notices.end(), r.left_out.begin(), r.left_out.end());
   const std::string externals = spec.calls.empty() ? "" : "its external functions compiled from their C sources";
   r.reason = spec.hybrid()
                  ? "ODE: its events on the Model's discrete state" + (externals.empty() ? "" : "; " + externals)
@@ -4705,7 +4828,7 @@ namespace articula {
 std::string torn_solver_cpp() { return std::string(kTornSolver); }
 
 std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat) {
-  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, flat);
+  Spec s = build(parse_dae(xml), model, {}, {}, {}, flat);
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return ode_cpp(s);
 }
@@ -4744,20 +4867,20 @@ std::size_t assert_line(std::string_view source, std::string_view text) {
 
 std::vector<std::string> ode_left_out(std::string_view xml, const std::string& model, std::string_view flat) {
   std::vector<std::string> out;
-  for (const auto& [text, why] : build(parse_dae(xml), model, {}, {}, {}, {}, flat).unchecked)
+  for (const auto& [text, why] : build(parse_dae(xml), model, {}, {}, {}, flat).unchecked)
     out.push_back(text + ": " + why);
   return out;
 }
 
 std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, const std::string& model,
                                                           std::string_view flat) {
-  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, flat);
+  Spec s = build(parse_dae(xml), model, {}, {}, {}, flat);
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return external_files(s);
 }
 
 std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& model, std::string_view shapes) {
-  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, {}, nullptr, nlohmann::json::parse(shapes));
+  Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, nullptr, nlohmann::json::parse(shapes));
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
   return ode_cpp(s);
 }

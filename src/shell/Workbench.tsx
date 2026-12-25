@@ -72,7 +72,6 @@ export type WorkbenchProps = {
   editing: string | null;
   editor: EditorSettings;
   editorHandle: RefObject<TextEditorHandle | null>;
-  exportReady: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   extending: { cls: string; as: "copy" | "extend" } | null;
@@ -198,7 +197,6 @@ export function Workbench(o: WorkbenchProps) {
     editing,
     editor,
     editorHandle,
-    exportReady,
     exportWhy,
     fail,
     extending,
@@ -431,7 +429,7 @@ export function Workbench(o: WorkbenchProps) {
                 />
                 <RunNotch
                   openMode={shared.open}
-                  canExport={exportReady}
+                  canExport={canExport}
                   why={exportWhy}
                   beforeExport={() =>
                     // the station is built from the file: one that can't be saved stops here, and says so

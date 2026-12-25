@@ -58,10 +58,11 @@ struct GenerateResult {
   std::string model;  // qualified class
   std::string name;   // its station name, e.g. "dc-motor"
   std::filesystem::path out;
-  std::string path;                   // "ode"
-  std::string reason;                 // why that path
-  std::vector<std::string> notices;   // what was simplified or assumed
-  std::vector<std::string> left_out;  // those of them that say what the model asserts and the station doesn't check
+  std::string path;                  // "ode"
+  std::string reason;                // why that path
+  std::vector<std::string> notices;  // what was simplified or assumed
+  // Those of them that say what of the model the station hasn't: a parameter that is no prop, an assert it doesn't check
+  std::vector<std::string> left_out;
   std::vector<std::filesystem::path> written;
   std::map<std::string, std::string> files;  // dry only: relative path → text
   bool dry = false;

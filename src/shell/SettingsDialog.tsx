@@ -33,7 +33,6 @@ export function SettingsDialog({
   place,
   hub,
   modelOpen,
-  exportReady,
   exportWhy,
   onSolver,
   onExport,
@@ -50,7 +49,6 @@ export function SettingsDialog({
   hub: Hub | undefined;
   /** a model is open: its solver can be set */
   modelOpen: boolean;
-  exportReady: boolean;
   /** why Export station… can't run, when it can't */
   exportWhy: string;
   onSolver: () => void;
@@ -124,7 +122,7 @@ export function SettingsDialog({
                   <SettingRow label="Station" hint="A model or block becomes a Paperboat station (.pst) for Simplicial">
                     <Key
                       size="sm"
-                      disabled={!exportReady || !!exportOff}
+                      disabled={!!(exportOff ?? exportWhy)}
                       title={exportOff ?? (exportWhy || undefined)}
                       onClick={() => (close(), onExport())}
                     >

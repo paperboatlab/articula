@@ -79,10 +79,19 @@ export function linePoints(points: [number, number][]): string {
 }
 
 /** `written`: the Placement's own text, for a part put back as it was. omc adds a part only when the records are named,
- *  `transformation=transformation(…)`, and says them without. */
-export const addComponent = (model: string, cls: string, name: string, at: Placement, written?: string) => {
+ *  `transformation=transformation(…)`, and says them without. `mods`: its values, in the same call, so that the part
+ *  never comes without them. */
+export const addComponent = (
+  model: string,
+  cls: string,
+  name: string,
+  at: Placement,
+  { written, mods = {} }: { written?: string; mods?: Record<string, string> } = {},
+) => {
   const place = written?.replace(/(?<!=\s*)\b(transformation|iconTransformation)\(/g, "$1=$1(");
-  return `addComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}, annotate=${place ?? placementAnnotation(at)})`;
+  const values = Object.entries(mods).map(([param, value]) => `${check(NAME, "a parameter", param)} = ${typed(value)}`);
+  const own = values.length ? `, modification=$Code((${values.join(", ")}))` : "";
+  return `addComponent(${check(NAME, "a component name", name)}, ${check(CLASS, "a class name", cls)}, ${check(CLASS, "a model name", model)}${own}, annotate=${place ?? placementAnnotation(at)})`;
 };
 
 /** A component with no diagram placement: a top-level parameter's declaration. */
@@ -108,18 +117,33 @@ export const deleteConnection = (model: string, a: string, b: string) =>
 /** Where Modelica text reads `name`, a parameter of the class it is in. */
 export const reads = (name: string) => new RegExp(`(?<![\\w.])${name}(?!\\w)`, "g");
 
+/** A value as it was typed. With a bracket or a quote left open it isn't one, and the server refuses the call as one that
+ *  is kept from the page: said here in words that name the value. */
+function typed(value: string): string {
+  const text = String.raw`"(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|${COMMENT}|[()[\]{}"']`;
+  const closes: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+  const open: string[] = [];
+  const wrong = () => new Error(`Nothing changed: a bracket or a quote isn't closed in ${value.trim()}`);
+  for (const [one] of value.matchAll(new RegExp(text, "g"))) {
+    if (closes[one]) open.push(closes[one]);
+    else if (one.length === 1 && open.pop() !== one) throw wrong();
+  }
+  if (open.length) throw wrong();
+  return value.trim();
+}
+
 /** "R1.R" sets a component's modifier. */
 export const setModifier = (model: string, path: string, value: string) =>
-  `setComponentModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(=${value.trim() || "0"}))`;
+  `setComponentModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(=${typed(value) || "0"}))`;
 
 /** A top-level parameter's default ("J"), its binding. As `$Code`: omc runs a call in a bare value as it writes it. */
 export const setParameter = (model: string, name: string, value: string) =>
-  `setElementModifierValue(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, $Code(=${value.trim() || "0"}))`;
+  `setElementModifierValue(${check(CLASS, "a model name", model)}, ${check(NAME, "a parameter name", name)}, $Code(=${typed(value) || "0"}))`;
 
 /** Merges `code` into the part's modifier for an element: `(each fixed = true)` into `r_0(start = …)`, `(nominal = 0.1)`
  *  into `phi(…)`, `= 2` its binding. `code` is Modelica the user wrote: omc parses it, and the allow-list vets any call in it. */
 export const setElementModifier = (model: string, path: string, code: string) =>
-  `setElementModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(${code}))`;
+  `setElementModifierValue(${check(CLASS, "a model name", model)}, ${check(PATH, "a modifier", path)}, $Code(${typed(code)}))`;
 
 /** Removes it: `$Code(())`, an empty modification (omc 1.27 can't parse `$Code()`). */
 export const clearModifier = (model: string, path: string) =>

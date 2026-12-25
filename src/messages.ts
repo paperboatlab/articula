@@ -623,6 +623,15 @@ export const MESSAGES = msg([
     fix: "Files shows what is there; open it from there.",
   },
   {
+    id: "articula.msg.file-too-large",
+    level: "error",
+    from: "server",
+    title: "{name} is too large: {size} MB, and an import reads at most 16 MB",
+    params: { name: "the file", size: "its size in MB" },
+    meaning: "An import reads the whole file or nothing of it.",
+    fix: "Keep fewer rows or columns, or split the file.",
+  },
+  {
     id: "articula.msg.already-exists",
     level: "error",
     from: "server",
@@ -970,6 +979,14 @@ export const MESSAGES = msg([
     params: { call: "the omc function" },
     meaning: "The page may call only the omc functions Articula lists; this one isn't among them.",
     fix: "Nothing to do in the page; a script can use omc itself.",
+  },
+  {
+    id: "articula.msg.value-not-read",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: OpenModelica can't read the value",
+    meaning: "What was typed or imported isn't Modelica: a comma too many, an empty [ ], a word that is missing.",
+    fix: "Correct the value and set it again.",
   },
   {
     id: "articula.msg.omc-restarts",

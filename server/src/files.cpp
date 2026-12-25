@@ -1035,21 +1035,22 @@ json op_save_screenshot(const std::string& name, const std::string& bytes) {
   return {{"path", "screenshots/" + name}};
 }
 
-// A data file in the workspace, for an import to read (a CSV's columns, a TOML's values): its first `limit` bytes.
+// A data file in the workspace, for an import to read (a CSV's columns, a TOML's values): whole, or refused.
 json op_read_data(const json& in) {
+  constexpr std::uintmax_t most = 16u << 20;
   const Place p = current_place();
   const fs::path file = (p.root / in.value("file", "")).lexically_normal();
   if (p.kind.empty() || !inside(file, p.root)) throw say("articula.msg.read-in-workspace");
   static const std::set<std::string> ok{".csv", ".txt", ".toml", ".json", ".jl"};
   if (!ok.contains(file.extension().string()))
     throw say("articula.msg.bad-request", {{"why", "read_data reads .csv, .txt, .toml, .json or .jl"}});
-  const std::size_t limit = std::min<std::size_t>(in.value("limit", 1u << 20), 16u << 20);
-  std::ifstream f(file, std::ios::binary);
-  if (!f) throw say("articula.msg.no-file", {{"path", file.string()}});
-  std::string text(limit, '\0');
-  f.read(text.data(), static_cast<std::streamsize>(limit));
-  text.resize(static_cast<std::size_t>(f.gcount()));
-  return {{"text", text}, {"bytes", fs::file_size(file)}, {"truncated", fs::file_size(file) > text.size()}};
+  std::error_code ec;
+  if (const auto size = fs::file_size(file, ec); !ec && size > most) {
+    char mb[32];
+    std::snprintf(mb, sizeof mb, "%.1f", std::ceil(static_cast<double>(size) / (1 << 20) * 10) / 10);
+    throw say("articula.msg.file-too-large", {{"name", file.filename().string()}, {"size", mb}});
+  }
+  return {{"text", read_whole(file)}};
 }
 
 }  // namespace articula

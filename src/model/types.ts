@@ -134,7 +134,7 @@ export interface StudioApi {
   /** Several of them, as one edit. */
   setParams(values: [string, string][]): Promise<void>;
   /** `wires`: joined in the same edit (a new part's ports aren't known until omc reads it back: the run notch's Fix);
-   *  `mods`: its modifiers, set in it too. */
+   *  `mods`: its modifiers. The part comes with them or not at all. */
   addComponent(
     cls: string,
     name: string,

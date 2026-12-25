@@ -1203,7 +1203,7 @@ export const MESSAGES = msg([
     from: "server",
     title: "not a parameter name: {name}",
     params: { name: "the name" },
-    meaning: "A run's parameter override names a parameter of the model.",
+    meaning: "A value set for a run or an export names a parameter of the model.",
     fix: "Choose it from the model's parameters.",
   },
   {
@@ -1212,7 +1212,7 @@ export const MESSAGES = msg([
     from: "server",
     title: "{name} needs a number",
     params: { name: "the parameter" },
-    meaning: "A parameter override is a finite number.",
+    meaning: "A value set for a run or an export is a finite number.",
     fix: "Type a number.",
   },
   {
@@ -1373,15 +1373,6 @@ export const MESSAGES = msg([
     params: { states: "how many states", inputs: "how many inputs", outputs: "how many outputs" },
     meaning: "A linear station is A, B, C, D: the model needs at least one state, one input and one output.",
     fix: "Give the model an input and an output connector (RealInput, RealOutput).",
-  },
-  {
-    id: "articula.msg.set-syntax",
-    level: "error",
-    from: "server",
-    title: "set takes name = number: {name} = {value}",
-    params: { name: "the name", value: "the value" },
-    meaning: "An export's set gives parameters as name = number.",
-    fix: "Write each as name = number.",
   },
 
   // ── libraries, packages, paperboat ──

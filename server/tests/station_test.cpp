@@ -502,20 +502,23 @@ struct Registry {
 // run as Simplicial runs events (Run::advance, simplicial#284): RK4 steps on a clock of `dt`; a function crosses when it
 // goes from one side into or through 0 (`across`), never out of an exact 0, and one an event left at exactly 0 is on the
 // side it came from (`rest_side`); a crossing is located by bisection on the step from its start, then on_event
-// for each function that crossed. Its x and d at the start and at each target time, and its events. None without a
+// for each function that crossed. Its x and d at the start and at each target time, and its events. `inputs`: the
+// station's inputs at time t, as the entries of its Values; with any, its outputs at those times too. None without a
 // c++ on PATH.
 struct EventRun {
   std::string out;
-  std::vector<std::pair<int, double>> events;  // (which, t)
-  std::map<double, std::vector<double>> x, d;  // at each target, and at 0
-  std::string ended;                           // what it ended with before the last target
+  std::vector<std::pair<int, double>> events;         // (which, t)
+  std::map<double, std::vector<double>> x, d;         // at each target, and at 0
+  std::map<double, std::map<std::string, double>> y;  // the outputs there
+  std::string ended;                                  // what it ended with before the last target
   bool at(int which, double when, double margin = 1e-9) const {
     return std::any_of(events.begin(), events.end(),
                        [&](const auto& e) { return e.first == which && std::abs(e.second - when) < margin; });
   }
 };
 static std::optional<EventRun> run_events(const std::string& id, const std::string& code, const std::string& props,
-                                          const std::vector<double>& targets, double dt = 1e-3) {
+                                          const std::vector<double>& targets, double dt = 1e-3,
+                                          const std::string& inputs = "") {
   if (std::system("command -v c++ >/dev/null 2>&1") != 0) return std::nullopt;
   const fs::path dir = fs::temp_directory_path() / ("articula-events-" + id);
   fs::remove_all(dir);
@@ -532,11 +535,14 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       << "using State = paperboat::solve::State;\nstatic void run() {\n  paperboat::Registry registry;\n  " << id
       << "::register_" << id << "(registry);\n  auto m = registry.make({" << props << "});\n"
       << "  const double targets[] = {" << list << "};\n  const double dt = " << dt << ";\n"
+      << "  const auto in = []([[maybe_unused]] double t) { return paperboat::Values{" << inputs << "}; };\n"
+      << "  const bool shown = " << (inputs.empty() ? "false" : "true") << ";\n"
       << R"(
   const auto rk4 = [&](double t, State x, double h) {
     const auto add = [](State a, const State& b, double k) { for (std::size_t i = 0; i < a.size(); ++i) a[i] += k * b[i]; return a; };
-    const State k1 = m->derivatives(t, x, {}), k2 = m->derivatives(t + h / 2, add(x, k1, h / 2), {}),
-                k3 = m->derivatives(t + h / 2, add(x, k2, h / 2), {}), k4 = m->derivatives(t + h, add(x, k3, h), {});
+    const State k1 = m->derivatives(t, x, in(t)), k2 = m->derivatives(t + h / 2, add(x, k1, h / 2), in(t + h / 2)),
+                k3 = m->derivatives(t + h / 2, add(x, k2, h / 2), in(t + h / 2)),
+                k4 = m->derivatives(t + h, add(x, k3, h), in(t + h));
     for (std::size_t i = 0; i < x.size(); ++i) x[i] += h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
     return x;
   };
@@ -546,6 +552,8 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
     std::printf("\nd %.15g", t);
     for (const double v : m->d()) std::printf(" %.17g", v);
     std::printf("\n");
+    if (shown)
+      for (const auto& [key, v] : m->outputs(t, m->x(), in(t))) std::printf("o %.15g %s %.17g\n", t, key.c_str(), v);
   };
   const auto across = [](double a, double b) { return (a < 0 && b >= 0) || (a > 0 && b <= 0); };
   State rest_side;
@@ -556,7 +564,7 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       // to the clock's next tick (an event's short step doesn't move the clock), or the target
       const double h = std::min((std::floor(t / dt + 1e-9) + 1) * dt, target) - t;
       const State x0 = m->x();
-      State g0 = m->events(t, x0, {});
+      State g0 = m->events(t, x0, in(t));
       if (rest_side.size() != g0.size()) rest_side.assign(g0.size(), 0.0);
       for (std::size_t i = 0; i < g0.size(); ++i)
         if (rest_side[i] != 0 && g0[i] == 0) g0[i] = rest_side[i] * 1e-300;
@@ -564,18 +572,18 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       State x1 = rk4(t, x0, h);
       double step = h;
       rest_side.assign(g0.size(), 0.0);
-      if (crossed(m->events(t + h, x1, {}))) {
+      if (crossed(m->events(t + h, x1, in(t + h)))) {
         double lo = 0, hi = h;
-        for (int i = 0; i < 100 && hi - lo > 1e-12 * std::max(1.0, t + h); ++i) { const double mid = (lo + hi) / 2; (crossed(m->events(t + mid, rk4(t, x0, mid), {})) ? hi : lo) = mid; }
+        for (int i = 0; i < 100 && hi - lo > 1e-12 * std::max(1.0, t + h); ++i) { const double mid = (lo + hi) / 2; (crossed(m->events(t + mid, rk4(t, x0, mid), in(t + mid))) ? hi : lo) = mid; }
         step = hi;
         x1 = rk4(t, x0, hi);
-        const State g = m->events(t + hi, x1, {});
+        const State g = m->events(t + hi, x1, in(t + hi));
         m->set_x(x1);
         for (std::size_t i = 0; i < g.size(); ++i)
           if (across(g0[i], g[i])) {
             rest_side[i] = g0[i] > 0 ? 1.0 : -1.0;
             State x = m->x();
-            m->on_event(i, t + hi, x, {});
+            m->on_event(i, t + hi, x, in(t + hi));
             m->set_x(x);
             std::printf("event %zu %.15g\n", i, t + hi);
           }
@@ -618,12 +626,186 @@ int main() {
       r.events.emplace_back(static_cast<int>(a), when);
       continue;
     }
+    if (kind == "o") {
+      std::string key;
+      double v = 0;
+      words >> key >> v;
+      r.y[a][key] = v;
+      continue;
+    }
     std::vector<double> values;
     for (double v = 0; words >> v;) values.push_back(v);
     (kind == "x" ? r.x : r.d)[a] = values;
   }
   fs::remove_all(dir);
   return r;
+}
+#endif
+
+#ifndef _WIN32
+// omc's dump of `text` as station code, without what generate() puts round it (icons, connectors, shapes), so that
+// run_events() can compile it.
+static std::string solver_code(mo::Omc& omc, const fs::path& dir, const std::string& name, const std::string& text) {
+  std::ofstream(dir / (name + ".mo")) << text;
+  omc.call("deleteClass(" + name + ")");  // one of an earlier case
+  REQUIRE(omc.call("loadFile(" + mo::quote((dir / (name + ".mo")).generic_string()) + ")") == "true");
+  const std::string dump = omc.call("dumpXMLDAE(" + name +
+                                    ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
+                                    "fileNamePrefix=\"" +
+                                    name + "_chain\")");
+  INFO(dump);
+  const std::string flat = mo::parse_value(omc.call("instantiateModel(" + name + ")")).atom;
+  return mo::ode_from_dae(read_text(fs::path(omc.workdir()) / (name + "_chain.xml")), name, flat);
+}
+
+// A four-bar by its two loop equations, its crank at phi as `crank` says: crank 0.3, rod 0.6, arm 0.45, ground 0.5.
+static std::string driven_four_bar(const std::string& name, const std::string& head, const std::string& crank) {
+  return "model " + name + "\n  parameter Real a = 0.3, b = 0.6, c = 0.45, g = 0.5;\n" + head +
+         "  Real phi(unit = \"rad\");\n  Real th2(unit = \"rad\", start = 0.9), th3(unit = \"rad\", start = 1.9);\n"
+         "  Real s(start = 0, fixed = true);\n  output Real y = th3;\nequation\n" +
+         crank +
+         "  a*cos(phi) + b*cos(th2) - g - c*cos(th3) = 0;\n  a*sin(phi) + b*sin(th2) - c*sin(th3) = 0;\n"
+         "  der(s) = 1;\nend " +
+         name + ";\n";
+}
+
+static const char* kDrivenProps = R"({"a", 0.3}, {"b", 0.6}, {"c", 0.45}, {"g", 0.5}, {"s_start", 0.0})";
+
+// Where that arm is with the crank at phi, the way it is put together at the start: the joint is on the left of the
+// line from the crank's end to the arm's foot.
+static double arm_at(double phi) {
+  const double a = 0.3, b = 0.6, c = 0.45, g = 0.5;
+  const double px = a * std::cos(phi), py = a * std::sin(phi), dx = g - px, dy = -py, l = std::hypot(dx, dy);
+  const double along = (b * b - c * c + l * l) / (2 * l), off = std::sqrt(b * b - along * along);
+  const double qx = px + (along * dx - off * dy) / l, qy = py + (along * dy + off * dx) / l;
+  return std::atan2(qy, qx - g);
+}
+
+static void check_arm(const EventRun& run, const std::vector<double>& times,
+                      const std::function<double(double)>& crank) {
+  INFO(run.out);
+  CHECK(run.ended.empty());
+  for (const double t : times) {
+    INFO("at " << t << " s, the crank at " << crank(t));
+    REQUIRE(run.y.contains(t));
+    CHECK(std::abs(std::remainder(run.y.at(t).at("y") - arm_at(crank(t)), 2 * std::acos(-1.0))) < 1e-9);
+  }
+}
+
+TEST_CASE("a closed chain that an input moves follows it the same way round, when it turns and when it jumps",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-input-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const std::string code =
+      solver_code(omc, dir, "Driven", driven_four_bar("Driven", "  input Real u;\n", "  phi = u;\n"));
+  const std::vector<double> times{0.0, 0.5, 1.0, 1.5, 2.0};
+  const std::vector<double> targets(times.begin() + 1, times.end());
+  if (const auto run = run_events("driven", code, kDrivenProps, targets, 1e-3, R"({"u", 0.2 + 8.0 * t})"))  // 2.5 turns
+    check_arm(*run, times, [](double t) { return 0.2 + 8.0 * t; });
+  if (const auto run = run_events("driven", code, kDrivenProps, targets, 1e-3, R"({"u", t < 0.7 ? 0.2 : 2.6})"))
+    check_arm(*run, times, [](double t) { return t < 0.7 ? 0.2 : 2.6; });
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a closed chain goes on the same way round when a relation switches what drives it", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-relation-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // the crank turns, then turns back, then on again
+  const std::string code = solver_code(
+      omc, dir, "Back",
+      driven_four_bar("Back", "",
+                      "  phi = if time < 1 then 1.2 + 4*time elseif time < 2 then 5.2 - 4*(time - 1) else 1.2 + "
+                      "9*(time - 2);\n"));
+  const auto crank = [](double t) { return t < 1 ? 1.2 + 4 * t : t < 2 ? 5.2 - 4 * (t - 1) : 1.2 + 9 * (t - 2); };
+  const std::vector<double> times{0.0, 0.5, 1.5, 2.5, 3.0};
+  if (const auto run =
+          run_events("back", code, kDrivenProps, {times.begin() + 1, times.end()}, 1e-3, R"({"none", 0.0})"))
+    check_arm(*run, times, crank);
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a closed chain that starts flat, or a hair beside it, says so", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-flat-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // a parallelogram, its crank 0.3 and its ground 0.6: flat with the crank at any half turn
+  const auto parallelogram = [&](const std::string& crank, const std::string& speed, const std::string& rod,
+                                 const std::string& arm) {
+    return solver_code(omc, dir, "Flat",
+                       "model Flat\n  parameter Real a = 0.3, b = 0.6, c = 0.3, g = 0.6;\n"
+                       "  Real phi(unit = \"rad\", start = " +
+                           crank + ", fixed = true), w(start = " + speed +
+                           ", fixed = true);\n  Real th2(unit = \"rad\", start = " + rod +
+                           "), th3(unit = \"rad\", start = " + arm +
+                           ");\n  output Real y = th3 - phi;\nequation\n  der(phi) = w;\n  der(w) = 0;\n"
+                           "  a*cos(phi) + b*cos(th2) - g - c*cos(th3) = 0;\n"
+                           "  a*sin(phi) + b*sin(th2) - c*sin(th3) = 0;\nend Flat;\n");
+  };
+  const auto parallel = [](const std::string& crank, const std::string& speed) {
+    return R"({"a", 0.3}, {"b", 0.6}, {"c", 0.3}, {"g", 0.6}, {"phi_start", )" + crank + R"(}, {"w_start", )" + speed +
+           "}";
+  };
+  // flat to the last bit, the export makes no station of it
+  CHECK_THROWS_WITH(parallelogram("0", "0", "0", "0"), Catch::Matchers::ContainsSubstring("singular"));
+  struct Start {
+    std::string crank, speed, rod, arm;
+  };
+  for (const auto& [crank, speed, rod, arm] :
+       {Start{"6.283185307179586", "6", "0", "6.283185307179586"}, Start{"0", "6", "1e-17", "-1e-17"},
+        Start{"1e-9", "-6", "0", "1e-9"}, Start{"3.141592653589793", "6", "0", "3.14159"}}) {
+    INFO("the crank at " << crank << ", turning at " << speed);
+    const std::string code = parallelogram(crank, speed, rod, arm);
+    if (const auto run = run_events("flat", code, parallel(crank, speed), {0.5}, 1e-3, R"({"none", 0.0})")) {
+      INFO(run->out);
+      CHECK(run->ended.find("can't go on: it ") != std::string::npos);
+      CHECK(run->ended.find("flat") != std::string::npos);
+      CHECK(run->x.size() <= 1);
+    }
+  }
+  // clear of flat it starts, and stays a parallelogram
+  if (const auto run = run_events("flat", parallelogram("0.02", "6", "0", "0.02"), parallel("0.02", "6"), {0.4}, 1e-3,
+                                  R"({"none", 0.0})")) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    CHECK(std::abs(run->y.at(0.4).at("y")) < 1e-9);
+  }
+  // a setting that moves the start onto the flat place, or past it: the model's own start says which way round it is,
+  // and it stays so
+  for (const std::string speed : {"6", "-6"}) {
+    if (const auto run = run_events("flat", parallelogram("1", "6", "0", "1"), parallel("0.0", speed), {0.1, 0.4}, 1e-3,
+                                    R"({"none", 0.0})")) {
+      INFO("turning at " << speed << ": " << run->out);
+      CHECK(run->ended.empty());
+      for (const double t : {0.1, 0.4})
+        CHECK((run->y.contains(t) && std::abs(std::remainder(run->y.at(t).at("y"), 2 * std::acos(-1.0))) < 1e-9));
+    }
+  }
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a station of a model named as a part of the chain solver compiles", "[articula]") {
+  std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init: o + w^3 = x
+  for (const std::string start : {"1.0", "0.3"}) {                                  // made a closed chain
+    const std::string value = "<initialValue string=\"" + start + "\">\n";
+    xml = put_in(xml, value, "<unit string=\"&quot;rad&quot;\">\n</unit>\n" + value);
+  }
+  for (const std::string name : {"Way", "Fit", "Flat", "far", "places", "follow"}) {
+    INFO(name);
+    const std::string flat = put_in(put_in(init_flat(""), "class Init", "class " + name), "end Init", "end " + name);
+    const std::string code = mo::ode_from_dae(xml, name, flat);
+    CHECK(code.find("kChains") != std::string::npos);
+    std::string id = name;
+    for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    run_events(id, code, "", {0.1});  // compiles it, with every warning an error
+  }
 }
 #endif
 
@@ -1862,6 +2044,31 @@ TEST_CASE("a slider-crank and a four-bar turn as in OpenModelica, and one that c
   fs::remove_all(dir);
 }
 
+// The run that gives a closed chain's starts keeps the protected variables whatever flags the model has of its own
+// (#816): a filter of the model's would leave them out, and omc takes -emit_protected once.
+TEST_CASE("a model's own run flags don't take a closed chain's starts away", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-flags-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const auto starts = [&](const std::string& name, const std::string& annotation) {
+    std::ofstream(dir / "FourBar.mo") << put_in(kFourBar, "end FourBar;", annotation + "end FourBar;");
+    omc.call("deleteClass(FourBar)");
+    REQUIRE(mo::generate(omc, {.source = dir / "FourBar.mo", .model = "FourBar", .out = dir / name}).path == "ode");
+    const std::string code = read_text(dir / name / "domain" / "four_bar.cpp");
+    const std::size_t at = code.find("std::array<double, kPlaces> z = {");
+    REQUIRE(at != std::string::npos);
+    return code.substr(at, code.find('\n', at) - at);
+  };
+  const std::string plain = starts("plain", "");
+  CHECK(starts(
+            "flags",
+            "  annotation(__OpenModelica_simulationFlags(emit_protected = \"()\", variableFilter = \"nothing\"));\n") ==
+        plain);
+  fs::remove_all(dir);
+}
+
 // A strictly proper linear station (D = 0) has no feedthrough: under a P controller the loop is no algebraic loop, so the
 // run integrates it continuously and matches the closed loop's x' = −3x + 2r exactly (W2 review of #199). Claiming
 // feedthrough, the loop would be solved at the hits only, with u held over each step.
@@ -2071,6 +2278,17 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
     INFO("World" + world + " and PointMass");
     CHECK_NOTHROW(station("model Rig\n  inner Modelica.Mechanics.MultiBody.World world" + world + ";\n  " + point));
   }
+  // the camera fits its start, also with a solver kept in the model that omc no longer has (#646)
+  const auto window = [&](const std::string& text) {
+    std::ofstream(dir / "Rig.mo") << text;
+    omc.call("deleteClass(Rig)");
+    return mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true}).files.at("main.cpp");
+  };
+  std::string rig = pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0})");
+  const std::string fitted = window(rig);
+  CHECK(fitted.find("camera") != std::string::npos);
+  rig.insert(rig.rfind("end Rig;"), "  annotation(__OpenModelica_simulationFlags(s = \"heun\"));\n");
+  CHECK(window(rig) == fitted);
 #ifndef _WIN32
   // and it swings as a pendulum does: its energy stays
   std::ofstream(dir / "Rig.mo") << pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0}, I_33 = 0.25)");

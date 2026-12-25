@@ -7,7 +7,7 @@ import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
-import { keptAs, moved } from "../simulate/kept.ts";
+import { moved } from "../simulate/kept.ts";
 import { type PageAction, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
@@ -215,7 +215,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file); // its text keeps its undo under the new name
-    moved(keptAs(place ?? null, file), keptAs(place ?? null, made.file)); // and its plots, setup and signals
+    moved(place ?? null, file, made.file); // and its runs, plots, setup and signals
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
     if (file === shownFile.current) await openNow.current(made.file);
     refreshWorkspace();
@@ -228,7 +228,7 @@ export function useFiles(o: FilesOf) {
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file);
-    moved(keptAs(place ?? null, file), keptAs(place ?? null, made.file));
+    moved(place ?? null, file, made.file);
     setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
     await openNow.current(made.file);
     refreshWorkspace();
@@ -257,6 +257,13 @@ export function useFiles(o: FilesOf) {
   const step = (st: FileStep) => {
     fileSteps.record(st);
     show(fileSteps.toast(st));
+  };
+  /** Move to trash, done: its undo is there at once. The model that shows next may take long to open, and a Ctrl Z meanwhile
+   *  would take back the step before this one. */
+  const trashStep = async (items: { path: string; id: string }[]) => {
+    const next = trashedHere(...items.map((i) => i.path));
+    step({ kind: "trash", items });
+    await next;
   };
   useEffect(() => {
     fileSteps.clear();
@@ -323,8 +330,7 @@ export function useFiles(o: FilesOf) {
       try {
         await saveFirst();
         const r = await actions.deleteClass({ file: entry.path, name: entry.name });
-        await trashedHere(r.path);
-        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+        await trashStep([{ path: r.path, id: r.id }]);
       } catch (err) {
         fail(err as Error);
       }
@@ -345,8 +351,7 @@ export function useFiles(o: FilesOf) {
       try {
         await saveFirst();
         const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
-        await trashedHere(r.path);
-        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+        await trashStep([{ path: r.path, id: r.id }]);
       } catch (err) {
         fail(err as Error);
       }
@@ -379,8 +384,7 @@ export function useFiles(o: FilesOf) {
       }
       // what did go is one step, when another of them wouldn't
       if (!gone.length) return;
-      await trashedHere(...gone.map((g) => g.path));
-      step({ kind: "trash", items: gone });
+      await trashStep(gone);
     })();
   };
   return {

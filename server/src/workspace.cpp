@@ -169,20 +169,24 @@ json op_open_simplicial(const json& in) {
 
 // Manage runtimes…: the Paperboat Launcher on Runtimes › omc, started or focused (paperboat#69).
 json op_manage_runtimes() {
-  const fs::path log = fs::temp_directory_path() / "articula-launcher.log";
-  if (run_paperboat({"launcher", "--page", "runtimes", "--runtime", "omc"}, log) != 0) {
-    std::ifstream f(log);
-    std::string why((std::istreambuf_iterator<char>(f)), {});
-    throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat launcher failed" : why}});
-  }
+  const fs::path log = private_file("launcher");
+  const int code = run_paperboat({"launcher", "--page", "runtimes", "--runtime", "omc"}, log);
+  std::ifstream f(log);
+  const std::string why((std::istreambuf_iterator<char>(f)), {});
+  f.close();
+  std::error_code ec;
+  fs::remove(log, ec);
+  if (code != 0) throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat launcher failed" : why}});
   return json::object();
 }
 
 // Make Podman's virtual machine (`paperboat runtime machine init`): only on the user's key, never by itself.
 void make_machine(const std::function<void(const std::string& line)>& on_line, std::stop_token stop) {
-  const fs::path log = fs::temp_directory_path() / "articula-machine.log";
+  const fs::path log = private_file("machine");
   const int code = run_paperboat_streaming({"runtime", "machine", "init"}, log, on_line, std::move(stop));
-  if (code != 0) throw paperboat_failed("runtime machine init", code, log);
+  if (code != 0) throw paperboat_failed("runtime machine init", code, log);  // which names the log: it stays
+  std::error_code ec;
+  fs::remove(log, ec);
 }
 
 json op_app_open(const json& in) {
@@ -508,6 +512,8 @@ json op_tree() {
 // switches the workspace to its hub or folder first, so omc sees it. One that isn't there is made for `new` alone: a row
 // of a class that somebody else has removed since brings no empty one back (#639). No file: the model the server was
 // started on, while its workspace is still open; else none. {file, model, workspace}, and `made` where a file is new.
+// With `unread`, a file that omc can't read, for a typing mistake or as it has no class, is opened all the same, to be
+// corrected in Text: `model` is then its file's name, and `unread` what omc says of the text.
 json op_open(Omc& omc, const json& in, const Session& session) {
   Place now = current_place();
   fs::path file;
@@ -542,6 +548,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   files::Beneath::to_write(file).make_parents();
   std::string written;  // the new model's text, as this open wrote it
   std::string model;
+  json unread;
   // a new model in the open folder is the window's own write: code that was allowed stays so (allow.hpp)
   const auto before = new_model && !now.kind.empty() && inside(file, now.root) ? omc.may_carry() : std::nullopt;
   try {
@@ -564,10 +571,22 @@ json op_open(Omc& omc, const json& in, const Session& session) {
       now = *opens;
       work_in(omc, now);
     }
-    model = load_file(omc, file, [&](const char* stage) {
-      if (session.push)
-        session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
-    });
+    try {
+      model = load_file(omc, file, [&](const char* stage) {
+        if (session.push)
+          session.push(
+              wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
+      });
+    } catch (const std::runtime_error&) {
+      if (new_model || !in.value("unread", false)) throw;
+      const std::string text = as_read(as_utf8(read_whole(file)));
+      const std::string classes = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
+      if (!parse_value(classes).items.empty()) throw;  // the fault is elsewhere: in another file of its package, say
+      unread = messages_json(omc.messages());
+      model = (file.filename() == "package.mo" ? file.parent_path().filename() : file.stem()).string();
+      for (char& c : model)
+        if (std::string_view(" ;(){}\"").find(c) != std::string_view::npos) c = '_';  // no name of a class (user_model)
+    }
   } catch (...) {
     std::error_code ec;
     std::ifstream now_there = open_file(file);
@@ -587,6 +606,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   if (!now.example && !example_at(file)) remember("file", file, now.hub);
   json out{{"file", file.string()}, {"model", model}, {"workspace", place_json(now)}};
   if (made) out["made"] = true;
+  if (!unread.is_null()) out["unread"] = unread;
   return out;
 }
 

@@ -71,7 +71,6 @@ export type WorkbenchProps = {
   editing: string | null;
   editor: EditorSettings;
   editorHandle: RefObject<TextEditorHandle | null>;
-  exportReady: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   extending: { cls: string; as: "copy" | "extend" } | null;
@@ -124,6 +123,7 @@ export type WorkbenchProps = {
   /** A shared hub's run this window watches (Simulate's), and what hears of it. */
   watched: NotchOwner | null;
   setWatched: (owner: NotchOwner | null) => void;
+  saveAs: () => void;
   saveCurrent: (asked?: boolean) => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
   setChanged: Dispatch<SetStateAction<number>>;
@@ -194,7 +194,6 @@ export function Workbench(o: WorkbenchProps) {
     editing,
     editor,
     editorHandle,
-    exportReady,
     exportWhy,
     fail,
     extending,
@@ -244,6 +243,7 @@ export function Workbench(o: WorkbenchProps) {
     running,
     watched,
     setWatched,
+    saveAs,
     saveCurrent,
     say,
     setChanged,
@@ -403,6 +403,7 @@ export function Workbench(o: WorkbenchProps) {
                     preview,
                     readOnly,
                     runCheck,
+                    saveAs,
                     setEditing,
                     setExtending,
                     setPopover,
@@ -425,7 +426,7 @@ export function Workbench(o: WorkbenchProps) {
                 />
                 <RunNotch
                   openMode={shared.open}
-                  canExport={exportReady}
+                  canExport={canExport}
                   why={exportWhy}
                   beforeExport={() =>
                     // the station is built from the file: one that can't be saved stops here, and says so
@@ -448,6 +449,7 @@ export function Workbench(o: WorkbenchProps) {
                   checked={lastCheck}
                   unchecked={textDirty}
                   onUnbalanced={setUnbalanced}
+                  libraries={libraries}
                 />
               </div>
               <SimulatePanel

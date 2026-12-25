@@ -2,7 +2,7 @@
 // provides and the views use), the model as read back from omc, its parts and wires.
 import { createContext, useContext } from "react";
 import { type Connectors, type IconDef, type IconPort, type ParamDef } from "@paperboatlab/ui/canvas";
-import type { OmcClient, OmcStatus } from "../omc/omc.ts";
+import type { Of, OmcClient, OmcStatus } from "../omc/omc.ts";
 
 // A class's own Icon or Diagram graphics, as the server's icon importer sends them (`art`); icon/art.tsx draws them.
 export type Rgb = [number, number, number] | null;
@@ -49,6 +49,7 @@ export type ComponentInst = {
   condition?: { text: string; on: boolean }; // a conditional part: `if useGround`, and whether it holds now
   each?: string[]; // its modifiers written `each`: "R" for R[3](each R = 10), "r_0.fixed" for r_0(each fixed = true)
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }
+  worth?: Record<string, number>; // what the formulas among them come to, as OpenModelica says: { R: 141.421 }
   defaults?: Record<string, string>; // the class's numeric parameters when unset: { C: "1" }
   placement: Placement;
   icon?: IconDef; // from the server's icon importer
@@ -92,6 +93,9 @@ export type Undrawn = { hidden: number; inherited?: number };
 export type StudioModel = {
   name: string; // qualified class name being edited
   file?: string; // the .mo on disk
+  /** omc can't read the file, for a typing mistake or as it has no class: nothing here but its text, whose first mistake
+   *  is on this line (0: omc names none). */
+  unread?: { line: number };
   components: ComponentInst[];
   connections: Connection[];
   params: Param[]; // top-level parameters: the public ones are the generated object's Station props
@@ -104,6 +108,9 @@ export type StudioModel = {
   /** The colours, as written, of the shapes it has from the classes it extends: the icon's first ones. */
   iconBases?: object[];
   connectors: Connectors;
+  /** By a bus's path, the signals it has that no wire of the diagram gives it: those its class declares, and those the
+   *  part it is on wires inside, with the `end` they go to there; `gives`: they come from it. `bus`: a bus in the bus. */
+  buses?: Record<string, Record<string, { end?: string; gives?: true; bus?: true }>>;
   diagram?: ArtLayer[]; // its own Diagram(graphics): a note, a frame, drawn under the parts
   /** The Modelica words of each of them, by its place there; absent where they can't be changed one by one. */
   drawn?: string[];
@@ -138,6 +145,10 @@ export interface StudioApi {
    *  their edits off; the store refuses them anyway. */
   readOnly?: string;
   omc: OmcClient; // raw omc calls over articula/0 (checkModel for the balance count)
+  /** `job` for the shown model, naming its file (`of`): omc has one class of each name, and where another file's was
+   *  loaded since, this one's is loaded again first. A `question` is dropped once another model shows; else `job` goes on
+   *  with its own, as an export does. */
+  onFile<T>(job: (of: Of) => Promise<T>, question?: boolean): Promise<T>;
   select(names: string[]): void;
   /** "R1.R" sets a component modifier; "J" (no dot) sets a top-level parameter's default. */
   setParam(path: string, value: string): Promise<void>;

@@ -2,7 +2,8 @@ name: ci
 
 # A pull request and the merge queue run the quick jobs and `ready`, the one check a merge needs. A push to main and a run
 # started by hand (on any branch) run the slow jobs too: run it by hand before merging a change that touches them. The
-# macOS job runs only by hand: GitHub rarely has a Mac, and a run waiting for one holds up the next.
+# macOS job runs only by hand: GitHub rarely has a Mac, and a run waiting for one holds up the next. By hand with `browser`,
+# only the browser tests of those files run: `gh workflow run ci.yml --ref <branch> -f browser='hubSwitch|loopWire'`.
 on:
   push:
     branches: [main]
@@ -10,6 +11,10 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+    inputs:
+      browser:
+        description: "Only the browser job, on the test files this matches (hubSwitch|loopWire)"
+        default: ""
 
 # A newer push cancels the run before it on the same branch. A run on main is never cancelled: one more waits, and a
 # newer one takes its place. Each merge group and tag is its own group.
@@ -20,6 +25,7 @@ concurrency:
 jobs:
   ui:
     name: Page (typecheck, tests, build)
+    if: ${{ !inputs.browser }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -30,14 +36,19 @@ jobs:
       - run: npm ci
       - run: npm run check   # Biome (format, lint), clang-format, tsc: what `npm run check` gives on your machine
       - run: npm run docs:export -- --check   # docs/export/ and the server's said.hpp are what the code makes now (paperboat-ui docs/export.md)
-      - run: npm run build   # before the tests: keys.test.ts drives the built page (it skips without omc here)
+      - run: npm run build   # before the tests: some drive the built page without its server
       - run: npm test
+      - name: What this job left out
+        run: |
+          left=$(grep -l 'skipServer(' test/*.test.ts | wc -l)
+          echo "::notice title=$left test files were left out here::They drive the built app and need the server and OpenModelica. The job \"Browser (the built app with omc)\" runs them: on main, by hand and on a branch together/…"
 
   # three people of one shared hub, end to end (test/shared/), so that live editing can't break unseen. With
   # share/gateway.ts here the app itself is shared: its server is built and omc runs in a container. Without it only the
   # harness's own scenarios run, against a stand-in, and the others say what they need.
   shared:
     name: Shared hub (three people, end to end)
+    if: ${{ !inputs.browser }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -93,6 +104,7 @@ jobs:
   # and the export must read offline, as Articula ships it for F1 (scripts/docs-offline.ts)
   docs:
     name: Docs (hub check, offline)
+    if: ${{ !inputs.browser }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -112,6 +124,7 @@ jobs:
   server:
     # omc comes from paperboatd (the omc runtime); without it the [omc] tests skip and the rest run.
     name: Server (build, tests)
+    if: ${{ !inputs.browser }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -143,7 +156,8 @@ jobs:
   # leased from the paperboatd of paperboat-cli, in the sandbox's own podman store (#377). The image is pulled each run.
   server-omc:
     name: Server (omc in a container)
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    # a bundle of reviewed changes (branch together/…) runs it before the merge; other pull requests leave it to main
+    if: ${{ !inputs.browser && (startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -183,11 +197,75 @@ jobs:
             [ -f "$f" ] && { echo "::group::$f"; tail -n 60 "$f"; echo "::endgroup::"; }
           done || true
 
+  # the browser tests of the built page on its own server, with omc in a container: the test files that call skipServer
+  # (test/browser.ts), which the `ui` job leaves out. In a few parts, each with a server built from the server job's cache
+  browser-omc:
+    name: Browser (the built app with omc)
+    # when `server-omc` runs
+    if: ${{ startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # each part says what fails in it
+      matrix:
+        part: ${{ fromJSON(inputs.browser && '[1]' || '[1, 2, 3, 4]') }}
+    env:
+      CXX: g++-14
+      CC: gcc-14
+      CCACHE_MAXSIZE: 300M
+      PAPERBOAT_VERSION: v0.16.1 # what people have; the tests make hubs with `paperboat hub`, new in 0.12
+      GH_TOKEN: ${{ github.token }}
+      ARTICULA_SERVER_STRICT: 1 # a missing tool fails a file here, never skips it
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Install paperboat-cli (paperboatd and the paperboat command)
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache podman
+          cd "$RUNNER_TEMP"
+          gh release download "$PAPERBOAT_VERSION" -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -p 'paperboat-devel_*_amd64.deb'
+          sudo apt-get install -y --no-install-recommends ./paperboat-devel_*_amd64.deb ./paperboat-cli_*_amd64.deb
+      - uses: actions/cache/restore@v4 # the same build as the server job, which saves it
+        with:
+          path: ~/.cache/ccache
+          key: ccache-server-${{ github.sha }}
+          restore-keys: ccache-server-
+      - uses: ./.github/actions/cmake-downloads
+      - name: Build the server
+        run: |
+          cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cmake --build server/build --target articula-server
+      - name: Fetch omc and the Modelica library # here, not inside a test, which has its own time
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          scripts/sandbox.sh -- paperboat runtime pull omc
+          scripts/sandbox.sh -- paperboat package install modelica-standard-library
+      - name: Tests on the built app
+        env:
+          ONLY: ${{ inputs.browser }}
+          PB_FAILED: ${{ runner.temp }}/failed # the windows of the tests that fail
+        run: npm test -- --test-shard=${{ matrix.part }}/${{ strategy.job-total }} $(grep -l 'skipServer(' test/*.test.ts | grep -E "$ONLY")
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-windows-${{ matrix.part }}
+          path: ${{ runner.temp }}/failed
+          if-no-files-found: ignore
+      - name: What the server left
+        if: failure()
+        run: |
+          for f in "$HOME"/.cache/pbs/*/paperboat/*.log "$HOME"/.cache/pbs/*/run/*.log; do
+            [ -f "$f" ] && { echo "::group::$f"; tail -n 60 "$f"; echo "::endgroup::"; }
+          done || true
+
   # the server on a Mac, Apple clang and libc++ (#260). A Mac runs omc in Podman since paperboat#663, but this runner has no
   # paperboatd, Podman or machine, so the [omc] tests skip
   server-macos:
     name: Server (macOS, build, tests)
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.browser) || github.ref_type == 'tag' }}
     runs-on: macos-15
     timeout-minutes: 20
     env:
@@ -214,7 +292,7 @@ jobs:
   # the one required check: passes only when every quick job did. A failed, cancelled or skipped one fails it
   ready:
     name: ready
-    if: ${{ always() }}
+    if: ${{ always() && !inputs.browser }}
     needs: [ui, shared, docs, server]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

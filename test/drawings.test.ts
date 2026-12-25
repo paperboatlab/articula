@@ -124,6 +124,24 @@ test(
       assert.equal((await graphics(page)).g[2]!.text, "The tank");
       assert.deepEqual((await graphics(page)).opened, ["b"]);
 
+      // Ctrl S takes what is typed and saves it; so it does after Enter, before the model has the new words
+      const saved = () => page.evaluate(() => window.saved);
+      await page.evaluate(() => (window.slow = 600));
+      await page.mouse.dblclick(...(await at(10, 35)));
+      await field.fill("The pump");
+      await field.press("ControlOrMeta+s");
+      await field.waitFor({ state: "detached" });
+      await page.waitForTimeout(200);
+      assert.deepEqual(await saved(), ["The pump"]);
+      await page.mouse.dblclick(...(await at(10, 35)));
+      await field.fill("The tank");
+      await field.press("Enter");
+      await page.keyboard.press("ControlOrMeta+s");
+      await field.waitFor({ state: "detached" });
+      await page.waitForTimeout(200);
+      assert.deepEqual(await saved(), ["The pump", "The tank"]);
+      await page.evaluate(() => (window.slow = 0));
+
       // T, then a click on the plate: it goes there, and is the one selected
       await page.getByRole("button", { name: "Text on the diagram", exact: true }).click();
       await page.mouse.click(...(await at(150, 30)));
@@ -180,4 +198,38 @@ test("an example's graphics are selected and not changed, and those without word
     assert.deepEqual((await graphics(page)).selection, []);
     assert.equal(await page.locator(".diagram-art text").count(), 2);
   }, "#fixed");
+});
+
+test("the parts of an opened diagram show where they stay: a click on one right away is on it", {
+  skip: skipPage,
+  timeout: 180_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-fitted-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("drawings", dir);
+    const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+    // every place the part is drawn at, frame by frame
+    await page.addInitScript(() => {
+      const places = new Set<string>();
+      const look = () => {
+        const part = document.querySelector('.react-flow__node[data-id="b"]');
+        if (part && getComputedStyle(part).visibility === "visible") {
+          const { x, y, width } = part.getBoundingClientRect();
+          places.add([x, y, width].map(Math.round).join(" "));
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+      Object.assign(window, { places });
+    });
+    await page.goto(url);
+    await page.locator('.react-flow__node[data-id="b"]').waitFor();
+    await page.waitForTimeout(500);
+    const places = await page.evaluate(() => [...(window as unknown as { places: Set<string> }).places]);
+    assert.equal(places.length, 1, places.join(", "));
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -1048,6 +1048,44 @@ body.dragging-card .library {
   white-space: pre-wrap;
 }
 
+/* the card a wire asks as it is let go on a bus: the signal's name there (canvas/BusName.tsx) */
+.bus-name {
+  width: 260px;
+}
+.bus-name > .well {
+  margin: 4px 5px;
+}
+.bus-name small {
+  display: block;
+  margin: 0 10px 4px;
+  overflow-wrap: anywhere;
+}
+.bus-name small:not(.field-error) {
+  font-size: var(--size-2xs);
+  color: var(--text-muted);
+}
+.bus-name .menu-note {
+  max-height: 5lh; /* a bus of many signals scrolls */
+  overflow: hidden auto;
+  overflow-wrap: anywhere;
+}
+.bus-name .menu-note button {
+  all: unset;
+  cursor: pointer;
+  text-decoration: underline var(--line-strong);
+  text-underline-offset: 2px;
+}
+.bus-name .menu-note button:is(:hover, :focus-visible) {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+.bus-name-keys {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 5px 3px;
+}
+
 /* ---- Code View (#6) ------------------------------------------- */
 /* A read-only view is the shared editor (CodeView.tsx): it scrolls and draws itself. */
 .code-view {

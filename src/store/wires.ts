@@ -20,8 +20,16 @@ export const isConnector = (part: ComponentInst) => part.ports.length === 1 && p
 export function portOf(model: StudioModel, path: string): { part: ComponentInst; port: IconPort } | null {
   const { part, port } = split(path);
   const p = model.components.find((c) => c.name === part);
-  const q = p?.ports.find((x) => x.id === port.replace(/\[[^\]]*\]$/, ""));
+  const q = p?.ports.find((x) => x.id === port.replace(/\[[^\]]*\]$/, "")) ?? (p && busOf(model, p, port));
   return p && q ? { part: p, port: q } : null;
+}
+
+/** The bus a signal of it (`bus.speed` of the model's own, `s.bus.speed` of a part's) goes in at. */
+function busOf(model: StudioModel, part: ComponentInst, port: string): IconPort | undefined {
+  const bus = (p: IconPort) => kindOf(model.connectors, p) === "expandable";
+  if (isConnector(part)) return part.ports.find(bus);
+  const [head, ...under] = port.split(".");
+  return under.length ? part.ports.find((p) => p.id === head.replace(/\[\d+\]$/, "") && bus(p)) : undefined;
 }
 
 /** One end of a wire. The model's own connectors are "inside": they connect through, so an input u feeds an inner input. */
@@ -40,7 +48,8 @@ export function wireError(model: StudioModel, a: string, b: string): string | nu
   const from = endOf(model, a);
   const to = endOf(model, b);
   if (!from || !to) return `no port ${!from ? a : b} to join`;
-  return connectError(from, to);
+  // the kit refuses these: a bus joins a bus here, and any signal once it has a name there (bus.ts)
+  return from.kind === "expandable" || to.kind === "expandable" ? null : connectError(from, to);
 }
 
 /** Does the wire a-b already exist (either way round)? */

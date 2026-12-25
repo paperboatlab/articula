@@ -83,10 +83,22 @@ std::string user_model(const json& in) {
 // another window may have loaded another file's since: then nothing is done, rather than written into that file.
 void refuse_other_file(Omc& omc, const json& in) {
   const std::string model = user_model(in), from = in.value("from", "");
+  if (!class_is_from(omc, model, from)) throw say("articula.msg.other-file", {{"model", model}, {"file", from}});
+}
+
+void load_own_file(Omc& omc, const json& in) {
+  const fs::path from = in.value("from", "");
+  std::error_code ec;
+  if (class_is_from(omc, user_model(in), from) || !fs::is_regular_file(from, ec)) return;
+  load_class_file(omc, from);
+  omc.errors();  // what omc says of it is no answer to this request
+  omc.clear_messages();
+}
+
+bool class_is_from(Omc& omc, const std::string& model, const fs::path& file) {
   const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
   std::error_code ec;
-  if (source.empty() || fs::weakly_canonical(source, ec) != fs::weakly_canonical(from, ec))
-    throw say("articula.msg.other-file", {{"model", model}, {"file", from}});
+  return !source.empty() && fs::weakly_canonical(source, ec) == fs::weakly_canonical(file, ec);
 }
 
 namespace {
@@ -589,7 +601,8 @@ json op_draw(const json& in) {
     if (exprs.size() + graphics.size() > 1000 ||
         !(edit.contains("exprs") || edit.contains("graphics") || edit.contains("icon")))
       throw say("articula.msg.bad-request", {{"why", "draw needs an edit: exprs, graphics or icon"}});
-    text = drawn(text, model, exprs.get<std::vector<std::string>>());
+    const json free = edit.value("free", json::array());
+    text = drawn(text, model, exprs.get<std::vector<std::string>>(), free.get<std::vector<std::string>>());
     json gone = json::array();
     for (const json& graphic : graphics) text = graphic_in(text, model, graphic);
     if (edit.contains("icon")) text = icon_in(text, model, edit["icon"], gone);
@@ -614,7 +627,6 @@ json op_generate(Omc& omc, const json& in, const Session& session) {
   GenerateOptions o{.source = in.value("source", ""),
                     .model = in.value("model", ""),
                     .out = in.value("out", ""),
-                    .path = in.value("path", "auto"),
                     .dry = in.value("dry", false),
                     .live = true};
   if (const json l = in.value("linear", json()); l.is_object()) {  // a linear station: Model::linear()'s matrices

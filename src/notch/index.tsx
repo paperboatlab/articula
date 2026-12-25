@@ -30,6 +30,7 @@ import {
   fixDanglingPort,
   openAfterSave,
   peekOf,
+  UNPARSED,
   runStationExport,
   undrawnNote,
   type BalanceResult,
@@ -79,7 +80,10 @@ export function RunNotch({
   checked,
   unchecked,
   onUnbalanced,
+  libraries,
 }: {
+  /** Bumped by each library loaded: the model is checked again with it. */
+  libraries?: number;
   /** The last Check's result (Model › Check, or after a save of the text): the balance says what it said. */
   checked?: { reply: string; messages: { level: string; text: string }[] } | null;
   /** Whether a check found the model unbalanced, as the badge says it: Simulate's (#275). Not while one runs. */
@@ -152,6 +156,7 @@ export function RunNotch({
     params: api.model.params,
     entries: api.model.entries,
     revision,
+    libraries,
   });
 
   // Keyed on the model and omc only: api itself is rebuilt on every status push, and
@@ -163,7 +168,7 @@ export function RunNotch({
     let cancelled = false;
     setBalancing(true);
     const timer = setTimeout(() => {
-      void checkModelBalance({ omc, model: { name: modelName } }).then((res) => {
+      void checkModelBalance({ omc, model: { name: modelName }, onFile: api.onFile }).then((res) => {
         if (!cancelled) setBalance(res), setBalancing(false);
       });
     }, 300);
@@ -482,8 +487,9 @@ export function RunNotch({
           <NotchSep />
           <span className="run-mid" data-notch-fit>
             {waits && (
-              <span className="run-err one run-waits" title={waits}>
-                <span>{waits}</span>
+              <span className="run-err run-waits" title={waits}>
+                <span className="run-long">{waits}</span>
+                <span className="run-short">{UNPARSED}</span>
               </span>
             )}
             {!waits && (!found.length || !isBalanced || needs.length > 0) && pill}

@@ -31,12 +31,6 @@ struct GenerateError : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
-// What --path fmu says since the FMU path went (F6, articula#186).
-inline constexpr const char* kNoFmuPath =
-    "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is native "
-    "code. "
-    "Export on the equations path: --path auto or ode";
-
 // A linear station's matrices (transfer_export's linear-station): x' = A x + B u, y = C x + D u around the
 // operating point. inputs and outputs: the class's port names; states: what each x[i] is (the model's states).
 struct LinearSpec {
@@ -48,7 +42,6 @@ struct GenerateOptions {
   std::filesystem::path source;    // the .mo file
   std::string model = {};          // its qualified class; "" = the one class the file has
   std::filesystem::path out = {};  // "" = ./<model>-cpp
-  std::string path = "auto";       // "auto" or "ode", the same path; "fmu" is refused (kNoFmuPath)
   // Studio's preview (articula/0 `generate` with dry): nothing touches the disk. The files that
   // would be written come back in GenerateResult::files.
   bool dry = false;
@@ -65,10 +58,11 @@ struct GenerateResult {
   std::string model;  // qualified class
   std::string name;   // its station name, e.g. "dc-motor"
   std::filesystem::path out;
-  std::string path;                   // "ode"
-  std::string reason;                 // why that path
-  std::vector<std::string> notices;   // what was simplified or assumed
-  std::vector<std::string> left_out;  // those of them that say what the model asserts and the station doesn't check
+  std::string path;                  // "ode"
+  std::string reason;                // why that path
+  std::vector<std::string> notices;  // what was simplified or assumed
+  // Those of them that say what of the model the station hasn't: a parameter that is no prop, an assert it doesn't check
+  std::vector<std::string> left_out;
   std::vector<std::filesystem::path> written;
   std::map<std::string, std::string> files;  // dry only: relative path → text
   bool dry = false;

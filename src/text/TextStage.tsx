@@ -18,6 +18,7 @@ import type { Message } from "@paperboatlab/ui";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
+import { goneRefused } from "../store/gone.ts";
 import { type Actions, notWritten, written } from "../store/index.tsx";
 import type { LiveFile } from "../live/types.ts";
 import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
@@ -117,6 +118,8 @@ type Props = {
   base?: string | null;
   /** An example opened in place: why the text takes no edit (it reads, selects and copies). */
   readOnly?: string;
+  /** Save as…: what Save and Ctrl S do once the file is gone. */
+  onSaveAs?: () => void;
   /** The App's keys, ahead of Vim's or Helix's mode; read at mount. */
   keys?: readonly KeyBinding[];
   /** Save in an example (Ctrl S, `:w`): told why it doesn't save. */
@@ -306,7 +309,8 @@ function FileStage({
   theme,
   settings,
   base,
-  readOnly,
+  readOnly: example,
+  onSaveAs,
   keys,
   onRefused,
   onNotSaved,
@@ -356,9 +360,15 @@ function FileStage({
   // what the file holds now, when it isn't what the typed text was made from: the person says which stays
   const [theirs, setTheirs] = useState<string | null>(null);
   const declined = useRef<string | null>(null); // "Not now": not asked again until a save, or another change
-  // the file is gone: a save asks, and writes it again only once the person says so (#639)
-  const [gone, setGone] = useState(false);
-  const again = useRef(false);
+  // the file is gone: the text is read and copied, not changed, and a save is Save as
+  const away = actions.gone;
+  const readOnly = example ?? (away ? goneRefused(away) : undefined);
+  const saveAs = useRef(onSaveAs);
+  saveAs.current = away ? onSaveAs : undefined;
+  const lose = useRef(actions.lose);
+  lose.current = actions.lose;
+  const last = useRef<() => string>(undefined);
+  last.current = away ? actions.lastText : undefined;
   const looks = useRef<Promise<unknown>>(Promise.resolve()); // one read at a time, in the order asked
   const follow = useRef(actions.follow);
   follow.current = actions.follow;
@@ -423,18 +433,20 @@ function FileStage({
     setText(null);
     nowText.current = null;
     setTheirs(null);
-    setGone(false);
     declined.current = null;
     setError("");
-    read.current().then(
-      (value) => {
-        if (!live) return;
-        setText(value);
-        setTextOf(model.file);
-        setSaved(value);
-      },
-      (e: Error) => live && setError(e.message),
-    );
+    read
+      .current()
+      .catch((e: Error) => (last.current ? last.current() : Promise.reject(e)))
+      .then(
+        (value) => {
+          if (!live) return;
+          setText(value);
+          setTextOf(model.file);
+          setSaved(value);
+        },
+        (e: Error) => live && setError(e.message),
+      );
     return () => {
       live = false;
     };
@@ -487,7 +499,7 @@ function FileStage({
         setBusy(true);
         setError("");
         try {
-          await write.current(text, again.current ? null : nowSaved.current, as);
+          await write.current(text, nowSaved.current, as);
           declined.current = null;
           nowSaved.current = text;
           setSaved(text);
@@ -501,7 +513,8 @@ function FileStage({
             return new Error((e as Error).message);
           }
           if ((e as { id?: string }).id === "articula.msg.file-removed") {
-            setGone(true);
+            lose.current();
+            saveAs.current?.();
             return new Error((e as Error).message);
           }
           // the file has it: what is typed next was made from it, and the other views hear of the file at once
@@ -523,7 +536,6 @@ function FileStage({
           setError(messages.length ? notLoaded(messages) : why.message);
           return "copyWritten" in why ? why : kept();
         } finally {
-          again.current = false;
           setBusy(false);
         }
       });
@@ -535,13 +547,12 @@ function FileStage({
   const saveRef = useRef(save);
   saveRef.current = save;
   /** A save asked for here: nobody awaits it, so a text that didn't reach the file is said here. */
-  const saveHere = useCallback(
-    () =>
-      void saveRef.current().then((why) => {
-        if (why && notWritten(why)) notSaved.current?.(why);
-      }),
-    [],
-  );
+  const saveHere = useCallback(() => {
+    if (saveAs.current) return saveAs.current();
+    void saveRef.current().then((why) => {
+      if (why && notWritten(why)) notSaved.current?.(why);
+    });
+  }, []);
 
   useEffect(() => {
     editorCb.current?.({
@@ -638,21 +649,6 @@ function FileStage({
           {error}
         </p>
       )}
-      {gone &&
-        createPortal(
-          <ChangedOnDisk
-            name={fileOf(model)}
-            gone
-            since="Text read it, and what you typed isn't saved"
-            onKeep={() => {
-              setGone(false);
-              again.current = true;
-              saveHere();
-            }}
-            onNotNow={() => setGone(false)}
-          />,
-          document.body,
-        )}
       {theirs !== null &&
         createPortal(
           // on the body: a Save from another view asks too, while this one is hidden

@@ -61,7 +61,7 @@ const n = (v: number) =>
 export function overridesOf(text = ""): Record<string, number> {
   const out: Record<string, number> = {};
   for (const part of text.split(",")) {
-    const m = /^\s*([A-Za-z_][\w.[\]]*)\s*=\s*(\S+)\s*$/.exec(part);
+    const m = /^\s*([A-Za-z_][\w.\[\]]*)\s*=\s*(\S+)\s*$/.exec(part);
     if (m && Number.isFinite(Number(m[2]))) out[m[1]] = Number(m[2]);
   }
   return out;

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { launch, skipServer, startServer, tempDir } from "./browser.ts";
+import { launch, skipServer, startServer, stop, tempDir } from "./browser.ts";
 
 const skip = skipServer("flush.test.ts");
 
@@ -54,7 +54,7 @@ fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
     assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).theme, "dark");
   } finally {
     await browser.close();
-    server.kill();
+    await stop(server);
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

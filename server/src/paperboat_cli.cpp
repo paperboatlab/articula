@@ -205,12 +205,12 @@ namespace {
 int run_process_streaming(const std::string& bin, const std::vector<std::string>& args, const fs::path& log,
                           const std::function<void(const std::string&)>& on_line, std::stop_token stop) {
 #ifdef _WIN32
-  (void)stop;  // a Windows program has no group to end: it runs to its end
   std::vector<std::string> command{bin};
   command.insert(command.end(), args.begin(), args.end());
   void* pipe = nullptr;
   const int pid = win32::spawn_piped(command, &pipe);
   if (pid < 0) return 127;  // could not be started, as exec failing in the child
+  const std::stop_callback on_stop(stop, [pid] { win32::kill_tree(pid); });  // its pipe then ends, below
   std::ofstream out(log, std::ios::binary | std::ios::trunc);
   std::string pending;
   for (std::string chunk; win32::read_pipe(pipe, chunk);) {
@@ -253,15 +253,26 @@ int run_process_streaming(const std::string& bin, const std::vector<std::string>
   std::ofstream out(log, std::ios::binary | std::ios::trunc);
   std::string pending;
   std::array<char, 8192> buf{};
-  bool ended = false;
+  // Asked to stop (the server is ending, a person stops an export), the program and what it started are told to end, and
+  // their last words are still read. They are told again every few seconds: macOS misses a program that is being started
+  // at that moment. What still goes after half a minute is killed. The group is theirs until the program is waited for.
+  using Clock = std::chrono::steady_clock;
+  std::optional<Clock::time_point> asked, told;
+  bool killed = false;
   for (ssize_t n;;) {
-    // asked to stop (the server is ending): the program and what it started end, and its last words are still read
-    if (!ended && stop.stop_requested()) {
-      ended = true;
-      kill(-pid, SIGTERM);
+    if (stop.stop_requested() && !killed) {
+      const auto now = Clock::now();
+      if (!asked) asked = now;
+      killed = now - *asked > std::chrono::seconds(30);
+      if (killed || !told || now - *told > std::chrono::seconds(3)) {
+        kill(-pid, killed ? SIGKILL : SIGTERM);
+        told = now;
+      }
     }
     pollfd waiting{fds[0], POLLIN, 0};
-    if (const int ready = poll(&waiting, 1, 200); ready == 0 || (ready < 0 && errno == EINTR)) continue;
+    const int ready = poll(&waiting, 1, 200);
+    if (ready == 0 && killed) break;  // held open by something outside the group: not waited for
+    if (ready == 0 || (ready < 0 && errno == EINTR)) continue;
     if ((n = read(fds[0], buf.data(), buf.size())) <= 0) break;
     out.write(buf.data(), n);
     out.flush();
@@ -323,15 +334,18 @@ Said paperboat_failed(const std::string& what, int code, const fs::path& log) {
 // CMake on this host, only podman or docker, which omc needs here anyway (on a Mac, podman with its virtual machine: paperboat
 // says when it has none, and the page's key makes it).
 ModuleBuild build_station_module(const fs::path& station, const fs::path& log,
-                                 const std::function<void(const std::string&)>& on_line) {
+                                 const std::function<void(const std::string&)>& on_line, std::stop_token stop) {
   // what paperboat said: its last "paperboat: …" line, the cause and its fix (no podman or docker: install one; podman
   // with no machine yet, on a Mac: `paperboat runtime machine init`, the words are paperboat's). Not
   // the log's last line, which may be another's (the daemon's "(… no backend can run …)" after it)
   std::string said;
-  const int code = run_paperboat_streaming({"module", "build", station.string()}, log, [&](const std::string& line) {
-    if (line.starts_with("paperboat: ")) said = line.substr(11);
-    if (on_line) on_line(line);
-  });
+  const int code = run_paperboat_streaming(
+      {"module", "build", station.string()}, log,
+      [&](const std::string& line) {
+        if (line.starts_with("paperboat: ")) said = line.substr(11);
+        if (on_line) on_line(line);
+      },
+      std::move(stop));
   if (code == 0 && fs::is_regular_file(station / "build-wasm" / "station.wasm") &&
       fs::is_regular_file(station / "build-wasm" / "station.wasm.json"))
     return {true, ""};

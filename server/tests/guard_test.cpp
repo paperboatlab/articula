@@ -149,6 +149,19 @@ TEST_CASE("A library that can't be read for sure counts", "[articula][screen]") 
   CHECK(acting.contains("Plain"));
 }
 
+TEST_CASE("what a file declares at the top, and the names its classes use", "[articula][screen]") {
+  const auto two = screen::tops(
+      "model A \"uses B\" // and C\n  D d(e = 1);\n  .E.F f;\nequation\n  d.x = G.h(f.y);\nend A;\ntype T = U.V(unit = "
+      "\"W\");");
+  CHECK(two.declared == std::set<std::string>{"A", "T"});
+  CHECK(two.named == std::set<std::string>{"D", "E", "G", "U", "d", "f"});
+  const auto inside = screen::tops("within P;\nmodel A\n  extends B;\n  model C end C;\nend A;");
+  CHECK(inside.declared.empty());
+  CHECK(inside.named.contains("B"));
+  CHECK(screen::tops("within ;\nmodel A end A;").declared == std::set<std::string>{"A"});
+  CHECK(screen::tops("model A \"never ends").declared.empty());
+}
+
 TEST_CASE("Code acts when it has an external or names something that does", "[articula][screen]") {
   const std::set<std::string> acting{"Writes"};
   CHECK(screen::acts("model M external \"C\"; end M;", acting));

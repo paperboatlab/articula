@@ -454,15 +454,27 @@ json op_settings_write(const json& in) {
 
 // ── Switching: Open folder, Connect to a hub, Close; and a file from outside (op_open).
 
+// Where the pinned runs of a folder or a hub are (pins.hpp).
+Pins pins_of(const Place& place) {
+  const fs::path root = real_path(place.root);
+  return {root, (place.kind == "hub" ? root / ".paperboat" / "articula" : root / ".articula") / "runs"};
+}
+
 // An example opened in place (paperboat#75) is read-only: omc gets it read-only (the lease's default; a
 // container enforces it), and it stays out of the recent list (its Copy is the user's).
 json work_in(Omc& omc, const Place& given) {
   Place next = given;
   example_folders(true);  // the examples as they are now: one may have been fetched since
   if (!next.kind.empty()) next.example = example_at(next.root);
+  bool other = false;
   {
     std::lock_guard lock(server_state().workspace.mutex);
+    other = server_state().workspace.place.root != next.root;
     server_state().workspace.place = next;
+  }
+  if (other) {  // the runs were of the folder that was open; those pinned in this one are there
+    if (next.kind.empty() || next.example) server_state().kept.clear();
+    else server_state().kept.open(pins_of(next), next.root);
   }
   omc.set_project(next.root, !next.example);
   // what the trash has kept longer than it keeps things leaves as the folder opens

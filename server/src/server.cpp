@@ -424,6 +424,10 @@ Op::Run route(json (*f)(const json&)) {
   return [f](Omc&, const json& in, const Session&) { return f(in); };
 }
 
+Op::Run route(json (*f)(const json&, const Session&)) {
+  return [f](Omc&, const json& in, const Session& session) { return f(in, session); };
+}
+
 Op::Run route(json (*f)()) {
   return [f](Omc&, const json&, const Session&) { return f(); };
 }
@@ -500,7 +504,10 @@ const std::map<std::string, Op>& ops() {
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
       {"inputs", {.run = route(op_inputs), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
-      {"run_result", {.run = route(op_run_result), .disk_only = true, .anywhere = true}},
+      {"runs", {.run = route(op_runs), .disk_only = true}},
+      {"run_result", {.run = route(op_run_result), .disk_only = true}},
+      {"runs_remove", {.run = route(op_runs_remove), .disk_only = true}},
+      {"run_pin", {.run = route(op_run_pin), .disk_only = true}},
   };
   return table;
 }
@@ -670,11 +677,15 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
             "diagram, "
-            "put_back, set_graphic, set_icon, generate, export, simulate, run_result, cancel"}});
+            "put_back, set_graphic, set_icon, generate, export, simulate, runs, run_result, runs_remove, run_pin, "
+            "cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
     out["ok"] = true;
+    if (op == "rename_class" || op == "move_class")
+      server_state().kept.moved(in.value("file", ""), out["result"].value("file", ""),
+                                out["result"].value("model", ""));
     if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
     if (held && (op == "rename_class" || op == "move_class"))
       held->moved(in.value("file", ""), out["result"].value("file", ""));
@@ -892,6 +903,15 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       std::lock_guard lock(mutex);
       for (const auto& [_, page] : clients) say_run(page);
     };
+  // a run was kept, or made room for one: every page has the model's list as it is now
+  server_state().kept.changed = [&](const std::string& of) {
+    std::lock_guard lock(mutex);
+    for (const auto& [_, page] : clients) {
+      json said = server_state().kept.list(of, page.person);
+      said["op"] = "runs";
+      page.out->say(wire(said));
+    }
+  };
   std::atomic<bool> started = false;  // the file the server was started on has been there
   server.setOnClientMessageCallback(
       [&](const std::shared_ptr<ix::ConnectionState>& from, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
@@ -1049,7 +1069,9 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   omc.shutdown();
   first.join();
   server.stop();
-  server_state().runs.changed = nullptr;  // what it tells is this scope's
+  server_state().runs.changed = nullptr;  // what they tell is this scope's
+  server_state().kept.changed = nullptr;
+  server_state().kept.clear();
   leave_stations();
   return 0;
 }

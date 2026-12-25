@@ -21,8 +21,9 @@ import type {
   Xy,
 } from "../model/types.ts";
 import { drawingAt, drawingId } from "../model/drawings.ts";
-import { type FilesNews, isOtherFile, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
-import type { OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import { type FilesNews, isOtherFile, type KeptRuns, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
+import type { KeptRun, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import type { Curves, Read } from "../simulate/plots.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
   asWritten,
@@ -143,7 +144,8 @@ const NO_ICON: IconDef = { w: 1, h: 1, g: [] };
 
 /** A run that built but stopped (articula#124): an assert, a failed initialization or else; when, its words, where. */
 export type RunFailure = {
-  kind: "assert" | "init" | "other";
+  /** "stopped": by a person, with what it had calculated by then. */
+  kind: "assert" | "init" | "other" | "stopped";
   time?: number;
   text: string;
   condition?: string;
@@ -212,15 +214,15 @@ export type Actions = {
   /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (held at its start value,
    *  else 0, when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
-  /** `onStage`: compiling, then simulating, as the server sees them, and `said`, what the run's program says as it goes:
-   *  each message once, and all of them again as the result's `said`. `of`: an open model (#73), else the current one. */
+  /** `onStage`: compiling, then simulating and up to which time, as the server sees them, and `said`, what the run's program
+   *  says as it goes: each message once, and all of them again as the result's `said`. `of`: an open model (#73), else the current one. */
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
    *  still fits (articula#109). `rebuilt`: whether omc compiled. */
   simulate(
     stop: number,
     inputs?: Record<string, Stimulus>,
     solver?: SolverChoice,
-    onStage?: (stage: string, said?: Message[]) => void,
+    onStage?: (stage: string, said?: Message[], time?: number) => void,
     of?: Of,
     more?: { overrides?: Record<string, number>; rerun?: boolean },
   ): Promise<{
@@ -234,16 +236,35 @@ export type Actions = {
     said?: Message[];
     /** The overrides that OpenModelica didn't take, and why (articula#633): the run has the model's own values there. */
     unused?: { name: string; value: number; why: string }[];
+    /** The parameters it had, those that can be set for a run. */
+    parameters?: Record<string, { value: number | boolean | string; unit?: string }>;
+    /** The units of its variables, of those that have one. */
+    units?: Record<string, string>;
+    /** Its place among the model's runs; none when the folder was closed meanwhile. */
+    kept?: KeptRun;
   }>;
-  /** Stop the running simulation; its simulate() rejects with "cancelled". In a shared hub: one's own, or the run
-   *  `run`, somebody else's. */
+  /** Stop the running simulation; its simulate() has what was calculated by then, or rejects with "cancelled" when that
+   *  is nothing. In a shared hub: one's own, or the run `run`, somebody else's. */
   cancelSimulate(run?: number): Promise<void>;
   /** A shared hub's runs, everyone's, as they go and end; returns stop. The desktop says none. */
   onSharedRun(fn: (run: SharedRun) => void): () => void;
   /** A shared hub's connection, lost and back (OmcClient.onLine); returns stop. */
   onSharedLine(fn: (up: boolean) => void): () => void;
-  /** What the shared run `run` answered, for a window that watched it. */
-  sharedResult(run: number): ReturnType<Actions["simulate"]>;
+  /** The runs that the server keeps: those of every window, and of everybody in a shared hub. By `of`, here and below:
+   *  the model's file, as another one may have a model of its name, else its name. */
+  keptRuns(): Promise<Record<string, KeptRuns>>;
+  /** A model's, each time they change; returns stop. */
+  onKeptRuns(fn: (of: string, kept: KeptRuns) => void): () => void;
+  /** Deletes some of a model's runs, by their numbers, or brings those back that were. */
+  removeRuns(of: string, runs: number[], back?: boolean): Promise<void>;
+  /** Writes a run into the folder, where it stays, or takes it out again. */
+  pinRun(of: string, run: number, pinned: boolean): Promise<void>;
+  /** What `simulate` answered of one of them. */
+  runResult(of: string, run: number): ReturnType<Actions["simulate"]>;
+  /** The curves `vars` of one of them; a variable it lacks is left out. */
+  runCurves(of: string, run: number, vars: string[], about: boolean): Promise<Read>;
+  /** One curve of one of them, no finer than a card's picture shows. */
+  runPicture(of: string, run: number, name: string): Promise<Curves>;
   /** Whether Re-simulate can run `of`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(of: Of): Promise<boolean>;
   /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
@@ -1715,7 +1736,7 @@ export function useStudioStore(
               ...(Object.keys(overrides).length ? { overrides } : {}),
               ...(rerun ? { rerun } : {}),
             },
-            onStage && ((stage, _, said) => onStage(stage, said)),
+            onStage && ((stage, _, said, time) => onStage(stage, said, time)),
           );
         });
         // its answer isn't kept
@@ -1728,7 +1749,16 @@ export function useStudioStore(
       },
       onSharedRun: (fn) => omc.onRun(fn),
       onSharedLine: (fn) => omc.onLine(fn),
-      sharedResult: (run) => omc.op("run_result", { run }),
+      keptRuns: () =>
+        omc
+          .read<({ file: string } & KeptRuns)[]>("runs")
+          .then((all) => Object.fromEntries(all.map(({ file, ...kept }) => [file, kept]))),
+      onKeptRuns: (fn) => omc.onKept(fn),
+      runResult: (file, run) => omc.read("run_result", { file, run }),
+      runCurves: (file, run, vars, about) => omc.read("run_result", { file, run, vars, about }),
+      runPicture: (file, run, name) => omc.read("run_result", { file, run, vars: [name], points: 54 }),
+      removeRuns: async (file, runs, back) => void (await omc.read("runs_remove", { file, runs, back: !!back })),
+      pinRun: async (file, run, pinned) => void (await omc.read("run_pin", { file, run, pinned })),
       buildFresh: (of) => onFile(of, () => omc.op<{ fresh: boolean }>("build_fresh", of)).then((r) => r.fresh),
       async heldInputs(of) {
         const as = current.current;

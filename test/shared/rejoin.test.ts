@@ -6,6 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import type { Page } from "playwright-core";
+import { cards, ended } from "../run-cards.ts";
+import { type Front, startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { threeInAHub } from "./room.ts";
 import { openText, typeAfter, until } from "./text.ts";
@@ -14,9 +16,12 @@ const skip = needs("share", "guestRules", "liveRoutes", "liveText");
 
 const simulate = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event("articula:simulate")));
 const stopKey = (page: Page) => page.getByRole("button", { name: "Stop", exact: true }).first();
-const said = async (page: Page) => (await page.locator(".sim-status").allTextContents()).join("");
-const completes = async (page: Page, what: string) =>
-  assert.ok(await until(async () => /^completed/.test(await said(page)), 90_000), `${what}: ${await said(page)}`);
+/** The run `n` of the pendulum came to its end, and is the newest here. */
+const completes = async (page: Page, n: number, what: string) => {
+  await ended(page, n, 90_000).catch(() => undefined);
+  const [newest] = await cards(page);
+  assert.match(newest ?? "no run", new RegExp(`^Run ${n} · (Ada · |Ben · )?as the model$`), what);
+};
 const offline = (page: Page, off: boolean) => page.context().setOffline(off);
 const banner = (page: Page) => page.getByRole("status").filter({ hasText: "No connection · You can keep typing" });
 
@@ -65,8 +70,43 @@ test("off and on again, or a closed socket: the files are read again and Simulat
   await row("Base.mo").waitFor({ timeout: 30_000 });
 
   await simulate(ada.page);
-  await completes(ada.page, "Simulate after two drops");
+  await completes(ada.page, 1, "Simulate after two drops");
   assert.deepEqual(ada.errors, []);
+});
+
+/** Ada signs in again in another tab, and is back in this one. */
+async function signInElsewhere(page: Page, front: Front) {
+  const other = await page.context().newPage();
+  await other.goto(front.url);
+  await other.locator("input[name=name]").fill("Ada");
+  await other.locator("input[name=code]").fill(front.code);
+  await other.locator("input[name=code]").press("Enter");
+  await other.locator(".file-row").first().waitFor();
+  await other.close();
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // headless, a page always has it
+}
+
+// signed out in another tab, or the hub shared again since: the front knows the page's cookie no more
+test("a page that the hub lets in no more says so on the diagram, in place of a lost connection", {
+  skip,
+  timeout: 120_000,
+}, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  await page.locator('.file-row[data-path$="/Pendulum.mo"]').click();
+  await page.locator(".stage-text, .react-flow__pane").first().waitFor();
+  await page.getByRole("radio", { name: "Diagram" }).click();
+  await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
+  const says = page.getByRole("status").filter({ hasText: "Access ended. Copy what you need, then sign in again." });
+  await says.waitFor({ timeout: 20_000 });
+  assert.equal(await banner(page).count(), 0, "and not that typing goes on");
+  assert.equal(await page.getByRole("button", { name: "Try now" }).count(), 0);
+  // the text says the same, and takes no more
+  await page.getByRole("radio", { name: "Text" }).click();
+  await page.locator(".stage-text").getByText("Access ended.").waitFor({ timeout: 20_000 });
+  assert.deepEqual(errors, []);
 });
 
 test("signed out and in again in another tab: back in the page, the text goes on", {
@@ -81,18 +121,34 @@ test("signed out and in again in another tab: back in the page, the text goes on
   await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
   const ended = page.locator(".stage-text [role=status]", { hasText: "Access ended." });
   await ended.waitFor({ timeout: 20_000 });
-  const other = await page.context().newPage();
-  await other.goto(hub.front.url);
-  await other.locator("input[name=name]").fill("Ada");
-  await other.locator("input[name=code]").fill(hub.front.code);
-  await other.locator("input[name=code]").press("Enter");
-  await other.locator(".file-row").first().waitFor();
-  await other.close();
-  await page.bringToFront();
-  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // headless, a page always has it
-  await ended.waitFor({ state: "detached" });
+  await signInElsewhere(page, hub.front);
+  await page.getByText("Access ended.").first().waitFor({ state: "detached" }); // in the text and over the page
   await typeAfter(page, "// The rod", "// typed after signing in again");
   assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));
+  assert.deepEqual(errors, []);
+});
+
+test("the hub is shared again: a page from before says that its access ended, then that it can't go on", {
+  skip,
+  timeout: 180_000,
+}, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  await openText(page, "Pendulum.mo");
+  await hub.front.close();
+  await banner(page).waitFor();
+  // at the same address, with another server and another code
+  const front = await startFront(hub.root, { port: Number(new URL(hub.front.origin).port) });
+  t.after(() => front.close());
+  await page.getByText("Access ended.").first().waitFor({ timeout: 20_000 });
+  await banner(page).waitFor({ state: "detached" });
+
+  await signInElsewhere(page, front);
+  await page.getByRole("dialog", { name: "Articula stopped" }).waitFor({ timeout: 20_000 });
+  await page.locator(".stage-text [role=status]", { hasText: /^saved$/ }).waitFor();
+  assert.equal(await banner(page).count(), 0, "nothing says that typing goes on");
+  assert.equal(await page.getByText("Access ended.").count(), 0);
   assert.deepEqual(errors, []);
 });
 
@@ -104,9 +160,9 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
   await stopKey(ada.page).waitFor({ timeout: 30_000 });
   await offline(ada.page, true);
   await stopKey(ada.page).waitFor({ state: "detached" });
-  await completes(ben.page, "Ben's own");
+  await completes(ben.page, 1, "Ben's own");
   await offline(ada.page, false);
-  await completes(ada.page, "what Ada watched");
+  await completes(ada.page, 1, "what Ada watched");
 
   // her own: the request fails and isn't sent again; the run ends while she is away and gives its result by its number
   await simulate(ada.page);
@@ -115,7 +171,7 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
   await ada.page.getByText("Articula's server went away").first().waitFor();
   await stopKey(ben.page).waitFor({ state: "detached" });
   await offline(ada.page, false);
-  await completes(ada.page, "her own run");
+  await completes(ada.page, 2, "her own run");
   assert.equal(
     await ada.page.evaluate(() => (window as unknown as { asked: number }).asked),
     1,
@@ -132,6 +188,6 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
   fs.writeFileSync(path.join(hub.root, "Arm.mo"), "model Arm\nend Arm;\n");
   await ada.page.locator(`.file-row[data-path$="/Arm.mo"]`).waitFor({ timeout: 30_000 });
   assert.equal(await stopKey(ada.page).count(), 0);
-  assert.doesNotMatch(await said(ada.page), /…/);
+  assert.equal(await ada.page.locator(".run-list [aria-busy]").count(), 0);
   assert.deepEqual(ada.errors, []);
 });

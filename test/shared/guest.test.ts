@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { launch, tempDir } from "../browser.ts";
+import { ended } from "../run-cards.ts";
 import { startFront } from "./front.ts";
 import { furutaLab, onDisk } from "./hub.ts";
 import { needs } from "./needs.ts";
@@ -54,7 +55,7 @@ for (const execute of [false, true])
       for (const [menu, item] of [
         ["model", "Simulate"],
         ["model", "Export…"],
-        ["view", "Causal ODE (C++)"],
+        ["view", "C++"],
       ])
         assert.equal(await off(page, menu, item), execute ? "" : RUN, item);
 
@@ -80,10 +81,7 @@ for (const execute of [false, true])
       assert.equal(await simulate.isDisabled(), !execute);
       if (execute) {
         await page.keyboard.press("Control+r");
-        await page
-          .getByText(/completed/)
-          .first()
-          .waitFor();
+        await ended(page, 1);
       } else {
         assert.equal(await simulate.getAttribute("title"), RUN);
         await page.keyboard.press("Control+r");

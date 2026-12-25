@@ -74,10 +74,28 @@
 //                                                  method dassl, tolerance 1e-6, 500 intervals from 0 unless given; series for `vars` (all when omitted),
 //                                                  `names` every variable in the result; `shapes` (no
 //                                                  `vars`) the MultiBody shapes, see visual_shapes(); `unused`
-//                                                  [{name, value, why}] the `overrides` that omc didn't take
-//                                                  pushes {op: "progress", id, stage, fraction, said?} meanwhile, stage
-//                                                  compiling|simulating; `said` [{level, text}] what the run's
-//                                                  program says since the last one, in the result all of it
+//                                                  [{name, value, why}] the `overrides` that omc didn't take;
+//                                                  `parameters` {name: {value, unit?}} as it ran, `units` {name: unit}
+//                                                  of its variables, `over` those of the parameters
+//                                                  the model has otherwise, `kept` its row of `runs`. Pushes
+//                                                  {op: "progress", id, stage, time?, said?}, stage compiling|simulating,
+//                                                  `time` how far it is, `said` [{level, text}] what the run's program
+//                                                  says since the last one, in the result all of it; one stopped by
+//                                                  `cancel` answers what it had by then, with `failure` {kind:
+//                                                  "stopped", time}
+//   runs      {}                                → [{file, model, runs: [{run, at, ms, start, stop, rows, over, pinned?,
+//                                                  version?, failure?, who?, mine?}], next}]  each model's newest 20
+//                                                  (src/kept.hpp; two of one `version` ran the same model), until another
+//                                                  folder is opened, those pinned in the folder, and the number its next
+//                                                  run gets; pushed to every page as {op: "runs", file, model, runs,
+//                                                  next} when a model's change
+//   run_result {file, run, vars?, points?,      → what simulate answered of one of them; {t, series} alone for `vars`,
+//               about?}                            of their rows what a picture `points` across shows; with `about` the
+//                                                  run's {names, parameters, units} too
+//   runs_remove {file, runs, back?}             → {}  deletes those of these numbers, or brings them back while there is
+//                                                  room for them
+//   run_pin   {file, run, pinned}               → {}  writes one into the folder or hub, where it stays (src/pins.hpp),
+//                                                  or takes it out again
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 

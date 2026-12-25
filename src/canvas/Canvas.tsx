@@ -70,6 +70,7 @@ import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, portOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
+import { DiagramPeers } from "./DiagramPeers.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
@@ -699,6 +700,14 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   maskStrokeWidth={1}
                 />
                 <CanvasTools gestures={GESTURES} open={gestures} onOpen={setGestures} />
+                {typeof actions.live === "object" && (
+                  <DiagramPeers
+                    live={actions.live}
+                    model={model.name}
+                    picked={wire ? [...selection, `wire:${wire.a}|${wire.b}`] : selection}
+                    wrap={root}
+                  />
+                )}
                 <Panel position="bottom-left" className="diagram-tools nodrag nopan">
                   {(
                     [

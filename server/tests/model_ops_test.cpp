@@ -108,6 +108,9 @@ end Decay;
          session);
   CHECK(again2["result"]["rebuilt"] == false);  // the same setup: the build again
   CHECK(again2["result"]["t"].back().get<double>() == Catch::Approx(2.0));
+  const std::string version = again["result"]["kept"]["version"];
+  CHECK(longer["result"]["kept"]["version"] == version);  // built again, of the same model
+  CHECK(again2["result"]["kept"]["version"] == version);
   // an equation edited since the build (#109's review): not fresh, and a rerun builds again, never the old executable
   CHECK(op(omc, {{"id", 60}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
   REQUIRE(omc.call(R"(loadString("model Decay
@@ -129,6 +132,7 @@ end Decay;"))") == "true");
   INFO(edited.dump());
   REQUIRE(edited["ok"] == true);
   CHECK(edited["result"]["rebuilt"] == true);
+  CHECK(edited["result"]["kept"]["version"] != version);
   CHECK(edited["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-0.1)).epsilon(0.01));
   CHECK(op(omc, {{"id", 63}, {"op", "build_fresh"}, {"model", "Decay"}}, session)["result"]["fresh"] == true);
   REQUIRE(omc.call(R"(loadString("model Decay
@@ -136,6 +140,7 @@ end Decay;"))") == "true");
   Real x(start = 1, fixed = true);
 equation
   der(x) = -k * x;
+  annotation(Diagram(graphics = {Text(extent = {{0, 0}, {10, 10}}, textString = \"moved\")}));
 end Decay;"))") == "true");
   CHECK(op(omc, {{"id", 64}, {"op", "build_fresh"}, {"model", "Nope"}}, session)["result"]["fresh"] == false);
   // a rebuild takes the overrides too; a bad name or value is refused before omc
@@ -145,6 +150,8 @@ end Decay;"))") == "true");
       session);
   REQUIRE(built["ok"] == true);
   CHECK(built["result"]["rebuilt"] == true);
+  CHECK(built["result"]["kept"]["version"] ==
+        version);  // the equation is back, and the drawing is no part of the model
   CHECK(built["result"]["series"]["x"].back().get<double>() == Catch::Approx(std::exp(-3.0)).epsilon(0.02));
   CHECK(op(omc, {{"id", 54}, {"op", "simulate"}, {"model", "Decay"}, {"stop", 1.0}, {"overrides", {{"k;rm", 1.0}}}},
            session)["error"]
@@ -964,9 +971,8 @@ end Opposite;
   // what a guest's window reads of a run it watched
   mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(fs::temp_directory_path())};
   const json own = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"intervals", 10}});
-  const auto told = mo::server_state().runs.message({});
-  REQUIRE(told);
-  const json watched = op(omc, {{"op", "run_result"}, {"run", told->at("run").at("n")}});
+  const json watched =
+      op(omc, {{"op", "run_result"}, {"file", "Opposite.Negated"}, {"run", own["result"]["kept"]["run"]}});
   mo::server_state().shared.reset();
   CHECK(own["ok"] == true);
   CHECK(watched["result"] == own["result"]);
@@ -1040,9 +1046,9 @@ TEST_CASE("T, ▭, ╱ add a graphic where the page asks for it (gap 05)", "[art
 }
 
 // Cancel stops the model's executable and keeps omc's session (#390): omc then answers that the run failed, and
-// that answer is not the user's (articula#394): a run the user cancelled says "cancelled", never a failed run or a
-// failure card.
-TEST_CASE("a run the user cancelled answers cancelled, not as one that failed", "[articula][omc]") {
+// that answer is not the user's (articula#394). The run says how far it is as it goes, and what it had calculated by then
+// is kept, as a run that was stopped (articula#653).
+TEST_CASE("a run that is stopped says how far it was and keeps what it calculated", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / ("articula-cancelled-run-" + std::to_string(getpid()));
   fs::remove_all(dir);
@@ -1061,30 +1067,46 @@ TEST_CASE("a run the user cancelled answers cancelled, not as one that failed", 
                             file};
   REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
 
-  auto run = std::async(std::launch::async, [&] {
-    return op(
-        omc,
-        {{"id", 2}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e9}, {"intervals", 1000000}, {"tolerance", 1e-10}},
-        session);
-  });
-  // the executable is running: the page was told it simulates
-  bool simulating = false;
-  for (int i = 0; i < 1200 && !simulating; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    std::lock_guard lock(said);
-    for (const json& p : pushed)
-      simulating = simulating || (p.value("op", "") == "progress" && p["stage"] == "simulating");
+  const json slow{{"id", 2}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e6}, {"intervals", 1000000}};
+  // built, then the build again: each is stopped once it has said two times
+  for (const bool rerun : {false, true}) {
+    INFO("rerun " << rerun);
+    {
+      std::lock_guard lock(said);
+      pushed.clear();
+    }
+    json asked = slow;
+    asked["rerun"] = rerun;
+    auto run = std::async(std::launch::async, [&] { return op(omc, asked, session); });
+    std::vector<double> times;
+    for (int i = 0; i < 1200 && times.size() < 2; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      std::lock_guard lock(said);
+      times.clear();
+      for (const json& p : pushed)
+        if (p.value("op", "") == "progress" && p.contains("time")) times.push_back(p["time"]);
+    }
+    REQUIRE(times.size() >= 2);
+    CHECK(times[0] < times[1]);
+    CHECK(op(omc, {{"id", 3}, {"op", "cancel"}})["ok"] == true);
+    REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+    const json sim = run.get();
+    REQUIRE(sim["ok"] == true);
+    const json& result = sim["result"];
+    CHECK(result["rebuilt"] == !rerun);
+    CHECK(result["failure"]["kind"] == "stopped");
+    CHECK(result["failure"]["time"] == result["t"].back());
+    CHECK(result["t"].back() >= times[1]);
+    CHECK(result["t"].back() < 1e6);
+    CHECK(result["series"]["x"].size() == result["t"].size());
+    CHECK(result["series"]["x"][0] == 1.0);
+    CHECK(result["kept"]["failure"] == json{{"kind", "stopped"}, {"time", result["t"].back()}});
   }
-  REQUIRE(simulating);
-  CHECK(op(omc, {{"id", 3}, {"op", "cancel"}})["ok"] == true);
-  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
-  const json sim = run.get();
-  INFO(sim.dump());
-  CHECK(sim["ok"] == false);
-  CHECK(sim["msg"] == "articula.msg.cancelled");
-  CHECK_FALSE(sim.contains("result"));
   // the session is still there, with the model: the next run works
-  CHECK(op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session)["ok"] == true);
+  const json next = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session);
+  CHECK(next["ok"] == true);
+  CHECK(next["result"]["t"].back() == 1.0);
+  CHECK_FALSE(next["result"].contains("failure"));
   fs::remove_all(dir);
 }
 
@@ -1124,7 +1146,10 @@ TEST_CASE("what a run says is told while it goes, and with its result", "[articu
   CHECK(run.wait_for(std::chrono::seconds(0)) != std::future_status::ready);  // told while it runs
   CHECK(op(omc, {{"id", 3}, {"op", "cancel"}})["ok"] == true);
   REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
-  CHECK(run.get()["msg"] == "articula.msg.cancelled");
+  const json stopped = run.get();
+  INFO(stopped.dump().substr(0, 2000));
+  CHECK(stopped["result"]["failure"]["kind"] == "stopped");
+  CHECK(stopped["result"]["said"].dump().find("Chattering detected") != std::string::npos);
 
   // to where it is still well: nothing of the run before, nor that it went well
   messages.clear();
@@ -1175,7 +1200,8 @@ TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") 
   REQUIRE(simulating);
   auto cancel = std::async(std::launch::async, [&] { return op(omc, {{"id", 3}, {"op", "cancel"}}); });
   REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
-  CHECK(run.get()["msg"] == "articula.msg.cancelled");
+  const json ended = run.get();  // stopped before its first row, or after some
+  CHECK((ended.value("msg", "") == "articula.msg.cancelled" || ended["result"]["failure"]["kind"] == "stopped"));
   const json next = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session);
   INFO(next.dump());
   CHECK(next["ok"] == true);
@@ -1386,10 +1412,10 @@ equation
   der(x) = -mass * k * (if on then 1 else 2) * x;
 end Fall;
 model Driven
-  input Real u;
+  input Real u(unit = "A");
   final parameter Real gain = 2;
-  parameter Real k = 1;
-  Real y = gain * k * u;
+  parameter Real k(unit = "N.m/A") = 1;
+  Real y(unit = "N.m") = gain * k * u;
 end Driven;
 )";
   mo::Omc omc(in_tmp());
@@ -1430,7 +1456,18 @@ end Driven;
     CHECK(end(r, "x") == Catch::Approx(std::exp(-0.1 * 2)).epsilon(1e-4));
     CHECK(end(r, "y[2]") == Catch::Approx(std::exp(-0.1 * 2) * 4 * 5 * 3 * 5 * 2).epsilon(1e-4));
     CHECK_FALSE(r["series"].contains("y[3]"));
+    // the parameters it had, those that can be set, and which of them the model has otherwise
+    CHECK(r["over"] == json{{"arm.h", 5}, {"k", 2.0}, {"p[1]", 5}});
+    CHECK(r["parameters"] == json{{"arm.h", {{"value", 5}}},
+                                  {"k", {{"value", 2.0}}},
+                                  {"on", {{"value", true}}},
+                                  {"p[1]", {{"value", 5}}},
+                                  {"p[2]", {{"value", 2.0}}},
+                                  {"whole", {{"value", 2.0}}}});
+    CHECK(r["kept"]["over"] == r["over"]);
   }
+  // the model's own value set again is no difference; a value a variable starts at is one
+  CHECK(run("Fall", {{"k", 1.0}, {"x", 3}}, true)["over"] == json{{"x", 3}});
   CHECK(run("Fall", {{"mass", 0.4}}, true)["unused"] ==
         json::array({{{"name", "mass"}, {"value", 0.4}, {"why", is_final}}}));
   CHECK_FALSE(run("Fall", {{"k", 2.0}, {"x", 3}}, true).contains("unused"));
@@ -1453,6 +1490,9 @@ end Driven;
   for (const bool rerun : {false, true}) {
     const json r = run("Driven", {{"gain", 5}, {"k", 3}, {"nope", 1}}, rerun);
     CHECK(why(r) == json{{"gain", is_final}, {"nope", missing}});
+    CHECK(r["parameters"] == json{{"k", {{"value", 3}, {"unit", "N.m/A"}}}});
+    CHECK(r["units"] == json{{"u", "A"}, {"y", "N.m"}});
+    CHECK(r["over"] == json{{"k", 3}});
   }
 
   // an operating point: the linear model says it too

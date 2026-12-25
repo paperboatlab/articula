@@ -2,6 +2,7 @@
 // the MultiBody shapes.
 
 #include "ops.hpp"
+#include "partial.hpp"
 #include "run_log.hpp"
 #include "state.hpp"
 
@@ -583,6 +584,49 @@ json untaken(Omc& omc, const std::string& model, const fs::path& init, const std
   return out;
 }
 
+namespace {
+
+// The harness has the model's x as m.x and its der(x) as der(m.x): the model's own name; `cell` as it is without `prefix`.
+std::string unprefixed(const std::string& cell, const std::string& prefix) {
+  for (const std::string& from : {prefix, "der(" + prefix})
+    if (!prefix.empty() && cell.starts_with(from))
+      return (from.size() > prefix.size() ? "der(" : "") + cell.substr(from.size());
+  return cell;
+}
+
+// What a build's list (<model>_init.xml) says: the parameters that a run may set, {name: {value, unit?}}, and the units
+// of the variables, {name: unit}.
+std::pair<json, json> listed_in(const fs::path& init, const std::string& prefix) {
+  json parameters = json::object(), units = json::object();
+  std::ifstream f(init, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(f)), {});
+  constexpr std::string_view close = "</ScalarVariable>";
+  for (std::size_t at = 0; (at = text.find("<ScalarVariable", at)) != std::string::npos;) {
+    const auto end = std::min(text.find(close, at), text.size());
+    const std::string_view entry = std::string_view(text).substr(at, end - at);
+    at = end;
+    const bool parameter = attribute(entry, "variability") == "parameter";
+    if (parameter && attribute(entry, "isValueChangeable") != "true") continue;
+    const std::string written_name = unescaped(attribute(entry, "name")), name = unprefixed(written_name, prefix);
+    if (!prefix.empty() && name == written_name) continue;  // the harness's own
+    const std::string_view start = entry.substr(std::min(entry.find('<', 1), entry.size()));
+    const std::string written = unescaped(attribute(start, "start")), unit = unescaped(attribute(start, "unit"));
+    if (!parameter) {
+      if (!unit.empty()) units[name] = unit;
+      continue;
+    }
+    json one = json::object();
+    if (start.starts_with("<Boolean")) one["value"] = written == "true";
+    else if (const auto v = parse_num(written)) one["value"] = *v;
+    else one["value"] = written;
+    if (!unit.empty()) one["unit"] = unit;
+    parameters[name] = std::move(one);
+  }
+  return {std::move(parameters), std::move(units)};
+}
+
+}  // namespace
+
 json taken(json given, const json& left) {
   for (const auto& one : left) given.erase(one["name"].get<std::string>());
   return given;
@@ -623,6 +667,23 @@ std::string build_fingerprint(Omc& omc) {
     all += c.atom + "\n" + source + "\n" + omc.call("list(" + c.atom + ")") + "\n";
   }
   return std::to_string(std::hash<std::string>{}(all));
+}
+
+/** Which version of `model` a run is of: a number for its flat text, which stays when a block is only moved. Worked out
+    again once the code changed (`fingerprint`). */
+std::string version_of(Omc& omc, const std::string& model, const std::string& fingerprint) {
+  auto& simulate = server_state().simulate;
+  {
+    const std::lock_guard lock(simulate.built_mutex);
+    if (const auto it = simulate.versions.find(model); it != simulate.versions.end() && it->second.first == fingerprint)
+      return it->second.second;
+  }
+  const std::string flat = text_of(omc.call("instantiateModel(" + model + ")", Omc::kToItsEnd));
+  omc.errors();  // the build said them
+  std::string version = std::to_string(std::hash<std::string>{}(flat));
+  const std::lock_guard lock(simulate.built_mutex);
+  simulate.versions[model] = {fingerprint, version};
+  return version;
 }
 
 // The time a line names: "at time 0.6", "at time=0.372", "at time: 1.002".
@@ -761,24 +822,72 @@ std::string sh_word(const std::string& s) {
   return out + "'";
 }
 
-json simulate_run(Omc& omc, const json& in, RunLog& log);  // below
+// `gone`: whoever asked for it is, so what a stopped one has calculated isn't read. Below.
+json simulate_run(Omc& omc, const json& in, RunLog& log, const std::atomic<bool>& gone);
+
+// The time that the run which goes has reached, by the result it writes.
+std::optional<double> reached_now() {
+  auto& simulate = server_state().simulate;
+  fs::path file;
+  {
+    const std::lock_guard lock(simulate.writing_mutex);
+    file = simulate.writing;
+  }
+  return file.empty() ? std::nullopt : reached(file);
+}
+
+// While a run writes `result`.
+struct Writing {
+  explicit Writing(const fs::path& result) { set(result); }
+  ~Writing() { set({}); }
+  Writing(const Writing&) = delete;
+  Writing& operator=(const Writing&) = delete;
+
+ private:
+  static void set(const fs::path& result) {
+    auto& simulate = server_state().simulate;
+    const std::lock_guard lock(simulate.writing_mutex);
+    simulate.writing = result;
+  }
+};
 
 }  // namespace
 
-json op_run_result(const json& in) { return server_state().runs.result(in.value("run", 0)); }
+json op_runs(const json&, const Session& session) { return server_state().kept.lists(session.person); }
+
+json op_run_result(const json& in, const Session& session) {
+  return server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person, in.value("vars", json()),
+                                    in.value("points", 0), in.value("about", false));
+}
+
+json op_runs_remove(const json& in) {
+  server_state().kept.remove(in.value("file", ""), in.value("runs", std::vector<int>{}), in.value("back", false));
+  return json::object();
+}
+
+json op_run_pin(const json& in) {
+  if (const fs::path root = workspace_root(); !root.empty()) refuse_in_example(root);
+  server_state().kept.pin(in.value("file", ""), in.value("run", 0), in.value("pinned", true));
+  return json::object();
+}
 
 json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& runs = server_state().runs;
   const std::string model = user_model(in), from = in.value("from", "");
   // a shared hub's: one at a time, and seen by everyone (runs.hpp); none, 0, on the desktop
   const int shared = server_state().shared ? runs.begin(session.person, model, in.value("stop", 1.0), from) : 0;
+  auto& kept = server_state().kept;
+  const Kept::Began began = kept.began();
   const Stops::Going going(server_state().stops, session.person, std::nullopt);
+  std::atomic<bool> gone = false;  // its page
   RunLog log;
   json messages = json::array();  // what the program said, for the window's Messages
-  // While omc works, say whether it compiles or simulates, and what the program says (progress pushes for this request).
+  // While omc works, say whether it compiles or simulates, up to which time, and what the program says (progress pushes
+  // for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
     std::string said;
+    std::optional<double> at;
     const auto news = [&] {
       json now = log.news();
       if (now.empty()) return;
@@ -795,20 +904,23 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     };
     for (int turn = 1; !stop.stop_requested(); ++turn) {
       // Its page was closed or loaded again: nobody can see this run any more, nor stop it, and a new page would wait
-      // for it (articula#415). It ends as with Stop. A shared hub's goes on, as the others watch it.
+      // for it (articula#415). It ends, and nothing of it is read. A shared hub's goes on, as the others watch it.
       if (!shared && session.there && turn % 7 == 0 && !session.there()) {
+        gone = true;
         op_cancel(omc, going.stop());
         return;
       }
       const auto procs = run_processes(omc);
-      const std::string stage = std::any_of(procs.begin(), procs.end(), [](const RunProc& p) { return p.simulator; })
-                                    ? "simulating"
-                                : procs.empty() ? said
-                                                : "compiling";
-      if (!stage.empty() && stage != said) {
-        session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
-        runs.stage(shared, stage);
-        said = stage;
+      const bool simulator = std::ranges::any_of(procs, &RunProc::simulator);
+      // the time twice a second; rows in the file are a simulation also where no process shows (a podman machine)
+      const auto time = turn % 3 == 0 || simulator != (said == "simulating") ? reached_now() : at;
+      const std::string stage = simulator || time ? "simulating" : procs.empty() ? said : "compiling";
+      if (!stage.empty() && (stage != said || time != at)) {
+        json push{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}};
+        if (time) push["time"] = *time;
+        session.push(wire(push));
+        runs.stage(shared, stage, time);
+        said = stage, at = time;
       }
       news();
       std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -816,6 +928,8 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     news();  // what it wrote last, before the run is answered
   });
   try {
+    std::chrono::steady_clock::time_point since;
+    std::chrono::system_clock::time_point at;
     json result = [&] {
       // omc holds one class of a name: none of another file comes in from here to the run's end
       const auto alone = omc.alone();
@@ -827,30 +941,48 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       } else if (!from.empty()) {
         refuse_other_file(omc, in);  // the page has it read again, with what isn't saved of it
       }
-      return simulate_run(omc, in, log);
+      since = std::chrono::steady_clock::now(), at = std::chrono::system_clock::now();
+      return simulate_run(omc, in, log, gone);
     }();
     watch.request_stop();
     watch.join();
-    // a run that stopped has its whole log in `failure`
-    if (!messages.empty() && !result.contains("failure")) result["said"] = messages;
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
-    // "failed", and that is not a failure the user should read (#394)
-    if (going.stopped() && result.contains("failure")) throw say("articula.msg.cancelled");
-    runs.end(shared, "done", result);
+    // "failed", and that is not a failure the user should read (#394). What it had calculated is a run that was stopped.
+    const bool cancelled = going.stopped() && result.contains("failure");
+    if (cancelled) {
+      if (result["t"].empty()) throw say("articula.msg.cancelled");
+      result["failure"] = {{"kind", "stopped"}, {"time", result["t"].back()}, {"text", "stopped"}};
+    }
+    // a run that came to a stop by itself has its whole log in `failure`
+    if (!messages.empty() && (cancelled || !result.contains("failure"))) result["said"] = messages;
+    const auto ms = [](auto t) { return std::chrono::duration_cast<std::chrono::milliseconds>(t).count(); };
+    json setup = in;
+    for (const char* key : {"id", "op", "workspace", "overrides", "rerun"}) setup.erase(key);
+    const Kept::About about{.model = model,
+                            .file = from,
+                            .who = session.person,
+                            .start = in.value("start", 0.0),
+                            .stop = in.value("stop", 1.0),
+                            .at = ms(at.time_since_epoch()),
+                            .ms = ms(std::chrono::steady_clock::now() - since),
+                            .setup = setup.dump(),
+                            .unchanged = !result.value("rebuilt", true) && result.contains("unused")};
+    if (json row = kept.add(began, about, result); !row.is_null()) result["kept"] = std::move(row);
+    runs.end(shared, cancelled ? "cancelled" : "done");
     return result;
   } catch (const std::exception& e) {
     if (going.stopped()) {
       runs.end(shared, "cancelled");
       throw say("articula.msg.cancelled");
     }
-    runs.end(shared, "failed", nullptr, e.what());
+    runs.end(shared, "failed", e.what());
     throw;
   }
 }
 
 namespace {
 
-json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
+json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<bool>& gone) {
   const std::string model = user_model(in);
   const double stop = in.value("stop", 1.0);
   if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
@@ -966,6 +1098,8 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
     for (const char* end : {".mat", ".csv"}) fs::remove(result.replace_extension(end), ec);
   };
   std::string mat, answer;
+  fs::path init;                // the build's list of variables
+  std::string fingerprint;      // the code it was made of
   std::string failed;           // the log of a run that built but stopped (articula#124): read what it wrote, say why
   json unused = json::array();  // the overrides the run went without, and why
   bool rebuilt = true;
@@ -982,16 +1116,19 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
     // a model edited since its build (an equation, a class it uses) is built again: the old executable would run the old model
     if (!last.result.empty() && fs::exists(exe) && build_fingerprint(omc) == last.fingerprint) {
       // the built executable again, in its folder, with the run's own settings and the overrides
-      unused = untaken(omc, model, exe.string() + "_init.xml", last.prefix, overrides);
+      init = exe.string() + "_init.xml";
+      unused = untaken(omc, model, init, last.prefix, overrides);
       const std::string flags = override_flag(taken(overrides, unused), last.prefix);
       const std::string log = exe.string() + ".rerun.log";
       run_log.starts(log);
-      starts_clean(last.result);
       std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) +
                         " " + sh_word("-s=" + method);
       if (!flags.empty()) cmd += " " + sh_word(flags);
       for (const auto& f : run_flags) cmd += " " + sh_word(f);
       cmd += " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
+      omc.call("closeSimulationResultFile()");  // omc keeps a result it read open
+      starts_clean(last.result);
+      const Writing writing(last.result);
       const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", Omc::kToItsEnd));
       if (code != "0") {
         std::ifstream f(log);
@@ -999,9 +1136,9 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
         failed = text.empty() ? "exit " + code
                               : omc.host_path(text);  // the executable wrote the container's paths (/work/project/…)
       }
-      omc.call("closeSimulationResultFile()");  // omc keeps a result it read open: the run just wrote it again
       answer = "resultFile = \"" + last.result + "\"";
       mat = last.result;
+      fingerprint = last.fingerprint;
       rebuilt = false;
     }
   }
@@ -1024,20 +1161,28 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
     if (const std::string set = override_flag(overrides, prefix); !set.empty()) flags += " " + set;
     for (const auto& f : run_flags) flags += " " + f;
     expr += ", simflags=" + quote(flags);
+    const bool csv = !filter.empty() || format == "csv";
+    const fs::path partial = built_as(csv ? "_res.csv" : "_res.mat");
     run_log.starts(built_as(".log"));
-    starts_clean(built_as("_res.mat"));
-    answer = omc.call(expr + ")", Omc::kToItsEnd);
+    starts_clean(partial);
+    init = built_as("_init.xml");
+    {
+      const Writing writing(partial);
+      answer = omc.call(expr + ")", Omc::kToItsEnd);
+    }
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
     // built, but the run stopped: omc names no result, yet the executable wrote one up to the stop
     if (const auto m = answer.find("messages = \"Simulation execution failed"); mat.empty() && m != std::string::npos) {
       failed = answer.substr(m + 12, answer.find("\",\n", m) - m - 12);
       for (std::size_t q; (q = failed.find("\\\"")) != std::string::npos;) failed.replace(q, 2, "\"");
-      const bool csv = !filter.empty() || format == "csv";
-      const fs::path partial = built_as(csv ? "_res.csv" : "_res.mat");
       if (fs::exists(partial)) mat = partial.string();
     }
   }
+  // of a run that was stopped, unless nobody is there for it
+  std::optional<Omc::Rest> rest;
+  if (!gone) rest.emplace();
+  if (!failed.empty() && !mat.empty()) finish(mat);  // one that was killed left it open
   // the scopes read CSV: the run's variables (parameters can't be CSV columns)
   const bool csv_out = mat.ends_with(".csv");
   const std::string file = mat.empty() || csv_out ? mat : mat.substr(0, mat.size() - 4) + ".csv";
@@ -1056,14 +1201,31 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
   std::ifstream csv(file);
   std::string header;
   // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages; and
-  // the overrides the run went without
+  // the overrides the run went without; then the parameters as it ran, and which of them the model has otherwise
   const auto said = [&](json out) {
     if (rebuilt) {
       std::ranges::move(omc.messages(), std::back_inserter(told));
       if (json m = messages_json(told); !m.empty()) out["messages"] = std::move(m);
-      if (!overrides.empty()) unused = untaken(omc, model, built_as("_init.xml"), prefix, overrides);
+      if (!overrides.empty()) unused = untaken(omc, model, init, prefix, overrides);
+      if (fingerprint.empty()) fingerprint = build_fingerprint(omc);
     }
+    out["version"] = version_of(omc, model, fingerprint);
     if (!unused.empty()) out["unused"] = unused;
+    auto [parameters, units] = listed_in(init, prefix);
+    json over = json::object();
+    const json took = taken(overrides, unused);
+    for (const auto& [name, value] : took.items()) {
+      if (!parameters.contains(name)) {  // where a variable starts
+        over[name] = value;
+        continue;
+      }
+      json& own = parameters[name]["value"];
+      const json set = own.is_boolean() ? json(value != 0) : value;
+      if (own != set) over[name] = own = set;
+    }
+    out["parameters"] = std::move(parameters);
+    out["units"] = std::move(units);
+    out["over"] = std::move(over);
     return out;
   };
   if (!failed.empty() &&
@@ -1082,13 +1244,7 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
     const std::string cause = e == std::string::npos ? "" : errors.substr(e + 7, errors.find('\n', e) - e - 7);
     throw say("articula.msg.simulation-failed", {{"why", trim(!cause.empty() ? cause : why.empty() ? errors : why)}});
   }
-  // the harness's m.x is the model's x, der(m.x) its der(x)
-  const auto unprefix = [&](std::string cell) {
-    for (const std::string& from : {prefix, "der(" + prefix})
-      if (!prefix.empty() && cell.starts_with(from))
-        return (from.size() > prefix.size() ? "der(" : "") + cell.substr(from.size());
-    return cell;
-  };
+  const auto unprefix = [&](const std::string& cell) { return unprefixed(cell, prefix); };
   auto names = csv_cells(header);
   std::vector<std::vector<json>> columns(names.size());
   for (std::string line; std::getline(csv, line);) {
@@ -1111,7 +1267,7 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
            {"rebuilt", rebuilt}};
   if (!failed.empty()) out["failure"] = failure_of(omc, failed);
   if (rebuilt) {
-    const std::string fingerprint = build_fingerprint(omc);
+    fingerprint = build_fingerprint(omc);
     std::lock_guard lock(server_state().simulate.built_mutex);
     server_state().simulate.built[model] = {mat, prefix, signature, fingerprint};
   }

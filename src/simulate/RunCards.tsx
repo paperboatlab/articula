@@ -1,0 +1,180 @@
+// The runs of the models (server/src/kept.hpp), a card each (articula#653): the newest first, those of the model shown
+// first, those of the others folded away. A card has a small picture of the first curve plotted, its number, what it had
+// otherwise than the model and when; a press shows its figure beside the diagram, a press on the open one closes it.
+// Ctrl and a click, Shift and a click, or the tick on a card compare several of a model, each in its colour. The pinned
+// ones stand on top. A line stands between two others that ran another version of the model.
+import { PictureCard, PictureCardGroup, shortWhen, useCardPicks } from "@paperboatlab/ui";
+import { Fragment, useEffect, useState } from "react";
+import type { KeptRun } from "../omc/omc.ts";
+import type { Curves, InFigure } from "./plots.ts";
+import { runColour, runState, runWords, trace } from "./runWords.ts";
+
+export type RunGroup = {
+  /** Its file, where it has one, else its name: two files may each have a model of one name. */
+  model: string;
+  /** What it is called here. */
+  name: string;
+  /** The oldest first, as the server lists them. */
+  runs: KeptRun[];
+  /** The one on its way, before it has a row: its number, what it has otherwise, and how far it is. */
+  going?: { run: number; words: string; says: string; onStop?: () => void };
+  /** What its plot shows: a card's picture is the first of these that its run has. */
+  picks: string[];
+};
+
+/** A curve of a run at the size of its picture. */
+export type ReadPicture = (model: string, run: number, name: string) => Promise<Curves>;
+
+function RunPicture({
+  model,
+  run,
+  picks,
+  place,
+  read,
+}: Pick<RunGroup, "model" | "picks"> & { run: KeptRun; place?: number; read: ReadPicture }) {
+  const [drawn, setDrawn] = useState({ name: "", points: "" });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a run doesn't change
+  useEffect(() => {
+    let live = true;
+    const draw = async () => {
+      for (const name of run.rows ? picks : []) {
+        if (name === drawn.name) return;
+        const { t, series } = await read(model, run.run, name);
+        if (!live) return;
+        if (series[name]) return setDrawn({ name, points: trace(t, series[name], [run.start, run.stop]) });
+      }
+    };
+    void draw().catch(() => undefined); // the run made room for another, or the connection was lost
+    return () => void (live = false);
+  }, [picks.join("\n")]);
+  return (
+    <svg viewBox="0 0 54 38" aria-hidden="true">
+      <polyline points={drawn.points} className="run-trace" style={runColour(place)} />
+    </svg>
+  );
+}
+
+const count = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
+const idOf = (model: string, run: number) => `${model} ${run}`;
+const changedBetween = (a: KeptRun, b: KeptRun) => !!a.version && !!b.version && a.version !== b.version;
+
+export function RunCards({
+  groups,
+  shown,
+  open,
+  read,
+  onPick,
+  onPin,
+  onRemove,
+}: {
+  /** The shown model's first. */
+  groups: RunGroup[];
+  /** The model shown, whose cards aren't folded. */
+  shown: string;
+  /** The figure that is open: the model, and its runs there. */
+  open: { model: string; figure: InFigure } | null;
+  read: ReadPicture;
+  /** The runs that the figure is to show; none closes it. */
+  onPick: (model: string, runs: number[]) => void;
+  /** None: who may only look pins no run, and there is no place for one in an example or without a folder. */
+  onPin?: (model: string, run: number, pinned: boolean) => void;
+  /** None: who may only look deletes no run. */
+  onRemove?: (model: string, runs: number[]) => void;
+}) {
+  // what was folded or unfolded by hand
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const picked = open?.figure.picked ?? [];
+  const press = useCardPicks(
+    picked.map((run) => idOf(open?.model ?? "", run)),
+    (ids) => {
+      const of = groups.find((g) => g.runs.some((r) => ids.includes(idOf(g.model, r.run))));
+      onPick(
+        of?.model ?? "",
+        (of?.runs ?? []).map((r) => r.run).filter((run) => ids.includes(idOf(of?.model ?? "", run))),
+      );
+    },
+  );
+  return (
+    <div className="run-list" role="group" aria-label="Runs">
+      {groups.map(({ model, name, runs, going, picks }) => {
+        const unfolded = folds[model] ?? model === shown;
+        const newest = [...runs].reverse();
+        const [pinned, others] = [newest.filter((r) => r.pinned), newest.filter((r) => !r.pinned)];
+        const cards = [...pinned, ...others];
+        const ids = cards.map((r) => idOf(model, r.run));
+        const figure = open?.model === model ? open.figure : undefined;
+        const several = !!figure && figure.picked.length > 1;
+        const card = (r: KeptRun) => (
+          <PictureCard
+            key={r.run}
+            picture={
+              <RunPicture
+                model={model}
+                run={r}
+                picks={picks}
+                place={several ? figure.places[r.run] : undefined}
+                read={read}
+              />
+            }
+            paper
+            name={`Run ${r.run}`}
+            sub={runWords(r)}
+            time={shortWhen(r.at)}
+            state={runState(r)}
+            on={figure?.picked.includes(r.run)}
+            several={several}
+            onOpen={(how) => press(ids, idOf(model, r.run), how)}
+            onTick={() => press(ids, idOf(model, r.run), "toggle")}
+            pinned={r.pinned}
+            onPin={onPin && (() => onPin(model, r.run, !r.pinned))}
+            onRemove={onRemove && (() => onRemove(model, [r.run]))}
+            labels={{
+              tick: `Compare Run ${r.run}`,
+              pin: r.pinned
+                ? `Unpin Run ${r.run}`
+                : `Pin Run ${r.run}: it is kept, and stays in the figure when you run again`,
+            }}
+            title={runWords(r)}
+          />
+        );
+        return (
+          <PictureCardGroup
+            key={model}
+            name={name}
+            count={count(runs.length)}
+            open={unfolded}
+            onFold={() => setFolds((f) => ({ ...f, [model]: !unfolded }))}
+            onRemove={
+              onRemove && others.length
+                ? () =>
+                    onRemove(
+                      model,
+                      others.map((r) => r.run),
+                    )
+                : undefined
+            }
+            removeLabel={`Delete the runs of ${name}${pinned.length ? " that aren't pinned" : ""}`}
+          >
+            {pinned.map(card)}
+            {going && (
+              <PictureCard
+                picture={<svg viewBox="0 0 54 38" aria-hidden="true" />}
+                paper
+                name={`Run ${going.run}`}
+                sub={going.words}
+                state={{ is: "running", says: going.says, onStop: going.onStop }}
+                onOpen={() => undefined}
+              />
+            )}
+            {others.map((r, i) => (
+              <Fragment key={r.run}>
+                {i > 0 && changedBetween(r, others[i - 1]) && <p className="run-changed">model changed</p>}
+                {card(r)}
+              </Fragment>
+            ))}
+          </PictureCardGroup>
+        );
+      })}
+    </div>
+  );
+}

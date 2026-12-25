@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
+import { cards, ended, pin } from "./run-cards.ts";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("resimulate.test.ts", { omc: true });
@@ -20,7 +21,7 @@ equation
 end Decay;
 `;
 
-test("Re-simulate (#109): a parameter changed after a run, the notch's key, the built model again with -override, the run before dashed", {
+test("Re-simulate (#109): a parameter changed after a run, the notch's key, the built model again with -override, a pinned run beside it", {
   skip,
   timeout: 600_000,
 }, async () => {
@@ -30,8 +31,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
   fs.writeFileSync(path.join(work, "Decay.mo"), MODEL);
   const { page, close } = await startApp(path.join(work, "Decay.mo"), tmp);
   try {
-    const peek = page.locator(".notch-peek"),
-      full = page.locator(".notch-full");
+    const full = page.locator(".notch-full");
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
       timeout: 180_000,
     });
@@ -40,9 +40,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
 
     await openNotch(page);
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
+    await ended(page, 1);
     assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "nothing changed yet");
 
     // the Parameters group heads the list; k opens to its field
@@ -62,16 +60,26 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     );
     await shot(page, "resimulate-changed");
 
-    // Re-simulate: no rebuild, the model's k stays 2, the run before dashed in the plot
+    // the first run is pinned: it is kept with the folder
+    await pin(page, 1);
+    const kept = path.join(work, ".articula", "runs", "Decay");
+    const files = () => (fs.existsSync(kept) ? fs.readdirSync(kept).sort() : []);
+    for (let i = 0; i < 300 && !files().some((f) => f.endsWith(".toml")); i++) await page.waitForTimeout(100);
+    assert.deepEqual(
+      files().map((f) => f.replace(/-\d{4}-\d\d-\d\d-\d{6}/, "-DATE")),
+      ["run-1-DATE.pbr", "run-1-DATE.toml"],
+    );
+
+    // Re-simulate: no rebuild, the model's k stays 2, the pinned run beside it in the plot
     await openNotch(page);
     await full.getByRole("button", { name: "Re-simulate" }).click();
+    await ended(page, 2, 120_000);
     await page.waitForFunction(
-      () =>
-        /completed/.test(document.querySelector(".sim-status")?.textContent ?? "") &&
-        !document.querySelector(".notch-peek")?.textContent?.startsWith("Re-simulate"),
+      () => !document.querySelector(".notch-peek")?.textContent?.startsWith("Re-simulate"),
       null,
-      { timeout: 120_000 },
+      { timeout: 10_000 },
     );
+    assert.deepEqual(await cards(page), ["Run 1 · as the model", "Run 2 · k = 1"]);
     await page
       .getByText(/Re-simulated Decay/)
       .first()
@@ -81,7 +89,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
       .first()
       .waitFor();
     assert.match(fs.readFileSync(path.join(work, "Decay.mo"), "utf8"), /k = 2/);
-    await page.locator(".sim-plot").getByText("x · the run before").waitFor();
+    await page.getByRole("region", { name: "2 runs", exact: true }).waitFor();
     assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "the shown run has the change");
     await shot(page, "resimulate-done");
 
@@ -109,12 +117,15 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await field.fill("5");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
-    assert.equal(await peek.innerText(), "balanced", "no Re-simulate on a stale build");
+    // no Re-simulate on a stale build: the check of what Keep in model wrote ends, and the notch says no more than that
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+      timeout: 10_000,
+    });
     await openNotch(page);
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     await full.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
-    assert.match(await page.locator(".sim-status").innerText(), /completed/);
+    assert.equal((await cards(page))[1], "Run 3 · k = 5");
     // built again: Re-simulate is back for the next change, and Revert drops it
     if (!(await field.isVisible())) await params.locator(".var-row-head", { hasText: "k" }).click();
     await field.fill("6");

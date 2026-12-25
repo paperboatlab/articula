@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
+import { cards, ended } from "./run-cards.ts";
 import type { Page } from "playwright-core";
 import { CTRL, shot, skipServer, startApp, tempDir } from "./browser.ts";
 
@@ -54,7 +55,7 @@ test("A run that stops (#124): a message card with when, why and the line, not o
       /^Simulation stopped at t = 0\.6 s: the tank overflowed: h went past hmax$/,
     );
     assert.equal(await card.locator(".msg-source").innerText(), "Tank.mo:7:3");
-    assert.equal(await page.locator(".sim-status").innerText(), "stopped at 0.6 s");
+    assert.deepEqual(await cards(page), ["Run 1 · as the model · failed at 0.6 s"]);
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "Stopped at 0.6 s", null, {
       timeout: 30_000,
     });
@@ -84,16 +85,14 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     // a lower rim (Re-simulate) stops sooner, and its line still opens: the rerun's log has the container's paths
     await page.getByRole("radio", { name: "Diagram" }).click();
     await card.getByRole("button", { name: /^Hide the log/ }).click();
-    await page.getByRole("radio", { name: "Plots" }).click(); // the source's room for the list
     await dismissToasts(page);
     await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "hmax" }).click();
     await page.getByRole("textbox", { name: "hmax", exact: true }).fill("0.3");
     await page.keyboard.press("Enter");
     await openNotch(page);
     await full.getByRole("button", { name: "Re-simulate" }).click();
-    await page.waitForFunction(() => document.querySelector(".sim-status")?.textContent === "stopped at 0.3 s", null, {
-      timeout: 120_000,
-    });
+    await ended(page, 2, 120_000);
+    assert.equal((await cards(page))[0], "Run 2 · hmax = 0.3 · failed at 0.3 s");
     assert.equal(await card.locator(".msg-source").innerText(), "Tank.mo:7:3");
     await card.getByRole("button", { name: "Open line 7" }).click();
     await page.waitForFunction(
@@ -113,10 +112,9 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     await page.keyboard.press("Enter");
     await openNotch(page); // it may have opened on the change already
     await full.getByRole("button", { name: "Re-simulate" }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 120_000,
-    });
-    assert.equal(await card.count(), 0);
+    await ended(page, 3, 120_000);
+    assert.equal((await cards(page))[0], "Run 3 · hmax = 2");
+    await card.waitFor({ state: "detached" }); // its figure takes the place of the stopped one's a moment later
     await page.mouse.move(2, 400);
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
       timeout: 60_000,

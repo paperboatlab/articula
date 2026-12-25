@@ -50,6 +50,7 @@ async function open(prefix: string) {
     await page.mouse.up();
   };
   const banner = page.locator(".pb-banner").filter({ hasText: /trash|no longer there/ });
+  const diagram = () => page.getByRole("radio", { name: "Diagram" }).click();
   const flat = async () => {
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Show the flat model");
@@ -58,17 +59,17 @@ async function open(prefix: string) {
     await code.getByText("class Rig").waitFor();
     return code;
   };
-  return { page, port, close, file, place, drag, banner, flat };
+  return { page, port, close, file, place, drag, banner, flat, diagram };
 }
 
 test("a file moved to the trash by another window leaves what was read, and Restore brings it back", {
   skip,
   timeout: 300_000,
 }, async () => {
-  const { page, port, close, file, place, drag, banner, flat } = await open("articula-gone-");
+  const { page, port, close, file, place, drag, banner, flat, diagram } = await open("articula-gone-");
   try {
-    const code = await flat();
-    const text = await code.innerText();
+    const text = await (await flat()).innerText();
+    await diagram();
     const still = await place("one");
     await opFrom(page, port)("delete_class", { file });
     await banner.getByText("Moved to the trash").waitFor();
@@ -81,7 +82,7 @@ test("a file moved to the trash by another window leaves what was read, and Rest
     assert.equal(await place("one"), still);
     assert.equal(await page.locator(".react-flow__node").count(), 3);
     assert.equal((await page.title()).startsWith("●"), false, "nothing is unsaved");
-    assert.equal(await code.innerText(), text, "the flat model keeps the last text it had");
+    assert.equal(await (await flat()).innerText(), text, "the flat model keeps the last text it had");
 
     // Ctrl S is Save as: in a browser, a download of the text
     const down = page.waitForEvent("download");
@@ -92,6 +93,7 @@ test("a file moved to the trash by another window leaves what was read, and Rest
     await banner.getByRole("button", { name: "Restore" }).click();
     await banner.waitFor({ state: "detached" });
     assert.equal(fs.readFileSync(file, "utf8"), RIG);
+    await diagram();
     await drag("one");
     await until("it can be changed again", async () => (await place("one")) !== still);
   } finally {

@@ -30,6 +30,7 @@ int wait(int pid);        // its exit code (blocks), and forgets it; -1 when not
 void kill_tree(int pid);  // it and everything it started; then wait() reaps it
 
 int current_pid();
+bool alive(int pid);  // a process of that number runs, anyone's
 std::filesystem::path exe_path();
 std::string which(const std::string& name);  // PATH with PATHEXT, else ""
 void set_env(const std::string& name, const std::string& value);

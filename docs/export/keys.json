@@ -126,7 +126,7 @@
       "keys": "Ctrl Alt B",
       "mac": "⌘ Option B",
       "command": "side",
-      "label": "Source and Simulate",
+      "label": "Simulate panel",
       "menu": "View",
       "where": "window"
     },

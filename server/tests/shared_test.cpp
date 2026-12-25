@@ -124,8 +124,8 @@ const std::map<std::string, std::set<std::string>> kOps = {
           "settings",     "trash_delete",  "trash_empty",
           "trash_list",   "trash_restore", "tree",
           "uses",         "workspace",     "inputs",
-          "components",   "catch_up"}},
-    {"needs-run", {"export", "generate", "simulate", "transfer"}},
+          "components",   "catch_up",      "runs"}},
+    {"needs-run", {"export", "generate", "run_pin", "runs_remove", "simulate", "transfer"}},
     {"use-draw", {"put_back", "save", "set_graphic", "set_icon"}},
     {"host-only",
      {"allow_code",
@@ -393,7 +393,8 @@ TEST_CASE("while one person's run goes, another's run is refused at once, and wh
   CHECK(read.wait_for(std::chrono::seconds(2)) == std::future_status::timeout);
   REQUIRE(op(omc, {{"id", 6}, {"op", "cancel"}}, ada)["ok"] == true);
   REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
-  CHECK(run.get().value("msg", "") == "articula.msg.cancelled");
+  const json ended = run.get();  // stopped before its first row, or after some
+  CHECK((ended.value("msg", "") == "articula.msg.cancelled" || ended["result"]["failure"]["kind"] == "stopped"));
   REQUIRE(read.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
   const json reply = read.get();
   INFO(reply.dump().substr(0, 400));
@@ -925,6 +926,10 @@ TEST_CASE("a shared hub simulates one model at a time, and each page hears whose
                      {"who", {{"name", "Ada"}, {"color", 2}}},
                      {"mine", false}});
   CHECK((*runs.message(ada))["run"]["mine"] == true);
+  runs.stage(n, "simulating", 1.2);  // how far it is
+  runs.stage(n, "simulating", 1.2);
+  CHECK(told == 3);
+  CHECK((*runs.message(bo))["run"]["time"] == 1.2);
 
   // another's run stops only when the page names it, having asked
   CHECK_FALSE(runs.stop(bo, std::nullopt));
@@ -932,28 +937,25 @@ TEST_CASE("a shared hub simulates one model at a time, and each page hears whose
   CHECK(runs.stop(bo, n));
   runs.end(n, "cancelled");
   CHECK((*runs.message(ada))["run"]["stoppedBy"] == json{{"name", "Bo"}, {"color", 3}});
+  CHECK_FALSE((*runs.message(ada))["run"].contains("time"));
   CHECK_FALSE(runs.going());
   CHECK_FALSE(runs.stop(ada, n));
   runs.stage(n, "simulating");  // ended: nothing more of it
-  runs.end(n, "done", {{"t", {0}}});
-  CHECK(told == 3);
-  CHECK(refusal([&] { runs.result(n); }) == "run-gone");
+  runs.end(n, "done");
+  CHECK(told == 4);
 
-  // one's own run stops unnamed, and its results are there for whoever watched
+  // one's own run stops unnamed
   const int m = runs.begin(bo, "Furuta.Arm", 1, "/hub/Arm.mo");
   CHECK(m != n);
   CHECK(runs.stop(bo, std::nullopt));
-  runs.end(m, "done", {{"t", {0, 1}}});
+  runs.end(m, "done");
   CHECK((*runs.message(ada))["run"]["stage"] == "done");
   CHECK((*runs.message(ada))["run"]["file"] == "/hub/Arm.mo");  // another file may have a model of its name
   CHECK_FALSE((*runs.message(ada))["run"].contains("stoppedBy"));
-  CHECK(runs.result(m) == json{{"t", {0, 1}}});
-  CHECK(refusal([&] { runs.result(n); }) == "run-gone");
-  // a run that fails says why, and keeps the last results
+  // a run that fails says why
   const int k = runs.begin(ada, "Furuta.Rig", 1);
-  runs.end(k, "failed", nullptr, "omc said no");
+  runs.end(k, "failed", "omc said no");
   CHECK((*runs.message(bo))["run"]["error"] == "omc said no");
-  CHECK(runs.result(m) == json{{"t", {0, 1}}});
 }
 
 #if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
@@ -1400,7 +1402,9 @@ TEST_CASE("every page of a shared hub hears a run, as its own or another's", "[s
   CHECK(theirs["error"].get<std::string>().find(hub.root.string()) == std::string::npos);
   CHECK(ada.run("failed")["mine"] == true);
   CHECK(bo.run("starting")["n"] == theirs["n"]);
-  CHECK(bo.ask({{"op", "run_result"}, {"run", theirs["n"]}})["msg"] == "articula.msg.run-gone");
+  // none was kept of it, and a guest asks for the runs of this hub's models alone
+  CHECK(bo.ask({{"op", "runs"}})["result"] == json::array());
+  CHECK(bo.ask({{"op", "run_result"}, {"file", "Tank"}, {"run", 1}})["msg"] == "articula.msg.run-gone");
   CHECK(bo.ask({{"op", "cancel"}})["result"] == json{{"stopped", 0}});
   CHECK(server.ends_with_its_front());
 }

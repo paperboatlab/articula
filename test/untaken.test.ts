@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 import { openNotch } from "./notch-open.ts";
+import { cards } from "./run-cards.ts";
 
 const skip = skipServer("untaken.test.ts", { omc: true });
 
@@ -36,7 +37,6 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
   try {
     const full = page.locator(".notch-full"),
       params = page.getByRole("region", { name: "Parameters" });
-    const chips = () => page.locator(".run-chip").allInnerTexts();
     const x = async () =>
       Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
     /** A run from the notch, to its end; what the toast says of it. */
@@ -69,12 +69,12 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       timeout: 180_000,
     });
     await run("Simulate", /Simulated Fall/);
-    assert.deepEqual(await chips(), [], "one run, so no chips");
+    assert.deepEqual(await cards(page), ["Run 1 · as the model"]);
 
     await t.test("a final parameter", async () => {
       await set("mass", "0.4");
       await run("Re-simulate", "Fall ran without mass = 0.4");
-      assert.deepEqual(await chips(), [], "the same run again adds none");
+      assert.deepEqual(await cards(page), ["Run 1 · as the model"], "the same run again adds none");
       assert.match(await messages(), /mass = 0\.4 was not used: it is final/);
       await shot(page, "untaken-again");
     });
@@ -83,7 +83,8 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       await set("n", "3");
       await set("k", "2");
       await run("Re-simulate", "Fall ran without mass = 0.4, n = 3");
-      assert.deepEqual(await chips(), ["run 1", "run 2 · k=2"], "k is taken, and it alone is in the name");
+      const two = ["Run 2 · k = 2", "Run 1 · as the model"];
+      assert.deepEqual(await cards(page), two, "k is taken, and it alone is on the card");
       assert.match(await messages(), /n = 3 was not used: it is fixed when the model is built/);
       assert.ok(Math.abs((await x()) - Math.exp(-0.2)) < 1e-3, `x(1) = ${await x()}: mass is 0.1 and k 2`);
     });
@@ -97,7 +98,7 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       await dlg.getByRole("button", { name: "Done" }).click();
       await dlg.waitFor({ state: "detached" });
       await run("Simulate", "masss = 0.4");
-      assert.deepEqual(await chips(), ["run 1", "run 2 · k=2", "run 3 · k=2"]);
+      assert.deepEqual(await cards(page), ["Run 3 · k = 2", "Run 2 · k = 2", "Run 1 · as the model"]);
       assert.match(await messages(), /masss = 0\.4 was not used: the model has no parameter of this name/);
     });
   } finally {

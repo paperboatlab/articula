@@ -9,6 +9,7 @@ import type { Page } from "playwright-core";
 import type { SharedRun } from "../src/omc/omc.ts";
 import { openNotch } from "./notch-open.ts";
 import { buildPage, launch, shot, skipPage, skipServer, startApp, tempDir } from "./browser.ts";
+import { cards, ended, press as openCard } from "./run-cards.ts";
 
 /** What the variables list says of the level at the end of the shown run. */
 const levelOf = (page: Page) => page.locator(".vars-list .var", { hasText: /^h/ }).locator(".vv");
@@ -35,12 +36,15 @@ test("two files' models of one name each have their own run, and a run lands in 
     };
     const show = async (file: string, stopTime?: number) => {
       await page.evaluate(([f, t]) => (window as unknown as Win).show(f, t), [file, stopTime] as [string, number]);
-      await list.getByText(`Tank (${file.split("/").at(-2)})`).waitFor();
+      // the row above the cards is narrow here: in the window it is in the run notch
+      await list.getByText(`Tank (${file.split("/").at(-2)})`).waitFor({ state: "attached" });
     };
     const release = () => page.evaluate(() => (window as unknown as Win).release());
     const list = page.getByLabel("Model to simulate");
-    const none = page.getByText("Plots appear here after a run.");
-    const status = page.locator(".sim-status");
+    const none = page.getByText("to see the variables");
+    const figure = (run: number) => page.getByRole("region", { name: `Run ${run}`, exact: true });
+    const runsOf = (folder: string) =>
+      page.getByRole("group", { name: "Runs" }).getByRole("group", { name: `Tank (${folder})`, exact: true });
     const stop = page.getByLabel("Stop time");
     const level = levelOf(page);
 
@@ -51,10 +55,13 @@ test("two files' models of one name each have their own run, and a run lands in 
     await release();
     await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
     await none.waitFor();
-    assert.equal(await status.count(), 0, "the first one's run at the second");
+    assert.equal(await figure(1).count(), 0, "the first one's run at the second");
+    assert.equal(await runsOf("two").count(), 0);
     await show(one);
-    await status.getByText("completed in").waitFor();
-    assert.equal(await level.innerText(), "0.5625");
+    await level.getByText("0.5625").waitFor();
+    assert.equal(await figure(1).count(), 0, "it ended as another file showed");
+    await openCard(page, 1);
+    await figure(1).waitFor();
     assert.ok(await plotted(page), "a first run is plotted, whichever file showed as it ended");
 
     // the second's own; the first one's stays
@@ -101,14 +108,15 @@ test("two files' models of one name each have their own run, and a run lands in 
       );
     await hear("compiling", two);
     await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
-    assert.match(await status.innerText(), /^completed in/, "Ada's run at the other file");
+    assert.equal(await runsOf("one").locator("[aria-busy]").count(), 0, "Ada's run at the other file");
     await show(two);
-    await status.getByText("compiling…").waitFor();
+    await runsOf("two").getByText("compiling…").waitFor();
     await show(one);
     await hear("done", two);
     await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
     assert.equal(await level.innerText(), "0.5625");
     await show(two);
+    await openCard(page, 2); // the open figure stays until one asks for Ada's
     await level.getByText("0.7").waitFor();
 
     // renamed or moved in Files while its run goes: what it had and the run are there
@@ -120,10 +128,11 @@ test("two files' models of one name each have their own run, and a run lands in 
       string,
     ]);
     await show("/lab/three/Tank.mo");
-    await status.getByText("starting…").waitFor();
+    await runsOf("three").getByText("starting…").waitFor();
     await release();
-    await status.getByText("completed in").waitFor();
-    await page.getByRole("group", { name: "Runs" }).waitFor(); // the one before it too
+    await figure(2).waitFor();
+    assert.deepEqual(await cards(page), ["Run 2 · as the model", "Run 1 · as the model"]);
+    assert.equal(await runsOf("one").count(), 0);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -159,7 +168,7 @@ test("a tab draws the curve of its own model, whatever the one before it was cal
     const ends = { "/lab/one/Tank.mo": "0.5625", "/lab/two/Tank.mo": "0.81", "/lab/Drum.mo": "4" };
     for (const [file, end] of Object.entries(ends)) {
       await show(file);
-      await page.getByText("Plots appear here after a run.").waitFor();
+      await page.getByText("to see the variables").waitFor();
       await press(page);
       await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
       await page.evaluate(() => (window as unknown as { release: () => void }).release());
@@ -207,11 +216,11 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, tank(A));
   }
-  const { page, close } = await startApp(work, tmp);
+  // Files, the diagram, the figure and Simulate beside each other
+  const { page, close } = await startApp(work, tmp, { context: { viewport: { width: 1800, height: 900 } } });
   try {
     const level = levelOf(page);
-    const none = page.getByText("Plots appear here after a run.");
-    const status = page.locator(".sim-status");
+    const none = page.getByText("to see the variables");
     const row = (file: string) => page.locator(`.file-row[data-path="${file}"]`);
     const area = (A: number) =>
       page.waitForFunction(
@@ -226,19 +235,13 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
     };
     /** Simulate, and the level it ends at. */
     const run = async (again = false) => {
-      const before = (await status.count()) ? await status.innerText() : "";
+      const next = (await cards(page)).length + 1;
       if (again) {
         await openNotch(page);
         await page.getByRole("button", { name: "Re-simulate" }).click();
       } else await page.keyboard.press("ControlOrMeta+r");
-      await page.waitForFunction(
-        (was) => {
-          const now = document.querySelector(".sim-status")?.textContent ?? "";
-          return now !== was && /^(completed|error|stopped)/.test(now);
-        },
-        before,
-        { timeout: 300_000 },
-      );
+      await ended(page, next);
+      await page.getByRole("region", { name: `Run ${next}`, exact: true }).waitFor();
       return level.innerText();
     };
     await row(path.dirname(one)).waitFor({ timeout: 180_000 });
@@ -248,7 +251,7 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
     assert.equal(await run(), after(2));
     await show(two);
     await none.waitFor();
-    assert.equal(await status.count(), 0, "a run at a model that has none");
+    assert.deepEqual(await cards(page), [], "a run at a model that has none");
     await shot(page, "same-name-second");
     assert.equal(await run(), after(5));
     await show(one);
@@ -286,15 +289,16 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
     // a tab each: the other one's, picked in the notch
     for (const file of [one, two]) await row(file).dblclick();
     await area(5);
-    const pick = async (name: string) => {
+    const pick = async (name: string, open: number) => {
+      await openCard(page, open); // its figure leaves the notch no room for the choice
       await openNotch(page);
       await page.getByLabel("Model to simulate").click();
       await page.getByRole("menuitemcheckbox", { name }).click();
     };
-    await pick("Tank (one)");
+    await pick("Tank (one)", 1);
     await level.getByText(after(4)).waitFor();
     assert.equal(await run(), after(2));
-    await pick("Tank (two)");
+    await pick("Tank (two)", 4);
     await level.getByText(after(5)).waitFor();
     assert.equal(await run(), after(5));
     for (const [file, A] of [[one, 2] as const, [two, 5] as const])

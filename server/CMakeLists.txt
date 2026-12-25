@@ -101,6 +101,9 @@ add_library(articula_lib
   src/shared.cpp
   src/guest_list.cpp
   src/runs.cpp
+  src/kept.cpp
+  src/pins.cpp
+  src/partial.cpp
   src/run_log.cpp
   src/stops.cpp
 )
@@ -148,6 +151,9 @@ if(ARTICULA_BUILD_TESTS)
     tests/generate_test.cpp
     tests/http_test.cpp
     tests/icon_test.cpp
+    tests/kept_test.cpp
+    tests/pins_test.cpp
+    tests/partial_test.cpp
     tests/model_ops_test.cpp
     tests/omc_test.cpp
     tests/packages_test.cpp

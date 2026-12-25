@@ -41,7 +41,7 @@
     {
       "id": "articula.panel.simulate",
       "kind": "panel",
-      "title": "Source and Simulate"
+      "title": "Simulate"
     },
     {
       "id": "articula.panel.variables",
@@ -449,9 +449,19 @@
       "title": "{who} stopped the simulation of {model}"
     },
     {
+      "id": "articula.msg.run-deleted",
+      "kind": "message",
+      "title": "Run {run} of {model} deleted"
+    },
+    {
+      "id": "articula.msg.runs-deleted",
+      "kind": "message",
+      "title": "{count} runs of {model} deleted"
+    },
+    {
       "id": "articula.msg.simulation-cancelled",
       "kind": "message",
-      "title": "Simulation cancelled"
+      "title": "Simulation stopped"
     },
     {
       "id": "articula.msg.into-workspace",
@@ -786,7 +796,7 @@
     {
       "id": "articula.msg.cancelled",
       "kind": "message",
-      "title": "cancelled"
+      "title": "stopped"
     },
     {
       "id": "articula.msg.stop-time",
@@ -1047,6 +1057,21 @@
       "id": "articula.msg.run-gone",
       "kind": "message",
       "title": "that run's results are gone: simulate again"
+    },
+    {
+      "id": "articula.msg.run-not-kept",
+      "kind": "message",
+      "title": "the run's results can't be written to {folder}"
+    },
+    {
+      "id": "articula.msg.not-pinned",
+      "kind": "message",
+      "title": "the run can't be pinned: {why}"
+    },
+    {
+      "id": "articula.msg.pin-unread",
+      "kind": "message",
+      "title": "the pinned run can't be read from {path}: {why}"
     },
     {
       "id": "articula.msg.use-draw",

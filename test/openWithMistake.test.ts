@@ -35,7 +35,10 @@ test("a file with a typing mistake opens in Text, and is corrected there", { ski
   const { page, url, close } = await startApp(path.join(lab, "Tank.mo"), tmp);
   try {
     await stage(page, "Tank").waitFor({ timeout: 120_000 });
-    // a double click in Files
+    // a double click in Files, while Text shows another model's flat model
+    await view(page, "Text").click();
+    await page.getByRole("radio", { name: "Flat model", exact: true }).click();
+    await page.getByRole("region", { name: "Flat Modelica" }).getByText("class Tank").waitFor({ timeout: 60_000 });
     await page.getByRole("treeitem", { name: /\bArm(\.mo)?$/ }).dblclick();
     await openAtTheMistake(page);
     for (const theme of ["light", "dark"] as const) {

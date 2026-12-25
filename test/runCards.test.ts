@@ -1,0 +1,506 @@
+// In a browser: the runs as cards (articula#653), the figure of the open one beside them and its variables under them.
+// Needs a Chrome or Chromium (set CHROME); skipped without.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { runState, runWords, trace } from "../src/simulate/runWords.ts";
+import { buildPage, launch, shot, skipPage } from "./browser.ts";
+
+test("a run in words: its parameters, who ran it, how it ended", () => {
+  assert.equal(runWords({ over: {} }), "as the model");
+  assert.equal(runWords({ over: { J: 0.3, d: 0.2, on: false } }), "J = 0.3 · d = 0.2 · on = false");
+  assert.equal(runWords({ over: { J: 0.3 }, who: { name: "Ada", color: 2 }, mine: false }), "Ada · J = 0.3");
+  assert.equal(runWords({ over: {}, who: { name: "Bo", color: 3 }, mine: true }), "as the model");
+  assert.equal(runState({}), undefined);
+  assert.deepEqual(runState({ failure: { kind: "stopped", time: 1.25 } }), {
+    is: "stopped",
+    says: "stopped at 1.25 s",
+  });
+  assert.deepEqual(runState({ failure: { kind: "assert", time: 1.2 } }), { is: "failed", says: "failed at 1.2 s" });
+  assert.deepEqual(runState({ failure: { kind: "init" } }), { is: "failed", says: "failed" });
+});
+
+test("the picture of a curve: all of the time the run was to take, the least and the greatest at its edges", () => {
+  assert.equal(trace([0, 1, 2], [0, 10, 5], [0, 2]), "2.0,34.0 27.0,4.0 52.0,19.0");
+  assert.equal(trace([0, 1], [0, 1], [0, 2]), "2.0,34.0 27.0,4.0", "one that stopped ends there");
+  assert.equal(trace([0, 1, 2], [3, null, 3], [0, 2]), "2.0,19.0 52.0,19.0", "a level one is in the middle");
+  assert.equal(trace([0, 1], [null, null], [0, 1]), "");
+});
+
+type Win = {
+  end: (time?: number) => void;
+  how: (stage: string, time?: number) => void;
+  theirs: () => void;
+  rename: () => void;
+  full?: boolean;
+  slow: boolean;
+  come: () => void;
+  asked: { over: Record<string, number>; results: string[]; pictures: string[] };
+  toast: { title: string; actions: { label: string; run: () => void }[] };
+};
+
+test("a model's runs are cards: one opens its figure, runs again, is stopped and is deleted", {
+  skip: skipPage,
+  timeout: 180_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcards-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    const wrong: string[] = [];
+    page.on("pageerror", (e) => wrong.push(String(e)));
+    await page.goto(url);
+    const group = (name: string) => page.getByRole("group", { name: "Runs" }).getByRole("group", { name });
+    const card = (name: string, of = "Drive") => group(of).locator(".pb-picture-card", { hasText: name });
+    const face = (name: string, of = "Drive") => card(name, of).locator(".pb-picture-card-face");
+    const cards = (of = "Drive") => group(of).locator(".pb-picture-card b").allInnerTexts();
+    const figure = page.locator(".figure");
+    const title = (name: string) => page.getByRole("region", { name, exact: true });
+    const now = <K extends keyof Win>(key: K) =>
+      page.evaluate((k) => (window as unknown as Record<string, unknown>)[k], key) as Promise<Win[K]>;
+    const variable = (name: string) => page.getByRole("checkbox", { name });
+    const parameter = (name: string) => page.locator(".var-row", { hasText: name });
+
+    // the newest first, another model's folded away; no figure until one is asked for
+    await card("Run 4").waitFor();
+    assert.deepEqual(await cards(), ["Run 4", "Run 3", "Run 2", "Run 1"]);
+    await group("Drive").getByText("4 runs").waitFor();
+    assert.equal(await card("Run 1", "Rig").count(), 0);
+    assert.equal(await figure.isVisible(), false);
+    await card("Run 3").getByText("J = 0.3 · d = 0.2").waitFor();
+    await card("Run 3").getByText("14:23").waitFor();
+    await card("Run 4").locator(".failed", { hasText: "failed at 1.2 s" }).waitFor();
+    // the variables are the newest run's, read once
+    await page.getByLabel("Filter variables").waitFor();
+    assert.deepEqual((await now("asked")).results, ["Drive 4"]);
+
+    // a tick shows its curve, so the figure is there; each card has a picture of the first one
+    await page.getByRole("button", { name: /^load/ }).click();
+    await variable("w").uncheck();
+    assert.equal(await figure.isVisible(), false);
+    await variable("w").check();
+    await title("Run 4").waitFor();
+    await figure.getByRole("alert").getByText("the shaft turns too fast").waitFor();
+
+    await face("Run 3").click();
+    await title("Run 3").waitFor();
+    await figure.getByText("14:23 · 2 s").waitFor();
+    assert.equal(await figure.getByRole("alert").count(), 0);
+    assert.equal(await face("Run 3").getAttribute("aria-pressed"), "true");
+    assert.equal(await face("Run 4").getAttribute("aria-pressed"), "false");
+    await card("Run 3").locator("polyline[points*=',']").waitFor();
+    // its parameters are the panel's
+    await parameter("J").getByText("0.3", { exact: true }).waitFor();
+    await shot(page, "run-cards-open");
+    // the open one again: the figure closes, and the variables stay
+    await face("Run 3").click();
+    await figure.waitFor({ state: "hidden" });
+    assert.equal(await face("Run 3").getAttribute("aria-pressed"), "false");
+    await parameter("J").getByText("0.3", { exact: true }).waitFor();
+
+    // another model's run: its card, its figure, its variables; the model to simulate stays
+    await group("Rig").getByRole("button", { name: "Rig", exact: true }).click();
+    await card("Run 1", "Rig").getByText("stopped at 0.5 s").waitFor();
+    await face("Run 1", "Rig").click();
+    await figure.locator(".panel-head").getByText("Rig", { exact: true }).waitFor();
+    assert.equal(await figure.getByRole("alert").count(), 0, "a person stopped it: nothing failed");
+    assert.equal(await parameter("J").count(), 0, "the parameters here are Drive's");
+
+    // the next run goes on from the open one; it says how far it is, and its figure opens as it ends
+    await face("Run 3").click();
+    await parameter("J").waitFor();
+    await parameter("J").getByRole("button").first().click();
+    await page
+      .getByRole("textbox", { name: "J" })
+      .or(page.getByRole("spinbutton", { name: "J" }))
+      .fill("0.5");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await card("Run 5").getByText("starting…").waitFor();
+    await card("Run 5").getByText("J = 0.5 · d = 0.2").waitFor();
+    assert.deepEqual((await now("asked")).over, { J: 0.5, d: 0.2 });
+    await page.evaluate(() => (window as unknown as Win).how("simulating", 1.24));
+    await card("Run 5").getByText("1.24 of 2 s").waitFor();
+    await shot(page, "run-cards-going");
+    await page.evaluate(() => (window as unknown as Win).end());
+    await title("Run 5").waitFor();
+    assert.deepEqual((await cards()).slice(0, 2), ["Run 5", "Run 4"]);
+    await figure.locator(".sim-plot").getByText("load.w", { exact: true }).waitFor();
+    assert.equal(await figure.getByRole("table").count(), 0, "it stands alone");
+
+    // Stop on the card: what it had by then is there, and nothing failed
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await card("Run 6").getByRole("button", { name: "Stop Run 6" }).click();
+    await title("Run 6").waitFor();
+    await card("Run 6").locator(".stopped", { hasText: "stopped at 0.8 s" }).waitFor();
+    assert.equal(await page.getByRole("alert").count(), 0);
+
+    // somebody else's is a card, and the open figure stays
+    await page.evaluate(() => (window as unknown as Win).theirs());
+    await card("Run 7").getByText("Ada · L = 0.1").waitFor();
+    await title("Run 6").waitFor();
+
+    // deleted: the figure of that one closes; Undo brings it back
+    await card("Run 6").hover();
+    await card("Run 6").getByRole("button", { name: "Delete Run 6" }).click();
+    await card("Run 6").waitFor({ state: "detached" });
+    await figure.waitFor({ state: "hidden" });
+    assert.equal((await now("toast")).title, "Run 6 of Drive deleted");
+    await page.evaluate(() => (window as unknown as Win).toast.actions[0].run());
+    await card("Run 6").waitFor();
+    await group("Drive").hover();
+    await page.getByRole("button", { name: "Delete the runs of Drive" }).click();
+    await group("Drive").waitFor({ state: "detached" });
+    assert.equal((await now("toast")).title, "7 runs of Drive deleted");
+    await page.getByText("to see the variables").waitFor();
+    assert.deepEqual(wrong, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a run that is stopped stays as it is on its way until its results come, and one started meanwhile is the next", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcards-stop-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const card = (name: string) => page.locator(".pb-picture-card", { hasText: name });
+    const simulate = page.getByRole("button", { name: "Simulate", exact: true });
+    const come = () => page.evaluate(() => (window as unknown as Win).come());
+    await page.evaluate(() => void ((window as unknown as Win).slow = true));
+
+    await simulate.click();
+    await card("Run 5").getByRole("button", { name: "Stop Run 5" }).click();
+    await card("Run 5").getByText("stopping…").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^Stop/ }).count(), 0);
+    await come();
+    await card("Run 5").getByText("stopped at 0.8 s").waitFor();
+    await page.getByRole("region", { name: "Run 5" }).waitFor(); // its figure
+
+    await simulate.click();
+    await card("Run 6").getByRole("button", { name: "Stop Run 6" }).click();
+    await simulate.click();
+    await card("Run 6").getByText("starting…").waitFor();
+    await come();
+    await card("Run 6").getByText("stopped at 0.8 s").waitFor();
+    await card("Run 7").getByRole("button", { name: "Stop Run 7" }).waitFor();
+    await page.evaluate(() => (window as unknown as Win).end());
+    await page.getByRole("region", { name: "Run 7" }).waitFor();
+    assert.equal(await page.getByText(/ing…/).count(), 0, "nothing is on its way");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("runs are compared: each has its colour, the table says what differs, every variable has a plot", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcompare-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    const wrong: string[] = [];
+    page.on("pageerror", (e) => wrong.push(String(e)));
+    await page.goto(url);
+    const card = (name: string) => page.locator(".run-list .pb-picture-card", { hasText: name });
+    const face = (name: string) => card(name).locator(".pb-picture-card-face");
+    const colour = (name: string) =>
+      card(name)
+        .locator("polyline")
+        .evaluate((e) => (e as SVGElement).style.getPropertyValue("--trace"));
+    const on = () => page.locator('.pb-picture-card-face[aria-pressed="true"] b').allInnerTexts();
+    const title = (name: string) => page.getByRole("region", { name, exact: true });
+    const table = page.getByRole("table", { name: "What differs" });
+    const said = () =>
+      table.locator("tr").evaluateAll((all) => all.map((r) => [...r.children].map((c) => c.textContent?.trim())));
+    const plots = page.locator(".fig-one");
+
+    await face("Run 1").click();
+    await title("Run 1").waitFor();
+    assert.equal(await table.count(), 0, "one run has nothing to differ from");
+    assert.equal(await colour("Run 1"), "", "its colours are the variables'");
+    // Ctrl and a click: one more; the parameters that differ, with what each had, and the first run keeps its colour
+    await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
+    await title("2 runs").waitFor();
+    await table.getByText("0.3", { exact: true }).waitFor();
+    assert.deepEqual(await said(), [
+      ["", "Run 1", "Run 3"],
+      ["Jkg.m2", "2", "0.3"],
+      ["dN.m.s/rad", "0.1", "0.2"],
+    ]);
+    assert.deepEqual([await colour("Run 1"), await colour("Run 3")], ["var(--series-1)", "var(--series-2)"]);
+    // a plot for each variable, with its unit; the variables are the newest run's
+    assert.deepEqual(await plots.locator(".fig-name").allInnerTexts(), ["load.phi", "load.w\nrad/s", "motor.i\nA"]);
+    await plots.nth(2).locator("canvas").first().waitFor();
+    await page.getByRole("button", { name: /^load/ }).click();
+    await page.getByRole("checkbox", { name: "phi" }).uncheck();
+    assert.equal(await plots.count(), 2);
+
+    // Shift and a click: all of them between; a run the table's head takes out, the others keep their colours
+    await face("Run 1").click();
+    await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
+    await title("2 runs").waitFor();
+    // both plots are of one height and go to the end of the runs
+    const heights = await plots.locator(".u-over").evaluateAll((all) => all.map((e) => e.clientHeight));
+    assert.equal(heights.length, 2);
+    assert.ok(Math.abs(heights[0] - heights[1]) < 20, String(heights));
+    for (const k of [0, 1]) {
+      const over = plots.nth(k).locator(".u-over");
+      const { width, height } = (await over.boundingBox())!;
+      await over.hover({ position: { x: width - 2, y: height / 2 } });
+      assert.match(await plots.nth(k).locator(".pb-plot2d-readout").innerText(), /x=(2|1\.9)/);
+    }
+    await face("Run 2").click({ modifiers: ["ControlOrMeta"] });
+    assert.deepEqual(await on(), ["Run 3", "Run 2", "Run 1"]);
+    assert.equal(await colour("Run 2"), "var(--series-3)");
+    await shot(page, "run-cards-compare");
+    await table.getByRole("button", { name: "Run 1" }).click();
+    await title("2 runs").waitFor();
+    assert.deepEqual([await colour("Run 2"), await colour("Run 3")], ["var(--series-3)", "var(--series-2)"]);
+    assert.deepEqual((await said())[1], ["dN.m.s/rad", "0.1", "0.2"], "J is the same in both");
+
+    // the tick does it too; the last two of three out again leave one, whose card closes the figure
+    await card("Run 4").hover();
+    await page.getByRole("checkbox", { name: "Compare Run 4" }).check();
+    await title("3 runs").waitFor();
+    assert.equal(await page.locator(".figure").getByRole("alert").count(), 0, "what stopped one is on its card");
+    await face("Run 2").click();
+    await face("Run 4").click({ modifiers: ["Shift"] });
+    assert.deepEqual(await on(), ["Run 4", "Run 3", "Run 2"]);
+    await face("Run 4").click();
+    await title("Run 4").waitFor();
+    await face("Run 4").click();
+    await page.locator(".figure").waitFor({ state: "hidden" });
+    assert.deepEqual(await on(), []);
+    assert.deepEqual(wrong, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a chosen variable that a run lacks is said in its plot, and another takes its place there", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-rungone-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    const wrong: string[] = [];
+    page.on("pageerror", (e) => wrong.push(String(e)));
+    await page.goto(url);
+    const face = (name: string) =>
+      page.locator(".run-list .pb-picture-card", { hasText: name }).locator("button").first();
+    const title = (name: string) => page.getByRole("region", { name, exact: true });
+    const gone = page.locator(".fig-gone");
+    const said = async () => (await gone.allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
+    const list = page.getByRole("group", { name: "Variables", exact: true });
+    const lost = list.getByRole("group", { name: "Not in Run 5" });
+    const legend = async () => (await page.locator(".sim-plot").first().innerText()).split("\n").map((x) => x.trim());
+
+    // a part has another name since; the next run has two of three chosen variables no more
+    await face("Run 3").click();
+    await title("Run 3").waitFor();
+    assert.equal(await gone.count(), 0);
+    assert.equal(await page.locator(".run-changed").count(), 0);
+    await page.evaluate(() => (window as unknown as Win).rename());
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await page.evaluate(() => (window as unknown as Win).end());
+    await title("Run 5").waitFor();
+    // the runs of one version and of the other, a line between them
+    await page.locator(".run-changed", { hasText: "model changed" }).waitFor();
+    const lines = await page.locator(".run-list").innerText();
+    assert.match(lines, /Run 5[\s\S]*model changed[\s\S]*Run 4[\s\S]*Run 3/);
+    assert.equal(await page.locator(".run-changed").count(), 1);
+    // one variable has the last name of load.w and is new; two have load.phi's
+    await gone.getByRole("button", { name: "Use rotor.w" }).waitFor();
+    assert.deepEqual(await said(), ["load.phi is not in Run 5 Choose…", "load.w is not in Run 5 Use rotor.w Choose…"]);
+    await lost.waitFor();
+    assert.deepEqual(await lost.locator(".vn").allInnerTexts(), ["load.phi", "load.w"]);
+    assert.equal(await lost.locator("input:checked").count(), 2);
+    assert.ok((await legend()).includes("motor.i"), "the plot goes on with what the run has");
+    await shot(page, "run-cards-gone");
+
+    // in the place of load.w, in the same plot, whose old curves stay; its colour is load.w's
+    await gone.getByRole("button", { name: "Use rotor.w" }).click();
+    await page.locator(".sim-plot").first().getByText("rotor.w").waitFor();
+    assert.deepEqual(await said(), ["load.phi is not in Run 5 Choose…"]);
+    await page.getByRole("button", { name: /^rotor/ }).click();
+    assert.equal(
+      await list
+        .locator('label[title="rotor.w"]')
+        .evaluate((e) => (e as HTMLElement).style.getPropertyValue("--trace")),
+      "var(--series-2)",
+    );
+    await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
+    await title("2 runs").waitFor();
+    const names = async () =>
+      (await page.locator(".fig-one .fig-name").allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
+    assert.deepEqual(await names(), ["load.phi", "load.w rad/s · rotor.w in Run 5", "motor.i A"]);
+    assert.deepEqual(await said(), ["load.phi is not in Run 5 Choose…"]);
+    await shot(page, "run-cards-gone-both");
+
+    // Choose…: the next tick takes the place; Cancel leaves all as it was
+    await gone.getByRole("button", { name: "Choose…" }).click();
+    await page.getByText("In the place of load.phi").waitFor();
+    assert.equal(await page.getByLabel("Filter variables").inputValue(), "phi");
+    assert.equal(await list.locator("input:checked").count(), 0);
+    await shot(page, "run-cards-gone-choose");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await lost.waitFor();
+    assert.equal(await page.getByLabel("Filter variables").inputValue(), "");
+    await gone.getByRole("button", { name: "Choose…" }).click();
+    await list.locator('label[title^="fan.phi"] input').click();
+    await lost.waitFor({ state: "detached" });
+    assert.equal(await gone.count(), 0);
+    assert.deepEqual(await names(), ["load.phi · fan.phi in Run 5", "load.w rad/s · rotor.w in Run 5", "motor.i A"]);
+
+    // unticked: the plot goes, under both names
+    await list.locator('label[title^="rotor.w"] input').click();
+    assert.deepEqual(await names(), ["load.phi · fan.phi in Run 5", "motor.i A"]);
+    await list.getByRole("button", { name: /^fan/ }).click();
+    await list.locator('label[title^="fan.phi"] input').click();
+    assert.deepEqual(await names(), ["motor.i A"]);
+
+    // another day: what an older run had, read for it, tells what is new; a lost one is unticked where it stands
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "articula.plots:Drive",
+        JSON.stringify([{ name: "Plot 1", kind: "time", picks: ["load.w"] }]),
+      ),
+    );
+    await page.goto(`${url}?renamed`);
+    await face("Run 5").click();
+    await gone.getByRole("button", { name: "Use rotor.w" }).waitFor();
+    assert.equal(await page.locator(".sim-plot").first().innerText(), "", "no word on ticking a variable: one is");
+    await lost.getByRole("checkbox").click();
+    assert.equal(await gone.count(), 0);
+    await page.getByText("Check a variable at the right to plot it.").waitFor();
+    assert.deepEqual(wrong, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a pinned run stands on top, stays in the figure when the model runs again, and is not cleared", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runpins-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    const wrong: string[] = [];
+    page.on("pageerror", (e) => wrong.push(String(e)));
+    await page.goto(url);
+    const group = (name: string) => page.getByRole("group", { name: "Runs" }).getByRole("group", { name });
+    const card = (name: string, of = "Drive") => group(of).locator(".pb-picture-card", { hasText: name });
+    const face = (name: string) => card(name).locator(".pb-picture-card-face");
+    const cards = () => group("Drive").locator(".pb-picture-card-name > b").allInnerTexts();
+    const title = (name: string) => page.getByRole("region", { name, exact: true });
+    const pin = async (name: string, label: RegExp) => {
+      await card(name).hover();
+      await card(name).getByRole("button", { name: label }).click();
+    };
+    const simulate = async (run: number) => {
+      await page.getByRole("button", { name: "Simulate", exact: true }).click();
+      await card(`Run ${run}`).getByText("starting…").waitFor();
+      const shown = await cards();
+      await page.evaluate(() => (window as unknown as Win).end());
+      await card(`Run ${run}`).locator("time").waitFor();
+      return shown;
+    };
+
+    await face("Run 1").click();
+    await title("Run 1").waitFor();
+    await pin("Run 1", /^Pin Run 1: it is kept, and stays in the figure when you run again$/);
+    await card("Run 1").getByRole("button", { name: "Unpin Run 1" }).waitFor();
+    assert.deepEqual(await cards(), ["Run 1", "Run 4", "Run 3", "Run 2"]);
+    // the new one comes beside it, in the next colour; the one before the new one is not in the figure any more
+    assert.deepEqual(await simulate(5), ["Run 1", "Run 5", "Run 4", "Run 3", "Run 2"]);
+    await title("2 runs").waitFor();
+    await simulate(6);
+    const heads = page.getByRole("table", { name: "What differs" }).locator("thead th");
+    await heads.getByText("Run 6").waitFor();
+    assert.deepEqual(await heads.allInnerTexts(), ["Run 1", "Run 6"]);
+    assert.equal(await heads.nth(0).getByRole("img", { name: "Pinned" }).count(), 1);
+    assert.equal(await heads.nth(1).getByRole("img", { name: "Pinned" }).count(), 0);
+    await shot(page, "run-cards-pinned");
+    // out of the figure, it stays out, and pinned
+    await heads.getByRole("button", { name: "Run 1" }).click();
+    await title("Run 6").waitFor();
+    await simulate(7);
+    await title("Run 7").waitFor();
+    assert.deepEqual((await cards()).slice(0, 2), ["Run 1", "Run 7"]);
+
+    // the group's × leaves it, and says so
+    await group("Drive").hover();
+    await page.getByRole("button", { name: "Delete the runs of Drive that aren't pinned" }).click();
+    await card("Run 7").waitFor({ state: "detached" });
+    assert.deepEqual(await cards(), ["Run 1"]);
+    const toast = await page.evaluate(() => (window as unknown as { toast: { title: string; detail?: string } }).toast);
+    assert.deepEqual([toast.title, toast.detail], ["6 runs of Drive deleted", "Those pinned are kept"]);
+    assert.equal(await page.getByRole("button", { name: /^Delete the runs of Drive/ }).count(), 0);
+
+    // one that can't be written says why, and is not pinned; unpinned, it is one of the others
+    await page.evaluate(() => ((window as unknown as Win).full = true));
+    await pin("Run 1", /^Unpin Run 1$/);
+    await page.getByText("the disk is full").waitFor();
+    await card("Run 1").getByRole("button", { name: "Unpin Run 1" }).waitFor();
+    await page.evaluate(() => ((window as unknown as Win).full = false));
+    await pin("Run 1", /^Unpin Run 1$/);
+    await page.getByRole("button", { name: "Delete the runs of Drive", exact: true }).waitFor({ state: "attached" });
+    // one of another day says its date
+    await group("Rig").getByRole("button", { name: "Rig", exact: true }).click();
+    assert.match(await card("Run 1", "Rig").locator("time").innerText(), /2/);
+    assert.doesNotMatch(await card("Run 1", "Rig").locator("time").innerText(), /:/);
+
+    // in an example there is no place for one
+    await page.goto(`${url}?example`);
+    await card("Run 4").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^(Pin|Unpin) / }).count(), 0);
+    assert.deepEqual(wrong, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a guest who may only look opens runs, and pins and deletes none", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcards-look-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage();
+    await page.goto(`${url}?look`);
+    await page.getByRole("button", { name: /^Run 3/ }).click();
+    await page.getByRole("region", { name: "Run 3" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /^(Delete|Pin|Unpin)/ }).count(), 0);
+    await page.getByRole("button", { name: "Rig", exact: true }).click();
+    await page.getByRole("group", { name: "Rig" }).getByRole("img", { name: "Pinned" }).waitFor();
+    await page.keyboard.press("Delete");
+    assert.equal(await page.getByRole("button", { name: /^Run/ }).count(), 5);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

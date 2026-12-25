@@ -47,14 +47,16 @@ type Reply = {
   stage?: string;
   fraction?: number;
   said?: OmcLog[];
+  time?: number;
   level?: OmcLog["level"];
   text?: string;
   file?: string;
   line?: number;
   column?: number;
 } & Partial<OmcStatus>;
-/** Hears the server's {op: "progress"} pushes for a call. `said`: what a run's program says since the last one. */
-type Progress = (stage: string, fraction: number, said?: OmcLog[]) => void;
+/** Hears the server's {op: "progress"} pushes for a call: its stage, how much of the work, and of a simulation what its
+ *  program says since the last one, and the time it has reached. */
+type Progress = (stage: string, fraction: number, said?: OmcLog[], time?: number) => void;
 type Waiter = {
   op: string;
   /** What it asks for: the op, or the function of an expression (`checkModel`). */
@@ -78,9 +80,38 @@ export type SharedRun = {
   who: { name: string; color: number };
   mine: boolean;
   seconds?: number;
+  /** The time it has reached, once it simulates. */
+  time?: number;
   error?: string;
   stoppedBy?: { name: string; color: number };
 };
+
+/** A run that the server keeps (server/src/kept.hpp): the newest 20 of each model, until the folder is closed, and those that
+ *  are pinned, which stay with the folder. */
+export type KeptRun = {
+  /** Its number, the next of its model. */
+  run: number;
+  /** When it began, in ms since 1970, and how long it took. */
+  at: number;
+  ms: number;
+  start: number;
+  stop: number;
+  /** 0: it stopped before its first row, and has nothing to plot. */
+  rows: number;
+  /** The parameters it had otherwise than the model. */
+  over: Record<string, number | boolean>;
+  pinned?: boolean;
+  /** Which version of the model it ran: another one after an edit, but not after a block was only moved. */
+  version?: string;
+  failure?: { kind: string; time?: number };
+  /** Who ran it, in a shared hub, and whether that is this page's person. */
+  who?: { name: string; color: number };
+  mine?: boolean;
+};
+
+/** The runs that the server keeps of a model, the oldest first, and the number its next one gets. `model`: its name, as
+ *  they go by its file; none without a run. */
+export type KeptRuns = { model?: string; runs: KeptRun[]; next: number };
 
 /** Whether a shared run is over. */
 export const runEnded = (run: SharedRun) => ["done", "failed", "cancelled"].includes(run.stage);
@@ -176,6 +207,7 @@ export class OmcClient {
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
+  private readonly keptListeners = new Set<(of: string, kept: KeptRuns) => void>();
   /** The run that goes, for a listener that comes after it was said. */
   private going: SharedRun | undefined;
   /** The engine's last events, for a listener that comes after them: the server says what holds of the engine as the
@@ -316,6 +348,12 @@ export class OmcClient {
     return () => void this.runListeners.delete(fn);
   }
 
+  /** `fn` with the runs that the server keeps of a model, each time they change; returns stop. */
+  onKept(fn: (of: string, kept: KeptRuns) => void): () => void {
+    this.keptListeners.add(fn);
+    return () => void this.keptListeners.delete(fn);
+  }
+
   /** `fn` with the server's open folder or hub while it isn't this window's (another window switched), and with null
    *  once it is again; returns stop. */
   onElsewhere(fn: (open: OpenPlace | null) => void): () => void {
@@ -438,15 +476,18 @@ export class OmcClient {
   }
 
   /**
-   * A file's text as it is on disk. While omc works on a call, the file is asked for aside: the disk answers at once.
-   * What this window still writes is not waited for: the store does that.
+   * A file's text as it is on disk. What this window still writes is not waited for: the store does that.
    */
   async readFile(file: string): Promise<string> {
-    const asked = { op: "read_file", file };
+    return (await this.read<{ text: string }>("read_file", { file })).text;
+  }
+
+  /** An op that only reads the disk. While omc works on a call it is asked aside: the disk answers at once. */
+  async read<T>(op: string, args: OpArgs = {}): Promise<T> {
+    const asked = { op, ...args };
     const reply = this.waiting.size ? await this.aside({ ...asked, workspace: this.on }) : undefined;
     // no answer, or a refusal: asked again here, which says why
-    const { text } = (reply?.ok ? reply.result : await this.send(asked)) as { text: string };
-    return text;
+    return (reply?.ok ? reply.result : await this.send(asked)) as T;
   }
 
   /**
@@ -568,6 +609,11 @@ export class OmcClient {
       for (const l of this.runListeners) l(run);
       return;
     }
+    if (msg.op === "runs" && msg.id === undefined) {
+      const { file, model, runs, next } = msg as unknown as KeptRuns & { file: string };
+      for (const l of this.keptListeners) l(file, { model, runs, next });
+      return;
+    }
     if (msg.op === "runtime" && msg.id === undefined) {
       // the engine's news (paperboat#663), also each line of the machine being made
       const event = (msg as { event?: unknown }).event;
@@ -593,7 +639,7 @@ export class OmcClient {
     const waiter = msg.id === undefined ? undefined : this.waiting.get(msg.id);
     if (!waiter || msg.id === undefined) return;
     if (msg.op === "progress") {
-      waiter.progress?.(msg.stage ?? "", msg.fraction ?? 0, msg.said);
+      waiter.progress?.(msg.stage ?? "", msg.fraction ?? 0, msg.said, msg.time);
       return;
     }
     this.waiting.delete(msg.id);

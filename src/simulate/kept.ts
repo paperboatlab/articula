@@ -11,12 +11,13 @@ export const MOVED = "articula:moved";
 /** Where a file was and where it is, and its two keys (`keptAs`). */
 export type Moved = Record<"files" | "keys", [from: string, to: string]>;
 
-/** A model's file renamed or moved in Files: what was kept for it goes with it. */
-export function moved(place: Place | null, was: string, is: string): void {
+/** A model's file renamed or moved in Files: what was kept for it goes with it. `here`: this window did it. */
+export function moved(place: Place | null, was: string, is: string, here = true): void {
   if (was === is) return;
   const [from, to] = [keptAs(place, was), keptAs(place, is)];
   for (const prefix of PREFIXES) {
     const old = localStorage.getItem(prefix + from);
+    if (old === null && !here) continue; // another window of this browser has moved it already
     localStorage.removeItem(prefix + to); // what a file that was there before left is not this one's
     if (old === null) continue;
     localStorage.setItem(prefix + to, old);

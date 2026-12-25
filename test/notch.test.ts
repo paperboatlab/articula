@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { hoverNotch } from "./notch-open.ts";
 import { CTRL, shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { cards } from "./run-cards.ts";
 
 const skip = skipServer("notch.test.ts", { omc: true });
 
@@ -151,7 +152,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
       .locator(".notch-full")
       .getByRole("button", { name: "Simulate", exact: true })
       .waitFor({ timeout: 300_000 });
-    assert.match(await page.locator(".sim-status").innerText(), /completed/);
+    assert.deepEqual(await cards(page), ["Run 1 · as the model"]);
     await away();
 
     // the Console: the bar's key (its badge the errors in it) opens the kit's window with Log and Messages; Esc closes it

@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { launch, tempDir } from "../browser.ts";
+import { cards, ended } from "../run-cards.ts";
 import { startFront } from "./front.ts";
 import { furutaLab } from "./hub.ts";
 import { needs } from "./needs.ts";
@@ -110,13 +111,11 @@ test("two people at two files' models of one name each see their own file's run"
       assert.ok(await until(async () => (await textSeen(page)).includes(`A = ${A} `), 60_000), `${folder}'s text`);
       await page.getByRole("radio", { name: "Diagram" }).click();
     };
-    const status = ({ page }: typeof ada) => page.locator(".sim-status");
     const level = ({ page }: typeof ada) => page.locator(".vars-list .var", { hasText: /^h/ }).locator(".vv");
     const run = async (who: typeof ada) => {
       await who.page.keyboard.press("ControlOrMeta+r");
-      await status(who)
-        .getByText(/^completed in/)
-        .waitFor({ timeout: 120_000 });
+      await ended(who.page, 1, 120_000);
+      await who.page.getByRole("region", { name: "Run 1", exact: true }).waitFor();
       return level(who).innerText();
     };
     await open(ada, "one", 2);
@@ -124,7 +123,7 @@ test("two people at two files' models of one name each see their own file's run"
 
     assert.equal(await run(ada), "0.5625");
     await ben.page.waitForTimeout(2000);
-    assert.equal(await status(ben).count(), 0, "Ada's run at Ben's file");
+    assert.deepEqual(await cards(ben.page), [], "Ada's run at Ben's file");
     assert.equal(await run(ben), "0.81");
     await ada.page.waitForTimeout(2000);
     assert.equal(await level(ada).innerText(), "0.5625", "Ben's run at Ada's file");

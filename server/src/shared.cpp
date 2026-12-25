@@ -400,13 +400,13 @@ const std::map<std::string, Rule>& rules() {
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
     for (const char* op :
-         {"about",        "build_fresh",  "cancel",     "catch_up",   "code",  "components", "config",     "diagram",
-          "examples",     "get_messages", "icon",       "parse_text", "parts", "recent",     "run_result", "settings",
-          "trash_delete", "trash_empty",  "trash_list", "tree",       "uses",  "workspace"})
+         {"about",    "build_fresh",  "cancel",      "catch_up",   "code",  "components", "config",     "diagram",
+          "examples", "get_messages", "icon",        "parse_text", "parts", "recent",     "run_result", "runs",
+          "settings", "trash_delete", "trash_empty", "trash_list", "tree",  "uses",       "workspace"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
-    for (const char* op : {"export", "simulate"}) rows.emplace(op, runs);
+    for (const char* op : {"export", "run_pin", "runs_remove", "simulate"}) rows.emplace(op, runs);
     for (const char* op : {"put_back", "save", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",

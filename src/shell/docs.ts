@@ -23,7 +23,7 @@ export const INTERFACE = [
   { id: "articula.panel.model-needs", kind: "panel", title: "The model's libraries" },
   { id: "articula.panel.stage", kind: "panel", title: "The model: diagram, icon, 3D and text" },
   { id: "articula.panel.notch", kind: "panel", title: "Simulate and check (the notch)" },
-  { id: "articula.panel.simulate", kind: "panel", title: "Source and Simulate" },
+  { id: "articula.panel.simulate", kind: "panel", title: "Simulate" },
   { id: "articula.panel.variables", kind: "panel", title: "Variables (the interface sheet)" },
   { id: "articula.dialog.search", kind: "dialog", title: "Search (Ctrl K)" },
   { id: "articula.dialog.settings", kind: "dialog", title: "Settings" },

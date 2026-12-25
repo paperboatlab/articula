@@ -25,15 +25,15 @@ test("a name with _ ^ or \\ stands in the plots as written: legend, axes and a r
     await legend.first().waitFor();
     assert.deepEqual((await legend.allInnerTexts()).sort(), [...NAMES].sort());
 
-    // a second run with another alpha_0, and an x–y plot: names on its axes, the runs' words in its legend
+    // a second run with another alpha_0, and an x–y plot: names on its axes, the run's words in its legend
     await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "alpha_0" }).click();
     await page.getByRole("textbox", { name: "alpha_0", exact: true }).fill("0.3");
     await page.keyboard.press("Enter");
     await simulate();
-    await page.getByRole("group", { name: "Runs" }).getByText("run 2 · alpha_0=0.3").waitFor();
+    await page.locator(".run-list").getByText("alpha_0 = 0.3").waitFor();
     await page.getByRole("radio", { name: "x–y" }).click();
-    await legend.getByText("run 1").waitFor();
-    assert.deepEqual(await legend.allInnerTexts(), ["run 1", "run 2 · alpha_0=0.3"]);
+    await legend.getByText("run 2").waitFor();
+    assert.deepEqual(await legend.allInnerTexts(), ["run 2 · alpha_0=0.3"]);
     assert.equal(await plot.locator(".pb-tex-math").count(), 0, "TeX in the plot");
     // x is the first name plotted, y the second
     assert.equal(await plot.locator(".pb-plot2d-xlabel").innerText(), "'k\\alpha'");

@@ -258,6 +258,13 @@ export function useFiles(o: FilesOf) {
     fileSteps.record(st);
     show(fileSteps.toast(st));
   };
+  /** Move to trash, done: its undo is there at once. The model that shows next may take long to open, and a Ctrl Z meanwhile
+   *  would take back the step before this one. */
+  const trashStep = async (items: { path: string; id: string }[]) => {
+    const next = trashedHere(...items.map((i) => i.path));
+    step({ kind: "trash", items });
+    await next;
+  };
   useEffect(() => {
     fileSteps.clear();
     wasOpen.current.clear();
@@ -323,8 +330,7 @@ export function useFiles(o: FilesOf) {
       try {
         await saveFirst();
         const r = await actions.deleteClass({ file: entry.path, name: entry.name });
-        await trashedHere(r.path);
-        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+        await trashStep([{ path: r.path, id: r.id }]);
       } catch (err) {
         fail(err as Error);
       }
@@ -345,8 +351,7 @@ export function useFiles(o: FilesOf) {
       try {
         await saveFirst();
         const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
-        await trashedHere(r.path);
-        step({ kind: "trash", items: [{ path: r.path, id: r.id }] });
+        await trashStep([{ path: r.path, id: r.id }]);
       } catch (err) {
         fail(err as Error);
       }
@@ -379,8 +384,7 @@ export function useFiles(o: FilesOf) {
       }
       // what did go is one step, when another of them wouldn't
       if (!gone.length) return;
-      await trashedHere(...gone.map((g) => g.path));
-      step({ kind: "trash", items: gone });
+      await trashStep(gone);
     })();
   };
   return {

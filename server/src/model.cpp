@@ -106,6 +106,7 @@ std::string load_file(Omc& omc, const fs::path& file, const Stage& stage) {
   ensure_library(omc, "Modelica", stage);
   if (stage) stage("file");
   load_class_file(omc, fs::absolute(file));
+  load_named(omc);
   if (std::string found = class_in_file(omc, file); !found.empty()) return found;
   throw say("articula.msg.no-class", {{"file", file.string()}});
 }

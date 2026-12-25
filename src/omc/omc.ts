@@ -2,6 +2,7 @@
 // against its allow-list and answers in order. Status pushes drive the top-bar chip.
 
 import { heardServer, serverReplaced, watchServer, type ServerHello } from "@paperboatlab/ui/workspace";
+import { say } from "../messages.ts";
 import { docsUrl } from "../shell/docs.ts";
 
 export type OmcState = "ready" | "checking" | "failed";
@@ -56,6 +57,8 @@ type Waiter = {
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
   progress?: Progress;
+  /** An export's, by which it is stopped (stopExport). */
+  job?: string;
 };
 
 /** A shared hub's simulation, one at a time, as each of its pages hears it (server/src/runs.hpp); the desktop has
@@ -350,7 +353,8 @@ export class OmcClient {
     const id = this.next++;
     if (MOVES.has(op)) this.moving++;
     return new Promise((resolve, reject) => {
-      this.waiting.set(id, { op, resolve, reject, progress });
+      const job = typeof message.job === "string" ? message.job : undefined;
+      this.waiting.set(id, { op, resolve, reject, progress, job });
       // last: nothing in the message can stand for them
       this.ws!.send(JSON.stringify({ ...message, ...(workspace === undefined ? {} : { workspace }), id }));
     });
@@ -385,6 +389,18 @@ export class OmcClient {
    */
   async cancel(run?: number): Promise<void> {
     await this.aside({ op: "cancel", run });
+  }
+
+  /**
+   * Stop the export that was asked for with this `job`, aside: its own `op` then rejects with export-stopped. One that
+   * waits for OpenModelica behind other work answers only once that is through, and is not waited for.
+   */
+  async stopExport(job: string): Promise<void> {
+    await this.aside({ op: "cancel", job });
+    await new Promise((done) => setTimeout(done, 1000)); // its answer is on its way: it may have been done just before
+    const stopped = say("articula.msg.export-stopped");
+    for (const w of this.waiting.values())
+      if (w.job === job) w.reject(Object.assign(new Error(stopped.title), { id: stopped.id }));
   }
 
   /**

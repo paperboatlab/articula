@@ -46,6 +46,7 @@ import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Focus, Stage } from "./shell/commands.ts";
 import { docsAt, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
+import type { AddedPart } from "./shell/FilesRail.tsx";
 import { useGit } from "./shell/git.ts";
 import { GuestContext, guestRecent, useGuest } from "./shell/guest.ts";
 import { useHubs } from "./shell/hubs.ts";
@@ -221,8 +222,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     omc,
     status,
   });
-  // a double-click's "added" toast (gap 08): its Remove is for the model it was made in, and it goes with that model
-  const added = useRef<{ id: number; model: string; file?: string } | null>(null);
+  // the "added" toasts of double-clicks (gap 08): each one's Remove is for its own part, in the model it was made in
+  const added = useRef<AddedPart[]>([]);
   const { fileOpening, fileWords, hubs, malachite, opener, readHubs, setFileOpen, spinning } = useHubs({
     omc,
     status,
@@ -313,11 +314,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     if (editing && model && !model.components.some((c) => c.name === editing)) setEditing(null);
   }, [popover, editing, model]);
 
-  // the "added" toast goes with its model
+  // an "added" toast goes with its model, and with its part: undone or renamed, the name may be another part's next
   useEffect(() => {
-    const t = added.current;
-    if (t && (model?.name !== t.model || model?.file !== t.file)) notes.dismiss(t.id), (added.current = null);
-  }, [model?.name, model?.file, notes.dismiss]);
+    added.current = added.current.filter((one) => {
+      const here = model?.name === one.model && model.file === one.file;
+      const there = here && model.components.some((c) => c.name === one.name);
+      if (here && (there || !one.seen)) return ((one.seen ||= there), true);
+      notes.dismiss(one.id);
+      return false;
+    });
+  }, [model, notes.dismiss]);
 
   // A new document starts with no messages and no highlighted line, unless a stopped run's line opened it (pendingLine).
   const pendingLine = useRef(0);

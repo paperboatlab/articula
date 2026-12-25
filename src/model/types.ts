@@ -105,6 +105,9 @@ export type StudioModel = {
   /** The colours, as written, of the shapes it has from the classes it extends: the icon's first ones. */
   iconBases?: object[];
   connectors: Connectors;
+  /** By a bus's path, the signals it has that no wire of the diagram gives it: those its class declares, and those the
+   *  part it is on wires inside, with the `end` they go to there; `gives`: they come from it. `bus`: a bus in the bus. */
+  buses?: Record<string, Record<string, { end?: string; gives?: true; bus?: true }>>;
   diagram?: ArtLayer[]; // its own Diagram(graphics): a note, a frame, drawn under the parts
   /** The Modelica words of each of them, by its place there; absent where they can't be changed one by one. */
   drawn?: string[];

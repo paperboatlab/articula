@@ -1440,8 +1440,19 @@ std::string place_after(std::string_view text, std::string_view model, std::stri
   return std::string(c.text.substr(c.begin(clause->note), c.end(closer(c, clause->note)) - c.begin(clause->note)));
 }
 
-std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls) {
+std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls,
+                  const std::vector<std::string>& free) {
   std::string out(text);
+  if (!free.empty()) {
+    const Code c(text);
+    const Class cls = class_of(c, model);
+    for (const Connect& wire : cls.connects)
+      for (const std::string& name : free)
+        for (const std::string& end : {wire.a, wire.b})
+          if (end.starts_with(name) &&
+              (end.size() == name.size() || end[name.size()] == '.' || end[name.size()] == '['))
+            throw refused(name + " is taken");
+  }
   for (const std::string& call : calls) out = made(out, model, call);
   try {  // read again: what can't be read is never handed out
     class_of(Code(out), model);

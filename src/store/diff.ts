@@ -34,8 +34,9 @@ export type Move = { part: string; class: string; to: Placement; as?: string };
  *  it was before that edit. `changes`: what is taken back for it, the last one first. */
 export type Back = { of: Edited; changes: Change[]; parts: string[]; wires: [string, string][] };
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, a graphic of
- *  the diagram, or what an edit took. */
-export type Edit = string | Move | Back | { graphic: GraphicEdit };
+ *  the diagram, or what an edit took. `free`: it changes nothing, but in a shared hub the edit is refused as taken where
+ *  somebody has wired one of these signals of a bus meanwhile. */
+export type Edit = string | Move | Back | { graphic: GraphicEdit } | { free: string[] };
 /** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves, Deletes and
  *  their undo. */
 export const isAnew = (one: Edit) =>

@@ -601,7 +601,8 @@ json op_draw(const json& in) {
     if (exprs.size() + graphics.size() > 1000 ||
         !(edit.contains("exprs") || edit.contains("graphics") || edit.contains("icon")))
       throw say("articula.msg.bad-request", {{"why", "draw needs an edit: exprs, graphics or icon"}});
-    text = drawn(text, model, exprs.get<std::vector<std::string>>());
+    const json free = edit.value("free", json::array());
+    text = drawn(text, model, exprs.get<std::vector<std::string>>(), free.get<std::vector<std::string>>());
     json gone = json::array();
     for (const json& graphic : graphics) text = graphic_in(text, model, graphic);
     if (edit.contains("icon")) text = icon_in(text, model, edit["icon"], gone);

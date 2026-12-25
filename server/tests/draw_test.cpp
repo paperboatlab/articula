@@ -526,6 +526,15 @@ TEST_CASE("a new connection goes at the end of the equations, a deleted one take
         "model E\n  R x;\nequation\n  connect(x.p, x.n);\nend E;\n");
   CHECK(mo::drawn("model E\n  R x;\nequation\n  annotation(a = 1);\nend E;\n", "E", {"addConnection(x.p, x.n, E)"}) ==
         "model E\n  R x;\nequation\n  connect(x.p, x.n);\n  annotation(a = 1);\nend E;\n");
+  // a signal of a bus that has to be a new one: refused where any connection has it already
+  const auto named = [](const std::string& text, const std::string& name) {
+    return mo::drawn(text, "E", {"addConnection(k.y, bus." + name + ", E)"}, {"bus." + name});
+  };
+  const std::string bus =
+      "model E\n  Src k;\n  Bus bus;\nequation\n  connect(bus.speed, g.u);\n  connect(bus.r[2], h.u);\nend E;\n";
+  CHECK(named(bus, "spee") == but(bus, "end E;", "  connect(k.y, bus.spee);\nend E;"));
+  for (const std::string name : {"speed", "r"})
+    CHECK_THROWS_WITH(named(bus, name), Catch::Matchers::EndsWith("bus." + name + " is taken"));
   CHECK(in_rig("deleteConnection(b.n, a.p, Rig)") ==
         but(rig, "connect(a.p, b.n) annotation(\n    Line(points = {{0, 0}, {1, 1}}));  // first", "// first"));
   CHECK(in_rig("deleteConnection(b.p, a.n, Rig)") == but(rig, "  connect(b.p, a.n);\n", ""));

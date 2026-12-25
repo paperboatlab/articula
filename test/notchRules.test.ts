@@ -232,6 +232,12 @@ test("dock: undrawn declarations are worded; arrays and conditionals are drawn a
   const hidden = undrawnNote({ ...declared, undrawn: { hidden: 2 } });
   assert.equal(hidden?.label, "2 not drawn as declared");
   assert.match(hidden?.title ?? "", /^2 protected parts are hidden\..* · R\[3\] an array of 3 · ground if useGround$/);
+
+  assert.deepEqual(undrawnNote({ components: [], undrawn: { hidden: 0, inherited: 1 } }), {
+    label: "1 not drawn as declared",
+    title: "1 inherited part is not drawn: open the class this one extends.",
+  });
+  assert.equal(undrawnNote({ components: [], undrawn: { hidden: 1, inherited: 2 } })?.label, "3 not drawn as declared");
 });
 
 test("dock: dangling flow connector detection and fix choice per domain", async () => {
@@ -592,4 +598,15 @@ test("requiredParams: a part's parameter with no binding and no value set is nam
   );
   assert.equal(peekOf({ errors: 0, needs: ["a.x", "b.y"] }).text, "2 parameters need a value");
   assert.equal(peekOf({ errors: 0, needs: [] }).text, "balanced");
+});
+
+test("a model that omc has no more, its file moved to the trash, is not counted as an error", async () => {
+  // checkModel says nothing and no error, and the class has no restriction: it isn't there
+  const gone = await checkModelBalance({
+    omc: { call: async (expr: string) => (expr.startsWith("getClassRestriction(") ? '""' : "") },
+    model: { name: "Tank" },
+  });
+  assert.equal(gone.kind, "error");
+  assert.equal(gone.kind === "error" && gone.held, true);
+  assert.doesNotMatch(gone.words, /equation count/);
 });

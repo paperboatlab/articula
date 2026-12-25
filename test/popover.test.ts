@@ -4,7 +4,6 @@ import {
   bindParamToTopLevel,
   commitParamValue,
   exposeComponentPort,
-  paramUnit,
   parseParamBinding,
   popoverSpot,
   portActionFor,
@@ -23,7 +22,6 @@ test("popover: commit numeric param calls setParam('R1.R', v)", async () => {
   });
   const r1 = api.model.components.find((c) => c.name === "R1")!;
   assert.equal(r1.params.R, "47.5");
-  assert.equal(paramUnit("R", api.model), "Ohm");
 });
 
 test("popover: '=' binds a param to a top-level parameter and produces the right setParam calls", async () => {

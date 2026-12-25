@@ -19,6 +19,9 @@ export type OmcLog = {
   column?: number;
 };
 
+/** An installed Modelica library, with the versions there are of it. */
+export type InstalledLibrary = { name: string; versions: string[] };
+
 /** The server's `packages` push: the Modelica libraries a package change added or removed, the package, and where it
  *  started (paperboat's `from`: launcher, terminal, an app). */
 export type LibraryChange = {
@@ -54,6 +57,8 @@ type Reply = {
 type Progress = (stage: string, fraction: number, said?: OmcLog[]) => void;
 type Waiter = {
   op: string;
+  /** What it asks for: the op, or the function of an expression (`checkModel`). */
+  what: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
   progress?: Progress;
@@ -66,6 +71,8 @@ type Waiter = {
 export type SharedRun = {
   n: number;
   model: string;
+  /** The model's file: another one may have a model of its name. */
+  file?: string;
   stop: number;
   stage: "starting" | "compiling" | "simulating" | "done" | "failed" | "cancelled";
   who: { name: string; color: number };
@@ -106,6 +113,9 @@ const HELD = new Set(["articula.msg.code-not-run", "articula.msg.needs-run"]);
 /** `e` is such a refusal: nothing is wrong with the model. */
 export const isHeld = (e: unknown) => HELD.has((e as { id?: string } | null)?.id ?? "");
 
+/** `e` says that omc holds another file's class of that name: it has one of each. */
+export const isOtherFile = (e: unknown) => (e as { id?: string } | null)?.id === "articula.msg.other-file";
+
 /** The refusals the line above the diagram answers (shell/codeNotice.tsx): held code, and a save nobody asked for over a
  *  file that changed outside. */
 const SAID_ABOVE = new Set([...HELD, "articula.msg.changed-outside"]);
@@ -124,6 +134,26 @@ export type OpArgs = Record<string, unknown> & { id?: never };
 
 /** The two calls the store makes; tests give it a fake. */
 export type OmcCalls = Pick<OmcClient, "call" | "op">;
+
+/** `calls` for a class that is read over several requests: each that names it names its file as well, as another window
+ *  may have its own file's class of that name loaded in between. `other`: the refusal that said so, also one that whoever
+ *  asked took for an answer that is missing. */
+export function ofFile(omc: OmcCalls, { model, from }: Of): { calls: OmcCalls; other: () => Error | undefined } {
+  let other: Error | undefined;
+  const heard = <T>(answer: Promise<T>) =>
+    answer.catch((e: Error) => {
+      if (isOtherFile(e)) other = e;
+      throw e;
+    });
+  return {
+    calls: {
+      call: (expr) => heard(omc.call(expr, from && expr.includes(model) ? { model, from } : undefined)),
+      op: (name, args, progress) =>
+        heard(omc.op(name, from && args?.class === model ? { ...args, model, from } : args, progress)),
+    },
+    other: () => other,
+  };
+}
 
 /** A request the server can no longer answer. */
 const GONE = "Articula's server went away";
@@ -159,11 +189,13 @@ export class OmcClient {
   private logListener: ((message: OmcLog) => void) | undefined;
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private readonly codeListeners = new Set<(refused: boolean) => void>();
+  /** What was refused while the folder's code was held. Once one of them is done, it isn't held any more. */
+  private readonly held = new Set<string>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
-  private readonly keptListeners = new Set<(model: string, runs: KeptRun[]) => void>();
+  private readonly keptListeners = new Set<(of: string, runs: KeptRun[]) => void>();
   /** The run that goes, for a listener that comes after it was said. */
   private going: SharedRun | undefined;
   /** The engine's last events, for a listener that comes after them: the server says what holds of the engine as the
@@ -269,7 +301,8 @@ export class OmcClient {
   }
 
   /** `fn` with true when the server won't evaluate the folder's code, and with false when that may have changed: it
-   *  was allowed, run or saved; returns stop. */
+   *  was allowed, run or saved, or the server does again what it refused (a text that didn't parse while somebody typed
+   *  it); returns stop. */
   onCode(fn: (refused: boolean) => void): () => void {
     this.codeListeners.add(fn);
     return () => void this.codeListeners.delete(fn);
@@ -304,7 +337,7 @@ export class OmcClient {
   }
 
   /** `fn` with the runs that the server keeps of a model, each time they change; returns stop. */
-  onKept(fn: (model: string, runs: KeptRun[]) => void): () => void {
+  onKept(fn: (of: string, runs: KeptRun[]) => void): () => void {
     this.keptListeners.add(fn);
     return () => void this.keptListeners.delete(fn);
   }
@@ -380,7 +413,8 @@ export class OmcClient {
     if (MOVES.has(op)) this.moving++;
     return new Promise((resolve, reject) => {
       const job = typeof message.job === "string" ? message.job : undefined;
-      this.waiting.set(id, { op, resolve, reject, progress, job });
+      const what = op === "omc" ? String(message.expr).split("(")[0]! : op;
+      this.waiting.set(id, { op, what, resolve, reject, progress, job });
       // last: nothing in the message can stand for them
       this.ws!.send(JSON.stringify({ ...message, ...(workspace === undefined ? {} : { workspace }), id }));
     });
@@ -445,14 +479,29 @@ export class OmcClient {
   }
 
   /**
-   * Has omc read the Modelica Standard Library, where it hasn't yet, and the server list its parts. Aside, as that takes
-   * seconds in which this window asks for other things. Nobody asked for it, so what omc says of it meanwhile (that it
-   * finds no library) is told in the Console as information, not as an error.
+   * Has omc read a library, where it hasn't yet: the Modelica Standard Library, with the server listing its parts, or
+   * another of yours, at `version` or else its newest. Aside, as that takes seconds in which this window asks for other
+   * things. What omc says of it meanwhile (that it finds no library) is told in the Console as information, not as an
+   * error.
    */
-  async readLibrary(): Promise<void> {
+  async readLibrary(library = "Modelica", version?: string): Promise<void> {
     this.unasked++;
-    await this.aside({ op: "parts", package: "Modelica", load: true, workspace: this.on }, 180_000);
+    const read =
+      library === "Modelica"
+        ? { op: "parts", package: library, load: true }
+        : { op: "omc", expr: `loadModel(${library}${version ? `, {"${version}"}` : ""})` };
+    await this.aside({ ...read, workspace: this.on }, 180_000);
     setTimeout(() => this.unasked--, 500); // its last words come on this connection, maybe after the answer
+  }
+
+  /**
+   * The Modelica libraries you have installed, each with its versions. Aside: Paperboat starts a container to list them,
+   * which takes seconds, and more on a busy computer, in which this window asks for other things (Simulate).
+   */
+  async installed(): Promise<InstalledLibrary[]> {
+    const reply = await this.aside({ op: "packages", action: "status", workspace: this.on }, 180_000);
+    if (!reply?.ok) throw new Error(reply?.error ?? GONE);
+    return (reply.result as { libraries: InstalledLibrary[] }).libraries;
   }
 
   /** `message` on a connection of its own, since the server answers one message at a time per connection: its reply,
@@ -461,7 +510,8 @@ export class OmcClient {
     if (serverReplaced(this.url)) return Promise.resolve(undefined); // another server's port now: nothing of ours there
     return new Promise((resolve) => {
       const side = new WebSocket(this.url);
-      const done = (reply?: Reply) => (side.close(), resolve(reply));
+      const late = setTimeout(() => done(), within);
+      const done = (reply?: Reply) => (clearTimeout(late), side.close(), resolve(reply));
       // its server's hello first: the message goes to the server the page came from only
       let asked = false;
       side.onmessage = (event) => {
@@ -476,7 +526,6 @@ export class OmcClient {
       };
       side.onerror = () => done();
       side.onclose = () => done(); // lost before the answer
-      setTimeout(() => done(), within);
     });
   }
 
@@ -549,8 +598,8 @@ export class OmcClient {
       return;
     }
     if (msg.op === "runs" && msg.id === undefined) {
-      const { model, runs } = msg as unknown as { model: string; runs: KeptRun[] };
-      for (const l of this.keptListeners) l(model, runs);
+      const { file, runs } = msg as unknown as { file: string; runs: KeptRun[] };
+      for (const l of this.keptListeners) l(file, runs);
       return;
     }
     if (msg.op === "runtime" && msg.id === undefined) {
@@ -584,7 +633,9 @@ export class OmcClient {
     this.waiting.delete(msg.id);
     this.placed(waiter.op, msg);
     const refused = !msg.ok && SAID_ABOVE.has(msg.msg ?? "");
-    if (refused || (msg.ok && ALLOWS.has(waiter.op))) for (const fn of this.codeListeners) fn(refused);
+    if (refused) this.held.add(waiter.what);
+    if (refused || (msg.ok && (ALLOWS.has(waiter.op) || this.held.has(waiter.what))))
+      for (const fn of this.codeListeners) fn(refused);
     if (msg.ok) waiter.resolve(msg.result ?? "");
     // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its
     // message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn more opens

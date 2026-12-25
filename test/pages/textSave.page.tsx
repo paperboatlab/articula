@@ -54,6 +54,8 @@ const show = (checked: Message[]) =>
         model={model}
         actions={actions}
         active
+        view="model"
+        onView={() => {}}
         theme="light"
         settings={DEFAULT_EDITOR_SETTINGS}
         states={states}

@@ -126,23 +126,13 @@ TEST_CASE("export --from-pst in place never writes over an old package it kept",
   fs::remove_all(dir);
 }
 
-TEST_CASE("there is no FMU path: --path fmu is refused before omc runs, saying what to do (#186)", "[modelica]") {
-  mo::Omc omc;  // never started: the refusal comes first
-  CHECK_THROWS_WITH(
-      mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "fmu"}),
-      "there is no FMU path any more: a station runs as WebAssembly, in Simplicial and in Julix, and an FMU is "
-      "native code. Export on the equations path: --path auto or ode");
-  CHECK_THROWS_WITH(mo::generate(omc, {.source = "Nowhere.mo", .model = "Nowhere", .path = "native"}),
-                    "--path is auto or ode, not native");
-}
-
 TEST_CASE("a station keeps its model's asserts, and the export names the line of one it can't", "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-asserts-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
   std::ofstream(dir / "Tank.mo") << R"(model Tank "Water in a tank"
-  parameter Real area = 1;
+  parameter Real area = 1; parameter Real wide = 2 * area, deep = 3 * area;
   Real h(start = 1, fixed = true);
   input Real u;
   output Real y = h;
@@ -153,7 +143,7 @@ equation
   connect(v.p, r.p);
   connect(v.n, r.n);
   connect(g.p, v.n);
-  area*der(h) = u - h;
+  wide*der(h) = u - h;
   assert(h < 2, "the tank overflows");
   assert(area > 0, "the area must be positive");
   assert(h > 0.1,
@@ -168,10 +158,12 @@ end Tank;
   CHECK(code.find("throw std::runtime_error(std::string(\"the area must be positive\"))") != std::string::npos);
   CHECK(code.find("Temperature outside scope of model!") != std::string::npos);
   CHECK(code.find("nearly empty") == std::string::npos);
-  REQUIRE(r.left_out.size() == 1);
-  CHECK(r.left_out[0].starts_with("the station doesn't check assert(h > 0.1, "));
-  CHECK(r.left_out[0].ends_with(", line 16 of Tank.mo: a station shows no warnings"));
-  CHECK(std::ranges::find(r.notices, r.left_out[0]) != r.notices.end());
+  // what an export says beside it: the parameters that are no props, and the check
+  REQUIRE(r.left_out.size() == 2);
+  CHECK(r.left_out[0] == "parameters deep, wide are computed, not props");
+  CHECK(r.left_out[1].starts_with("the station doesn't check assert(h > 0.1, "));
+  CHECK(r.left_out[1].ends_with(", line 16 of Tank.mo: a station shows no warnings"));
+  for (const auto& one : r.left_out) CHECK(std::ranges::count(r.notices, one) == 1);
   fs::remove_all(dir);
 }
 
@@ -181,16 +173,23 @@ TEST_CASE("generate picks the ODE path when it can and says why when it can't", 
   fs::remove_all(dir);
   fs::create_directories(dir);
   {
+    std::ofstream(dir / "Damped.mo") << R"(partial model Damped
+  parameter Real b = 1;
+protected
+  parameter Real c = 1;
+end Damped;
+)";
     std::ofstream(dir / "Decay.mo") << R"(model Decay "First-order decay with a probe"
   parameter Real k(unit = "1/s") = 2 "Rate";
   Modelica.Blocks.Interfaces.RealInput u;
   Modelica.Blocks.Interfaces.RealOutput y(unit = "m");
   Real x(start = 1, fixed = true, unit = "m");
   Real rate = k * x annotation(__paperboat(probe = true)), twice = 2 * rate;  // the first of the two (#575)
+  extends Damped;
 protected
   parameter Real g = 1 "a private variable: computed inside, not a prop";
 equation
-  der(x) = u - k * g * x;
+  der(x) = u - k * g * b * c * x;
   y = x;
 end Decay;
 )";
@@ -214,6 +213,9 @@ end Bounce;
   CHECK(domain.find(R"({.id = "k", .default_value = 2.0, .unit = "1/s"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "x_start", .default_value = 1.0, .unit = "m"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "g")") == std::string::npos);
+  // of the class it extends: the public one is a prop, the private one isn't
+  CHECK(domain.find(R"({.id = "b")") != std::string::npos);
+  CHECK(domain.find(R"({.id = "c")") == std::string::npos);
   CHECK(domain.find("p_.g = 1.0;") != std::string::npos);
   CHECK(domain.find(R"(.outputs = {{"y", "signal", "m"}, {"rate", "signal", ""}})") != std::string::npos);
   CHECK(domain.find(".view = {.icon = nlohmann::json::parse(") != std::string::npos);
@@ -239,8 +241,7 @@ end Bounce;
         std::string::npos);
 
   // a when-clause takes the ODE path (F3b, #183): its reinit, among omc's simple equations, from the flat model
-  const auto bounce =
-      mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .path = "ode", .dry = true});
+  const auto bounce = mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .dry = true});
   CHECK(bounce.files.at("domain/bounce.cpp").find("xr[1] = ") != std::string::npos);
   CHECK(mo::check(omc, dir / "Bounce.mo", "Bounce").ok);
   fs::remove_all(dir);
@@ -317,7 +318,7 @@ end Clamp;
 )";
   std::ofstream(dir / "Clamp.mo") << source;
   mo::Omc omc(in_tmp());
-  const auto r = mo::generate(omc, {.source = dir / "Clamp.mo", .out = dir / "clamp-cpp", .path = "ode"});
+  const auto r = mo::generate(omc, {.source = dir / "Clamp.mo", .out = dir / "clamp-cpp"});
   CHECK(r.path == "ode");
   const std::string domain = read_text(dir / "clamp-cpp" / "domain" / "clamp.cpp");
   INFO(domain);
@@ -569,10 +570,8 @@ end Ends;
   std::ofstream(dir / "Decay.mo")
       << "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n";
   mo::Omc omc(in_tmp());
-  for (const char* path : {"auto", "ode"})
-    CHECK_THROWS_WITH(
-        mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends", .path = path}),
-        Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Ends.mo", .model = "Ends", .out = dir / "ends"}),
+                    Catch::Matchers::StartsWith("can't be a station yet: it calls terminate()"));
   CHECK_FALSE(fs::exists(dir / "ends"));
   // an FMU-path export's folder, from Articula 0.3
   fs::create_directories(dir / "decay" / "fmu");

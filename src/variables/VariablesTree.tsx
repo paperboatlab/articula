@@ -150,6 +150,9 @@ function Value({
   );
 }
 
+/** A parameter from a class the model extends that its station has as a property. */
+const passed = (v: ModelVar) => !!v.inherited && v.variability === "parameter" && v.visibility === "public";
+
 function VarRow({
   v,
   param,
@@ -213,6 +216,16 @@ function VarRow({
             onClick={() => void api.setPrivate(param.id, !param.private).catch((e: Error) => onError(e.message))}
           >
             {param.private ? "off" : "passthrough"}
+          </button>
+        ) : passed(v) ? (
+          <button
+            type="button"
+            className="var-pass on"
+            aria-pressed
+            disabled
+            title={`Passed to Paperboat as a Station property at run time. It comes from ${v.inherited}: change it there.`}
+          >
+            passthrough
           </button>
         ) : (
           <span
@@ -306,8 +319,8 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
   const shownVars = useMemo(
     () =>
       vars.filter((v) => {
-        // only the model's own parameters are passed to Paperboat
-        if (mode === "passthrough" && v.inherited) return false;
+        // of the values from a class it extends, a station has the public parameters
+        if (mode === "passthrough" && v.inherited && !passed(v)) return false;
         if (!needle) return true;
         const p = params.get(v.name);
         return `${v.name} ${v.type} ${kindOf(v)} ${v.comment ?? ""} ${p ? String(p.default) : (v.value ?? "")}`

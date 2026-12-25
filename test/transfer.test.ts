@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { hasOmc, root, serverBin, tempDir } from "./browser.ts";
+import { serverBin, skipServer, tempDir } from "./browser.ts";
 import {
   relPath,
   defaultOut,
@@ -89,6 +89,29 @@ test("a kind that can't be chosen says why", () => {
   assert.match(importKinds(model).find((k) => k.id === "fmu")?.why ?? "", /can't import/);
 });
 
+test("a connector can only be written as its flat text; every other kind says why it is off", () => {
+  const model = { name: "Pin", components: [], connections: [], params: [], entries: [], connectors: {} };
+  const run = { t: [0], series: {} };
+  const why = (canExport: boolean) =>
+    Object.fromEntries(
+      exportKinds({ model, canExport, stationWhy: canExport ? undefined : "no station", run }).map((k) => [
+        k.id,
+        k.why,
+      ]),
+    );
+  const only = "only a model or a block can be exported this way";
+  assert.deepEqual(why(false), {
+    station: "no station",
+    "linear-station": only,
+    linear: only,
+    fmu: only,
+    flat: undefined,
+    equations: only,
+    results: undefined,
+  });
+  assert.ok(Object.values(why(true)).every((w) => w === undefined));
+});
+
 test("a path from a folder: up to the common part, then down", () => {
   assert.equal(relPath("/h/lab/model", "/h/lab/runs/e2/id.csv"), "../runs/e2/id.csv");
   assert.equal(relPath("/h/lab/model", "/h/lab/model/data/id.csv"), "data/id.csv");
@@ -126,12 +149,8 @@ test("a data table goes into the model: its rows inline, each number as the file
 
 // A model made by Import ▸ Data table exports on the ODE path under Auto (#257): the table the import writes, generated
 // as a station by omc (Paperboat's omc runtime, in the sandbox npm test runs in).
-const skipOmc = !fs.existsSync(serverBin)
-  ? "no server (npm run build:server)"
-  : !hasOmc() && "no omc (paperboat's omc runtime)";
+const skipOmc = skipServer("transfer.test.ts", { omc: true });
 test("an imported data table exports on the ODE path (#257)", { skip: skipOmc, timeout: 600_000 }, () => {
-  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
   const mods = tableMods("time,u\n0,0\n0.5,1\n0.5,3\n1.25,0\n", [2], "linear");
   assert.ok(!("why" in mods));
   const dir = tempDir("articula-import-table-");
@@ -168,8 +187,6 @@ test("each FMI version the export offers is one OpenModelica makes, and 3.0 says
   skip: skipOmc,
   timeout: 600_000,
 }, () => {
-  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
   const articula = (...args: string[]) => spawnSync(serverBin, args, { encoding: "utf8" });
   const versions = /--fmi (\S+)/.exec(articula("--help").stdout)![1].split("|");
   assert.ok(versions.length && !versions.includes("3.0"), versions.join());
@@ -198,8 +215,6 @@ test("an FMU gets the file name that a person gives it, whatever is in it (#655)
   skip: skipOmc,
   timeout: 600_000,
 }, async () => {
-  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
   const dir = tempDir("articula-fmu-");
   try {
     const file = path.join(dir, "Decay.mo");

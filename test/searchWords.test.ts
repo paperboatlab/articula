@@ -19,7 +19,7 @@ const commandsOf = (model: boolean, more: Partial<CommandsOf> = {}): Command[] =
     ...{ chosen: 0, makeWhy: "", stationWhy: "", exportKinds: exportKinds({ run: null }), importKinds: importKinds() },
     undo: { files: false, undo: "Undo", redo: "Redo", canUndo: true, canRedo: false },
     ...{ editor: DEFAULT_EDITOR_SETTINGS, setEditor: none, messages: 0, consoleShown: false, messagesShown: false },
-    ...{ running: false, stage: "diagram", view: "cpp", focus: "split", shown: () => true, theme: "system" },
+    ...{ running: false, stage: "diagram", text: "cpp", shown: () => true, theme: "system" },
     stages: (["diagram", "icon", "3d", "text"] as const).map((value) => ({
       value,
       label: value === "3d" ? "3D" : value[0].toUpperCase() + value.slice(1),
@@ -63,8 +63,8 @@ const TYPED: [want: string[], typed: string[]][] = [
     ["flat model", "flatten", "show equations", "expanded equations", "equations", "expand"],
   ],
   [
-    ["Plots only"],
-    ["plot view", "only plots", "results window", "show curves", "plot", "curves", "graphs", "results plot"],
+    ["Simulate panel"],
+    ["plot view", "plots", "results window", "show curves", "plot", "curves", "graphs", "results plot"],
   ],
   [
     ["Resistor"],

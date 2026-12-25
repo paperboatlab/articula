@@ -7,7 +7,6 @@ import type { StudioApi, StudioModel } from "../model/types.ts";
 import { isPart } from "../notch/notch.ts";
 import { isHeld, type OmcClient } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
-import type { Stage } from "../shell/commands.ts";
 import type { Nested } from "../shell/Rail.tsx";
 import type { LibTab } from "../shell/strip.ts";
 import type { Workspace, WorkspaceEntry } from "../shell/workspace.ts";
@@ -28,7 +27,7 @@ export type CheckOf = {
   say: (text: string, level?: Log["level"]) => void;
   setChecking: Dispatch<SetStateAction<boolean>>;
   setSourceLine: Dispatch<SetStateAction<number>>;
-  setStageView: Dispatch<SetStateAction<Stage>>;
+  showText: () => void;
   withinOf: (entry?: WorkspaceEntry) => string;
   workspace: Workspace | null;
 };
@@ -50,7 +49,7 @@ export function useCheck(o: CheckOf) {
     say,
     setChecking,
     setSourceLine,
-    setStageView,
+    showText,
     withinOf,
     workspace,
   } = o;
@@ -140,8 +139,8 @@ export function useCheck(o: CheckOf) {
   const runCheck = async (quiet = false) => {
     if (!api) return;
     // a package is no model: Check checks its classes
-    if (atom(parseValue(await omc.call(`getClassRestriction(${api.model.name})`).catch(() => '""'))) === "package")
-      return quiet || checkAll(api.model.name);
+    const kind = await api.onFile((of) => omc.call(`getClassRestriction(${of.model})`, of), true).catch(() => '""');
+    if (atom(parseValue(kind)) === "package") return quiet || checkAll(api.model.name);
     setChecking(true);
     try {
       const result = await actions.checkModel();
@@ -168,7 +167,7 @@ export function useCheck(o: CheckOf) {
     if (f.readonly && f.file) return openLib({ cls: classOfLibraryFile(f.file), file: f.file, line: f.line });
     if (f.file && model?.file && f.file !== model.file) {
       pendingLine.current = f.line;
-      setStageView("text");
+      showText();
       return void openDocument(f.file, undefined, true, true);
     }
     openMessage({ level: "error", text: f.text, line: f.line, column: f.column });
@@ -176,7 +175,7 @@ export function useCheck(o: CheckOf) {
   const openMessage = (message: Message) => {
     dispatch({ type: "messages/select", message });
     setSourceLine(message.line ?? 0);
-    setStageView("text");
+    showText();
     const part = model?.components.find((component) => message.text.includes(component.name))?.name;
     if (part) api?.select([part]);
   };

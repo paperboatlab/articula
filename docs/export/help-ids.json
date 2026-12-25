@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "ids": [
     {
       "id": "articula.page.start",
@@ -41,7 +41,7 @@
     {
       "id": "articula.panel.simulate",
       "kind": "panel",
-      "title": "Source and Simulate"
+      "title": "Simulate"
     },
     {
       "id": "articula.panel.variables",

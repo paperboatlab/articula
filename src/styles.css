@@ -211,6 +211,26 @@ body {
   order: 1;
   flex-basis: 100%;
 }
+/* the C++: how it is made, then its files */
+.code-about {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 12px 6px;
+  border-bottom: 1px solid var(--line);
+  font: 400 var(--size-meta) var(--font-sans);
+  color: var(--text-muted);
+}
+.code-about b {
+  color: var(--text);
+  font: 600 var(--size-meta) var(--font-mono);
+}
+.stage-text > .tabs {
+  flex: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 .stage-text .code-view {
   flex: 1;
   min-height: 0;
@@ -1028,6 +1048,44 @@ body.dragging-card .library {
   white-space: pre-wrap;
 }
 
+/* the card a wire asks as it is let go on a bus: the signal's name there (canvas/BusName.tsx) */
+.bus-name {
+  width: 260px;
+}
+.bus-name > .well {
+  margin: 4px 5px;
+}
+.bus-name small {
+  display: block;
+  margin: 0 10px 4px;
+  overflow-wrap: anywhere;
+}
+.bus-name small:not(.field-error) {
+  font-size: var(--size-2xs);
+  color: var(--text-muted);
+}
+.bus-name .menu-note {
+  max-height: 5lh; /* a bus of many signals scrolls */
+  overflow: hidden auto;
+  overflow-wrap: anywhere;
+}
+.bus-name .menu-note button {
+  all: unset;
+  cursor: pointer;
+  text-decoration: underline var(--line-strong);
+  text-underline-offset: 2px;
+}
+.bus-name .menu-note button:is(:hover, :focus-visible) {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+.bus-name-keys {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 5px 3px;
+}
+
 /* ---- Code View (#6) ------------------------------------------- */
 /* A read-only view is the shared editor (CodeView.tsx): it scrolls and draws itself. */
 .code-view {
@@ -1082,55 +1140,19 @@ body.dragging-card .library {
   min-width: 60px;
 }
 
-/* ---- the right card: the source over Simulate (Focus: Source · Both · Plots) ---- */
+/* ---- the right card: Simulate ---- */
 .simside .panel-body {
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
 }
-.source-pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 50 1 0;
-  overflow: hidden;
-  border-bottom: 1px solid var(--line);
-}
-.source-pane > header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-}
-.code-about {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 4px 12px 6px;
-  border-bottom: 1px solid var(--line);
-  font: 400 var(--size-meta) var(--font-sans);
-  color: var(--text-muted);
-}
-.code-about b {
-  color: var(--text);
-  font: 600 var(--size-meta) var(--font-mono);
-}
-.source-pane > .tabs {
-  overflow-x: auto;
-  scrollbar-width: none;
-}
 .simulate {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  flex: 50 1 0;
+  flex: 1;
   overflow: hidden;
-}
-.simside.focus-code .simulate,
-.simside.focus-scopes .source-pane {
-  display: none;
 }
 .sim-setup {
   display: flex;

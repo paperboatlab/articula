@@ -965,7 +965,7 @@ end Opposite;
   mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(fs::temp_directory_path())};
   const json own = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"intervals", 10}});
   const json watched =
-      op(omc, {{"op", "run_result"}, {"model", "Opposite.Negated"}, {"run", own["result"]["kept"]["run"]}});
+      op(omc, {{"op", "run_result"}, {"file", "Opposite.Negated"}, {"run", own["result"]["kept"]["run"]}});
   mo::server_state().shared.reset();
   CHECK(own["ok"] == true);
   CHECK(watched["result"] == own["result"]);

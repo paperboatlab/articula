@@ -15,6 +15,7 @@ import type {
 import { words } from "../component/dialog.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
+import { signalOf } from "./bus.ts";
 import { asWritten } from "./diff.ts";
 import { COMMENT, GRID, placeIn, placementAnnotation, placementText, recordIn, snap, toPx, toUnits } from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
@@ -492,12 +493,14 @@ type Element = {
   };
   dims?: { absyn?: string[]; typed?: string[] }; // `typed`: the sizes as they come out: "2"
   annotation?: PartNote;
+  value?: { binding?: unknown; value?: unknown }; // `value`: what a formula comes to, where omc can say it
 };
 type PartNote = { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
 type Cref = { parts: { name: string; subscripts?: unknown[] }[] };
 type Inst = {
   name: string;
   restriction?: string;
+  prefixes?: { direction?: string };
   elements?: Element[];
   annotation?: {
     experiment?: { StopTime?: number };
@@ -579,6 +582,18 @@ function heldSizes(part: Element, ports: IconPort[]): Record<string, number> {
   }
   return out;
 }
+/** What a part's formulas come to, `R = 2*R0`, as omc says it: to six digits, and only where it is one number. */
+function worthOf(part: Element, params: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof part.type === "string") return out;
+  for (const [id, text] of Object.entries(params)) {
+    if (Number.isFinite(Number(text))) continue;
+    const said = member(part.type, id)?.element.value;
+    const is = said?.value ?? said?.binding;
+    if (typeof is === "number") out[id] = is;
+  }
+  return out;
+}
 /** Whether a declaration is a value, listed beside the diagram, and not a part on it. */
 const isValue = (e: Element) =>
   PRIMITIVE.has(typeof e.type === "string" ? e.type : e.type.name) ||
@@ -594,6 +609,58 @@ const inheritedParts = (i: Inst): number =>
         : n,
     0,
   );
+
+type Signals = NonNullable<StudioModel["buses"]>[string];
+/** What a class has, with what the classes it extends have. */
+const withBases = (i: Inst): Inst[] => [
+  i,
+  ...(i.elements ?? []).flatMap((e) =>
+    e.$kind === "extends" && typeof e.baseClass === "object" ? withBases(e.baseClass) : [],
+  ),
+];
+const partOf = (cls: Element["type"] | undefined, name: string) =>
+  typeof cls === "object"
+    ? withBases(cls)
+        .flatMap(components)
+        .find((e) => e.name === name)
+    : undefined;
+const directionOf = (e: Element | undefined) =>
+  e?.prefixes?.direction ?? (typeof e?.type === "object" ? e.type.prefixes?.direction : undefined);
+
+/** The signals of the bus `bus` in the class `cls` (StudioModel's `buses`), whose path in the model is `at`: what the
+ *  bus declares, and what the class and its parts wire to it. */
+function signalsInside(cls: Inst, bus: string, at = "", out: Signals = {}, seen = new Set<string>()): Signals {
+  if (seen.has(at + bus)) return out; // two buses wired to one another
+  seen.add(at + bus);
+  // of the ends inside, the one a signal comes from is the one to say
+  const has = (name: string, more: Signals[string]) =>
+    (out[name] = more.gives && !out[name]?.gives ? { ...out[name], ...more } : { ...more, ...out[name] });
+  const type = partOf(cls, bus)?.type;
+  for (const e of typeof type === "object" ? withBases(type).flatMap(components) : [])
+    has(e.name, typeof e.type === "object" && e.type.restriction === "expandable connector" ? { bus: true } : {});
+  if (!at) return out; // the model's own wires are the diagram's
+  // omc says a wire inside a part by its path from the model: `s.hot.y`
+  const path = (c: Cref) => (crefText(c).startsWith(at) ? crefText(c).slice(at.length) : crefText(c));
+  for (const { lhs, rhs } of withBases(cls).flatMap((c) => c.connections ?? []))
+    for (const [end, other] of [
+      [path(lhs), path(rhs)],
+      [path(rhs), path(lhs)],
+    ] as const) {
+      const [part = "", port] = other.split(".");
+      const its = partOf(cls, part.replace(/\[.*$/, ""));
+      const signal = signalOf(end, bus);
+      if (signal) {
+        // out of a part's output, or of what the class itself is given
+        const gives = port ? directionOf(partOf(its?.type, port)) === "output" : directionOf(its) === "input";
+        has(signal.name, {
+          ...{ end: at + other, ...(gives ? { gives: true } : {}) },
+          ...(signal.bus ? { bus: true } : {}),
+        });
+      } else if (end === bus && !port) signalsInside(cls, other, at, out, seen);
+      else if (end === bus && typeof its?.type === "object") signalsInside(its.type, port!, `${at}${part}.`, out, seen);
+    }
+  return out;
+}
 
 /** The values a class has from the classes it extends, each as the outermost `extends` that says one has it: listed
  *  beside the model's own, not edited there. */
@@ -655,6 +722,7 @@ async function fromInstance(
   const components_: ComponentInst[] = [];
   const entries: EntryPoint[] = [];
   const connectors: StudioModel["connectors"] = {};
+  const buses: NonNullable<StudioModel["buses"]> = {};
   const undrawn: Undrawn = { hidden: 0 };
   const vars: ModelVar[] = [];
   let index = 0;
@@ -702,13 +770,21 @@ async function fromInstance(
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
     const defaults = await classDefaults(omc, cls);
     const held = heldSizes(e, look.icon?.ports ?? []);
+    const params = flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each);
+    const worth = worthOf(e, params);
+    for (const port of look.icon?.ports ?? []) {
+      if (look.connectors[port.class]?.kind !== "expandable" || typeof e.type === "string") continue;
+      const signals = look.connector ? signalsInside(inst, e.name) : signalsInside(e.type, port.id, `${e.name}.`);
+      if (Object.keys(signals).length) buses[look.connector ? e.name : `${e.name}.${port.id}`] = signals;
+    }
     components_.push({
       name: e.name,
       class: cls,
       ...(e.comment ? { comment: e.comment } : {}),
       ...(dims.length ? { dims } : {}),
       ...(condition ? { condition } : {}),
-      params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each),
+      params,
+      ...(Object.keys(worth).length ? { worth } : {}),
       ...(each.length ? { each } : {}),
       ...(Object.keys(defaults).length ? { defaults } : {}),
       ...(Object.keys(held).length ? { held } : {}),
@@ -761,6 +837,7 @@ async function fromInstance(
     entries,
     ...iconOf(own, inst.annotation?.Icon?.coordinateSystem?.extent),
     connectors,
+    ...(Object.keys(buses).length ? { buses } : {}),
     ...diagram,
     ...(undrawn.hidden || undrawn.inherited ? { undrawn } : {}),
     ...(stopTime > 0 ? { stopTime } : {}),

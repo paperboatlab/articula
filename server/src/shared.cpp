@@ -609,7 +609,11 @@ bool token_matches(const Shared& shared, std::string_view given) {
 
 bool guest_op(const Shared& shared, const json& request) {
   const auto row = rules().find(request.value("op", ""));
-  return row == rules().end() ? host(shared, request) : row->second(shared, request);
+  const bool writes = row == rules().end() ? host(shared, request) : row->second(shared, request);
+  // a class's file, which omc reads again where it holds another one's (load_own_file): a model of the hub
+  if (const auto from = request.find("from"); from != request.end() && from->is_string())
+    hub_model(shared, from->get<std::string>());
+  return writes;
 }
 
 std::vector<std::string> guest_rows() {

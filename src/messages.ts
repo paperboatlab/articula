@@ -913,7 +913,7 @@ export const MESSAGES = msg([
     params: { path: "the file" },
     meaning:
       "Another window or another program renamed, moved or deleted the file after Articula read it. A save would bring it back, so nothing was written.",
-    fix: "Save it again writes it where it was, with your changes; Files › ⋯ › Trash has it as it was.",
+    fix: "Save as writes it, with your changes, where you choose. Files › ⋯ › Trash has a deleted one as it was.",
   },
   {
     id: "articula.msg.changed-outside",

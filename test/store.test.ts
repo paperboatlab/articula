@@ -39,6 +39,7 @@ import type { Change } from "../src/store/journal.ts";
 import { classLook } from "../src/store/looks.ts";
 import { bendsOf, forgetClasses, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
+import { nameIn, signalsIn } from "../src/store/bus.ts";
 import { wireError } from "../src/store/wires.ts";
 
 const part = (name: string, cls: string, icon: ComponentInst["icon"], px: number, py = 0): ComponentInst => ({
@@ -937,6 +938,67 @@ test("an outer part is read once, though omc's instance has an inner one it made
   );
 });
 
+test("a bus has the signals its class declares, and those the part it is on wires inside", async () => {
+  const omc = fake();
+  // as omc 1.27.1 says it: each part with its class whole, and that one's own wires in it, from the model down
+  const part = (name: string, type: object | string) => ({ $kind: "component", name, type });
+  const cref = (path: string) => ({ parts: path.split(".").map((name) => ({ name })) });
+  const wire = (a: string, b: string) => ({ lhs: cref(a), rhs: cref(b) });
+  const signal = (direction: string) => ({
+    ...{ name: `Lab.${direction}`, restriction: "connector", prefixes: { direction } },
+    elements: [{ $kind: "extends", baseClass: "Real" }],
+  });
+  const block = (name: string, elements: object[], ...connections: object[]) => ({
+    ...{ name: `Lab.${name}`, restriction: "block", elements },
+    ...(connections.length ? { connections } : {}),
+  });
+  const bus = (...elements: object[]) => ({ name: "Lab.Bus", restriction: "expandable connector", elements });
+  const base = { $kind: "extends", baseClass: bus(part("torque", "Real")) };
+  const probe = block("Probe", [part("bus", bus(base)), part("y", signal("output"))], wire("s.p.bus.speed", "s.p.y"));
+  const sensor = block(
+    "Sensor",
+    [
+      ...[part("bus", bus(base)), part("far", bus()), part("p", probe), part("u", signal("input"))],
+      ...[
+        part("hot", block("Src", [part("y", signal("output"))])),
+        part("g", block("Snk", [part("u", signal("input"))])),
+      ],
+    ],
+    ...[wire("s.bus.heat", "s.g.u"), wire("s.hot.y", "s.bus.heat"), wire("s.bus.sub.x", "s.g.u")],
+    ...[wire("s.p.bus", "s.bus"), wire("s.far", "s.bus"), wire("s.bus", "s.far"), wire("s.u", "s.far.level")],
+  );
+  const elements = [part("bus", bus(base, part("sub", bus()))), part("s", sensor), part("k", "Lab.Src")];
+  const inst = { name: "Rig", elements, connections: [wire("s.bus", "bus"), wire("bus.own", "k.y")] };
+  const call = async (expr: string) =>
+    expr.startsWith("getModelInstance") ? JSON.stringify(JSON.stringify(inst)) : omc.call(expr);
+  const port = (id: string, cls: string) => ({ id, class: cls, side: "right", at: 50 });
+  const op = async (name: string, args: { class?: string }) => {
+    if (name !== "icon") return omc.op(name, args);
+    const look = { size: 8, weight: 1.2 };
+    const connectors = {
+      Bus: { kind: "expandable", handle: "square", ...look },
+      Out: { kind: "output", handle: "circle", ...look },
+      In: { kind: "input", handle: "triangle", ...look },
+    };
+    const ports = args.class === "Lab.Sensor" ? [port("bus", "Bus")] : [port("y", "Out"), port("u", "In")];
+    return { icon: { w: 1, h: 1, g: [], ports }, connectors };
+  };
+  const m = await readModel({ ...omc, call, op } as OmcCalls, "Rig", "/tmp/Rig.mo", new Map());
+  assert.deepEqual(m.buses, {
+    bus: { torque: {}, sub: { bus: true } },
+    "s.bus": {
+      ...{ torque: {}, heat: { end: "s.hot.y", gives: true }, sub: { end: "s.g.u", bus: true } },
+      ...{ speed: { end: "s.p.y" }, level: { end: "s.u", gives: true } },
+    },
+  });
+  assert.deepEqual([...signalsIn(m, "bus").keys()], ["own", "sub", "torque", "heat", "speed", "level"]);
+  const is = (signal: string, name: string) => nameIn(m, signal, "bus", name);
+  assert.deepEqual(is("k.y", "heat"), { why: "heat comes from s.hot.y already" });
+  assert.deepEqual(is("k.u", "heat"), { joins: ["s.hot.y"] });
+  assert.deepEqual(is("k.y", "torque"), { joins: [] }, "declared, and nothing is wired to it");
+  assert.match(is("k.u", "sub").why!, /is a bus/);
+});
+
 test("inherited variables and constants are listed with their values, as the extends says them", async () => {
   const omc = fake();
   const v = (name: string, variability: string, value?: string) => ({
@@ -1207,13 +1269,14 @@ for (const [fx, most] of [
     calls = 0;
     const said: [number, number][] = [];
     const read = await readModel(omc, fx.model, file, new Map(), (done, of) => said.push([done, of]));
-    // the calls can't see a modifier's `each` (gap 05), nor count the parts that are inherited; the instance can
+    // the calls can't see a modifier's `each` (gap 05) or what a formula comes to, nor count the parts that are
+    // inherited; the instance can
     const { undrawn, components: parts, ...rest } = read;
     assert.deepEqual(
       {
         ...rest,
         ...(undrawn?.hidden ? { undrawn: { hidden: undrawn.hidden } } : {}),
-        components: parts.map(({ each: _, ...c }) => c),
+        components: parts.map(({ each: _, worth: __, ...c }) => c),
       },
       byCalls,
     );

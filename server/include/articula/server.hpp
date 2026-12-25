@@ -58,7 +58,7 @@
 //   set_icon  {model, icon: {was, now, bases?, extent?, old?}, calls?}
 //                                              → {gone}             the icon as drawn, into the class's own text: IconEdit;
 //                                                  `gone` the words of the shapes it changed; `calls` as put_back's
-//   generate  {source, model, out, dry?, path?}
+//   generate  {source, model, out, dry?}
 //                                              → {model, path, reason, out, notices, files?}
 //                                                  pushes {op: "progress", id, stage, fraction} first, stage
 //                                                  check|flatten|generate|build; `files` (relative path →
@@ -80,10 +80,10 @@
 //                                                  pushes {op: "progress", id, stage, fraction, said?} meanwhile, stage
 //                                                  compiling|simulating; `said` [{level, text}] what the run's
 //                                                  program says since the last one, in the result all of it
-//   runs      {model}                           → {runs: [{run, at, ms, start, stop, rows, over, failure?, who?, mine?}]}
+//   runs      {file}                            → {runs: [{run, at, ms, start, stop, rows, over, failure?, who?, mine?}]}
 //                                                  the model's newest 20 (src/kept.hpp), until another folder is opened;
-//                                                  pushed to every page as {op: "runs", model, runs} when they change
-//   run_result {model, run, vars?}              → what simulate answered of one of them; {t, series} alone for `vars`
+//                                                  pushed to every page as {op: "runs", file, runs} when they change
+//   run_result {file, run, vars?}               → what simulate answered of one of them; {t, series} alone for `vars`
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 

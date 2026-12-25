@@ -649,7 +649,8 @@ std::string build_fingerprint(Omc& omc) {
     if (c.atom == "ArticulaSimHarness") continue;  // rebuilt from the run's inputs, which the signature has
     const std::string source = text_of(omc.call("getSourceFile(" + c.atom + ")"));
     if (std::ranges::any_of(libraries, [&](const std::string& d) { return source.starts_with(d); })) continue;
-    all += c.atom + "\n" + omc.call("list(" + c.atom + ")") + "\n";
+    // with its file: another file's class may read the same
+    all += c.atom + "\n" + source + "\n" + omc.call("list(" + c.atom + ")") + "\n";
   }
   return std::to_string(std::hash<std::string>{}(all));
 }
@@ -795,20 +796,20 @@ json simulate_run(Omc& omc, const json& in, RunLog& log);  // below
 }  // namespace
 
 json op_runs(const json& in, const Session& session) {
-  return json{{"runs", server_state().kept.list(in.value("model", ""), session.person)}};
+  return json{{"runs", server_state().kept.list(in.value("file", ""), session.person)}};
 }
 
 json op_run_result(const json& in, const Session& session) {
-  return server_state().kept.result(in.value("model", ""), in.value("run", 0), session.person,
-                                    in.value("vars", json()));
+  return server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person, in.value("vars", json()));
 }
 
 json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& runs = server_state().runs;
+  const std::string model = user_model(in), from = in.value("from", "");
   // a shared hub's: one at a time, and seen by everyone (runs.hpp); none, 0, on the desktop
-  const int shared = server_state().shared ? runs.begin(session.person, user_model(in), in.value("stop", 1.0)) : 0;
+  const int shared = server_state().shared ? runs.begin(session.person, model, in.value("stop", 1.0), from) : 0;
   auto& kept = server_state().kept;
-  const int folder = kept.folder();
+  const Kept::Began began = kept.began();
   const Stops::Going going(server_state().stops, session.person, std::nullopt);
   RunLog log;
   json messages = json::array();  // what the program said, for the window's Messages
@@ -853,14 +854,22 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     news();  // what it wrote last, before the run is answered
   });
   try {
-    if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
-      omc.read_again();
-      load_named(omc);
-      omc.allow_code();
-    }
-    const auto began = std::chrono::steady_clock::now();
-    const auto at = std::chrono::system_clock::now();
-    json result = simulate_run(omc, in, log);
+    std::chrono::steady_clock::time_point since;
+    std::chrono::system_clock::time_point at;
+    json result = [&] {
+      // omc holds one class of a name: none of another file comes in from here to the run's end
+      const auto alone = omc.alone();
+      if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
+        omc.read_again();
+        if (!from.empty() && !class_is_from(omc, model, from)) load_file(omc, from);
+        load_named(omc);
+        omc.allow_code();
+      } else if (!from.empty()) {
+        refuse_other_file(omc, in);  // the page has it read again, with what isn't saved of it
+      }
+      since = std::chrono::steady_clock::now(), at = std::chrono::system_clock::now();
+      return simulate_run(omc, in, log);
+    }();
     watch.request_stop();
     watch.join();
     // a run that stopped has its whole log in `failure`
@@ -871,15 +880,16 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     const auto ms = [](auto t) { return std::chrono::duration_cast<std::chrono::milliseconds>(t).count(); };
     json setup = in;
     for (const char* key : {"id", "op", "workspace", "overrides", "rerun"}) setup.erase(key);
-    const Kept::About about{.model = user_model(in),
+    const Kept::About about{.model = model,
+                            .file = from,
                             .who = session.person,
                             .start = in.value("start", 0.0),
                             .stop = in.value("stop", 1.0),
                             .at = ms(at.time_since_epoch()),
-                            .ms = ms(std::chrono::steady_clock::now() - began),
+                            .ms = ms(std::chrono::steady_clock::now() - since),
                             .setup = setup.dump(),
                             .unchanged = !result.value("rebuilt", true) && result.contains("unused")};
-    if (json row = kept.add(folder, about, result); !row.is_null()) result["kept"] = std::move(row);
+    if (json row = kept.add(began, about, result); !row.is_null()) result["kept"] = std::move(row);
     runs.end(shared, "done");
     return result;
   } catch (const std::exception& e) {

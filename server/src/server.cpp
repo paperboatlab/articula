@@ -57,6 +57,7 @@
 #include <ixwebsocket/IXHttpServer.h>
 #include <ixwebsocket/IXNetSystem.h>
 #include <nlohmann/json.hpp>
+#include <paperboat/local/local.hpp>
 
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
@@ -218,6 +219,12 @@ bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
   for (const std::string_view scheme : {"http://", "ws://"})
     if (o.starts_with(scheme)) return local_name(o.substr(scheme.size()), port);
   return false;
+}
+
+// And of this computer's programs only those of the user the server runs as: what another's is answered, else empty.
+std::string not_ours(ix::ConnectionState& from, int port) {
+  return paperboat::local::refusal("Articula", from.getRemoteIp(), static_cast<std::uint16_t>(from.getRemotePort()),
+                                   "127.0.0.1", static_cast<std::uint16_t>(port));
 }
 
 // A query's value as it was before the page escaped it (encodeURIComponent): %XX back to its byte; a bad escape stays.
@@ -586,9 +593,16 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
     if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
-    // an edit or a save of a class names the file the page read it from
-    // (catch_up looks for that file itself, first)
-    if (in.contains("from") && in["from"].is_string() && op != "catch_up") refuse_other_file(omc, in);
+    // an edit, a save or a check of a class names the file the page read it from
+    // (catch_up looks for that file itself, first; a run once it is its turn)
+    std::unique_lock<std::recursive_timed_mutex> its_turn;
+    if (in.contains("from") && in["from"].is_string() && !(entry && entry->runs)) {
+      // nothing of a shared hub is in a window alone: omc reads the file again where it has another one's class, and
+      // keeps it until this is answered. So two people at two files with a class of one name don't take it from each other.
+      if (shared) its_turn = omc.alone(), load_own_file(omc, in);
+      if (op != "catch_up") refuse_other_file(omc, in);
+      if (its_turn && entry && entry->asked) its_turn.unlock();  // an export takes long: the others go on
+    }
     if (errors_read) {
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
@@ -666,6 +680,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       return wire(out);
     }
     out["ok"] = true;
+    if (op == "rename_class" || op == "move_class")
+      server_state().kept.moved(in.value("file", ""), out["result"].value("file", ""));
     if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
     if (held && (op == "rename_class" || op == "move_class"))
       held->moved(in.value("file", ""), out["result"].value("file", ""));
@@ -811,9 +827,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     push(wire(one));
   });
   server.setOnConnectionCallback(
-      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
+      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>& from) {
         if (!this_computer(request->headers, port) || !fronted(request->headers))
           return respond(403, "text/plain", "only for this computer's own page\n");
+        if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
         const auto asked = request->headers.find(kServerHeader);
         auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
                             ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
@@ -883,19 +900,19 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       for (const auto& [_, page] : clients) say_run(page);
     };
   // a run was kept, or made room for one: every page has the model's list as it is now
-  server_state().kept.changed = [&](const std::string& model) {
+  server_state().kept.changed = [&](const std::string& of) {
     std::lock_guard lock(mutex);
     for (const auto& [_, page] : clients)
-      page.out->say(
-          wire(json{{"op", "runs"}, {"model", model}, {"runs", server_state().kept.list(model, page.person)}}));
+      page.out->say(wire(json{{"op", "runs"}, {"file", of}, {"runs", server_state().kept.list(of, page.person)}}));
   };
   std::atomic<bool> started = false;  // the file the server was started on has been there
   server.setOnClientMessageCallback(
-      [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
+      [&](const std::shared_ptr<ix::ConnectionState>& from, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open &&
             (!this_computer(msg->openInfo.headers, port) || !fronted(msg->openInfo.headers))) {
           ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
+          if (const std::string no = not_ours(*from, port); !no.empty()) return ws.close(4403, no);
           bool being_made = false;  // the machine, now: `making.mutex` is taken alone, before the others
           {
             std::lock_guard lock(making.mutex);

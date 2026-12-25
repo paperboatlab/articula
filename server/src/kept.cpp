@@ -172,6 +172,9 @@ json read_run(std::ifstream& in, const json& vars) {
   return out;
 }
 
+// Whose run it is.
+const std::string& of(const Kept::About& about) { return about.file.empty() ? about.model : about.file; }
+
 }  // namespace
 
 // The folder of this server's runs, made for the user alone; what a killed one left goes first.
@@ -191,9 +194,30 @@ fs::path Kept::place() {
   return place_ = own;
 }
 
-int Kept::folder() const {
+Kept::Began Kept::began() const {
   std::lock_guard lock(mutex_);
-  return folder_;
+  return {folder_, moves_.size()};
+}
+
+void Kept::moved(const std::string& from, const std::string& to) {
+  if (from == to) return;
+  {
+    std::lock_guard lock(mutex_);
+    moves_.emplace_back(from, to);
+    // what a file that was there before left is not this one's
+    if (auto gone = runs_.extract(to))
+      for (std::size_t n = gone.mapped().size(); n--;) drop(gone.mapped(), n);
+    last_.erase(to);
+    auto runs = runs_.extract(from);
+    if (runs.empty()) return;
+    for (Run& run : runs.mapped()) run.about.file = to;
+    runs.key() = to;
+    runs_.insert(std::move(runs));
+    auto last = last_.extract(from);
+    last.key() = to;
+    last_.insert(std::move(last));
+  }
+  if (changed) changed(to);
 }
 
 void Kept::drop(std::vector<Run>& runs, std::size_t at) {
@@ -203,12 +227,12 @@ void Kept::drop(std::vector<Run>& runs, std::size_t at) {
   runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(at));
 }
 
-json Kept::add(int folder, const About& about, const json& result) {
-  Run run{.about = about, .over = result.value("over", json::object())};
+json Kept::add(const Began& began, About about, const json& result) {
+  Run run{.over = result.value("over", json::object())};
   {
     std::lock_guard lock(mutex_);
-    if (folder != folder_) return nullptr;
-    if (const auto own = runs_.find(about.model); about.unchanged && own != runs_.end() && !own->second.empty())
+    if (began.folder != folder_) return nullptr;
+    if (const auto own = runs_.find(of(about)); about.unchanged && own != runs_.end() && !own->second.empty())
       if (const Run& last = own->second.back(); last.about.setup == about.setup && last.over == run.over)
         return row(last, about.who);
     run.order = ++made_;
@@ -222,17 +246,21 @@ json Kept::add(int folder, const About& about, const json& result) {
     run.failure = {{"kind", f->value("kind", "other")}};
     if (f->contains("time")) run.failure["time"] = (*f)["time"];
   }
-  std::set<std::string> told{about.model};
+  std::set<std::string> told;
   {
     std::lock_guard lock(mutex_);
-    if (folder != folder_) {
+    if (began.folder != folder_) {
       std::error_code ec;
       fs::remove(run.file, ec);
       return nullptr;
     }
-    run.n = ++last_[about.model];
+    for (std::size_t i = began.moves; i < moves_.size(); ++i)
+      if (about.file == moves_[i].first) about.file = moves_[i].second;
+    run.about = about;
+    told.insert(of(about));
+    run.n = ++last_[of(about)];
     bytes_ += run.bytes;
-    auto& own = runs_[about.model];
+    auto& own = runs_[of(about)];
     own.push_back(run);
     if (own.size() > kRuns) drop(own, 0);
     // on a disk that is nearly full they take no more than half of what is left
@@ -267,20 +295,20 @@ json Kept::row(const Run& run, const Person& person) {
   return out;
 }
 
-json Kept::list(const std::string& model, const Person& person) const {
+json Kept::list(const std::string& of, const Person& person) const {
   std::lock_guard lock(mutex_);
   json out = json::array();
-  if (const auto it = runs_.find(model); it != runs_.end())
+  if (const auto it = runs_.find(of); it != runs_.end())
     for (const Run& run : it->second) out.push_back(row(run, person));
   return out;
 }
 
-json Kept::result(const std::string& model, int n, const Person& person, const json& vars) const {
+json Kept::result(const std::string& of, int n, const Person& person, const json& vars) const {
   std::ifstream in;
   json kept;
   {
     std::lock_guard lock(mutex_);
-    if (const auto it = runs_.find(model); it != runs_.end())
+    if (const auto it = runs_.find(of); it != runs_.end())
       if (const auto run = std::ranges::find(it->second, n, &Run::n); run != it->second.end())
         in.open(run->file, std::ios::binary), kept = row(*run, person);
   }
@@ -293,6 +321,7 @@ json Kept::result(const std::string& model, int n, const Person& person, const j
 void Kept::clear() {
   std::lock_guard lock(mutex_);
   ++folder_;
+  moves_.clear();
   runs_.clear();
   last_.clear();
   bytes_ = 0;

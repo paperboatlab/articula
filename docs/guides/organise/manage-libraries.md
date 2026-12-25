@@ -10,13 +10,9 @@ Most models use the Modelica Standard Library. Articula offers it the first time
 2. Type a part of the name, for example `vehicle`, and press **Add** beside the library.
 3. Choose a version and press the key with the name, here **Add VehicleInterfaces**.
 
-> [!note] Picture: articula-manage-libraries-dialog
-> **Shows:** the Modelica libraries dialog.
-> **State:** the Modelica Standard Library and `VehicleInterfaces` 2.0.2 installed; {menu}`Model > Libraries…`, on **Installed**.
-> **Crop:** the dialog.
-> **Place:** Also in `reference/interface.md`, section *Modelica libraries*, after its first paragraph.
-> **Alt:** The dialog Modelica libraries with the installed libraries and their versions.
-> **Caption:** The libraries on this computer. **Add libraries** lists those of the OpenModelica index.
+![The dialog Modelica libraries with the installed libraries and their versions.](../../shots/articula-manage-libraries-dialog-light.webp)
+
+*The libraries on this computer. **Add libraries** lists those of the OpenModelica index.*
 
 A message says when it is there; a small library takes some seconds. It then stands under **Installed**, and it has a row in the **Library** tab at the left. Open the row to see its parts. After a restart, Articula reads a library only when you open its row or a model that uses it. The row of a large one says *reading…* for a moment, and the search of the tab finds its parts from then on.
 

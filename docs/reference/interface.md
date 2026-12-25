@@ -374,6 +374,10 @@ Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
 {menu}`Model > Libraries…` lists the libraries on your computer and installs others. They serve every folder and hub.
 
+![The dialog Modelica libraries with the installed libraries and their versions.](../shots/articula-manage-libraries-dialog-light.webp)
+
+*The libraries on this computer. **Add libraries** lists those of the OpenModelica index.*
+
 | Control | What it does |
 | --- | --- |
 | **Installed** | Your libraries with their versions |

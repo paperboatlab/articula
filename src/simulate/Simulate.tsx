@@ -1003,21 +1003,20 @@ export function Simulate({
       () => undefined, // none to show; asked again as the connection is back
     );
   /** The newest run of the model to simulate, when another window's or another person's: read for its variables, while no
-   *  other is open. `using`: it is this window's own that was stopped, with these overrides. The others of this window
-   *  come with their answer. */
-  const newest = (m: string, using: Overrides | null = null) => {
+   *  other is open. The others of this window come with their answer. */
+  const newest = (m: string) => {
     const last = lists.current[m]?.at(-1);
     if (!last || m !== target || asking.current.some((at) => idOf(at) === m) || last.run <= (known.current[m] ?? 0))
       return;
     const open = sessions[m]?.open;
-    if (!using && figureOpen && view === m && lists.current[m].some((r) => r.run === open)) return;
+    if (figureOpen && view === m && lists.current[m].some((r) => r.run === open)) return;
     const was = known.current[m];
     known.current[m] = last.run;
     const at = onItsWay(modelAt(m));
     void acts.current
       .runResult(m, last.run)
       .then(
-        (result) => latest.current.landed(idOf(at), result, using),
+        (result) => latest.current.landed(idOf(at), result, null),
         (e: Error) => {
           if (known.current[idOf(at)] === last.run) known.current[idOf(at)] = was; // asked for again as the connection is back
           patch(idOf(at), { error: (last.mine === false ? `${last.who?.name}'s run: ` : "") + e.message });
@@ -1205,6 +1204,8 @@ export function Simulate({
       stoppedBy.current
         ? toast("articula.msg.run-stopped-by", { who: stoppedBy.current, model: name })
         : toast("articula.msg.simulation-cancelled");
+    // what came of it once it was stopped here
+    let stopping: Run | undefined;
     try {
       const result = await actions.simulate(
         t,
@@ -1214,7 +1215,7 @@ export function Simulate({
         of,
         { overrides, hand: Object.keys(using), rerun },
       );
-      if (mine !== ticket.current) return;
+      if (mine !== ticket.current) return void (stopping = result);
       const isNew = latest.current.landed(idOf(at), result, using);
       if (result.failure?.kind === "stopped") onToast?.({ id, ...stopped() });
       else if (result.failure) {
@@ -1263,8 +1264,12 @@ export function Simulate({
       asking.current.splice(asking.current.indexOf(at), 1);
       going.current.delete(at);
       patch(idOf(at), (s) => (s.going?.since === since ? { going: null } : {}));
-      // one that somebody else's window ran meanwhile, or this one's own that was stopped here
-      latest.current.newest(idOf(at), mine === ticket.current ? null : using);
+      // what one that was stopped here had calculated, under its own values: one stopped while it was built has none, and
+      // no other run takes them
+      if (stopping?.kept && !asking.current.some((x) => idOf(x) === idOf(at)))
+        latest.current.landed(idOf(at), stopping, using);
+      // one that somebody else's window ran meanwhile
+      latest.current.newest(idOf(at));
     }
   };
 

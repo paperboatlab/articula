@@ -3,7 +3,8 @@
 // that Ada ran; with window.slow, what a stopped run had calculated comes with window.come(); window.rename() gives a
 // part of Drive another name, for the runs from then on, and ?renamed has one that ran since; ?look is a guest who may
 // only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand;
-// ?older one that ran the model while its J was 5; Rig has one of another day.
+// ?older one that ran the model while its J was 5; with window.building, a run asked for is still being built, and Stop
+// leaves nothing of it; Rig has one of another day.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -25,6 +26,8 @@ const w = window as unknown as {
   full?: boolean;
   slow?: boolean;
   come: () => void;
+  building?: boolean;
+  unbuild: () => void;
   asked: { over: Record<string, number>; hand: string[]; results: string[]; pictures: string[] };
   toast: Omit<Toast, "id">;
   /** What keys did to the diagram. */
@@ -113,7 +116,8 @@ const actions = {
     w.asked.over = more.overrides as Record<string, number>;
     w.asked.hand = more.hand ?? [];
     w.how = (stage, time) => onStage(stage, undefined, time);
-    return new Promise((done) => {
+    return new Promise((done, failed) => {
+      w.unbuild = () => failed(new Error("cancelled"));
       w.end = (time) => {
         const n = all[model].next;
         const stopped = time === undefined ? {} : { failure: { kind: "stopped", time } };
@@ -123,6 +127,7 @@ const actions = {
     });
   },
   cancelSimulate: async () => {
+    if (w.building) return w.unbuild();
     const { end } = w;
     if (w.slow) w.come = () => end(0.8);
     else end(0.8);

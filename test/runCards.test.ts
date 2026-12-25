@@ -331,6 +331,35 @@ test("with no run left the values changed by hand go too, and Undo brings a card
   }
 });
 
+test("a run stopped while it is built leaves no run of somebody else under its values", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runbuild-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const card = (name: string) => page.locator(".run-list .pb-picture-card", { hasText: name });
+    await card("Run 4").waitFor();
+    await page.evaluate(() => void ((window as unknown as { building: boolean }).building = true));
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await card("Run 5").getByText("starting…").waitFor();
+    // Ada's run comes while this one is being built
+    await page.evaluate(() => (window as unknown as Win).theirs());
+    await card("Run 5").getByText("Ada").waitFor();
+    await page.locator(".sim-setup, [role=toolbar]").getByRole("button", { name: "Stop", exact: true }).click();
+    await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
+    await page.getByLabel("Filter variables").waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".figure").isVisible(), false, "none of hers opens as the stopped one");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("runs are compared: each has its colour, the table says what differs, every variable has a plot", {
   skip: skipPage,
   timeout: 120_000,

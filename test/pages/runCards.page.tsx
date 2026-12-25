@@ -1,6 +1,7 @@
 // runCards.test.ts's page: the Simulate pane of Drive with a fake server that keeps runs of Drive and of Rig, and the
 // place for a figure beside it. window.end(time) ends the run asked for, stopped at a time or not; window.theirs() is one
-// that Ada ran; ?look is a guest who may only look.
+// that Ada ran. With window.slow, what a stopped run had calculated comes with window.come(). ?look is a guest who may
+// only look.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -16,6 +17,8 @@ const w = window as unknown as {
   end: (time?: number) => void;
   how: (stage: string, time?: number) => void;
   theirs: () => void;
+  slow?: boolean;
+  come: () => void;
   asked: { over: Record<string, number>; results: string[]; pictures: string[] };
   toast: Omit<Toast, "id">;
 };
@@ -81,7 +84,11 @@ const actions = {
       };
     });
   },
-  cancelSimulate: async () => w.end(0.8),
+  cancelSimulate: async () => {
+    const { end } = w;
+    if (w.slow) w.come = () => end(0.8);
+    else end(0.8);
+  },
   keptRuns: async () => all,
   onKeptRuns: (fn: typeof tell) => ((tell = fn), () => undefined),
   runResult: async (model: string, n: number) => (w.asked.results.push(`${model} ${n}`), result(model, n)),

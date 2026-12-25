@@ -338,17 +338,17 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     return out;
   }, [model.connections]);
 
-  // fit the view once, to a model that opens with something on it; after that the view is the user's
-  useEffect(() => {
-    const some = model.components.length || model.diagram?.length;
-    const t = window.setTimeout(() => some && flow.fitView({ padding: 0.25, maxZoom: 1 }), 200);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model.name]);
-
   const plates = useMemo(() => plated(model.connectors), [model.connectors]);
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [laid, relay] = useReducer((n: number) => n + 1, 0);
+  // the view is fitted once, to a model that opens with something on it; after that it is the user's. Asked for as soon as
+  // the canvas has the model's nodes, it is done before they show: a click on a part is where the part stays
+  const fit = useRef({ of: "", due: false });
+  useEffect(() => {
+    if (!fit.current.due || !nodes.length) return;
+    fit.current.due = false;
+    void flow.fitView({ padding: 0.25, maxZoom: 1 });
+  }, [nodes, flow]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
   useEffect(() => {
     // a node keeps its size: one without `measured` is hidden until measured again, and a double-click's second press
@@ -382,6 +382,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
         };
       }),
     ]);
+    if (fit.current.of !== model.name)
+      fit.current = { of: model.name, due: !!(model.components.length || model.diagram?.length) };
   }, [model, plates, counts, selection, laid]);
 
   const edges = useMemo<WireEdge[]>(() => {

@@ -9,6 +9,7 @@ import {
   overdetermined,
   openAfterSave,
   requiredParams,
+  countedWords,
   notchErrors,
   parseBalance,
   peekOf,
@@ -532,7 +533,7 @@ test("dock (#145): a Check's error turns the balance red, and an edited text say
   assert.equal(peekOf({ errors: 1, unchecked: true }).tone, "danger");
 });
 
-// articula#253: checkModel balances a model whose parameter has no value (omc assumes 0), so the notch also says
+// articula#253: checkModel balances a model whose parameter has no value (omc takes its start), so the notch also says
 // which parameters need one: the dialog's "required", no binding in the class and none set on the part.
 test("requiredParams: a part's parameter with no binding and no value set is named; set, bound or off is not", async () => {
   const elem = (name: string, binding?: string, extra: Record<string, unknown> = {}) => ({
@@ -544,7 +545,11 @@ test("requiredParams: a part's parameter with no binding and no value set is nam
     ...extra,
   });
   const classes: Record<string, unknown[]> = {
-    "Lib.Resistor": [elem("R"), elem("T_ref", "300.15"), elem("useHeat", "false")],
+    "Lib.Resistor": [
+      elem("R", undefined, { modifiers: { start: "1" } }),
+      elem("T_ref", "300.15"),
+      elem("useHeat", "false"),
+    ],
     "Lib.Capacitor": [elem("C"), elem("v0")],
     "Lib.Heated": [
       elem("useHeat", "false"),
@@ -563,12 +568,16 @@ test("requiredParams: a part's parameter with no binding and no value set is nam
     class: cls,
     params,
   });
-  assert.deepEqual(await requiredParams(omc, [part("R1", "Lib.Resistor")]), ["R1.R"], "R has no value");
-  assert.deepEqual(await requiredParams(omc, [part("R1", "Lib.Resistor", { R: "10" })]), [], "set on the part");
-  assert.deepEqual(
-    await requiredParams(omc, [part("C1", "Lib.Capacitor", { C: "1e-6" }), part("R2", "Lib.Resistor")]),
-    ["C1.v0", "R2.R"],
-    "each part, in order",
+  const needs = async (...parts: ReturnType<typeof part>[]) => (await requiredParams(omc, parts)).map((n) => n.name);
+  assert.deepEqual(await needs(part("R1", "Lib.Resistor")), ["R1.R"], "R has no value");
+  assert.deepEqual(await needs(part("R1", "Lib.Resistor", { R: "10" })), [], "set on the part");
+  const both = [part("C1", "Lib.Capacitor", { C: "1e-6" }), part("R2", "Lib.Resistor")];
+  assert.deepEqual(await needs(...both), ["C1.v0", "R2.R"], "each part, in order");
+  // what counts meanwhile is the start: the class's, else 0; one set on the part before both
+  assert.equal(countedWords(await requiredParams(omc, both)), "No value set: C1.v0 counts as 0, R2.R as 1");
+  assert.equal(
+    countedWords(await requiredParams(omc, [part("R1", "Lib.Resistor", { "R.start": "47" })])),
+    "No value set: R1.R counts as 47",
   );
   assert.deepEqual(await requiredParams(omc, [part("H1", "Lib.Heated")]), [], "Q is off while useHeat is false");
   assert.deepEqual(

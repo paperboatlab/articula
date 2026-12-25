@@ -22,6 +22,7 @@ import {
   checkModelBalance,
   needsWords,
   requiredParams,
+  countedWords,
   balanceOf,
   checkedBalance,
   findDanglingFlowPorts,
@@ -34,6 +35,7 @@ import {
   type BalanceResult,
   type DanglingPort,
   type ExportOutcome,
+  type Need,
 } from "./notch.ts";
 import "./notch.css";
 import { HELP } from "../shell/docs.ts";
@@ -121,7 +123,8 @@ export function RunNotch({
     words: "checking balance…",
   });
   // parameters with no value: omc balances the model, assuming 0, so the balance doesn't say (#253)
-  const [needs, setNeeds] = useState<string[]>([]);
+  const [required, setRequired] = useState<Need[]>([]);
+  const needs = required.map((n) => n.name);
   const [running, setRunning] = useState<{
     port: number;
     up: boolean;
@@ -173,7 +176,10 @@ export function RunNotch({
   useEffect(() => {
     let live = true;
     const timer = setTimeout(
-      () => void requiredParams(omc, parts).then((n) => live && setNeeds((was) => (was.join() === n.join() ? was : n))),
+      () =>
+        void requiredParams(omc, parts).then(
+          (n) => live && setRequired((was) => (JSON.stringify(was) === JSON.stringify(n) ? was : n)),
+        ),
       300,
     );
     return () => {
@@ -345,7 +351,9 @@ export function RunNotch({
             : `running in Simplicial on :${running.port}`;
 
   // the key visual at rest, the busiest state first
-  const errors = held ? 0 : notchErrors(dangling.length, isBalanced);
+  // while the text doesn't parse, what the last check found is about another text: only the reason shows
+  const found = waits ? [] : dangling;
+  const errors = held ? 0 : notchErrors(found.length, isBalanced);
   const peek = (
     <Peek
       simulating={simulating}
@@ -408,12 +416,12 @@ export function RunNotch({
   ];
 
   // a balanced count with a parameter unset is not ready: the pill says that, not the count (#253)
-  const missing = isBalanced && !balancing ? needsWords(needs) : "";
+  const missing = !waits && isBalanced && !balancing ? needsWords(needs) : "";
   const pill = (
     <output
       className={`run-balance${held || (isBalanced && !missing) ? "" : " unbalanced"}${balancing || held ? " wait" : ""}`}
       aria-label="Equation and unknown balance"
-      title={missing ? `No value for ${needs.join(", ")}: omc assumes 0 · ${balance.words}` : balance.words}
+      title={missing ? `${countedWords(required)} · ${balance.words}` : balance.words}
     >
       <span className="dot" aria-hidden="true" />
       <span>
@@ -429,10 +437,10 @@ export function RunNotch({
       type="button"
       className={`run-errors${isBalanced || held ? " hint" : ""}`}
       aria-expanded={errorsOpen}
-      aria-label={`${dangling.length} unconnected: Fix them`}
+      aria-label={`${found.length} unconnected: Fix them`}
       onClick={() => setErrorsOpen((o) => !o)}
     >
-      {dangling.length}
+      {found.length}
       <span className="run-word"> unconnected</span> ▾
     </button>
   );
@@ -446,7 +454,7 @@ export function RunNotch({
             : "simulating"
           : progress
             ? progress.stage
-            : `${missing || balance.words}${dangling.length ? ` · ${dangling.length} unconnected` : ""}`}
+            : (waits ?? `${missing || balance.words}${found.length ? ` · ${found.length} unconnected` : ""}`)}
       </span>
       <Notch
         help={HELP.notch}
@@ -468,17 +476,17 @@ export function RunNotch({
                 <span>{waits}</span>
               </span>
             )}
-            {(!dangling.length || !isBalanced || needs.length > 0) && pill}
-            {dangling.length === 1 && (
-              <span className={`run-err one${isBalanced ? " hint" : ""}`} title={dangling[0].label}>
+            {!waits && (!found.length || !isBalanced || needs.length > 0) && pill}
+            {found.length === 1 && (
+              <span className={`run-err one${isBalanced ? " hint" : ""}`} title={found[0].label}>
                 <span>
-                  {dangling[0].portPath}
+                  {found[0].portPath}
                   <span className="run-wide"> unconnected</span>
                 </span>
-                {fixKey(dangling[0])}
+                {fixKey(found[0])}
               </span>
             )}
-            {dangling.length > 0 && <span className={dangling.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}
+            {found.length > 0 && <span className={found.length === 1 ? "run-err-narrow" : ""}>{errorsKey}</span>}
             {progress && <span className="run-stage">{progress.stage}</span>}
             {stationWords && !progress && (
               <span
@@ -511,7 +519,7 @@ export function RunNotch({
           />
         </span>
       </Notch>
-      {errorsOpen && dangling.length > 0 && (
+      {errorsOpen && found.length > 0 && (
         <Popover
           anchor={errKey}
           label="Unconnected connectors"
@@ -521,7 +529,7 @@ export function RunNotch({
           className="run-errs"
           onClose={() => setErrorsOpen(false)}
         >
-          {dangling.map((item) => (
+          {found.map((item) => (
             <span key={item.portPath} className={`run-err${isBalanced ? " hint" : ""}`}>
               <span>{item.label}</span>
               {fixKey(item)}

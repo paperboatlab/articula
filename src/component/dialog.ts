@@ -14,6 +14,9 @@ export type Row = {
   unit: string;
   /** The class's binding as written ("world.defaultJointLength"), "" when it has none; a start row's: its start. */
   dflt: string;
+  /** What counts for a parameter with no binding: its `start`, its own or its type's, else 0, false or the first
+   *  literal. None for a record. */
+  start?: string;
   /** omc's value of that binding, when it is a literal ({255, 0, 0}, 0.1). */
   value?: string;
   options?: string[];
@@ -44,24 +47,25 @@ export type Inst = { name: string; restriction?: string; elements?: Elem[] };
 const binding = (m: Mods | undefined) => (typeof m === "string" ? m : typeof m?.$value === "string" ? m.$value : "");
 const unquote = (s: string) => s.replace(/^"|"$/g, "");
 
+const attribute = (m: Mods | undefined, name: string) => (typeof m === "object" ? binding(m[name] as Mods) : "");
+
 /** A declaration's unit, what it says itself before its type: "" when neither says one. */
 function unitHere(e: Elem): string {
-  const own = typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "";
-  return unquote(own) || unitOf(typeof e.type === "object" ? e.type : undefined);
+  return unquote(
+    attribute(e.modifiers, "unit") || typeAttribute(typeof e.type === "object" ? e.type : undefined, "unit"),
+  );
 }
 
 /** The unit as a field shows it: Modelica's "1" is no unit. */
 export const shownUnit = (unit: string | undefined) => (unit === "1" ? "" : (unit ?? ""));
 
-/** The unit an element's type declares, through its extends (SI.Inertia → MomentOfInertia → kg.m2). */
-function unitOf(t: string | Inst | undefined): string {
+/** An attribute an element's type declares, through its extends (SI.Inertia → MomentOfInertia → unit kg.m2). */
+function typeAttribute(t: string | Inst | undefined, name: string): string {
   if (!t || typeof t === "string") return "";
   for (const e of t.elements ?? []) {
     if (e.$kind !== "extends") continue;
-    const u = typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "";
-    if (u) return unquote(u);
-    const deeper = unitOf(e.baseClass);
-    if (deeper) return deeper;
+    const own = attribute(e.modifiers, name) || typeAttribute(e.baseClass, name);
+    if (own) return own;
   }
   return "";
 }
@@ -120,6 +124,18 @@ export function dialogRows(inst: Inst): Row[] {
         ? type.elements!.filter((t) => t.$kind === "component" && t.name).map((t) => `${tn}.${t.name}`)
         : undefined;
       const value = literal(e.value?.value) ?? literal(e.value?.binding);
+      const counts =
+        attribute(e.modifiers, "start") ||
+        typeAttribute(type, "start") ||
+        (tn === "Boolean"
+          ? "false"
+          : tn === "String"
+            ? '""'
+            : enumOf
+              ? enumOf[0]?.split(".").slice(-2).join(".")
+              : !type || type.restriction === "type"
+                ? "0"
+                : "");
       rows.push({
         name: e.name,
         comment: e.comment ?? "",
@@ -127,11 +143,8 @@ export function dialogRows(inst: Inst): Row[] {
         tab: dlg?.tab || "General",
         group: dlg?.group || "Parameters",
         unit: unitHere(e),
-        dflt: start
-          ? typeof e.modifiers === "object"
-            ? binding(e.modifiers.start as Mods)
-            : ""
-          : binding(e.modifiers),
+        dflt: start ? attribute(e.modifiers, "start") : binding(e.modifiers),
+        ...(!start && counts ? { start: counts } : {}),
         ...(start && (e.dims?.typed?.length || e.dims?.absyn?.length) ? { vec: true } : {}),
         ...(value !== undefined ? { value } : {}),
         ...(enumOf ? { options: enumOf } : {}),

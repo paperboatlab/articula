@@ -109,20 +109,20 @@ std::string refusal(const mo::Shared& shared, const json& request) {
 // Every op of the server, by what a guest gets where code may not run: "" runs, else the refusal. An op the server
 // gains goes here and into the table of shared.cpp.
 const std::map<std::string, std::set<std::string>> kOps = {
-    {"", {"about",         "build_fresh",  "cancel",
-          "check_model",   "code",         "config",
-          "create_class",  "delete_class", "delete_package",
-          "diagram",       "draw",         "duplicate_class",
-          "example_copy",  "examples",     "get_messages",
-          "git",           "icon",         "instantiate_model",
-          "move_class",    "new_package",  "omc",
-          "open",          "packages",     "parse_text",
-          "read_data",     "read_file",    "recent",
-          "rename_class",  "run_result",   "settings",
-          "trash_delete",  "trash_empty",  "trash_list",
-          "trash_restore", "tree",         "uses",
-          "workspace",     "inputs",       "components",
-          "catch_up"}},
+    {"", {"about",        "build_fresh",   "cancel",
+          "check_model",  "code",          "config",
+          "create_class", "delete_class",  "delete_package",
+          "diagram",      "draw",          "duplicate_class",
+          "example_copy", "examples",      "get_messages",
+          "git",          "icon",          "instantiate_model",
+          "move_class",   "new_package",   "omc",
+          "open",         "packages",      "parse_text",
+          "parts",        "read_data",     "read_file",
+          "recent",       "rename_class",  "run_result",
+          "settings",     "trash_delete",  "trash_empty",
+          "trash_list",   "trash_restore", "tree",
+          "uses",         "workspace",     "inputs",
+          "components",   "catch_up"}},
     {"needs-run", {"export", "generate", "simulate", "transfer"}},
     {"use-draw", {"add_graphic", "put_back", "save", "set_icon"}},
     {"host-only",
@@ -718,6 +718,23 @@ TEST_CASE("the writer is told to wait before a write and to go on after it", "[s
     CHECK(said() == std::vector<std::string>{held, held});
   }
   CHECK(said() == std::vector<std::string>{gone, gone});
+
+  // the other pages hear of a class that went by the path they know, never the host's (#639)
+  {
+    mo::Omc omc;  // never started: the trash only touches the disk
+    REQUIRE(op(omc, {{"op", "open_folder"}, {"path", hub.root.string()}})["ok"] == true);
+    struct Served {
+      ~Served() { mo::server_state().shared.reset(); }
+    } served;
+    mo::server_state().shared = hub.shared;
+    json told;
+    const mo::Session ada{{}, {}, {"a1", "Ada", 2}, [&](const std::string& text) { told = json::parse(text); }};
+    REQUIRE(op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada)["ok"] == true);
+    CHECK(told == json{{"op", "files"}, {"by", "Ada"}, {"gone", {{{"file", "/furuta-lab/Tank.mo"}}}}});
+    CHECK(said() == std::vector<std::string>{held, gone});
+    mo::server_state().shared.reset();
+    op(omc, {{"op", "close_workspace"}});
+  }
 
   // a writer that doesn't take the hold, or isn't there: nothing is written, and nothing is given back
   answer = 500;

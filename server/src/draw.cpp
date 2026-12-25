@@ -904,6 +904,23 @@ std::string as_parameter(const std::string& text, std::string_view model, const 
   return replaced(now, at, at, margin + "protected" + newline(now) + margin + "  " + statement + newline(now));
 }
 
+// setComponentProperties as a part that others look for by its name is added, `inner World world`: omc's own
+// addComponent writes the `inner` where the class asks for one, and says nothing of it (#643)
+std::string as_inner(const std::string& text, std::string_view model, const Call& call) {
+  const std::string name = call.arg(1);
+  if (call.arg(2) != "{false,false,false,false,false}" || call.arg(3) != "{\"\"}" || call.arg(5) != "{\"\"}")
+    throw refused("only a part's `inner` is set from the diagram");
+  const Code c(text);
+  const Class cls = class_of(c, model);
+  const auto [clause, i] = declaration(cls, name);
+  if (!clause) throw not_here(cls, name);
+  for (std::size_t w = clause->first; w < clause->type; ++w)
+    if (c.at(w) == "inner") return text;
+  if (clause->names.size() > 1) throw refused(name + " shares its statement with others");
+  if (clause->type != clause->first) throw refused(name + " has prefixes only the Text view changes");
+  return std::string(text).insert(c.begin(clause->first), "inner ");
+}
+
 // --- a new name ---
 
 // Whether the word `i` is a name of another class: after a dot, of an argument, `a(name = 1)`, or in what is redeclared
@@ -1277,7 +1294,8 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
     if (without == text) throw no_wire(a, b);
     return without;
   }
-  if (call.name == "setComponentProperties") return as_parameter(text, model, call);
+  if (call.name == "setComponentProperties")
+    return call.arg(4) == "{true,false}" ? as_inner(text, model, call) : as_parameter(text, model, call);
   if (call.name == "renameComponentInClass") return renamed(c, cls, call);
   // a modifier or a binding
   const std::string path = call.arg(1);

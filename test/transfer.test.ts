@@ -151,3 +151,33 @@ test("an imported data table exports on the ODE path (#257)", { skip: skipOmc, t
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("each FMI version the export offers is one OpenModelica makes, and 3.0 says that it can't", {
+  skip: skipOmc,
+  timeout: 600_000,
+}, () => {
+  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
+    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
+  const articula = (...args: string[]) => spawnSync(serverBin, args, { encoding: "utf8" });
+  const versions = /--fmi (\S+)/.exec(articula("--help").stdout)![1].split("|");
+  assert.ok(versions.length && !versions.includes("3.0"), versions.join());
+  const dir = tempDir("articula-fmi-");
+  try {
+    const file = path.join(dir, "Decay.mo");
+    fs.writeFileSync(file, "model Decay\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend Decay;\n");
+    const make = (version: string, out: string) =>
+      articula("export", file, "--model", "Decay", "--as", "fmu", "--fmi", version, "--out", out);
+    for (const version of versions) {
+      const out = path.join(dir, `Decay${version[0]}.fmu`),
+        made = make(version, out);
+      assert.equal(made.status, 0, `${version}: ${made.stderr}`);
+      assert.equal(fs.readFileSync(out).subarray(0, 2).toString(), "PK", "a zip, as an FMU is");
+    }
+    const refused = make("3.0", path.join(dir, "no.fmu"));
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /OpenModelica can't make an FMU for FMI 3\.0: it makes them for FMI 2\.0/);
+    assert.ok(!fs.existsSync(path.join(dir, "no.fmu")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

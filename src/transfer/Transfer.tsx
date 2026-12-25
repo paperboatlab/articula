@@ -149,7 +149,6 @@ type Opts = {
   set: string;
   at: string;
   lang: Lang;
-  fmi: "2.0" | "3.0";
   fmuType: "cs" | "me";
   stage: "flat" | "optimiser" | "backEnd";
   file: Record<string, string>;
@@ -339,7 +338,6 @@ export function ArticulaTransfer({
     set: "",
     at: "0",
     lang: "julia",
-    fmi: "2.0",
     fmuType: "cs",
     stage: "backEnd",
     file: {},
@@ -408,7 +406,7 @@ export function ArticulaTransfer({
     const base = { kind: k, model: name, source: model?.file, out: out(k) };
     if (k === "station") return { ...base, path: o.path };
     if (k === "linear" || k === "linear-station") return { ...base, set, at: Number(o.at) || 0, lang: o.lang };
-    if (k === "fmu") return { ...base, fmi: o.fmi, fmuType: o.fmuType, fmu_solver: o.solver };
+    if (k === "fmu") return { ...base, fmuType: o.fmuType, fmu_solver: o.solver };
     if (k === "equations") return { ...base, stage: o.stage };
     if (k === "results") return { ...base, text: run ? runCsv(run) : "" };
     return base;
@@ -426,7 +424,7 @@ export function ArticulaTransfer({
       );
     if ((k === "linear" || k === "linear-station") && Number(o.at)) a.push("--at", o.at);
     if (k === "linear" && o.lang !== "julia") a.push("--lang", o.lang);
-    if (k === "fmu") a.push("--fmi", o.fmi, "--type", o.fmuType);
+    if (k === "fmu") a.push("--type", o.fmuType);
     if (k === "equations" && o.stage !== "backEnd") a.push("--stage", o.stage);
     return shellLine([...a, "--out", out(k)]);
   };
@@ -777,17 +775,6 @@ export function ArticulaTransfer({
           <>
             {section(
               "FMU",
-              <SettingRow key="f" label="FMI">
-                <Segmented
-                  label="FMI"
-                  options={[
-                    { value: "2.0", label: "2.0" },
-                    { value: "3.0", label: "3.0" },
-                  ]}
-                  value={o.fmi}
-                  onChange={(v) => up({ fmi: v })}
-                />
-              </SettingRow>,
               <SettingRow
                 key="t"
                 label="Kind"
@@ -873,7 +860,7 @@ export function ArticulaTransfer({
     station: "Builds the station (a minute the first time), then packs it",
     "linear-station": "Linearises, then builds a station from A, B, C, D",
     linear: "omc's linearize",
-    fmu: "omc's buildModelFMU",
+    fmu: "FMI 2.0, omc's buildModelFMU",
     flat: "omc's instantiateModel",
     equations: "omc's dumpXMLDAE",
     results: "From the last run; nothing runs again",

@@ -351,6 +351,7 @@ json op_create_class(const json& in) {
   const fs::path dir = file.parent_path();
   if (fs::exists(dir / "package.mo")) {
     const fs::path order_file = order_of(dir);
+    const FileHold listed(order_file);
     std::vector<std::string> order;
     if (fs::exists(order_file)) {
       std::ifstream order_in = open_file(order_file);
@@ -410,6 +411,17 @@ void order_remove(const fs::path& dir, const std::string& name) {
   }
   in.close();  // Windows renames over no open file
   if (found) write_order(order_file, lines);
+}
+
+// `name` out of a package's package.order, and back into its place when a later step fails: over the list as it is
+// without the name only, never over what somebody else wrote there meanwhile.
+void order_without(const fs::path& dir, const std::string& name, Undo& undo) {
+  const fs::path order_file = order_of(dir);
+  const FileHold held(order_file);
+  if (!fs::exists(order_file)) return;
+  const std::string listed = read_whole(order_file);
+  order_remove(dir, name);
+  undo.add([order_file, listed, left = read_whole(order_file)] { write_over(order_file, left, listed); });
 }
 
 // Put `to` where `from` stood in a package.order (append it when `from` is not listed).
@@ -524,12 +536,7 @@ json op_delete_class(const json& in) {
   Undo undo;
   if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) {
     // out of the list first: a list that can't be written leaves the class where it is
-    const fs::path order_file = order_of(file.parent_path());
-    if (fs::exists(order_file)) {
-      const std::string listed = read_whole(order_file);
-      order_remove(file.parent_path(), name);
-      undo.add([order_file, listed] { write_file(order_file, listed); });
-    }
+    order_without(file.parent_path(), name, undo);
   }
   json out = trash_here().put(in_root(file));  // to the trash: it can come back
   undo.keep();
@@ -732,12 +739,7 @@ json op_move_class(const json& in) {
   if (!at(file).rename_new(at(target))) throw trash::Refused(in_root(target) + " is there now", "taken");
   undo.add([file, target] { at(target).rename(at(file)); });
   const std::string name = file.stem().string();
-  if (fs::exists(file.parent_path() / "package.mo")) {
-    const fs::path order_file = order_of(file.parent_path());
-    if (fs::exists(order_file))
-      undo.add([order_file, listed = read_whole(order_file)] { write_file(order_file, listed); });
-    order_remove(file.parent_path(), name);
-  }
+  if (fs::exists(file.parent_path() / "package.mo")) order_without(file.parent_path(), name, undo);
   if (fs::exists(target_dir / "package.mo")) order_add(target_dir, name);
   undo.keep();
   return {{"file", target.string()}, {"model", within.empty() ? name : within + "." + name}};

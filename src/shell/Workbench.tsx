@@ -38,7 +38,7 @@ import { InterfaceSheet, SHEET_GAP, SLIM } from "../variables/index.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
 import type { Focus, Side, Stage } from "./commands.ts";
 import { HELP } from "./docs.ts";
-import { FilesRail } from "./FilesRail.tsx";
+import { type AddedPart, FilesRail } from "./FilesRail.tsx";
 import { STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
@@ -50,7 +50,7 @@ import type { Doc, GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
 
 export type WorkbenchProps = {
   actions: Actions;
-  added: RefObject<{ id: number; model: string; file?: string } | null>;
+  added: RefObject<AddedPart[]>;
   api: StudioApi | null;
   banner: JSX.Element | null;
   canExport: boolean;

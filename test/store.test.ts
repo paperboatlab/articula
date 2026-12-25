@@ -177,6 +177,24 @@ test("a wire to an array port picks its element, or a new one with its size in t
   });
 });
 
+test("an array port whose size is final offers what is there; a wire to the whole array takes it all (#683)", () => {
+  const m = model();
+  const port = { id: "u", class: "RealInput", side: "left" as const, at: 50, array: "nin" };
+  m.components.push({
+    name: "plant",
+    class: "Modelica.Blocks.Continuous.StateSpace",
+    params: {},
+    held: { nin: 2 },
+    placement: { x: 0, y: 0, rotation: 0 as const },
+    icon: { g: [], ports: [port] },
+    ports: [port],
+  });
+  assert.deepEqual(arrayEnd(m, "plant.u"), { part: "plant", param: "nin", n: 2, taken: {}, held: true });
+  m.connections.push({ a: "table.y", b: "plant.u" });
+  const taken = { 1: "table.y", 2: "table.y" };
+  assert.deepEqual(arrayEnd(m, "plant.u"), { part: "plant", param: "nin", n: 2, taken, held: true, whole: true });
+});
+
 test("connect: the §4 rules answer in words, a good wire is one addConnection", () => {
   const m = model();
   assert.deepEqual(connectExprs(m, "R1.p", "G.p"), { exprs: ["addConnection(R1.p, G.p, Circuit)"] });

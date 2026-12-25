@@ -201,9 +201,17 @@ type Props = {
 export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const { model, selection } = api;
   const locked = !!api.readOnly; // rotate, flip, delete and the rest go through the store, which refuses them
-  // a wire dropped on an array port: the picker for its element, at the port
+  // a wire dropped on an array port: the picker for its element, at the port. `grow`: the size already asked for on the
+  // other end, when both are arrays
   const [pick, setPick] = useState<
-    (NonNullable<ReturnType<typeof arrayEnd>> & { a: string; b: string; end: "a" | "b"; at: ActionPoint }) | null
+    | (NonNullable<ReturnType<typeof arrayEnd>> & {
+        a: string;
+        b: string;
+        end: "a" | "b";
+        at: ActionPoint;
+        grow?: Parameters<Actions["wire"]>[2];
+      })
+    | null
   >(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
@@ -211,6 +219,16 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const [wire, setWire] = useState<Connection | null>(null);
   const [quick, setQuick] = useState(false);
   const [anchor, setAnchor] = useState<string | null>(null);
+
+  /** Element `i` of this end is picked. When the other end is an array too, its element is asked next. */
+  const picked = (i: number, grow = pick?.grow) => {
+    if (!pick) return;
+    const a = pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
+      b = pick.end === "b" ? `${pick.b}[${i}]` : pick.b;
+    const next = pick.end === "b" ? arrayEnd(model, pick.a) : null;
+    if (next) setPick({ ...next, a, b, end: "a", at: pick.at, grow });
+    else void actions.wire(a, b, grow);
+  };
 
   // --- what the model draws ---
   const counts = useMemo(() => {
@@ -460,7 +478,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
                   const ea = arrayEnd(model, a),
                     eb = arrayEnd(model, b);
-                  if (ea || eb) {
+                  // two arrays of one size, neither wired yet: the whole vectors, as Modelica joins them
+                  const vectors = ea && eb && ea.n === eb.n && ![ea, eb].some((e) => Object.keys(e.taken).length);
+                  if ((ea || eb) && !vectors) {
                     const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
                     const r = document
                       .querySelector(
@@ -567,11 +587,12 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       )}
       {pick && (
         <ActionMenu
+          key={pick[pick.end]}
           open
           aria-label={`Element of ${pick[pick.end]}`}
           point={pick.at}
           restoreFocusTo={root.current}
-          onClose={() => setPick(null)}
+          onClose={() => setPick((p) => (p === pick ? null : p))} // not the picker a choice has just opened
           subtitle={`Connect ${pick.end === "b" ? pick.a : pick.b} to ${pick[pick.end]}[ ]`}
           entries={[
             ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
@@ -583,27 +604,25 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                 disabled: !!other,
                 why: other,
                 meta: other ? undefined : "free",
-                run: () =>
-                  void actions.wire(
-                    pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
-                    pick.end === "b" ? `${pick.b}[${i}]` : pick.b,
-                  ),
+                run: () => picked(i),
               };
             }),
-            // a size that is an expression (nu = nIn) is the model's: no grow over it
-            {
-              id: "grow",
-              label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
-              meta: pick.sizedBy ? undefined : `${pick.param} = ${pick.n + 1}`,
-              disabled: !!pick.sizedBy,
-              why: pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
-              run: () =>
-                void actions.wire(
-                  pick.end === "a" ? `${pick.a}[${pick.n + 1}]` : pick.a,
-                  pick.end === "b" ? `${pick.b}[${pick.n + 1}]` : pick.b,
-                  { part: pick.part, param: pick.param, n: pick.n + 1 },
-                ),
-            },
+            // a size that is `final` can't be given: the elements there are, and no more. One that is an expression
+            // (nu = nIn) is the model's, and a wire to the whole array holds it too: no grow over either
+            ...(pick.held || pick.grow
+              ? []
+              : [
+                  {
+                    id: "grow",
+                    label: `+ ${split(pick[pick.end]).port}[${pick.n + 1}]`,
+                    meta: pick.sizedBy || pick.whole ? undefined : `${pick.param} = ${pick.n + 1}`,
+                    disabled: !!pick.sizedBy || !!pick.whole,
+                    why: pick.whole
+                      ? `${split(pick[pick.end]).port} is wired whole`
+                      : pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
+                    run: () => picked(pick.n + 1, { part: pick.part, param: pick.param, n: pick.n + 1 }),
+                  },
+                ]),
           ]}
         />
       )}

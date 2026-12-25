@@ -111,18 +111,28 @@ export function connectExprs(
 
 /** A wire's end on an array port with no element named (`sum.u`, MultiSum's u[nu]): its size's parameter, the size, and
  *  what each element taken is wired to. Null for any other end. `sizedBy`: the size is an expression (nu = nIn), so it
- *  isn't the picker's to grow; its value then comes from the model's parameter, and is at least the highest element wired. */
+ *  isn't the picker's to grow; its value then comes from the model's parameter, and is at least the highest element wired.
+ *  `held`: the size can't be given at all (`final`), and there are as many elements as the class says. */
 export function arrayEnd(
   model: StudioModel,
   path: string,
-): { part: string; param: string; n: number; taken: Record<number, string>; sizedBy?: string } | null {
+): {
+  part: string;
+  param: string;
+  n: number;
+  taken: Record<number, string>;
+  sizedBy?: string;
+  held?: true;
+  whole?: true;
+} | null {
   const found = path.endsWith("]") ? null : portOf(model, path);
   if (!found?.port.array) return null;
   const param = found.port.array;
   const raw = (found.part.params[param] ?? found.part.defaults?.[param] ?? "0").trim();
   const literal = /^\d+$/.test(raw);
   const top = model.params.find((p) => p.id === raw);
-  let n = literal ? Number(raw) : top?.type === "number" ? top.default : 0;
+  const held = found.part.held?.[param];
+  let n = held ?? (literal ? Number(raw) : top?.type === "number" ? top.default : 0);
   const taken: Record<number, string> = {};
   const element = new RegExp(`^${path.replace(/[.[\]]/g, "\\$&")}\\[(\\d+)\\]$`);
   for (const c of model.connections) {
@@ -132,7 +142,11 @@ export function arrayEnd(
     if (ib) taken[Number(ib[1])] = c.a;
   }
   n = Math.max(Number.isFinite(n) ? n : 0, ...Object.keys(taken).map(Number));
-  return { part: found.part.name, param, n, taken, ...(literal ? {} : { sizedBy: raw }) };
+  // a wire to the whole array takes every element
+  const whole = model.connections.find((c) => c.a === path || c.b === path);
+  if (whole) for (let i = 1; i <= n; i++) taken[i] = whole.a === path ? whole.b : whole.a;
+  const why = held !== undefined ? { held: true as const } : literal ? {} : { sizedBy: raw };
+  return { part: found.part.name, param, n, taken, ...why, ...(whole ? { whole: true as const } : {}) };
 }
 
 /** `+ Input` / `+ Probe`: a RealInput or RealOutput on the model, wired to the port `target`. */

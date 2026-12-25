@@ -1,6 +1,7 @@
 // Reading the model back from omc after every edit: the .mo stays the truth, the canvas is a
 // view of what omc says. Pure over an `OmcCalls`, so a test feeds it canned answers.
 
+import type { IconPort } from "@paperboatlab/ui/canvas";
 import type {
   ComponentInst,
   Connection,
@@ -478,9 +479,10 @@ type Element = {
     variability?: string;
     direction?: string;
     public?: boolean;
+    final?: boolean;
     replaceable?: boolean | { annotation?: PartNote };
   };
-  dims?: { absyn?: string[] };
+  dims?: { absyn?: string[]; typed?: string[] }; // `typed`: the sizes as they come out: "2"
   annotation?: PartNote;
 };
 type PartNote = { Placement?: { transformation?: { origin?: number[]; extent?: number[][]; rotation?: number } } };
@@ -538,6 +540,36 @@ const placementIn = ({ annotation, prefixes }: Element) => {
   const constraint = typeof prefixes?.replaceable === "object" ? prefixes.replaceable.annotation : undefined;
   return annotation?.Placement ?? constraint?.Placement;
 };
+
+/** A component of a class as the instance has it, its own or a base's, and whether a `final` on the way holds it. */
+function member(
+  cls: Inst,
+  name: string,
+  over: (Mods | undefined)[] = [],
+): { element: Element; final: boolean } | undefined {
+  const finally_ = over.some((m) => typeof m === "object" && typeof m[name] === "object" && m[name].final === true);
+  for (const e of cls.elements ?? []) {
+    if (e.$kind === "component" && e.name === name)
+      return { element: e, final: finally_ || e.prefixes?.final === true };
+    const inherited =
+      e.$kind === "extends" && e.baseClass ? member(e.baseClass, name, [...over, e.modifiers]) : undefined;
+    if (inherited) return inherited;
+  }
+}
+
+/** The array ports of a part whose size can't be given: `final`, as the imported blocks' nout, or no parameter at all
+ *  (`y[3]`). The parameter and how many elements there are. */
+function heldSizes(part: Element, ports: IconPort[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof part.type === "string") return out;
+  for (const { id, array } of ports) {
+    if (!array) continue;
+    const size = Number(member(part.type, id)?.element.dims?.typed?.[0]);
+    const given = /^[A-Za-z_]\w*$/.test(array) && !member(part.type, array, [part.modifiers])?.final;
+    if (!given && Number.isInteger(size)) out[array] = size;
+  }
+  return out;
+}
 
 /** classDefaults from a class as the instance has it: its parameters' own bindings, else their `start`. */
 function defaultsIn(cls: Inst): Record<string, string> {
@@ -613,6 +645,7 @@ async function fromInstance(
     const each: string[] = [];
     if (!defaultsOf.has(cls) && typeof e.type !== "string") defaultsOf.set(cls, Promise.resolve(defaultsIn(e.type)));
     const defaults = await classDefaults(omc, cls);
+    const held = heldSizes(e, look.icon?.ports ?? []);
     components_.push({
       name: e.name,
       class: cls,
@@ -622,6 +655,7 @@ async function fromInstance(
       params: flatMods(typeof e.modifiers === "object" ? e.modifiers : undefined, "", {}, each),
       ...(each.length ? { each } : {}),
       ...(Object.keys(defaults).length ? { defaults } : {}),
+      ...(Object.keys(held).length ? { held } : {}),
       placement,
       ...(look.icon ? { icon: look.icon } : {}),
       ...(look.art?.length ? { art: look.art } : {}),

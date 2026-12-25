@@ -251,6 +251,7 @@ int cmd_export(const std::vector<std::string_view>& args) {
     mo::Omc omc(around(source));
     omc.call("loadModel(Modelica)");
     mo::load_class_file(omc, source);  // with the package it is in
+    mo::load_named(omc);
     const auto r = mo::transfer_export(omc, in, fs::current_path(), false);
     if (r.contains("exists")) {
       std::cerr << "error: " << r["exists"].get<std::string>() << " is there already (--replace writes over it)\n";

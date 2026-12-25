@@ -1,6 +1,6 @@
 // Two people on one model's diagram (articula#517): each kind of edit one of them makes is in the file and on the
 // other's diagram, and one Ctrl Z of the one who made it takes it back, to the byte. And one who draws while the other
-// types in the text of the same model: neither loses anything.
+// types in the text of the same model: neither loses anything. Each sees where the other is.
 // Needs: the app shared (share/), the server's guest rules, the live routes and live text.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -293,6 +293,24 @@ test("each edit of the diagram is in the file and on the other's diagram, and on
         assert.ok(await until(() => disk() === before), `Ctrl Z after ${what} leaves\n${disk()}`);
         await both(true);
       });
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("each sees where the other is on the diagram, and what they picked", { skip, timeout: 90_000 }, async () => {
+  const { ada, ben, close, errors } = await twoOnRig();
+  try {
+    await node(ada, "a").click({ position: { x: 16, y: 6 } });
+    await ben.locator(".pb-peer-pointer", { hasText: "Ada" }).waitFor();
+    await ben.locator('.pb-peer-selection[data-block="a"]').waitFor();
+    assert.equal(await ada.locator(".pb-peer").count(), 0, "nobody sees their own");
+    await node(ben, "c").hover();
+    await ada.locator(".pb-peer-pointer", { hasText: "Ben" }).waitFor();
+    // in the text she is there, and no more here
+    await ada.getByRole("radio", { name: "Text" }).click();
+    await ben.locator(".pb-peer").waitFor({ state: "detached" });
     assert.deepEqual(errors(), []);
   } finally {
     await close();

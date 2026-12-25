@@ -972,12 +972,10 @@ body.dragging-card .library {
   top: 18px;
   color: var(--accent-text);
 }
-/* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
-.canvas .react-flow__viewport-portal {
-  z-index: -1;
-}
+/* the model's own Diagram(graphics) under the parts, the others' pointers over them; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .diagram-art {
   position: absolute;
+  z-index: -1;
   left: 0;
   top: 0;
   overflow: visible;

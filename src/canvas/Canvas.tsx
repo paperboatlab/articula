@@ -68,6 +68,7 @@ import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
 import { domainColor, domainOf } from "./domain.ts";
+import { DiagramPeers } from "./DiagramPeers.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
 import { DiagramArt, IconArt } from "../icon/art.tsx";
@@ -530,6 +531,14 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   maskStrokeWidth={1}
                 />
                 <CanvasTools />
+                {typeof actions.live === "object" && (
+                  <DiagramPeers
+                    live={actions.live}
+                    model={model.name}
+                    picked={wire ? [...selection, `wire:${wire.a}|${wire.b}`] : selection}
+                    wrap={root}
+                  />
+                )}
                 <ViewportPortal>
                   <DiagramArt art={model.diagram} k={PX_PER_UNIT} />
                 </ViewportPortal>

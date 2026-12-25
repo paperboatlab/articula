@@ -32,11 +32,14 @@ const w = window as unknown as {
   toast: Omit<Toast, "id">;
   /** The number of the run that Export would write. */
   exported?: number;
+  /** How often a run was asked for. */
+  calls: number;
   /** What keys did to the diagram. */
   canvas: string[];
 };
 w.asked = { over: {}, hand: [], results: [], pictures: [] };
 w.canvas = [];
+w.calls = 0;
 /** The diagram behind the pane, with a part picked: the keys it listens for on the whole window (canvas/Canvas.tsx). */
 function Diagram() {
   const does = (what: string) => () => void w.canvas.push(what);
@@ -117,6 +120,7 @@ const actions = {
     { model }: Of,
     more: { overrides: object; hand?: string[] },
   ) => {
+    w.calls++;
     w.asked.over = more.overrides as Record<string, number>;
     w.asked.hand = more.hand ?? [];
     w.how = (stage, time) => onStage(stage, undefined, time);

@@ -1221,6 +1221,7 @@ export function Simulate({
 
   /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
   const go = async (rerun = false) => {
+    if (latest.current.running) return; // one at a time, by whatever it was asked
     // the reply goes to the model that ran, whichever tab is up by then, and wherever its file is
     if (waits) return patch(target, { error: waits });
     const t = Number(stop);
@@ -1605,7 +1606,12 @@ export function Simulate({
             </div>
           }
           more={
-            <Key icon="play" onClick={() => (closeSetup(), void go())}>
+            <Key
+              icon="play"
+              disabled={running}
+              title={running ? "a simulation is running" : undefined}
+              onClick={() => (closeSetup(), void go())}
+            >
               Simulate
             </Key>
           }

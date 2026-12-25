@@ -906,3 +906,39 @@ test("a guest who may only look opens runs, and pins and deletes none", {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("while a run goes, Enter in the stop time and the setup window's Simulate start no second one", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runtwice-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    await page.getByLabel("Filter variables").waitFor();
+    const calls = () => page.evaluate(() => (window as unknown as { calls: number }).calls);
+    const stop = page.getByLabel("Stop time");
+    await stop.press("Enter");
+    await page.locator(".run-list .pb-picture-card", { hasText: "Run 5" }).waitFor();
+    await stop.fill("7");
+    await stop.press("Enter");
+    await page.waitForTimeout(200);
+    assert.equal(await calls(), 1);
+    assert.equal(await stop.inputValue(), "7", "what was typed stays");
+    await page.locator(".run-solver").click();
+    const key = page.getByRole("dialog").getByRole("button", { name: "Simulate" });
+    assert.equal(await key.isDisabled(), true);
+    assert.equal(await key.getAttribute("title"), "a simulation is running");
+    // it ends: both start the next one again
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => (window as unknown as Win).end());
+    await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
+    await stop.press("Enter");
+    assert.equal(await calls(), 2);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

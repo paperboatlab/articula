@@ -205,7 +205,7 @@ test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and th
   ]);
 });
 
-test("Stop names the run it means: the one that this window asked for last, while it is on its way", async () => {
+test("Stop names every run of this window that hasn't ended, also one that waits behind one still stopping", async () => {
   const sent: { job?: string }[] = [];
   const stopped: unknown[] = [];
   const answers: (() => void)[] = [];
@@ -226,6 +226,7 @@ test("Stop names the run it means: the one that this window asked for last, whil
   assert.notEqual(sent[0].job, sent[1].job);
   assert.deepEqual(stopped, [
     [undefined, sent[0].job],
+    [undefined, sent[0].job],
     [undefined, sent[1].job],
   ]);
   for (const answer of answers) answer();
@@ -233,10 +234,7 @@ test("Stop names the run it means: the one that this window asked for last, whil
   // none of its own is on its way: the run that goes, another window's in a shared hub; and somebody else's by its number
   await actions!.cancelSimulate();
   await actions!.cancelSimulate(7);
-  assert.deepEqual(stopped.slice(2), [
-    [undefined, undefined],
-    [7, undefined],
-  ]);
+  assert.deepEqual(stopped.slice(3), [[], [7]]);
 });
 
 test("another run opened: the parameters are its own, and what was changed and not run yet stays", () => {

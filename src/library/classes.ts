@@ -1,5 +1,5 @@
 // The class library behind the component browser and `/` quick-add: Modelica's packages, read
-// lazily from omc one package at a time (`getClassNames(P)`), and one flat list of every part for searching.
+// lazily from omc one package at a time (`getClassNames(P)`), and one flat list of every part for searching (`parts`).
 
 import { indexRows, searchRows, type SearchIndex, type SearchRow } from "@paperboatlab/ui";
 import type { OmcCalls } from "../omc/omc.ts";
@@ -355,11 +355,10 @@ async function read(omc: OmcCalls, pkg: string): Promise<Entry[]> {
 const flats = new WeakMap<OmcCalls, Promise<string[]>>(); // the MSL's, per omc connection
 
 /**
- * Every part under `pkg`, qualified, for searching. A name that other names are inside of is a
- * package, so it is left out without asking omc about each of thousands; so are demos and guides.
- * The MSL's is read once for the page (#97): it takes omc ~0.35 s, and a second read landed in the
- * middle of an open; a read that fails or finds nothing (the MSL not loaded yet) is asked again. A
- * package of the user's changes under them (New class), so it is read each time.
+ * Every part under `pkg`, qualified, for searching: the server says which of its classes are parts; demos and guides are
+ * left out. The MSL's is read once for the page (#97): the first time it takes omc ~0.4 s, and a second read landed in
+ * the middle of an open; a read that fails or finds nothing (the MSL not loaded yet) is asked again. A package of the
+ * user's changes under them (New class), so it is read each time.
  */
 export function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
   if (pkg !== "Modelica") return readFlat(omc, pkg);
@@ -382,23 +381,8 @@ export function forgetLibrary(omc: OmcCalls) {
 }
 
 async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
-  const all = list(parseValue(await omc.call(`getClassNames(${pkg}, recursive=true)`))).map(atom);
-  const packages = new Set(
-    all.flatMap((n) =>
-      n
-        .split(".")
-        .slice(1)
-        .map((_, i, parts) =>
-          n
-            .split(".")
-            .slice(0, parts.length - i)
-            .join("."),
-        ),
-    ),
-  );
-  return all.filter(
-    (n) => n !== pkg && !packages.has(n) && isPartPath(n) && /^[A-Z]/.test(n.slice(n.lastIndexOf(".") + 1)),
-  );
+  const { names = [] } = await omc.op<{ names?: string[] }>("parts", { package: pkg });
+  return names.filter((n) => isPartPath(n) && /^[A-Z]/.test(n.slice(n.lastIndexOf(".") + 1)));
 }
 
 /** Matches of `query` among `names` by short name first, then by path, one typo forgiven: "res" finds Resistor. */

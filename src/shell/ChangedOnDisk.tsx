@@ -3,29 +3,33 @@
 
 import { Dialog, Key } from "@paperboatlab/ui";
 
+// Or it is gone (#639): it is written again only when they say so.
 export function ChangedOnDisk({
   name,
+  gone,
   since,
   onLoad,
   onKeep,
   onNotNow,
 }: {
   name: string;
+  /** Somebody removed, renamed or moved it: there is nothing to load. */
+  gone?: boolean;
   /** How the sentence ends: since when it changed, and what of theirs isn't saved. */
   since: string;
-  onLoad: () => void;
+  onLoad?: () => void;
   onKeep: () => void;
   onNotNow: () => void;
 }) {
   return (
     <Dialog
-      title={`${name} changed on disk`}
+      title={gone ? `${name} isn't there any more` : `${name} changed on disk`}
       wait
       onClose={onNotNow}
       actions={
         <>
-          <Key onClick={onLoad}>Load from disk</Key>
-          <Key onClick={onKeep}>Keep mine</Key>
+          {!gone && <Key onClick={onLoad}>Load from disk</Key>}
+          <Key onClick={onKeep}>{gone ? "Save it again" : "Keep mine"}</Key>
           {/* focused, not the first key: it opens as someone types, and Enter or Space must lose nothing */}
           <Key shortcut="Esc" autoFocus onClick={onNotNow}>
             Not now
@@ -33,10 +37,17 @@ export function ChangedOnDisk({
         </>
       }
     >
-      <p>
-        It was changed since {since}. Load from disk drops yours; Keep mine saves yours over it. Not now saves neither:
-        Articula asks again when you save.
-      </p>
+      {gone ? (
+        <p>
+          It was removed, renamed or moved since {since}. Save it again puts it back where it was, with your changes.
+          Not now saves nothing: Articula asks again when you save.
+        </p>
+      ) : (
+        <p>
+          It was changed since {since}. Load from disk drops yours; Keep mine saves yours over it. Not now saves
+          neither: Articula asks again when you save.
+        </p>
+      )}
     </Dialog>
   );
 }

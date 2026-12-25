@@ -1,7 +1,7 @@
 // The pace at which the diagram follows a file that something else writes (src/store/follow.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { paced } from "../src/store/follow.ts";
+import { goneWords, paced } from "../src/store/follow.ts";
 
 test("one reading at a time, a rest of three times as long, and what is asked meanwhile once after it", async () => {
   const slept: number[] = [];
@@ -60,4 +60,16 @@ test("a reading that fails ends nothing", async () => {
   );
   assert.equal(await follow(), null);
   assert.equal(await follow(), "read");
+});
+
+test("who took a file from where it was, and where it is by now (#639)", () => {
+  const at = "/w/Lab/Amp.mo";
+  const ada = (file: string, to?: string) => ({ by: "Ada", gone: [{ file, ...(to ? { to } : {}) }] });
+  assert.equal(goneWords(at, []), undefined);
+  assert.equal(goneWords(at, [ada("/w/Lab/Amp2.mo"), ada("/w/La")]), undefined);
+  assert.equal(goneWords(at, [ada(at)]), "Ada moved Amp.mo to the trash.");
+  assert.equal(goneWords(at, [ada("/w/Lab")]), "Ada moved Lab to the trash.");
+  assert.equal(goneWords(at, [{ ...ada(at), by: "" }]), "Another window moved Amp.mo to the trash.");
+  assert.equal(goneWords(at, [ada(at), ada(at, "/w/Lab/Gain.mo")]), "Ada renamed Amp.mo to Gain.mo.");
+  assert.equal(goneWords(at, [ada(at, "/w/Parts/Amp.mo")]), "Ada moved Amp.mo to the folder Parts.");
 });

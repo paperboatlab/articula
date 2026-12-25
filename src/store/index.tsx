@@ -19,7 +19,7 @@ import type {
   StudioApi,
   StudioModel,
 } from "../model/types.ts";
-import type { KeptRun, KeptRuns, Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
+import type { FilesNews, KeptRun, KeptRuns, Of, OmcCalls, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import type { Curves } from "../simulate/plots.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
@@ -37,7 +37,7 @@ import {
 } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
-import { paced, pointerWatch } from "./follow.ts";
+import { goneWords, paced, pointerWatch } from "./follow.ts";
 import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
 import { useLiveFile } from "../live/hub.ts";
 import { atRest, callsOf, type Change, type Journal, type Saved, type Step, takenBack, withSave } from "./journal.ts";
@@ -234,8 +234,9 @@ export type Actions = {
   settle(): Promise<void>;
   /** `asked`: a person pressed Save. A file that changed outside is then refused with `articula.msg.changed-on-disk`,
    *  for them to be asked, and written only over `base`, the text they were asked about; a save a view or another file
-   *  opening makes is refused and left to the line above the diagram. */
-  save(file?: string, asked?: boolean, base?: string): Promise<void>;
+   *  opening makes is refused and left to the line above the diagram. One that is gone is refused with
+   *  `articula.msg.file-removed`, and written again with `base` null, once the person was asked. */
+  save(file?: string, asked?: boolean, base?: string | null): Promise<void>;
   saveAs(file: string): Promise<void>;
   /** A fresh model; a bare name lands in the workspace (none: Articula's own folder). */
   newModel(name: string, file?: string): Promise<void>;
@@ -301,12 +302,15 @@ export type Actions = {
   /** That file changed, or is gone: the model is read from it again, unless something of it is unsaved here (#615). What
    *  omc says of its text, or null when it wasn't asked. */
   follow(): Promise<Message[] | null>;
+  /** Another page of the folder or hub changed which files it has: the shown model's may be gone, or back (#639). */
+  heard(news: FilesNews): void;
   /** What omc says of a text, parsed and never loaded (the Text view's marks on a pause). */
   parseText(text: string): Promise<Message[]>;
   /** Write the whole file, reload it through omc and re-read the canvas. `base`: the file's text this one was made
-   *  from; a file that says something else by now isn't written (`articula.msg.changed-on-disk`). `as` (Save as):
-   *  into that file instead, the model's own left as it is; refused while another view has unsaved edits. */
-  saveText(text: string, base: string, as?: string): Promise<void>;
+   *  from; a file that says something else by now isn't written (`articula.msg.changed-on-disk`), nor one that is gone
+   *  (`articula.msg.file-removed`) but with null, once the person was asked. `as` (Save as): into that file instead, the
+   *  model's own left as it is; refused while another view has unsaved edits. */
+  saveText(text: string, base: string | null, as?: string): Promise<void>;
   loadLibrary(lib: string): Promise<void>;
 };
 
@@ -555,7 +559,6 @@ export function useStudioStore(
   const reload = useCallback(async () => {
     const m = current.current;
     if (!m?.file) return;
-    await omc.op("read_file", { file: m.file }); // a file that is gone: `open` would make a new model there
     await omc.op("open", { file: m.file });
     const of = { model: m.name, from: m.file };
     let lost = 0;
@@ -641,6 +644,16 @@ export function useStudioStore(
   /** The last run asked for here: its model stays as omc has it until it ends. */
   const runs = useRef<Promise<unknown>>(Promise.resolve());
   const behind = useRef(false); // the file changed while something was unsaved here
+  const taken = useRef<FilesNews[]>([]); // what the others took from where it was, the last one last
+  const lost = useRef(""); // what is said of the shown model's file while it is gone
+  /** Says that the shown model's file is gone, and `who` took it, as far as that is known. */
+  const isGone = useCallback((file: string, who?: string) => {
+    const name = current.current?.name;
+    who ??= `${name} isn't in ${file.split("/").pop()} any more: it was renamed, moved or deleted outside this window.`;
+    const unsaved = dirtyNow.current || drawn.current?.model === name;
+    lost.current = `${who} ${unsaved ? "Your changes are only in this window." : "What shows here is how it was last read."}`;
+    setNotice({ text: lost.current, failed: true });
+  }, []);
   /** The model as its file has it by now, which another program, another window or a guest of the hub wrote (#615). With
    *  something unsaved here nothing changes: the next save joins the two. */
   const follow = useMemo(
@@ -656,9 +669,9 @@ export function useStudioStore(
           const of = { model: m.name, from: m.file };
           type CaughtUp = { state: "read" | "same" | "kept" | "gone"; messages: Message[] };
           const { state, messages } = await own(() => omc.op<CaughtUp>("catch_up", of));
-          const lost = `${m.name} isn't in ${m.file.split("/").pop()} any more: it was renamed, moved or deleted outside this window. What shows here is how it was last read.`;
-          if (state === "gone") setNotice({ text: lost, failed: true });
-          else setNotice((now) => (now.text === lost ? QUIET : now));
+          const said = lost.current;
+          if (state === "gone") isGone(m.file, goneWords(m.file, taken.current));
+          else setNotice((now) => (said && now.text === said ? QUIET : now));
           if (state === "read") {
             // the other classes of the file, and their looks, too
             const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
@@ -671,7 +684,18 @@ export function useStudioStore(
           return { took: performance.now() - began, said: messages };
         });
       }),
-    [ask, omc, own, refresh, textOfModel],
+    [ask, isGone, omc, own, refresh, textOfModel],
+  );
+
+  const heard = useCallback(
+    (news: FilesNews) => {
+      if (news.gone.length) taken.current = [...taken.current, news].slice(-50);
+      const file = current.current?.file;
+      const who = file && goneWords(file, [news]);
+      if (who) isGone(file, who); // also while something is unsaved here
+      void follow();
+    },
+    [follow, isGone],
   );
 
   /** `one` as its call: a part's move is written from its Placement as its class has it now. */
@@ -686,6 +710,21 @@ export function useStudioStore(
       return x.updateComponent(of!.model, one.class, one.part, one.to, place);
     },
     [placeOf],
+  );
+
+  /** `asked` with `inner` said of each new part whose class asks for it. omc's addComponent writes it unasked; in the
+   *  file's own text it has to be said (#643). */
+  const withInner = useCallback(
+    async <T extends Edit>(asked: T[]) => {
+      const each = asked.map(async (one): Promise<(T | string)[]> => {
+        const [, part, cls, of] =
+          (typeof one === "string" && /^addComponent\((\w+), ([\w.]+), ([\w.]+), annotate=/.exec(one)) || [];
+        const asks = cls && (await classLook(omc, looks.current, cls, "")).inner !== undefined;
+        return asks ? [one, x.setInner(of!, part!)] : [one];
+      });
+      return (await Promise.all(each)).flat();
+    },
+    [omc],
   );
 
   /** `change` made in the shared hub's live text, then written and read back. */
@@ -711,8 +750,9 @@ export function useStudioStore(
       const due = () => asked.filter((one) => typeof one === "string" || "of" in one || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
-        const exprs: string[] = [];
-        for (const one of due()) if (typeof one === "string" || !("of" in one)) exprs.push(await callOf(one, of));
+        const calls: string[] = [];
+        for (const one of due()) if (typeof one === "string" || !("of" in one)) calls.push(await callOf(one, of));
+        const exprs = await withInner(calls);
         if (exprs.length) await inLive((text) => drawLive(omc, text, from, cls, { exprs }));
         return "";
       }
@@ -730,6 +770,8 @@ export function useStudioStore(
       const { saves, edited } = ledger.current;
       const saved = (changes: Change[]) => !!takenBack(journal.current, saves, changes)?.journal.since;
       if (step && had) edits = goBack(had.name, asGraph(had), step, before, edited, saved);
+      edits = await withInner(edits);
+      still();
       const first = !dirtyNow.current && baseline.current === null;
       if (first) baseline.current = before;
       const did: Change = { sent: [], took: [] };
@@ -781,7 +823,7 @@ export function useStudioStore(
       if (!dirtyNow.current) journal.current = rest;
       return step && !edits.length ? "Nothing to take back: it was changed elsewhere since" : "";
     },
-    [omc, live, inLive, own, callOf, refresh, catchUp, setDirty, keepEdited],
+    [omc, live, inLive, own, callOf, withInner, refresh, catchUp, setDirty, keepEdited],
   );
 
   const failed = useCallback(
@@ -793,13 +835,13 @@ export function useStudioStore(
   );
   /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it. */
   const edit = useCallback(
-    (exprs: Edit[] | ((now: StudioModel) => Edit[])) => {
+    (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>)) => {
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
       const inItsTurn = async () => {
         if (typeof exprs !== "function") return run(exprs, of);
-        const asked = m ? exprs(shows(of) ? current.current! : m) : [];
+        const asked = m ? await exprs(shows(of) ? current.current! : m) : [];
         return asked.length ? run(asked, of) : "";
       };
       return locked.current
@@ -868,7 +910,7 @@ export function useStudioStore(
 
   /** Writes `m`'s file, the drawn icon with it. What can't be written stays unsaved. Run it queued. */
   const write = useCallback(
-    async (m: StudioModel, file?: string, asked = false, base?: string) => {
+    async (m: StudioModel, file?: string, asked = false, base?: string | null) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
       if (d) await putIcon(m, d);
       if (live) return; // a shared hub's text has every other edit already
@@ -1072,8 +1114,7 @@ export function useStudioStore(
       },
       async addComponent(cls, partName, at, wires = [], mods = {}) {
         await edit([
-          x.addComponent(name, cls, partName, at),
-          ...Object.entries(mods).map(([param, value]) => x.setModifier(name, `${partName}.${param}`, value)),
+          x.addComponent(name, cls, partName, at, { mods }),
           ...wires.map(([a, b]) => x.addConnection(name, a, b)),
         ]);
       },
@@ -1139,7 +1180,7 @@ export function useStudioStore(
     if (!unsaved && behind.current) void follow();
   }, [unsaved, follow]);
   const save = useCallback(
-    async (file?: string, asked?: boolean, base?: string) => {
+    async (file?: string, asked?: boolean, base?: string | null) => {
       const m = current.current;
       if (!m) return;
       const target = file ?? m.file;
@@ -1229,10 +1270,12 @@ export function useStudioStore(
       },
       async place(cls, from, dropped) {
         let name: string | null = null;
-        return edit((m) => {
+        return edit(async (m) => {
+          const { inner } = await classLook(omc, looks.current, cls, "");
           name = freshName(
             cls,
             m.components.map((c) => c.name),
+            inner,
           );
           return [x.addComponent(m.name, cls, name, freeSpot(m, from, dropped))];
         }).then(
@@ -1414,7 +1457,7 @@ export function useStudioStore(
         const target = file?.trim() || (raw.endsWith(".mo") ? raw : `${raw}.mo`);
         await writable(); // a bare name lands in the workspace: the example
         await enqueue(async () => {
-          const opened = await omc.op<{ file: string; model: string }>("open", { file: target });
+          const opened = await omc.op<{ file: string; model: string }>("open", { file: target, new: true });
           const m = await read(omc, opened.model, opened.file);
           setModel(m);
           setDirty(false);
@@ -1463,6 +1506,7 @@ export function useStudioStore(
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("move_class", spec)));
       },
       follow,
+      heard,
       fileText() {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));

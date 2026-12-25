@@ -27,6 +27,10 @@ export type LibraryChange = {
   from: string;
 };
 
+/** The server's `files` push: another page's step in Files, or its new model or copy (#639). `by`: who, "" on the
+ *  desktop. `gone`: each file or folder that isn't where it was, and `to` where it is now; without it, in the trash. */
+export type FilesNews = { by: string; gone: { file: string; to?: string }[] };
+
 type Reply = {
   id?: number;
   ok?: boolean;
@@ -157,6 +161,7 @@ export class OmcClient {
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private readonly codeListeners = new Set<(refused: boolean) => void>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
+  private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
   private readonly keptListeners = new Set<(model: string, kept: KeptRuns) => void>();
@@ -275,6 +280,12 @@ export class OmcClient {
   onPackages(fn: (change: LibraryChange) => void): () => void {
     this.packageListeners.add(fn);
     return () => void this.packageListeners.delete(fn);
+  }
+
+  /** `fn` with each change of which files the folder or hub has that another page made; returns stop. */
+  onFiles(fn: (news: FilesNews) => void): () => void {
+    this.filesListeners.add(fn);
+    return () => void this.filesListeners.delete(fn);
   }
 
   /** `fn` with each event of the engine the server passes on (paperboatd's: Podman starting or failed, its machine
@@ -422,13 +433,13 @@ export class OmcClient {
   }
 
   /**
-   * Has omc read the Modelica Standard Library, where it hasn't yet: a part's icon asks for it. Aside, as that takes
+   * Has omc read the Modelica Standard Library, where it hasn't yet, and the server list its parts. Aside, as that takes
    * seconds in which this window asks for other things. Nobody asked for it, so what omc says of it meanwhile (that it
    * finds no library) is told in the Console as information, not as an error.
    */
   async readLibrary(): Promise<void> {
     this.unasked++;
-    await this.aside({ op: "icon", class: "Modelica.Blocks.Math.Gain", workspace: this.on }, 180_000);
+    await this.aside({ op: "parts", package: "Modelica", load: true, workspace: this.on }, 180_000);
     setTimeout(() => this.unasked--, 500); // its last words come on this connection, maybe after the answer
   }
 
@@ -513,6 +524,10 @@ export class OmcClient {
     if (msg.op === "packages" && msg.id === undefined) {
       // a library installed or removed anywhere (paperboat#258)
       for (const l of this.packageListeners) l(msg as unknown as LibraryChange);
+      return;
+    }
+    if (msg.op === "files" && msg.id === undefined) {
+      for (const l of this.filesListeners) l(msg as unknown as FilesNews);
       return;
     }
     if (msg.op === "run" && msg.id === undefined) {

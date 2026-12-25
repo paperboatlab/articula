@@ -1034,7 +1034,7 @@ json simulate_run(Omc& omc, const json& in) {
       cmd += " -r=" + sh_word(last.result) + " > " + sh_word(log) + " 2>&1";
       omc.call("closeSimulationResultFile()");  // omc keeps a result it read open
       const Writing writing(last.result);
-      const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", std::chrono::minutes(5)));
+      const std::string code = text_of(omc.call("system(" + quote(cmd) + ")", Omc::kToItsEnd));
       if (code != "0") {
         std::ifstream f(log);
         std::string text((std::istreambuf_iterator<char>(f)), {});
@@ -1069,7 +1069,7 @@ json simulate_run(Omc& omc, const json& in) {
     const fs::path partial = built_as(csv ? "_res.csv" : "_res.mat");
     {
       const Writing writing(partial);
-      answer = omc.call(expr + ")", std::chrono::minutes(5));
+      answer = omc.call(expr + ")", Omc::kToItsEnd);
     }
     init = built_as("_init.xml");
     const auto at = answer.find("resultFile = \"");
@@ -1092,7 +1092,7 @@ json simulate_run(Omc& omc, const json& in) {
   if (!mat.empty() && !csv_out &&
       omc.call("filterSimulationResults(" + quote(mat) + ", " + quote(file) + ", readSimulationResultVars(" +
                    quote(mat) + ", readParameters=false, openmodelicaStyle=true))",
-               std::chrono::minutes(1)) != "true" &&
+               Omc::kToItsEnd) != "true" &&
       failed.empty())
     throw say("articula.msg.result-unreadable", {{"omc", omc.errors()}});
   std::ifstream csv(file);

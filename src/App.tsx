@@ -40,7 +40,7 @@ import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
 import { inSharedHub } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
-import { OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
+import { type FilesNews, OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Stage, TextView } from "./shell/commands.ts";
@@ -519,6 +519,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     recheckNeeds.current();
   };
   useEffect(() => omc.onLine((up) => up && rejoined.current()), [omc]);
+  // another page made, renamed, moved or removed a class: Files shows it here too, and the shown model hears of its own
+  const others = useRef((_: FilesNews) => {});
+  others.current = (news) => {
+    refreshWorkspace();
+    actions.heard(news);
+  };
+  useEffect(() => omc.onFiles((news) => others.current(news)), [omc]);
   const shownDocs = orderTabs(
     docs.map((d) => d.file),
     pinned,

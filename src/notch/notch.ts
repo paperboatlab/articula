@@ -250,7 +250,7 @@ export async function checkModelBalance(api: {
   try {
     await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
     const check = (of?: Of) => api.omc.call(`checkModel(${api.model.name})`, of);
-    const reply = await (api.onFile ? api.onFile(check) : check());
+    const reply = await (api.onFile ? api.onFile(check, true) : check());
     const res = await balanceOf(reply, api.omc, api.model.name);
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why

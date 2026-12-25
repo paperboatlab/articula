@@ -142,8 +142,9 @@ export interface StudioApi {
   readOnly?: string;
   omc: OmcClient; // raw omc calls over articula/0 (checkModel for the balance count)
   /** `job` for the shown model, naming its file (`of`): omc has one class of each name, and where another file's was
-   *  loaded since, this one's is loaded again first. */
-  onFile<T>(job: (of: Of) => Promise<T>): Promise<T>;
+   *  loaded since, this one's is loaded again first. A `question` is dropped once another model shows; else `job` goes on
+   *  with its own, as an export does. */
+  onFile<T>(job: (of: Of) => Promise<T>, question?: boolean): Promise<T>;
   select(names: string[]): void;
   /** "R1.R" sets a component modifier; "J" (no dot) sets a top-level parameter's default. */
   setParam(path: string, value: string): Promise<void>;

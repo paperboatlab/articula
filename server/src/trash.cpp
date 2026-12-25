@@ -1,6 +1,7 @@
 // The trash every Paperboat app writes: see articula/trash.hpp. Each rule here is one of the kit's trash-server.js.
 #include "articula/trash.hpp"
 #include "articula/write.hpp"
+#include "ops.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -228,19 +229,25 @@ json Folder::put(const std::string& rel, std::chrono::system_clock::time_point n
   const fs::path dest = dir_ / id / fs::path(stored);
   std::error_code ec;
   const std::string kind = fs::is_directory(fs::symlink_status(abs, ec)) ? "folder" : "file";
+  // moved beneath the folders the two are in: in a shared hub beneath the hub, and through no link
+  std::optional<files::Beneath> here, there;
   bool moved = false;
   try {
-    fs::create_directories(dest.parent_path());
-    fs::rename(abs, dest);
+    here = files::Beneath::to_write(abs);
+    there = files::Beneath::to_write(dest);
+    there->make_parents();
+    here->rename(*there);
     moved = true;
     json m{{"path", p}, {"kind", kind}, {"time", iso(now)}, {"actor", actor_}};
     if (collides) m["stored"] = stored;
     write_file(dir_ / id / "trashed.json", m.dump() + "\n");
   } catch (const std::exception& e) {
     // back where it was, and no entry: one with no word of its place could not be restored
-    std::error_code back;
-    if (moved) fs::rename(dest, abs, back);
-    if (!back) fs::remove_all(dir_ / id, ec);  // it can't go back: the entry keeps it, listed by the path it holds
+    bool back = !moved;
+    try {
+      if (moved) back = there->rename_new(*here);
+    } catch (const std::runtime_error&) {}
+    if (back) fs::remove_all(dir_ / id, ec);  // it can't go back: the entry keeps it, listed by the path it holds
     throw say("articula.msg.not-trashed", {{"path", p}, {"why", why_of(e)}});
   }
   return {{"id", id}, {"path", p}, {"kind", kind}};
@@ -318,9 +325,13 @@ json Folder::restore(const std::string& id, const std::optional<std::string>& to
   const auto [stem, ext] = split_ext(dest);
   for (int n = 1; present(inside(dest)); n++)
     dest = stem + " (restored" + (n > 1 ? " " + std::to_string(n) : "") + ")" + ext;
-  const fs::path abs = inside(dest);
-  fs::create_directories(abs.parent_path());
-  fs::rename(item, abs);
+  try {
+    const auto place = files::Beneath::to_write(inside(dest));
+    place.make_parents();
+    if (!files::Beneath::to_write(item).rename_new(place)) throw Refused(dest + " is there now", "taken");
+  } catch (const files::Refused& e) {
+    throw Refused(path + ": " + e.what(), "refused");
+  }
   std::error_code ec;
   fs::remove(at / "trashed.json", ec);
   for (fs::path d = item.parent_path(); under(d, at); d = d.parent_path())  // the folders left empty, the entry's too

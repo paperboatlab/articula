@@ -238,13 +238,19 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       bottom: most("bottom", Math.max),
     };
   };
-  /** Asks the name of the wire a-b where one end is a bus: that of the signal's port, till another is typed. */
+  /** Asks the name of the wire a-b where one end is a bus: the signal's own, till another is typed. */
   const nameInBus = (a: string, b: string, grow?: Grow[], instead?: Connection): boolean => {
     const into = intoBus(model, a, b);
     if (into)
       setNaming({
         ...{ a, b, grow, instead, ...into },
-        ...{ name: split(into.signal).port.replace(/\[[^\]]*\]$/, ""), at: beside(into.bus) },
+        ...{
+          name: into.signal
+            .split(".")
+            .at(-1)!
+            .replace(/\[[^\]]*\]$/, ""),
+          at: beside(into.bus),
+        },
       });
     return !!into;
   };

@@ -405,6 +405,7 @@ ${[
   part("Blocks.Sources.Constant k1(k = 1)", -90, -90),
   part("Blocks.Examples.BusUsage_Utilities.Interfaces.ControlBus bus", -10, -90),
   part("Blocks.Math.Gain g2(k = 1)", 90, -90),
+  part("Blocks.Examples.BusUsage_Utilities.Interfaces.ControlBus other", 90, -50),
 ].join("")}equation
   connect(R[1].n, L.p);
   connect(rep.y[1], g1.u);
@@ -439,6 +440,16 @@ test("a branch takes its wire's element or signal, and an end let go nowhere sta
       assert.equal(wired().length, 5, `${becomes}: and nothing else`);
       await undo(becomes);
     }
+
+    // a branch of a bus's signal let go on another bus asks the name there, the signal's own to begin with
+    await drag(page, await grab(page, "bus.speed|g2.u", 0.6), await middle(page, "other.other"), BRANCHING[0]);
+    const card = page.getByRole("dialog", { name: "Name in the bus" });
+    await card.waitFor();
+    assert.equal(await card.getByRole("textbox", { name: "Name in the bus" }).inputValue(), "speed");
+    await card.getByRole("button", { name: "Connect" }).click();
+    await until(() => wired().some((l) => l.includes("connect(bus.speed, other.speed)")), "into the other bus");
+    assert.equal(wired().length, 5);
+    await undo("into the other bus");
 
     // a moved end that is given up leaves the wire as it was
     const kept = async (what: string) => {

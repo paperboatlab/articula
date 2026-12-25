@@ -475,10 +475,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     switchFile,
   } = useSwitcher({
     fail,
+    listing,
     malachite,
     omc,
     openDocument,
     place,
+    ready: actions.ready,
+    shown: !!model,
     recent: guestRecent(recent, guest),
     setRail,
     setRecent,

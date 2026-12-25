@@ -344,8 +344,10 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
   const [chosen, setChosen] = useState<string | null>(null);
   const [mine, setMine] = useState<string[]>([]);
   const [minePackages, setMinePackages] = useState<Record<string, string[]>>({});
-  // the installed libraries omc hasn't read, each with its versions; those being read; a count of the ones read
-  const [unread, setUnread] = useState<Record<string, string[]>>({});
+  // what omc has loaded (null: not known yet), and the libraries that are installed, each with its versions
+  const [have, setHave] = useState<string[] | null>(null);
+  const [installed, setInstalled] = useState<Record<string, string[]>>({});
+  // those being read; a count of the ones read
   const [busy, setBusy] = useState<string[]>([]);
   const [reads, setReads] = useState(0);
   const reading = index.state === "reading";
@@ -355,7 +357,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
     if (reading) return; // omc answers one at a time: this would hold up what else the window asks until it is read
     let live = true;
     const tops = async () => list(parseValue(await omc.call("getClassNames()"))).map(atom);
-    /** What omc has loaded, shown; its names. */
+    /** What omc has loaded, shown. */
     const show = async () => {
       const loadedNow = await tops();
       const own = loadedNow.filter(
@@ -368,27 +370,36 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
         if (restriction === "package") pkgs[n] = await flat(omc, n).catch(() => []);
         else plain.push(n);
       }
-      if (live) setMine(plain), setMinePackages(pkgs);
-      return loadedNow;
+      if (live) setMine(plain), setMinePackages(pkgs), setHave(loadedNow);
     };
-    void (async () => {
-      try {
-        const have = await show();
-        // omc loads an installed library only once a model names it: yours are all here, after a restart too, each
-        // read when its row is opened
-        const yours = await omc.op<{ libraries: { name: string; versions: string[] }[] }>("packages", {
-          action: "status",
-        });
-        const rest = yours.libraries.filter((l) => !have.includes(l.name) && !MSL.has(l.name));
-        if (live) setUnread(Object.fromEntries(rest.map((l) => [l.name, l.versions])));
-      } catch {
-        // offline or mock
-      }
-    })();
+    show().catch(() => {}); // offline or mock
     return () => {
       live = false;
     };
   }, [omc, model, loaded, reading, reads]);
+
+  // omc loads an installed library only once a model names it: yours are all here, after a restart too, each read when
+  // its row is opened. Listed once, and again when one was loaded, installed or removed: never for each model that
+  // opens, as the list costs a container.
+  const listed = useRef(-1);
+  useEffect(() => {
+    if (reading || listed.current === loaded) return;
+    let live = true;
+    omc
+      .installed()
+      .then((libraries) => {
+        if (!live) return;
+        setInstalled(Object.fromEntries(libraries.map((l) => [l.name, l.versions])));
+        listed.current = loaded;
+      })
+      .catch(() => {}); // offline or mock: asked again once the parts are read again
+    return () => void (live = false);
+  }, [omc, loaded, reading]);
+  /** The installed libraries omc hasn't read, each with its versions. */
+  const unread = useMemo(
+    () => Object.fromEntries(Object.entries(installed).filter(([n]) => have && !have.includes(n) && !MSL.has(n))),
+    [installed, have],
+  );
 
   /** Has omc read an installed library: the version the open model's uses() names, else the newest. */
   const read = async (name: string) => {

@@ -30,6 +30,14 @@ test("an installed library has its row at once and is read when opened", {
     ]);
     assert.deepEqual(await page.evaluate(() => window.read), [], "nothing is read to fill the tab");
 
+    // the list costs a container: another model that opens has none made
+    await page.evaluate(() => window.libraryOf({ model: "Tank" }));
+    await page.evaluate(() => window.libraryOf({ model: "Rig" }));
+    await row("Pumps").waitFor();
+    assert.equal(await page.evaluate(() => window.listed), 1, "listed once, whichever model is open");
+    await page.evaluate(() => window.libraryOf({ loaded: 1 }));
+    await page.waitForFunction(() => window.listed === 2); // one was installed or removed
+
     await row("Pumps").click();
     await row("Sub").waitFor({ timeout: 30_000 });
     await row("Zeta").click();

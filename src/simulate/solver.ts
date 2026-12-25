@@ -3,6 +3,7 @@
 // `__OpenModelica_simulationFlags(…)`, as OMEdit keeps them.
 
 import { say } from "../messages.ts";
+import { isOtherFile } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import type { SolverInfo, SolverOptionInfo } from "./SolverSettings.tsx";
 
@@ -132,7 +133,10 @@ export async function readSetup(call: (expr: string) => Promise<string>, model: 
   const values = async (expr: string) => list(parseValue(await call(expr))).map(atom);
   // for an annotation the model doesn't have, omc's answer is empty: no value to read
   const names = (annotation: string) =>
-    values(`getAnnotationNamedModifiers(${model}, "${annotation}")`).catch((): string[] => []);
+    values(`getAnnotationNamedModifiers(${model}, "${annotation}")`).catch((e): string[] => {
+      if (isOtherFile(e)) throw e;
+      return [];
+    });
   const out: ModelSetup = {};
   const named = await names("experiment");
   if (named.length) {

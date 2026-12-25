@@ -19,6 +19,9 @@ export type OmcLog = {
   column?: number;
 };
 
+/** An installed Modelica library, with the versions there are of it. */
+export type InstalledLibrary = { name: string; versions: string[] };
+
 /** The server's `packages` push: the Modelica libraries a package change added or removed, the package, and where it
  *  started (paperboat's `from`: launcher, terminal, an app). */
 export type LibraryChange = {
@@ -66,6 +69,8 @@ type Waiter = {
 export type SharedRun = {
   n: number;
   model: string;
+  /** The model's file: another one may have a model of its name. */
+  file?: string;
   stop: number;
   stage: "starting" | "compiling" | "simulating" | "done" | "failed" | "cancelled";
   who: { name: string; color: number };
@@ -87,6 +92,9 @@ const HELD = new Set(["articula.msg.code-not-run", "articula.msg.needs-run"]);
 /** `e` is such a refusal: nothing is wrong with the model. */
 export const isHeld = (e: unknown) => HELD.has((e as { id?: string } | null)?.id ?? "");
 
+/** `e` says that omc holds another file's class of that name: it has one of each. */
+export const isOtherFile = (e: unknown) => (e as { id?: string } | null)?.id === "articula.msg.other-file";
+
 /** The refusals the line above the diagram answers (shell/codeNotice.tsx): held code, and a save nobody asked for over a
  *  file that changed outside. */
 const SAID_ABOVE = new Set([...HELD, "articula.msg.changed-outside"]);
@@ -105,6 +113,26 @@ export type OpArgs = Record<string, unknown> & { id?: never };
 
 /** The two calls the store makes; tests give it a fake. */
 export type OmcCalls = Pick<OmcClient, "call" | "op">;
+
+/** `calls` for a class that is read over several requests: each that names it names its file as well, as another window
+ *  may have its own file's class of that name loaded in between. `other`: the refusal that said so, also one that whoever
+ *  asked took for an answer that is missing. */
+export function ofFile(omc: OmcCalls, { model, from }: Of): { calls: OmcCalls; other: () => Error | undefined } {
+  let other: Error | undefined;
+  const heard = <T>(answer: Promise<T>) =>
+    answer.catch((e: Error) => {
+      if (isOtherFile(e)) other = e;
+      throw e;
+    });
+  return {
+    calls: {
+      call: (expr) => heard(omc.call(expr, from && expr.includes(model) ? { model, from } : undefined)),
+      op: (name, args, progress) =>
+        heard(omc.op(name, from && args?.class === model ? { ...args, model, from } : args, progress)),
+    },
+    other: () => other,
+  };
+}
 
 /** A request the server can no longer answer. */
 const GONE = "Articula's server went away";
@@ -429,6 +457,16 @@ export class OmcClient {
         : { op: "omc", expr: `loadModel(${library}${version ? `, {"${version}"}` : ""})` };
     await this.aside({ ...read, workspace: this.on }, 180_000);
     setTimeout(() => this.unasked--, 500); // its last words come on this connection, maybe after the answer
+  }
+
+  /**
+   * The Modelica libraries you have installed, each with its versions. Aside: Paperboat starts a container to list them,
+   * which takes seconds, and more on a busy computer, in which this window asks for other things (Simulate).
+   */
+  async installed(): Promise<InstalledLibrary[]> {
+    const reply = await this.aside({ op: "packages", action: "status", workspace: this.on }, 180_000);
+    if (!reply?.ok) throw new Error(reply?.error ?? GONE);
+    return (reply.result as { libraries: InstalledLibrary[] }).libraries;
   }
 
   /** `message` on a connection of its own, since the server answers one message at a time per connection: its reply,

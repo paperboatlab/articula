@@ -333,7 +333,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     dispatch({ type: "messages/clear" });
     setSourceLine(pendingLine.current);
     pendingLine.current = 0;
-  }, [model?.name]);
+  }, [model?.name, model?.file]);
 
   // Every open model joins the tab strip; the model the server opened first is the first tab.
   useEffect(() => {

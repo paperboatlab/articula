@@ -1,5 +1,5 @@
 import type { NotchPeek } from "@paperboatlab/ui";
-import { isHeld, type OmcCalls } from "../omc/omc.ts";
+import { isHeld, type Of, type OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
 import { classRows, enabled } from "../component/dialog.ts";
@@ -238,10 +238,12 @@ export async function balanceOf(
 export async function checkModelBalance(api: {
   omc: Pick<StudioApi["omc"], "call">;
   model: { name: string };
+  onFile?: StudioApi["onFile"];
 }): Promise<BalanceResult> {
   try {
     await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
-    const reply = await api.omc.call(`checkModel(${api.model.name})`);
+    const check = (of?: Of) => api.omc.call(`checkModel(${api.model.name})`, of);
+    const reply = await (api.onFile ? api.onFile(check) : check());
     const res = await balanceOf(reply, api.omc, api.model.name);
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why

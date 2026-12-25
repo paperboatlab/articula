@@ -480,6 +480,17 @@ std::string with_item(const std::string& text, std::string_view model, const std
   return out.insert(last.code.end, ",");
 }
 
+// The first byte from `at` that is neither blank nor in a `/*` comment
+std::size_t past_block_comments(std::string_view text, std::size_t at) {
+  for (;;) {
+    at = std::min(text.find_first_not_of(" \t", at), text.size());
+    if (text.substr(at, 2) != "/*") return at;
+    const std::size_t close = text.find("*/", at + 2);
+    if (close == std::string_view::npos) return at;
+    at = close + 2;
+  }
+}
+
 // The text without the item `at` of the Icon's; the comments beside it stay
 std::string without_item(std::string text, std::string_view model, std::size_t at) {
   const std::vector<Graphic> items = items_of(text, model, "Icon");
@@ -494,6 +505,13 @@ std::string without_item(std::string text, std::string_view model, std::size_t a
   } else if (next == text.size() || text[next] == '\n' || text[next] == '\r') {  // it has its line to itself
     from = from == 0 ? 0 : text.rfind('\n', from - 1) + 1;
     to = std::min(text.find('\n', to), text.size() - 1) + 1;
+  } else if (!last) {
+    to = next;
+  } else if (const auto& [begin, end] = items[at - 1].trail;  // the comma of the one before and its comment
+             std::string_view(text).substr(past_block_comments(text, to), 1) == "}" &&
+             text.find_last_not_of(" \t\r\n", from - 1) == end - 1 &&
+             (end == begin || text.compare(text.find_first_not_of(" \t", begin), 2, "/*") == 0)) {
+    from = end;  // the list's brace goes back up to it (#622); not past a `//` comment, which would take it in
   } else {
     to = next;
   }

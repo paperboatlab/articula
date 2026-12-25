@@ -1,9 +1,15 @@
 #include "articula/write.hpp"
 
+#include <atomic>
 #include <cerrno>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
 
 #include "articula/said.hpp"
 #include "ops.hpp"
@@ -38,7 +44,143 @@ fs::path link_end(const fs::path& file) {
   refuse(file, ELOOP);
 }
 
+// Where a write to `file` lands: in a shared hub there and nowhere else, as no link in it is followed.
+fs::path lands(const fs::path& file) {
+  const auto& shared = server_state().shared;
+  return shared && at_or_inside(file, shared->root) ? file : link_end(file);
+}
+
+// `step`, which makes a file beneath the folder of `file`; what stops it is said of `file`.
+template <typename Step>
+auto beneath(const fs::path& file, Step step) {
+  try {
+    return step();
+  } catch (const files::Refused&) {
+    refuse(file, "a link is in its place or on the way to it");
+  } catch (const fs::filesystem_error& e) {
+    // the file may be writable, but a save makes a file beside it (#439): then the error has the folder's path
+    const bool denied = e.code() == std::errc::permission_denied || e.code() == std::errc::operation_not_permitted;
+    std::error_code ec;
+    refuse(file, denied && fs::is_directory(e.path1(), ec) ? "its folder is read-only" : e.code().message(), e.code());
+  }
+}
+
+// A hold's words: of this server and no other, and new each time.
+std::string own_words() {
+  static std::atomic<unsigned> serial{0};
+  static const unsigned seed = std::random_device{}();
+  return std::to_string(seed) + "-" + std::to_string(serial++);
+}
+
+std::string said_in(const files::Beneath& mark) {
+  try {
+    return mark.whole(100);  // more than any mark says
+  } catch (const std::runtime_error&) {
+    return {};  // gone by now, or it is no file
+  }
+}
+
+// The mark beside `target`; of a name too long to be put between a dot and its ending, the end.
+std::string mark_name(const fs::path& target) {
+  std::string name = target.filename().string();
+  if (name.size() > 200) {
+    std::size_t cut = name.size() - 200;
+    while ((static_cast<unsigned char>(name[cut]) & 0xC0U) == 0x80U) ++cut;  // not within a letter
+    name.erase(0, cut);
+  }
+  return "." + name + ".writing";
+}
+
+// The marks this server made, by what they say: whose thread each is, where it is, and how often it holds the file.
+struct Mark {
+  std::thread::id by;
+  fs::path at;
+  int holds = 1;
+};
+std::mutex marks_mutex;
+std::map<std::string, Mark> marks;
+
+// The words of the mark that this thread made at `at`, or (another name for it on a Mac's disk) that says `is`, held
+// once more; nothing when it made none. One that was taken away since is still its own: it stands no more.
+std::string held_again(const fs::path& at, const std::string& is) {
+  const std::lock_guard lock(marks_mutex);
+  for (auto& [said, mark] : marks)
+    if (mark.by == std::this_thread::get_id() && (mark.at == at || said == is)) return ++mark.holds, said;
+  return {};
+}
+
 }  // namespace
+
+std::function<void(const fs::path&)> about_to_replace;
+
+FileHold::FileHold(const fs::path& file) : file_(lands(file)) {
+  if (file_.extension() == ".pbr") return;  // the name of its hold is its writer's folder
+  const std::string mine = own_words();
+  beneath(file_, [&] {
+    const files::Beneath of = files::Beneath::to_write(file_), mark = of.beside(mark_name(of.at()));
+    mark_ = mark;
+    if (said_ = held_again(mark.at(), {}); !said_.empty()) return;
+    std::string theirs;
+    for (auto since = std::chrono::steady_clock::now();; std::this_thread::sleep_for(std::chrono::milliseconds(1))) {
+      try {
+        if (mark.put(mine, {.only_new = true})) break;
+      } catch (const fs::filesystem_error& e) {
+        if (e.code() != std::errc::no_such_file_or_directory) throw;
+        mark_.reset();  // no folder, so no file: what is about to be done says so
+        return;
+      }
+      std::string is = said_in(mark);
+      if (said_ = held_again(mark.at(), is); !said_.empty()) return;
+      const auto now = std::chrono::steady_clock::now();
+      if (is != theirs) theirs = std::move(is), since = now;
+      else if (now - since > kLeft &&
+               !((mark.what() == files::Beneath::What::file || mark.what() == files::Beneath::What::nothing) &&
+                 mark.remove()))
+        refuse(file_, mark.at().filename().string() + " is in the way, beside it");
+    }
+    const std::lock_guard lock(marks_mutex);
+    marks[mine] = {.by = std::this_thread::get_id(), .at = mark.at()};
+    said_ = mine;
+  });
+}
+
+FileHold::~FileHold() {
+  if (!mark_) return;
+  {
+    const std::lock_guard lock(marks_mutex);
+    const auto it = marks.find(said_);
+    if (it == marks.end() || --it->second.holds > 0) return;
+    marks.erase(it);
+  }
+  // Where the folder changes places with a link right now, its file isn't to be reached: then again, for a moment. One
+  // that stayed behind would keep whoever comes next waiting as long as a crashed one's.
+  const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+  for (int gone = 0; gone < 3 && std::chrono::steady_clock::now() < until;) {
+    const std::string is = said_in(*mark_);
+    if (!is.empty() && is != said_) return;  // one that somebody else made since
+    try {
+      if (is == said_ && mark_->remove()) return;
+      if (is.empty() && mark_->what() == files::Beneath::What::nothing) ++gone;  // somebody took it away
+    } catch (const std::runtime_error&) {}                                       // a link is on the way
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
+bool FileHold::stands() const { return !mark_ || said_in(*mark_) == said_; }
+
+void FileHold::check() const {
+  if (!stands()) throw say("articula.msg.changed-on-disk", {{"path", file_.string()}});
+}
+
+bool is_hold(const fs::path& file) {
+  const std::string name = file.filename().string();
+  if (!name.starts_with('.') || !name.ends_with(".writing")) return false;
+  std::string said;
+  try {
+    said = files::Beneath::to_read(file).whole(100);
+  } catch (const std::runtime_error&) {}  // it is gone by now
+  return said.size() < 100 && said.find_first_not_of("0123456789abcdef-") == std::string::npos;
+}
 
 std::ifstream open_file(const fs::path& file) {
   try {
@@ -59,28 +201,41 @@ std::string read_whole(const fs::path& file) {
   return text;
 }
 
-void write_file(const fs::path& file, std::string_view bytes) {
-  const auto& shared = server_state().shared;
-  const fs::path target = shared && at_or_inside(file, shared->root) ? file : link_end(file);
+namespace {
+
+// write_file, only while `still` says so of the file it is about to replace.
+bool put(const fs::path& file, std::string_view bytes, const std::function<bool(const fs::path&)>& still) {
+  const fs::path target = lands(file);
   std::error_code ec;
   const fs::file_status was = fs::status(target, ec);
   if (fs::exists(was) && !fs::is_regular_file(was)) refuse(file, "it isn't a regular file");
   // no write bit at all is read-only, to the administrator too
   constexpr fs::perms writes = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
   if (fs::exists(was) && (was.permissions() & writes) == fs::perms::none) refuse(file, "the file is read-only");
-  fs::path folder;
-  try {
-    const files::Beneath at = files::Beneath::to_write(target);
-    folder = at.at().parent_path();
-    at.put(bytes);
-  } catch (const files::Refused&) {
-    refuse(file, "a link is in its place or on the way to it");
-  } catch (const fs::filesystem_error& e) {
-    // the file may be writable, but a save makes a file beside it (#439)
-    const bool denied = e.code() == std::errc::permission_denied || e.code() == std::errc::operation_not_permitted;
-    if (denied && e.path1() == folder) refuse(file, "its folder is read-only");
-    refuse(file, e.code());
-  }
+  std::optional<FileHold> held;  // from right before the bytes take the file's place, until they have
+  const auto ready = [&] {
+    if (about_to_replace) about_to_replace(target);
+    held.emplace(target);
+    if (still && !(still(target) && held->stands())) return false;
+    held->check();  // the last thing before the file changes
+    return true;
+  };
+  return beneath(file, [&] { return files::Beneath::to_write(target).put(bytes, {.still = ready}); });
+}
+
+}  // namespace
+
+void write_file(const fs::path& file, std::string_view bytes) { put(file, bytes, nullptr); }
+
+bool write_over(const fs::path& file, const std::optional<std::string>& was, std::string_view bytes) {
+  return put(file, bytes, [&](const fs::path& target) {
+    std::error_code ec;
+    try {
+      return fs::exists(fs::symlink_status(target, ec)) ? was && read_whole(target) == *was : !was;
+    } catch (const Said&) {  // gone meanwhile
+      return false;
+    }
+  });
 }
 
 }  // namespace articula

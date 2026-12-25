@@ -1128,11 +1128,11 @@ void Omc::carry(const Before& before, const fs::path& only) {
   }
 }
 
-void Omc::saves(const fs::path& of, bool held, const std::function<void()>& write) {
+bool Omc::saves(const fs::path& of, bool held, const std::function<bool()>& write) {
   const std::lock_guard lock(impl_->mutex);
   const Impl::Read* before = impl_->record(of);
   const bool was_current = before && Impl::current(of, *before);
-  write();
+  if (!write()) return false;
   if (Impl::Read* read = impl_->record(of)) {
     read->unsaved = false;
     read->edits = {};
@@ -1141,6 +1141,7 @@ void Omc::saves(const fs::path& of, bool held, const std::function<void()>& writ
       impl_->keep_text(of, *read);
     }
   }
+  return true;
 }
 
 void Omc::holds_unsaved(const fs::path& file) {

@@ -103,6 +103,8 @@ test("the open class's kind is its own: a model the tree doesn't list (a hub's p
   assert.equal(openClassKind("block", entries[1]), "block", "omc's word over the row's");
   assert.equal(openClassKind("", { ...entries[1], classKind: "block" }), "block", "before omc answers: the row's");
   assert.equal(openClassKind("operator record", undefined), undefined, "none the views know");
+  assert.equal(openClassKind("type", undefined), "class", "an enumeration has its text alone");
+  assert.equal(openClassKind("expandable connector", undefined), "connector");
 });
 
 test("an empty Files tree points to the models in a hub's plain folders", () => {

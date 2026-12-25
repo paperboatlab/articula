@@ -42,7 +42,7 @@ import { STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
-import { StageView } from "./StageView.tsx";
+import { StageView, type StageViewProps } from "./StageView.tsx";
 import type { LibTab } from "./strip.ts";
 import type { TrashList } from "./trash.ts";
 import type { Doc, GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
@@ -85,6 +85,7 @@ export type WorkbenchProps = {
   laid: Record<Side | "v", boolean>;
   lastCheck: LastCheck | null;
   libClass: LibTab | null;
+  markOf: StageViewProps["markOf"];
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
@@ -168,7 +169,7 @@ export type WorkbenchProps = {
 };
 
 export function Workbench(o: WorkbenchProps) {
-  const [balanced, setBalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
+  const [unbalanced, setUnbalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
   const {
     actions,
     added,
@@ -206,6 +207,7 @@ export function Workbench(o: WorkbenchProps) {
     laid,
     lastCheck,
     libClass,
+    markOf,
     libraries,
     model,
     moveEntry,
@@ -392,6 +394,7 @@ export function Workbench(o: WorkbenchProps) {
                     keep,
                     lastCheck,
                     libClass,
+                    markOf,
                     model,
                     omc,
                     openDocument,
@@ -444,7 +447,7 @@ export function Workbench(o: WorkbenchProps) {
                   waits={textWaits}
                   checked={lastCheck}
                   unchecked={textDirty}
-                  onBalanced={setBalanced}
+                  onUnbalanced={setUnbalanced}
                 />
               </div>
               <SimulatePanel
@@ -453,12 +456,11 @@ export function Workbench(o: WorkbenchProps) {
                   api,
                   fit,
                   icon: iconShown,
-                  balanced,
-                  lastCheck,
                   model,
                   onRunning,
                   onWatch: setWatched,
                   openStop,
+                  place,
                   readOnly,
                   setChanged,
                   setLastRun,
@@ -467,8 +469,8 @@ export function Workbench(o: WorkbenchProps) {
                   shownDocs,
                   simSlot,
                   simWidth,
-                  textDirty,
                   textWaits,
+                  unbalanced,
                 }}
               />
             </Gutter>

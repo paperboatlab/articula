@@ -1,15 +1,16 @@
 // An IconDef written into the class's own Icon(graphics) (articula/0 `set_icon`), the inverse of quantise_icon in
 // icon.cpp. Every token becomes one fixed Modelica value, chosen so the importer reads it back as the same token (the
 // icon goldens round-trip); what the person didn't change stays as the class has it, and a base's shape stays the base's.
-// The one lossy corner: text holding {param} comes back mono, as the importer always draws parameter text.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <initializer_list>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -259,10 +260,10 @@ std::string spaced(std::string_view graphic) {
   return out.append(graphic.substr(done));
 }
 
-// The shape an item of the text draws, as the page has it, with the colours it is written with; null where it draws none
-json shape_of(std::string_view item, const IconExtent& extent) {
+// An annotation of `extent` with an item of the text as its one graphic, as omc answers it
+std::optional<OmValue> annotated(std::string_view item, const IconExtent& extent) {
   const std::optional<Lexed> read = lex(item);
-  if (!read || read->code.empty()) return nullptr;
+  if (!read || read->code.empty()) return std::nullopt;
   std::string code(item);  // omc's answers have no comments
   for (const Token& comment : read->comments) std::ranges::fill_n(code.begin() + comment.at, comment.text.size(), ' ');
   Item all{code};  // omc says a fill's colour where the text doesn't
@@ -278,9 +279,16 @@ json shape_of(std::string_view item, const IconExtent& extent) {
   }
   icon.items.resize(8);
   icon.items.push_back(list);
+  return icon;
+}
+
+// The shape an item of the text draws, as the page has it, with the colours it is written with; null where it draws none
+json shape_of(std::string_view item, const IconExtent& extent) {
+  const std::optional<OmValue> icon = annotated(item, extent);
+  if (!icon) return nullptr;
   ImportNotice unused;
   try {
-    json shapes = quantise_icon({icon}, {}, unused, nullptr, true).at("g");
+    json shapes = quantise_icon({*icon}, {}, unused, nullptr, true).at("g");
     if (shapes.size() != 1) return nullptr;
     shapes[0].erase("layer");
     return shapes[0];
@@ -491,10 +499,10 @@ std::size_t past_block_comments(std::string_view text, std::size_t at) {
   }
 }
 
-// The text without the item `at` of the Icon's; the comments beside it stay
-std::string without_item(std::string text, std::string_view model, std::size_t at) {
-  const std::vector<Graphic> items = items_of(text, model, "Icon");
-  if (items.size() == 1) return unnoted(text, model, {"Icon", "graphics"});  // omc loads no `graphics={}` (#72)
+// The text without the item `at` of the layer's; the comments beside it stay
+std::string without_item(std::string text, std::string_view model, const std::string& layer, std::size_t at) {
+  const std::vector<Graphic> items = items_of(text, model, layer);
+  if (items.size() == 1) return unnoted(text, model, {layer, "graphics"});  // omc loads no `graphics={}` (#72)
   const Graphic& item = items[at];
   const bool last = at + 1 == items.size();
   std::size_t from = item.code.begin, to = last ? item.code.end : item.trail.begin;  // with its comma
@@ -520,7 +528,158 @@ std::string without_item(std::string text, std::string_view model, std::size_t a
   return text;
 }
 
+// Whether two items of a text are one graphic, each written its way: by their code, else by what they draw
+bool same_graphic(std::string_view a, std::string_view b) {
+  const auto code = [](std::string_view item) {
+    std::vector<std::string_view> out;
+    for (const Token& word : lex(item).value_or(Lexed{}).code) out.push_back(word.text);
+    return out;
+  };
+  if (code(a) == code(b)) return true;
+  const auto art = [](std::string_view item) -> json {
+    try {
+      const std::optional<OmValue> one = annotated(item, {});
+      return one ? icon_art({*one}) : json::array();
+    } catch (const OmcAnswerError&) {  // written in a way the reader doesn't take
+      return json::array();
+    }
+  };
+  const json drawn = art(a);
+  return !drawn.empty() && drawn == art(b);
+}
+
+// `words`, when they are one graphic and nothing else
+std::string one_graphic(const std::string& words) {
+  const std::vector<Token> code = lex(words).value_or(Lexed{}).code;
+  static const std::set<std::string_view> kinds = {"Line", "Polygon", "Rectangle", "Ellipse", "Text", "Bitmap"};
+  if (code.size() < 3 || !kinds.contains(code[0].text) || code[1].text != "(" || closing(code, 1) + 1 != code.size())
+    throw say("articula.msg.bad-request",
+              {{"why", "a graphic is a Line, Polygon, Rectangle, Ellipse, Text or Bitmap"}});
+  return words;
+}
+
+// The numbers of the item's value `name`; none where one of them is anything but a number
+std::vector<Range> plain_numbers(const Item& item, std::string_view name) {
+  std::vector<Range> numbers = item.numbers(name);
+  const auto is_number = [&](Range r) {
+    const std::string word(cut(item.text, r));
+    char* end = nullptr;
+    std::strtod(word.c_str(), &end);
+    return end == word.c_str() + word.size();
+  };
+  return std::ranges::all_of(numbers, is_number) ? numbers : std::vector<Range>{};
+}
+
+const char* points_of(const Item& item) { return item.value("points") ? "points" : "extent"; }
+
+Said an_expression(const std::string& what) {
+  return say("articula.msg.draw-refused", {{"why", "its " + what + " is an expression: change it in the text"}});
+}
+
+void move_by(Item& item, double dx, double dy) {
+  std::vector<Range> numbers = plain_numbers(item, "origin");
+  if (item.value("origin")) {
+    if (numbers.size() != 2) throw an_expression("origin");
+  } else {
+    numbers = plain_numbers(item, points_of(item));
+    // turned, it turns about its origin; and what is no plain number is moved by one too
+    if (numbers.empty() || numbers.size() % 2 != 0 || item.value("rotation"))
+      return item.set("origin", "{" + num(dx) + ", " + num(dy) + "}");
+  }
+  for (std::size_t i = numbers.size(); i-- > 0;)  // the last one first
+    if (const double by = i % 2 == 0 ? dx : dy; std::abs(by) > 1e-9)
+      item.text.replace(numbers[i].begin, numbers[i].end - numbers[i].begin, num(item.number(numbers[i]) + by));
+}
+
+void put_points(Item& item, const std::vector<std::array<double, 2>>& points) {
+  const char* name = points_of(item);
+  if (!item.value(name)) {
+    std::string all;
+    for (const auto& [x, y] : points) all += (all.empty() ? "{" : ", {") + num(x) + ", " + num(y) + "}";
+    return item.set(name, "{" + all + "}");
+  }
+  const std::vector<Range> numbers = plain_numbers(item, name);
+  if (numbers.size() != points.size() * 2) throw an_expression("size");
+  for (std::size_t i = numbers.size(); i-- > 0;)
+    if (const double to = points[i / 2][i % 2]; std::abs(item.number(numbers[i]) - to) > 1e-9)
+      item.text.replace(numbers[i].begin, numbers[i].end - numbers[i].begin, num(to));
+}
+
+void put_text(Item& item, const std::string& says) {
+  if (const auto was = item.value("textString"))
+    if (const std::vector<Token> code = lex(cut(item.text, *was)).value_or(Lexed{}).code;
+        code.size() != 1 || code[0].text.front() != '"')
+      throw an_expression("text");
+  item.set("textString", quote(says));
+}
+
+// The item, saying `words`: what they have in common with it stays as it is written
+void reword(Item& item, const std::string& words) {
+  const std::vector<Token> old = lex(item.text).value_or(Lexed{}).code, now = lex(words).value_or(Lexed{}).code;
+  std::size_t begin = 0, end = 0;  // the words that stay, from the first on and from the last back
+  const std::size_t most = std::min(old.size(), now.size());
+  while (begin < most && old[begin].text == now[begin].text) ++begin;
+  while (end < most - begin && old[old.size() - 1 - end].text == now[now.size() - 1 - end].text) ++end;
+  if (end == 0) {
+    if (begin < most || old.size() != now.size()) item.text = words;
+    return;
+  }
+  const auto between = [&](const std::vector<Token>& all, bool to_next) {
+    const Token &last = all[all.size() - 1 - end], &next = all[all.size() - end];
+    return Range{all[begin].at, to_next ? next.at : last.at + last.text.size()};
+  };
+  const bool none_there = begin + end == old.size() || begin + end == now.size();
+  const Range from = between(old, none_there);
+  item.text.replace(from.begin, from.end - from.begin, cut(words, between(now, none_there)));
+}
+
 }  // namespace
+
+std::vector<std::string> diagram_words(std::string_view text, std::string_view model) {
+  std::vector<std::string> out;
+  for (const Graphic& item : items_of(text, model, "Diagram")) out.emplace_back(cut(text, item.code));
+  return out;
+}
+
+std::string with_drawing(std::string_view given, std::string_view model, const json& change) {
+  const std::string layer = "Diagram";
+  std::string text(given);
+  const auto at = change.at("at").get<std::size_t>();
+  const json now = change.contains("now") ? change["now"] : json();
+  if (change.at("was").is_null()) return with_item(text, model, layer, at, one_graphic(now.get<std::string>()));
+
+  const auto was = change["was"].get<std::string>();
+  const std::vector<Graphic> items = items_of(text, model, layer);
+  const auto far = [&](std::size_t i) { return i > at ? i - at : at - i; };
+  std::size_t here = none;  // others may have put some before it since, or taken some away
+  for (std::size_t i = 0; i < items.size(); ++i)
+    if ((here == none || far(i) < far(here)) && same_graphic(cut(text, items[i].code), was)) here = i;
+  if (here == none) throw say("articula.msg.draw-gone", {{"name", "that drawing"}});
+  if (change.contains("now") && now.is_null()) return without_item(text, model, layer, here);
+
+  const Range code = items[here].code;
+  Item item{std::string(cut(text, code))};
+  // held to a hundred times the default coordinate system, as new_graphic holds a place
+  const auto held = [](std::array<double, 2> p) {
+    for (double& v : p) v = std::clamp(v, -10000.0, 10000.0);
+    return p;
+  };
+  if (change.contains("now")) {
+    reword(item, one_graphic(now.get<std::string>()));
+  } else if (change.contains("by")) {
+    const auto [dx, dy] = held(change["by"].get<std::array<double, 2>>());
+    move_by(item, dx, dy);
+  } else if (change.contains("points")) {
+    auto points = change["points"].get<std::vector<std::array<double, 2>>>();
+    if (points.size() < 2 || points.size() > 2000)
+      throw say("articula.msg.bad-request", {{"why", "a graphic has two points or more"}});
+    std::ranges::transform(points, points.begin(), held);
+    put_points(item, points);
+  } else {
+    put_text(item, change.at("text").get<std::string>());
+  }
+  return text.replace(code.begin, code.end - code.begin, item.text);
+}
 
 std::string with_graphic(std::string_view text, std::string_view model, const std::string& layer,
                          const std::string& graphic) {
@@ -625,7 +784,7 @@ std::string with_icon(std::string_view given, std::string_view model, const Icon
     if (stays[j]) continue;
     if (item_of[j] == none) throw changed_since();
     if (gone) gone->push_back(cut(text, items_of(text, model, "Icon")[item_of[j]].code));
-    text = without_item(text, model, item_of[j]);
+    text = without_item(text, model, "Icon", item_of[j]);
     there.erase(there.begin() + static_cast<std::ptrdiff_t>(item_of[j]));
   }
   std::vector<std::size_t> from(there.size()), places, order;

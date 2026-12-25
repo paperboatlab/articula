@@ -4,7 +4,7 @@ import type { Log, Message } from "@paperboatlab/ui";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useState } from "react";
 import { classOfLibraryFile } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
-import { overdetermined } from "../notch/notch.ts";
+import { isPart } from "../notch/notch.ts";
 import { isHeld, type OmcClient } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import type { Nested } from "../shell/Rail.tsx";
@@ -122,7 +122,7 @@ export function useCheck(o: CheckOf) {
           if (isHeld(e)) throw e; // the folder's code: no class of it is checked
           return { reply: "", equations: 0, unknowns: 0, messages: [{ level: "error" as const, text: e.message }] };
         });
-        const ok = passes(r, r.equations < r.unknowns && (await overdetermined(omc, name)));
+        const ok = passes(r, await isPart(omc, name, r));
         results.push({ name, ok, ...r });
         setCheckMarks((m) => ({ ...m, [name]: ok }));
       }

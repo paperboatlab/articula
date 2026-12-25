@@ -9,6 +9,7 @@ export type Rgb = [number, number, number] | null;
 export type Xy = [number, number];
 export type ArtGraphic = {
   t: "Line" | "Polygon" | "Rectangle" | "Ellipse" | "Text";
+  at?: number; // of a model's own Diagram: its place in the list there
   visible?: string;
   origin?: Xy;
   rotation?: number;
@@ -29,6 +30,7 @@ export type ArtGraphic = {
   closure?: string;
   text?: string;
   fontSize?: number;
+  font?: "mono";
   textColor?: Rgb;
   align?: string;
 };
@@ -43,6 +45,7 @@ export type ComponentInst = {
   class: string; // "Modelica.Electrical.Analog.Basic.Resistor"
   comment?: string; // the declaration's own: "Pendulum pivot, along the arm"
   dims?: string[]; // an array of parts: R[3] is ["3"]
+  held?: Record<string, number>; // array ports' sizes that can't be given, as an imported table's `nout`: how many there are
   condition?: { text: string; on: boolean }; // a conditional part: `if useGround`, and whether it holds now
   each?: string[]; // its modifiers written `each`: "R" for R[3](each R = 10), "r_0.fixed" for r_0(each fixed = true)
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }
@@ -71,6 +74,10 @@ export type ModelVar = {
   /** input | output | "" */
   causality: string;
   visibility: "public" | "protected";
+  /** The class it extends that declares it; the model's own has none. */
+  inherited?: string;
+  /** Declared with dimensions: `Real gains[3]`. */
+  array?: boolean;
   value?: string;
   comment?: string;
 };
@@ -78,8 +85,9 @@ export type ModelVar = {
 /** A top-level causal entry point (+ Input on a port, + Probe on a variable). */
 export type EntryPoint = { name: string; kind: "input" | "output"; target: string; unit?: string };
 
-/** Declarations the canvas doesn't draw: `protected` parts are hidden. */
-export type Undrawn = { hidden: number };
+/** Declarations the canvas doesn't draw: `protected` parts are hidden, and so is what comes from a class it extends
+ *  (`inherited`, articula#171). */
+export type Undrawn = { hidden: number; inherited?: number };
 
 export type StudioModel = {
   name: string; // qualified class name being edited
@@ -97,6 +105,8 @@ export type StudioModel = {
   iconBases?: object[];
   connectors: Connectors;
   diagram?: ArtLayer[]; // its own Diagram(graphics): a note, a frame, drawn under the parts
+  /** The Modelica words of each of them, by its place there; absent where they can't be changed one by one. */
+  drawn?: string[];
   undrawn?: Undrawn; // counted from what omc says; absent when everything is drawn as written
   stopTime?: number; // the model's experiment(StopTime) (omc's getSimulationOptions; 1 without one)
 };
@@ -122,7 +132,7 @@ export type ExportResult = {
 
 export interface StudioApi {
   model: StudioModel;
-  selection: string[]; // component names or "R1.n" port paths
+  selection: string[]; // component names, "R1.n" port paths, or drawingId's for the diagram's graphics
   status: OmcStatus;
   /** An example opened in place (paperboat#75): why nothing can be changed, else undefined. Views show
    *  their edits off; the store refuses them anyway. */

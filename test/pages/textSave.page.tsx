@@ -19,6 +19,8 @@ const state = {
   writes: [] as string[],
   waiting: [] as (() => void)[],
   gone: false,
+  /** Set it, and a text is written and then can't be read, as one with a parse error. */
+  unread: false,
 };
 declare global {
   interface Window {
@@ -41,8 +43,10 @@ const actions = {
     state.writes.push(text);
     await new Promise<void>((done) => state.waiting.push(done));
     state.disk = text;
+    if (state.unread) throw Object.assign(new Error("no end of A"), { written: true });
   },
   parseText: async () => [],
+  follow: async () => null,
 } as unknown as Actions;
 
 const root = createRoot(document.getElementById("root")!);

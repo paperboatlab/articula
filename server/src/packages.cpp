@@ -12,6 +12,7 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -49,9 +50,39 @@
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "articula/splice.hpp"
 #include "text.hpp"
 
 namespace articula {
+
+std::vector<std::pair<std::string, std::string>> uses_in(const std::string& text) {
+  std::vector<std::pair<std::string, std::string>> out;
+  if (text.find("uses") == std::string::npos) return out;
+  const auto lexed = lex(text);
+  if (!lexed) return out;
+  const std::vector<Token>& code = lexed->code;
+  for (std::size_t i = 0; i + 1 < code.size(); ++i) {
+    if (code[i].text != "uses" || code[i + 1].text != "(") continue;
+    const std::size_t end = closing(code, i + 1);
+    int depth = 0;
+    for (std::size_t at = i + 2; at < end; ++at) {
+      const std::string_view word = code[at].text;
+      if (word == "(") ++depth;
+      else if (word == ")") --depth;
+      else if (depth == 0 && word_byte(word.front())) out.emplace_back(word, "");
+      else if (depth == 1 && word == "version" && !out.empty() && at + 2 < end && code[at + 1].text == "=")
+        if (const std::string_view v = code[at + 2].text; v.size() > 1 && v.front() == '"')
+          out.back().second = v.substr(1, v.size() - 2);
+    }
+    i = end;
+  }
+  return out;
+}
+
+bool comes_with_omc(const std::string& library) {
+  static const std::set<std::string> own = {"Modelica", "ModelicaServices", "Complex", "ModelicaReference"};
+  return own.contains(library);
+}
 
 std::vector<std::string> newest_first(std::vector<std::string> vs) {
   std::ranges::stable_sort(vs, [](const std::string& a, const std::string& b) {
@@ -397,9 +428,46 @@ bool is_package(const std::optional<fs::path>& p) {
   return server_state().packages.made.contains(made_key(*p));
 }
 
+// The libraries these models use and omc doesn't bring, once each at its version, with the files that use it. A model in
+// a package's folder uses what its outermost package.mo says. The version as the page's libRange gives it: with three
+// numbers, and one that isn't numbers (trunk) none.
+json needs_of(const std::vector<fs::path>& models, const fs::path& root) {
+  static const std::regex numbers(R"((\d+)(?:\.(\d+))?(?:\.(\d+))?([-+].*)?)");
+  const auto text_of_file = [](const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  json out = json::array();
+  for (const fs::path& model : models) {
+    if (model.extension() != ".mo") continue;
+    fs::path top = model;
+    std::error_code ec;
+    for (fs::path dir = model.parent_path(); inside(dir, root) && fs::is_regular_file(dir / "package.mo", ec);
+         dir = dir.parent_path())
+      top = dir / "package.mo";
+    auto uses = uses_in(text_of_file(model));
+    if (top != model) std::ranges::move(uses_in(text_of_file(top)), std::back_inserter(uses));
+    for (const auto& [library, version] : uses) {
+      if (comes_with_omc(library)) continue;
+      std::smatch m;  // the match goes as deep as the text is long: a very long one is no version
+      const std::string range =
+          version.size() < 100 && std::regex_match(version, m, numbers)
+              ? m.str(1) + "." + (m[2].matched ? m.str(2) : "0") + "." + (m[3].matched ? m.str(3) : "0") + m.str(4)
+              : "";
+      const auto same = std::ranges::find_if(
+          out, [&](const json& need) { return need["name"] == library && need["range"] == range; });
+      if (same == out.end())
+        out.push_back({{"kind", "modelica-library"}, {"name", library}, {"range", range}, {"files", {model.string()}}});
+      else if (json& files = (*same)["files"]; files.back() != model.string()) files.push_back(model.string());
+    }
+  }
+  return out;
+}
+
 // {name, files: [paths in the folder or hub], dry?, to? (the folder it goes in; none in a hub: its packages/), license?}:
-// `paperboat package make <name> <files> [--dry-run] [--to <to> | --hub <hub>] [--license <licence>] --json`, its JSON.
-// Only the workspace's own files; nothing is written into an example.
+// `paperboat package make <name> <files> [--dry-run] [--to <to> | --hub <hub>] [--license <licence>] [--needs <needs>]
+// --json`, its JSON and `needs`, the libraries the models use. Only the workspace's own files; nothing is written into an
+// example.
 // The name taken (articula#225): the dry run's `installed` is the package of that name you have already, or null, which
 // the kit's MakePackage warns of, never refuses.
 
@@ -417,6 +485,7 @@ json op_package_make(const json& in) {
     throw say("articula.msg.bad-request", {{"why", "which files of the folder?"}});
   const fs::path root = real_path(now.root);
   std::vector<std::string> args = {"package", "make", name};
+  std::vector<fs::path> models;
   for (const auto& f : files) {
     const std::string given = f.is_string() ? f.get<std::string>() : f.dump();
     std::error_code ec;
@@ -425,6 +494,7 @@ json op_package_make(const json& in) {
     if (at.empty() || !inside(at, root) || !fs::is_regular_file(at, ec))
       throw say("articula.msg.not-in-folder", {{"path", given}});
     args.push_back(at.string());
+    models.push_back(at);
   }
   if (dry) args.push_back("--dry-run");
   if (!to.empty()) {
@@ -442,13 +512,29 @@ json op_package_make(const json& in) {
   }
   if (!dry && !licence.empty()) args.insert(args.end(), {"--license", licence});
   args.push_back("--json");
-  const fs::path log = private_file("make");
-  std::vector<std::string> lines;
-  const int code = run_paperboat_streaming(args, log, [&](const std::string& line) { lines.push_back(line); });
-  std::string said = log_tail(log, 6);
-  std::error_code ec;
-  fs::remove(log, ec);
-  json out = json_at_end(lines);
+  std::string said;
+  json out;
+  const auto ask = [&](const std::vector<std::string>& with) {
+    const fs::path log = private_file("make");
+    std::vector<std::string> lines;
+    const int code = run_paperboat_streaming(with, log, [&](const std::string& line) { lines.push_back(line); });
+    said = log_tail(log, 6);
+    std::error_code ec;
+    fs::remove(log, ec);
+    out = json_at_end(lines);
+    return code;
+  };
+  json needs = needs_of(models, root);
+  std::vector<std::string> told = args;
+  if (!needs.empty()) {
+    json asked = needs;
+    for (json& need : asked) need.erase("files");
+    told.insert(told.end(), {"--needs", asked.dump()});
+  }
+  int code = ask(told);
+  // a Paperboat before 0.17.0 takes no --needs, and makes the package without
+  if (code != 0 && told != args && out.is_object() && out.contains("msg") && out["msg"] == "paperboat.msg.unknown-flag")
+    code = ask(args);
   if (code != 0 || !out.is_object()) {
     // its words: its answer's, else from the CLI's own "paperboat: …" on
     if (const auto at = said.find("paperboat:"); at != std::string::npos) said = said.substr(at);
@@ -459,6 +545,7 @@ json op_package_make(const json& in) {
     std::lock_guard lock(server_state().packages.made_mutex);
     server_state().packages.made.insert(made_key(out["folder"].get<std::string>()));
   }
+  out["needs"] = std::move(needs);
   return out;
 }
 

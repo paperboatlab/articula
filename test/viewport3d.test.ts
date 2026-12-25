@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bounds, entityMatrix, sampleAt, shapeMatrix, type Shape, type Value } from "../src/viewport3d/shapes.ts";
+import {
+  bounds,
+  entityMatrix,
+  runBounds,
+  sampleAt,
+  shapeMatrix,
+  type Shape,
+  type Value,
+} from "../src/viewport3d/shapes.ts";
 
 const box: Shape = {
   ident: "b",
@@ -54,4 +62,9 @@ test("bounds holds every corner of the shapes", () => {
       [3.1, 0.6, 0.05],
     ],
   );
+});
+
+test("the view is fitted to the whole run: a box that moves off stays in it", () => {
+  const [lo, hi] = runBounds([box], [0, 1, 2], { x: [3, 8, 4] });
+  assert.ok(lo[0] < 3 && hi[0] > 8, `x from ${lo[0]} to ${hi[0]}`);
 });

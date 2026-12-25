@@ -55,6 +55,15 @@ target_include_directories(articula_miniz SYSTEM PUBLIC ${miniz_SOURCE_DIR})
 target_compile_definitions(articula_miniz PUBLIC MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 set_target_properties(articula_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# paperboat::files, from paperboat's src/files at PAPERBOAT_FILES_COMMIT (cmake/pins.cmake): a file of the folder or hub is
+# opened and put in place beneath it. -DFETCHCONTENT_SOURCE_DIR_PAPERBOAT_SRC=<a paperboat checkout> builds another.
+pinned_url(paperboat_url PAPERBOAT)
+FetchContent_Declare(paperboat_src
+  URL ${paperboat_url}
+  URL_HASH SHA256=${PIN_PAPERBOAT_SHA256}
+  SOURCE_SUBDIR src/files)
+FetchContent_MakeAvailable(paperboat_src)
+
 add_library(articula_warnings INTERFACE)
 if(MSVC)
   target_compile_options(articula_warnings INTERFACE /W4 /permissive-)
@@ -90,6 +99,7 @@ add_library(articula_lib
   src/shared.cpp
   src/guest_list.cpp
   src/runs.cpp
+  src/run_log.cpp
   src/stops.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
@@ -98,7 +108,7 @@ if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) beh
   target_link_options(articula_lib PUBLIC -fexperimental-library)
 endif()
 target_link_libraries(articula_lib
-  PUBLIC nlohmann_json::nlohmann_json
+  PUBLIC nlohmann_json::nlohmann_json paperboat::files
   PRIVATE ixwebsocket tomlplusplus::tomlplusplus articula_miniz articula_warnings ${CMAKE_DL_LIBS}
 )
 if(WIN32)
@@ -140,7 +150,9 @@ if(ARTICULA_BUILD_TESTS)
     tests/omc_test.cpp
     tests/packages_test.cpp
     tests/posix_test.cpp
+    tests/run_log_test.cpp
     tests/station_test.cpp
+    tests/streamed_answer_test.cpp
     tests/trash_test.cpp
     tests/workspace_test.cpp
     tests/write_test.cpp

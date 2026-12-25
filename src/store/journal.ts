@@ -2,13 +2,22 @@
 // own text, and an undo of something saved goes back to the text the file had before that save (#624).
 
 import type { IconEdit } from "../live/draw.ts";
+import type { Xy } from "../model/types.ts";
 import type { Back, Edited } from "./diff.ts";
 
-/** A change omc holds and the file doesn't: an edit, a graphic drawn, the icon as drawn, what an undo put back that the
+/** A graphic of the model's own Diagram, as the server's set_graphic takes it: a new one at (x, y), in the diagram's
+ *  units, or a change of the one at the place `at` whose words are `was`: moved `by`, with other corners or `points`,
+ *  another `text`, or the words `now` (null: taken away; with no `was`: put in there). */
+export type GraphicEdit =
+  | { tool: "text" | "rect" | "line"; x: number; y: number }
+  | ({ at: number; was: string | null } & GraphicChange);
+export type GraphicChange = { by: Xy } | { points: Xy[] } | { text: string } | { now: string | null };
+
+/** A change omc holds and the file doesn't: an edit, one of a graphic of the diagram, the icon as drawn, what an undo put back that the
  *  file's own text doesn't know. */
 export type Step =
   | { expr: string }
-  | { graphic: { tool: "text" | "rect" | "line"; x: number; y: number } }
+  | { graphic: GraphicEdit }
   | { icon: IconEdit }
   | { back: Omit<Back, "of" | "changes"> & Pick<Edited, "was" | "after"> };
 

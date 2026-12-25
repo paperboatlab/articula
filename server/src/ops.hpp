@@ -12,9 +12,11 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#include <paperboat/files/files.hpp>
 
 #include "articula/omc.hpp"
 #include "articula/said.hpp"
@@ -24,6 +26,7 @@
 namespace articula {
 
 namespace fs = std::filesystem;
+namespace files = paperboat::files;  // a file opened, made, moved or removed beneath its folder
 using nlohmann::json;
 
 #ifdef _WIN32
@@ -44,7 +47,8 @@ int run_paperboat_streaming(const std::vector<std::string>& args, const fs::path
                             const std::function<void(const std::string&)>& on_line, std::stop_token stop = {});
 json json_at_end(const std::vector<std::string>& lines);
 std::string log_tail(const fs::path& log, std::size_t lines = 12);
-Said paperboat_failed(const std::string& what, int code, const fs::path& log);
+// `kept`: its log is there to be read afterwards.
+Said paperboat_failed(const std::string& what, int code, const fs::path& log, bool kept = true);
 bool listening(int port);
 std::string quoted_folder(const std::string& given);
 json paperboat_json(const std::string& args, const std::string& what);
@@ -170,7 +174,7 @@ json op_diagram(Omc& omc, const json& in);
 json op_components(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);
 // The text of the file `source`, which has the class `model`, with the page's edits `calls` made in it: its calls to omc,
-// what put_back was given for an undo of a Delete, `{graphic}` as add_graphic has it and `{icon}` as set_icon. And
+// what put_back was given for an undo of a Delete, `{graphic}` as set_graphic has it and `{icon}` as set_icon. And
 // `{on, file, calls}`, an undo of what was saved: what the text `on` is with `calls`, for what `file` is; both are texts
 // a save gave the names of (kept_text). Nullopt: they can't be made there.
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls);
@@ -182,7 +186,7 @@ std::string kept_text(std::string text);
 // read that, and says a message's line as the file has it.
 bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::optional<std::string>& file);
 json op_put_back(Omc& omc, const json& in);
-json op_add_graphic(Omc& omc, const json& in);
+json op_set_graphic(Omc& omc, const json& in);
 json op_draw(const json& in);
 json op_set_icon(Omc& omc, const json& in);
 json op_generate(Omc& omc, const json& in, const Session& session);
@@ -194,7 +198,8 @@ std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
 json op_inputs(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
-json op_run_result(const json& in);  // what a shared hub's last run answered, for who watched it
+json op_run_result(const json& in);        // what a shared hub's last run answered, for who watched it
+json run_failure(const std::string& log);  // a stopped run, from omc's log: its kind, time, words and place
 // Which of the values `given` to a build the run goes without: [{name, value, why}], `why` in a few words. `init`: the
 // build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused.
 json untaken(Omc& omc, const std::string& model, const std::filesystem::path& init, const std::string& prefix,
@@ -204,6 +209,7 @@ json taken(json given, const json& left);  // `given` without those
 // ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
 
 json op_export(Omc& omc, const json& in, const Session& session);
+void leave_stations();  // as the server ends: a station that still runs keeps its files
 std::string overrides(const json& set);
 json op_transfer(Omc& omc, const json& in, const Session& session);
 
@@ -217,6 +223,9 @@ json op_package_install(const json& in);
 json op_package_install_state(const json& in);
 json op_open_packages();
 json op_package_make(const json& in);
+// What `uses(Buildings(version = "10.0.0"), Modelica)` names in a model file's text: each library, with its version, else ""
+std::vector<std::pair<std::string, std::string>> uses_in(const std::string& text);
+bool comes_with_omc(const std::string& library);  // the Standard Library and its parts
 json op_package_install_made(const json& in);
 json op_package_pack(const json& in);
 

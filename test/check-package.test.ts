@@ -109,6 +109,7 @@ test("Check all on a package folder: its classes by their names, the partial one
     path.join(away, "X.mo"),
     "within Away;\nmodel X\n  Real x(start = 1, fixed = true);\nequation\n  der(x) = -x;\nend X;\n",
   );
+  fs.writeFileSync(path.join(away, "Y.mo"), "within Away;\nmodel Y\n  Real y;\nequation\n  der(y) = z;\nend Y;\n");
   const { page, close } = await startApp(path.join(lib, "A.mo"), tmp);
   try {
     const tree = page.getByRole("tree", { name: "Workspace" });
@@ -127,13 +128,27 @@ test("Check all on a package folder: its classes by their names, the partial one
     await win.getByText(/Check all in Lib: 1 of 1 pass · 1 partial skipped/).waitFor({ timeout: 120_000 });
     assert.match(await win.innerText(), /Lib\.A: check completed successfully · 1 equations, 1 variables/);
     await page.keyboard.press("Escape");
+    // a class in a package folder has its own file's row: the mark goes there too
+    const badge = (n: string) =>
+      tree
+        .locator(".file-row, [role=treeitem]")
+        .filter({ has: page.getByText(n, { exact: true }) })
+        .locator(".k")
+        .first();
+    assert.equal(await badge("A").innerText(), "✓");
+    assert.equal(await badge("B").innerText(), "", "not checked: no mark");
     // a package omc hasn't loaded: no count (it isn't 0), and Check all loads it
     await tree.getByText("Away", { exact: true }).click({ button: "right" });
     const awayMenu = page.getByRole("menu", { name: "Away: actions" });
     await awayMenu.waitFor();
     assert.equal((await awayMenu.getByRole("menuitem").first().innerText()).replace(/\s+/g, " ").trim(), "Check all");
     await awayMenu.getByRole("menuitem", { name: /Check all/ }).click();
-    await win.getByText(/Check all in Away: 1 of 1 pass/).waitFor({ timeout: 120_000 });
+    await win.getByText(/Check all in Away: 1 of 2 pass/).waitFor({ timeout: 120_000 });
+    await page.keyboard.press("Escape");
+    await tree.getByText("Away", { exact: true }).click();
+    await tree.getByText("Y", { exact: true }).waitFor();
+    assert.equal(await badge("X").innerText(), "✓");
+    assert.equal(await badge("Y").innerText(), "✗");
   } finally {
     await close();
   }

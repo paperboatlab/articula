@@ -65,9 +65,10 @@ struct GenerateResult {
   std::string model;  // qualified class
   std::string name;   // its station name, e.g. "dc-motor"
   std::filesystem::path out;
-  std::string path;                  // "ode"
-  std::string reason;                // why that path
-  std::vector<std::string> notices;  // what was simplified or assumed
+  std::string path;                   // "ode"
+  std::string reason;                 // why that path
+  std::vector<std::string> notices;   // what was simplified or assumed
+  std::vector<std::string> left_out;  // those of them that say what the model asserts and the station doesn't check
   std::vector<std::filesystem::path> written;
   std::map<std::string, std::string> files;  // dry only: relative path → text
   bool dry = false;
@@ -104,6 +105,10 @@ std::string torn_solver_cpp();
 // For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself), with
 // the initial equations of `flat`, the model as instantiateModel prints it (none when empty).
 std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat = {});
+// What `flat` asserts and that station doesn't check, each with why: "assert(…): a station shows no warnings".
+std::vector<std::string> ode_left_out(std::string_view xml, const std::string& model, std::string_view flat);
+// The line of a class's `source` with an assert of the flat model, found by its message; 0 when it isn't there.
+std::size_t assert_line(std::string_view source, std::string_view text);
 // The same with MultiBody shapes (F5, articula#185): `shapes` as visual_shapes() reads omc's _visual.xml, crefs left as
 // names, in JSON.
 std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& model, std::string_view shapes);

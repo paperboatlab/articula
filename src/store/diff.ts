@@ -4,14 +4,20 @@
 
 import type { Placement } from "../model/types.ts";
 import * as x from "./exprs.ts";
-import type { Change } from "./journal.ts";
+import type { Change, GraphicEdit } from "./journal.ts";
 
 export type PartSnap = { class: string; params: Record<string, string>; placement: Placement; each?: string[] };
 export type WireSnap = { a: string; b: string; points?: [number, number][] };
 /** A parameter of the model itself, with its value as it is written ("": none). */
 export type ParamSnap = { class: string; value: string; private: boolean };
 type Parts = { components: { name: string; placement: Placement }[] };
-export type Graph = { parts: Record<string, PartSnap>; wires: WireSnap[]; params: Record<string, ParamSnap> };
+/** `drawn`: the words of each graphic of the diagram, in their order; none known without it. */
+export type Graph = {
+  parts: Record<string, PartSnap>;
+  wires: WireSnap[];
+  params: Record<string, ParamSnap>;
+  drawn?: string[];
+};
 
 /** An edit of this window, for its undo (#538): the class's text before it and after it, as omc lists it, what the class
  *  had, and what it did to the journal. A step of the history knows a part's class, values and place, and nothing else
@@ -27,13 +33,17 @@ export type Move = { part: string; class: string; to: Placement; as?: string };
 /** Parts, parameters and wires that an edit took, back as the statements they were; none named: the whole class is what
  *  it was before that edit. `changes`: what is taken back for it, the last one first. */
 export type Back = { of: Edited; changes: Change[]; parts: string[]; wires: [string, string][] };
-/** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, or what an
- *  edit took. */
-export type Edit = string | Move | Back;
+/** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, a graphic of
+ *  the diagram, or what an edit took. */
+export type Edit = string | Move | Back | { graphic: GraphicEdit };
 /** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves, Deletes and
  *  their undo. */
 export const isAnew = (one: Edit) =>
-  typeof one === "string" ? !/^(update|delete)/.test(one) : "of" in one && !one.parts.length && !one.wires.length;
+  typeof one === "string"
+    ? !/^(update|delete)/.test(one)
+    : "graphic" in one
+      ? !("now" in one.graphic && one.graphic.now === null)
+      : "of" in one && !one.parts.length && !one.wires.length;
 
 /** Each placement's text as its class had it, to put the part back so; "": it had none. By the placement of a step, not
  *  by where it is: a part turned four times stands where it began, written another way. Beside the placement and not in
@@ -59,6 +69,39 @@ export function keepPlaces(before: Parts, now: Parts, step?: Graph) {
 
 const bends = (w: WireSnap) => JSON.stringify(w.points ?? []);
 
+type Drawn = { at: number; was: string | null; now: string | null };
+/** What makes the diagram's graphics `from` into `to`: others in the places of some, or some taken away, the last one
+ *  first, and then some put in, the first one first. */
+function redrawn(from: string[], to: string[]): Drawn[] {
+  if (from.length === to.length) return from.flatMap((was, at) => (was === to[at] ? [] : [{ at, was, now: to[at]! }]));
+  // stay[i][j]: how many can stay, in their order, of those from the i-th and the j-th on
+  const stay = Array.from({ length: from.length + 1 }, () => new Array<number>(to.length + 1).fill(0));
+  for (let i = from.length - 1; i >= 0; i--)
+    for (let j = to.length - 1; j >= 0; j--)
+      stay[i]![j] = from[i] === to[j] ? stay[i + 1]![j + 1]! + 1 : Math.max(stay[i + 1]![j]!, stay[i]![j + 1]!);
+  const [gone, come]: [Drawn[], Drawn[]] = [[], []];
+  for (let i = 0, j = 0; i < from.length || j < to.length; ) {
+    if (i < from.length && from[i] === to[j]) i++, j++;
+    else if (j === to.length || (i < from.length && stay[i + 1]![j]! >= stay[i]![j + 1]!))
+      gone.unshift({ at: i, was: from[i++]!, now: null });
+    else come.push({ at: j, was: null, now: to[j++]! });
+  }
+  return [...gone, ...come];
+}
+
+/** The graphics `mine` with what somebody else made of `from`: one they have changed is theirs. */
+function drawnWith(mine: string[], from: string[], to: string[]): string[] {
+  const all = [...mine];
+  for (const { at, was, now } of redrawn(from, to)) {
+    const same = was === null ? -1 : all.indexOf(was, all[at] === was ? at : 0);
+    // changed here since then, too: it has its place there still
+    const here = same < 0 && was !== null && all.length === from.length ? at : same;
+    if (here >= 0) all.splice(here, 1, ...(now === null ? [] : [now]));
+    else if (now !== null) all.splice(Math.min(at, all.length), 0, now);
+  }
+  return all;
+}
+
 /** What somebody else changed of the model (another window, another program): how it was, and how it was found. */
 export type Theirs = { from: Graph; to: Graph };
 
@@ -71,7 +114,9 @@ export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
   const parts = { ...step.parts };
   const params = { ...step.params };
   const wires = new Map(step.wires.map((w) => [key(w), w]));
+  let drawn = step.drawn ?? [];
   for (const { from, to } of theirs) {
+    drawn = drawnWith(drawn, from.drawn ?? [], to.drawn ?? []);
     for (const name of new Set([...Object.keys(from.parts), ...Object.keys(to.parts)])) {
       const [was, is, mine] = [from.parts[name], to.parts[name], parts[name]];
       if (!is) {
@@ -130,7 +175,7 @@ export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
   };
   for (const p of Object.values(parts)) Object.values(p.params).forEach(keep);
   for (const p of Object.values(params)) keep(p.value);
-  return { parts, wires: [...wires.values()], params };
+  return { parts, wires: [...wires.values()], params, ...(step.drawn ? { drawn } : {}) };
 }
 
 /** A modifier as a snapshot has it: written `each` again (R[3](each R = 10)), or plain again when it was `each` and the
@@ -228,6 +273,7 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
     const before = nowWires.get(key(w));
     if (!before || bends(before) !== bends(w)) out.push(x.addConnection(model, w.a, w.b, w.points));
   }
+  for (const graphic of redrawn(now.drawn ?? [], then.drawn ?? [])) out.push({ graphic });
   return out;
 }
 

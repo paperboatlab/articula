@@ -251,6 +251,10 @@ body {
   margin: 0;
   border-radius: 0;
 }
+/* above the run notch, which rises over the stage's foot */
+p.code-error {
+  margin-bottom: calc(var(--notch-rise, 40px) + 8px);
+}
 
 /* ---- Icon tab (#43, #424): the canvas in the stage, the tools in the right panel ---------- */
 .icon-view {
@@ -973,15 +977,21 @@ body.dragging-card .library {
   color: var(--accent-text);
 }
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
-.canvas .react-flow__viewport-portal {
-  z-index: -1;
+.canvas .react-flow__node-drawing {
+  z-index: -1 !important; /* a selected one too, which React Flow would lift over the parts */
 }
-.canvas .diagram-art {
+.canvas :is(.diagram-art, .diagram-press) {
   position: absolute;
   left: 0;
   top: 0;
   overflow: visible;
   pointer-events: none;
+}
+.canvas .diagram-frame {
+  position: absolute;
+  border-radius: var(--radius-sm);
+  outline: var(--select-outline);
+  outline-offset: var(--select-offset);
 }
 .canvas .react-flow__panel.diagram-tools {
   display: flex;
@@ -999,6 +1009,9 @@ body.dragging-card .library {
 }
 .canvas:has(.diagram-tools .key[aria-pressed="true"]) .react-flow__pane {
   cursor: crosshair;
+}
+.canvas:has(.diagram-tools .key[aria-pressed="true"]) .diagram-press * {
+  pointer-events: none; /* the press places a new one, on these too */
 }
 .react-flow__node {
   cursor: default;
@@ -1703,4 +1716,9 @@ body.dragging-card .library {
   padding: var(--space-3) var(--space-3) 0;
   color: var(--text-muted);
   font-size: var(--size-2xs);
+}
+
+/* a menu is as wide as its items; a note under them wraps, however long (the notch's ⋯, what isn't drawn) */
+.menu .menu-note {
+  max-width: 280px;
 }

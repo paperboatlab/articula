@@ -22,6 +22,8 @@ import { parse as parseToml } from "smol-toml";
 import type { OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
+import { csvField } from "../simulate/plots.ts";
+import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
 
@@ -139,7 +141,7 @@ export function importKinds(model?: StudioModel): TransferKind[] {
       name: "FMU",
       types: ["fmu"],
       line: "A block that runs it",
-      why: none ?? "not yet: omc's importFMU (articula#40)",
+      why: none ?? "not yet: Articula can't import one",
     },
   ];
 }
@@ -197,13 +199,16 @@ export function defaultOut(kind: string, model: string, modelDir: string, lang: 
   }
 }
 
+/** The run's series but its time, which the file and the preview put first. */
+const besideTime = (run: Run) => Object.keys(run.series).filter((n) => n !== "time");
+
 /** The run as CSV: time, then each series. */
 export function runCsv(run: Run): string {
-  const names = Object.keys(run.series);
+  const names = besideTime(run);
   const cell = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? "" : String(v));
   return (
     [
-      ["time", ...names].join(","),
+      ["time", ...names].map(csvField).join(","),
       ...run.t.map((t, i) => [t, ...names.map((n) => cell(run.series[n][i]))].join(",")),
     ].join("\n") + "\n"
   );
@@ -227,6 +232,15 @@ const ROWS = 100_000,
 /** A number as a CSV cell may write it: 3, -0.5, .5, 1e-3, +2. */
 const csvNumber = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
+/** One line of a CSV as its cells: a quoted one may hold commas, and "" in it is a quote. */
+export const csvCells = (line: string): string[] =>
+  [...`,${line}`.matchAll(/,(\s*"(?:[^"]|"")*"\s*(?=,|$)|[^,]*)/g)].map(([, raw]) => {
+    const cell = raw.trim();
+    return cell.length > 1 && cell.startsWith('"') && cell.endsWith('"')
+      ? cell.slice(1, -1).replaceAll('""', '"')
+      : cell;
+  });
+
 /**
  * Import ▸ Data table's modifiers on a CombiTimeTable (articula#257): the CSV's rows under its header written into
  * the model (`table = [...]`, `tableOnFile = false`), so it exports on the ODE path, whose station has no file access.
@@ -239,11 +253,11 @@ export function tableMods(
   smooth: "hold" | "linear" | "smooth",
 ): Record<string, string> | { why: string } {
   const lines = text.split(/\r?\n/);
-  const width = lines[0].split(",").length;
+  const width = csvCells(lines[0]).length;
   const rows: string[][] = [];
   for (const [i, line] of lines.entries()) {
     if (i === 0 || line.trim() === "") continue;
-    const cells = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+    const cells = csvCells(line);
     const bad = cells.find((c) => !csvNumber.test(c));
     if (bad !== undefined) return { why: `line ${i + 1} has ${bad ? `"${bad}"` : "an empty cell"}, not a number` };
     if (cells.length !== width) return { why: `line ${i + 1} has ${cells.length} columns, not the header's ${width}` };
@@ -458,7 +472,8 @@ export function ArticulaTransfer({
   };
   const importRun = async (k: string) => {
     if (!api || !model) throw new Error("open a model first");
-    const at = { x: -160, y: -160, rotation: 0 as const };
+    // on free room, as a part from the Library is: an import after an import would lie on the first
+    const at = freeSpot(model, { x: -160, y: -160 });
     const file = pick(k, importKinds(model).find((x) => x.id === k)!.types as string[]);
     const got = await reading.current; // a long file may still be on its way
     if (!got?.text || got.file !== file) throw new Error(got?.error ?? `couldn't read ${file || "the file"}`);
@@ -490,11 +505,7 @@ export function ArticulaTransfer({
       onDone(say("articula.msg.block-added", { name: n, class: b.cls.split(".").pop() ?? b.cls, file }), "import");
     }
   };
-  const header = ({ text = "" }: Data) =>
-    /^[^\r\n]*/
-      .exec(text)![0]
-      .split(",")
-      .map((c) => c.trim().replace(/^"|"$/g, ""));
+  const header = ({ text = "" }: Data) => csvCells(/^[^\r\n]*/.exec(text)![0]);
   const paramRows = ({ file, text = "" }: Data) => {
     let table: Record<string, TomlValue> = {};
     try {
@@ -558,7 +569,9 @@ export function ArticulaTransfer({
       <SettingRow
         label="Parameters"
         hint={
-          bad ? `name = number: ${bad}` : "Changed for the linearisation only (alpha0 = 0: upright); the inputs at 0"
+          bad
+            ? `name = number: ${bad}`
+            : "Changed for the linearisation only (alpha0 = 0: upright); an input keeps its start value"
         }
       >
         <input
@@ -707,7 +720,7 @@ export function ArticulaTransfer({
           </SettingsSection>
         );
       }
-      return <p className="settings-note">Importing an FMU comes with omc's importFMU (articula#40).</p>;
+      return <p className="settings-note">Articula can't import an FMU yet.</p>;
     }
     const section = (title: string, ...rows: React.ReactNode[]) => (
       <SettingsSection title={title}>
@@ -726,7 +739,7 @@ export function ArticulaTransfer({
               <SettingRow
                 key="p"
                 label="Path"
-                hint="Auto: the equations path, events too. A station runs as WebAssembly, so there is no FMU path (articula#186)"
+                hint="Auto: the equations path, events too. A station runs as WebAssembly, so there is no FMU path"
               >
                 <Segmented
                   label="Path"
@@ -833,7 +846,7 @@ export function ArticulaTransfer({
               <SettingRow
                 key="s"
                 label="Stage"
-                hint="Back end: after index reduction and tearing, with how each equation is solved"
+                hint="Flat: the model's equations. Optimised: after index reduction, the same file when it needs none. Back end: as they're solved"
               >
                 <Segmented
                   label="Stage"
@@ -856,7 +869,7 @@ export function ArticulaTransfer({
             <SettingsSection title="Results">
               <TransferPreview>
                 {run
-                  ? `time, ${Object.keys(run.series).join(", ")}\n${run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
+                  ? `${["time", ...besideTime(run)].join(", ")}\n${run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
                   : "Simulate first"}
               </TransferPreview>
             </SettingsSection>

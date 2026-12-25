@@ -87,7 +87,8 @@ struct Written {
 
 std::uintmax_t columns_at(std::size_t line) { return (line + 1 + 7) / 8 * 8; }
 
-Written write_run(const fs::path& file, const json& result) {
+// `full`: hears the file's size when the disk doesn't take it, and then it is written once more.
+Written write_run(const fs::path& file, const json& result, const std::function<void(std::uintmax_t)>& full = {}) {
   const auto part = [&](const char* key) -> const json& {
     static const json none;
     const auto it = result.find(key);
@@ -121,20 +122,25 @@ Written write_run(const fs::path& file, const json& result) {
   head["at"] = std::move(at);
   head["rows"] = t.size();
   const std::string line = head.dump(-1, ' ', false, json::error_handler_t::replace);
-  std::ofstream out(file, std::ios::binary | std::ios::trunc);
-  out << line << '\n' << std::string(columns_at(line.size()) - line.size() - 1, ' ');
-  for (const json* column : columns) {
-    Column v = doubles(*column);
-    v.resize(t.size(), std::nan(""));
-    out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(double)));
-  }
-  out.close();
-  if (!out) {
+  const std::uintmax_t bytes = columns_at(line.size()) + columns.size() * t.size() * sizeof(double);
+  const auto write = [&] {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << line << '\n' << std::string(columns_at(line.size()) - line.size() - 1, ' ');
+    for (const json* column : columns) {
+      Column v = doubles(*column);
+      v.resize(t.size(), std::nan(""));
+      out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(double)));
+    }
+    out.close();
+    if (out) return true;
     std::error_code ec;
     fs::remove(file, ec);
-    throw say("articula.msg.run-not-kept", {{"folder", file.parent_path().string()}});
-  }
-  return {columns_at(line.size()) + columns.size() * t.size() * sizeof(double), t.size()};
+    return false;
+  };
+  bool written = write();
+  if (!written && full) full(bytes), written = write();
+  if (!written) throw say("articula.msg.run-not-kept", {{"folder", file.parent_path().string()}});
+  return {bytes, t.size()};
 }
 
 // What the list says of a run's failure.
@@ -375,12 +381,22 @@ json Kept::add(const Began& began, About about, const json& result) {
     run.order = ++made_;
     run.file = place() / (std::to_string(run.order) + ".run");
   }
-  // written with no lock held: a large run takes a while, and the lists are asked meanwhile
-  const Written written = write_run(run.file, result);
+  // written with no lock held: a large run takes a while, and the lists are asked meanwhile. A disk that doesn't take
+  // it may, once older ones are gone.
+  std::set<std::string> told;
+  const Written written = write_run(run.file, result, [&](std::uintmax_t bytes) {
+    std::lock_guard lock(mutex_);
+    if (began.folder != folder_) return;
+    for (std::uintmax_t freed = 0; freed < bytes;) {
+      const Run* first = first_to_go(run.order);
+      if (!first) break;
+      freed += first->bytes;
+      let_go(*first, told);
+    }
+  });
   run.rows = written.rows;
   run.bytes = written.bytes;
   if (const auto f = result.find("failure"); f != result.end()) run.failure = failure_row(*f);
-  std::set<std::string> told;
   {
     std::lock_guard lock(mutex_);
     if (began.folder != folder_) {

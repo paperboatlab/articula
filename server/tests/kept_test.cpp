@@ -243,6 +243,22 @@ TEST_CASE("a run that was stopped or failed stands for no other", "[kept]") {
   CHECK(again(stopped) == 3);
 }
 
+#ifdef __linux__
+TEST_CASE("a run that the disk doesn't take is kept once older ones have made room", "[kept]") {
+  const Home home("articula_kept_full");
+  mo::Kept kept;
+  for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Drive"}, a_run(i, 1000));
+  // the next one's file is on a full disk, once
+  fs::path next;
+  for (const auto& e : fs::recursive_directory_iterator(home.runs()))
+    if (e.path().filename() == "1.run") next = e.path().parent_path() / "3.run";
+  fs::create_symlink("/dev/full", next);
+  CHECK(kept.add(kept.began(), {.model = "Drive"}, a_run(3, 1000))["run"] == 3);
+  CHECK(numbers(kept, "Drive") == std::vector<int>{2, 3});
+  CHECK(kept.result("Drive", 3, {})["series"]["w"][0] == 3.0);
+}
+#endif
+
 TEST_CASE("large runs make room for a new one, the oldest first, and the new one always stays", "[kept]") {
   const Home home("articula_kept_large");
   constexpr std::size_t rows = 1000;  // 16 kB a run: the time and a curve

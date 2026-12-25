@@ -14,13 +14,31 @@ const LEFT_MS = 5000;
 
 const nap = new Int32Array(new SharedArrayBuffer(4));
 
+/** What the hold at `mark` says: a few words in a plain file. Whatever else has that name says nothing, for a hub may
+ *  come from anywhere: a long file is read no further, a link isn't followed, and a pipe isn't waited for. */
 const saidIn = (mark: string) => {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd: number | undefined;
   try {
-    return fs.readFileSync(mark, "utf8");
+    fd = fs.openSync(mark, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) return "";
+    const words = Buffer.alloc(100);
+    return words.toString("utf8", 0, fs.readSync(fd, words, 0, words.length, 0));
   } catch {
-    return ""; // gone meanwhile
+    return ""; // gone meanwhile, or a link
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 };
+
+/** Takes away what stands at `mark`, itself and never what it leads to; throws when it can't. */
+function clear(mark: string) {
+  try {
+    fs.rmSync(mark, { force: true });
+  } catch (cause) {
+    throw new Error(`${path.basename(mark)} is in the way`, { cause });
+  }
+}
 
 /** The hold's file beside `file`; of a name too long to be put between a dot and its ending, the end. */
 function beside(file: string) {
@@ -70,7 +88,9 @@ export function held<T>(file: string, work: (hold: Hold) => T): T {
     for (let theirs = "", since = performance.now(); !make(); Atomics.wait(nap, 0, 0, 1)) {
       const is = saidIn(mark);
       if (is !== theirs) [theirs, since] = [is, performance.now()];
-      else if (performance.now() - since > LEFT_MS) fs.rmSync(mark, { force: true });
+      // a folder is no hold, and stays: that is said without the wait
+      else if (performance.now() - since > LEFT_MS || fs.lstatSync(mark, { throwIfNoEntry: false })?.isDirectory())
+        clear(mark);
     }
   }
   const stands = () => saidIn(mark) === mine;

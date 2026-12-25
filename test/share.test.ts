@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -363,6 +363,44 @@ test("a hold that a crash left behind is taken away after its time, and a slow o
   });
   assert.ok(performance.now() - now < 1000);
   assert.ok(fs.statSync(folder).isDirectory());
+});
+
+test("a link, a pipe or a folder under a hold's name keeps nobody waiting for longer than a crashed hold", {
+  skip: skip || (process.platform === "win32" && "no pipes with a name"),
+}, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "articula-hold-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const elsewhere = path.join(root, "elsewhere");
+  assert.equal(spawnSync("mkfifo", [elsewhere, path.join(root, ".Pipe.mo.writing")]).status, 0);
+  fs.symlinkSync(elsewhere, path.join(root, ".Link.mo.writing"));
+  // each in a program of its own: it stands still as long as it waits
+  const holds = async (name: string) => {
+    const code = `import(process.argv[1]).then(({ held }) =>
+      console.log(held(process.argv[2], ({ keep, stands }) => (keep(), stands()))));`;
+    const one = spawn(process.execPath, ["-e", code, path.resolve("share/held.ts"), name], {
+      timeout: 20_000,
+    });
+    let said = "";
+    one.stdout.on("data", (words) => (said += words));
+    const [status] = await once(one, "close");
+    return [status, said.trim()];
+  };
+  const both = ["Pipe.mo", "Link.mo"].map((name) => holds(path.join(root, name)));
+  assert.deepEqual(await Promise.all(both), [
+    [0, "true"],
+    [0, "true"],
+  ]);
+  assert.deepEqual(fs.readdirSync(root), ["elsewhere"]);
+
+  // a folder can't be taken away
+  fs.mkdirSync(path.join(root, ".Folder.mo.writing"));
+  const start = performance.now();
+  held(path.join(root, "Folder.mo"), ({ keep, stands }) => {
+    assert.equal(stands(), false);
+    assert.throws(keep, { message: ".Folder.mo.writing is in the way" });
+  });
+  assert.ok(performance.now() - start < 1000);
+  assert.deepEqual(fs.readdirSync(root).sort(), [".Folder.mo.writing", "elsewhere"]);
 });
 
 test("a model that can't be held is read, and that nothing was written is said at once", {

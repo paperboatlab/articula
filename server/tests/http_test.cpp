@@ -81,7 +81,7 @@ struct NoBackend {
               subscribed = c;
             }
             const std::string reply = json{{"id", m.value("id", 0)}, {"ok", false}, {"error", why}}.dump() + "\n";
-            if (::write(c, reply.data(), reply.size()) < 0) break;
+            if (::send(c, reply.data(), reply.size(), MSG_NOSIGNAL) < 0) break;  // the server may be gone by now
           }
           ::close(c);
         });

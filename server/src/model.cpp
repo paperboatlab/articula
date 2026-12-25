@@ -55,6 +55,7 @@
 #include "articula/guard.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "articula/splice.hpp"
 #include "articula/write.hpp"
 #include "text.hpp"
 
@@ -458,10 +459,7 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 // leaves them there as well, and drops `final`, `inner` and `outer` (#591). And a new name: omc's call leaves the old
 // one in modifiers, `x(start = k)`, and in the icon's texts (#592).
 std::string page_call(Omc& omc, const std::string& expr) {
-  static const std::regex moves(R"(^\s*updateComponent\(\s*(\w+)\s*,[^,]*,\s*([\w.]+)\s*,)");
-  static const std::regex deletes(R"(^\s*delete(Component|Connection)\()");
-  static const std::regex written(R"(^\s*(setComponentProperties|renameComponentInClass)\()");
-  static const std::regex asks(R"(^\s*getElementAnnotation\(\s*([\w.]+)\.(\w+)\s*\)\s*$)");
+  const std::string_view call = called(expr);
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
     const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
     std::vector<Omc::Edit> edits = omc.edits(source).made;
@@ -469,24 +467,33 @@ std::string page_call(Omc& omc, const std::string& expr) {
     hold(omc, model, text.substr(within(model).size()), read_with(omc, source, edits));
     return "true";
   };
-  std::smatch m;
-  if (std::regex_search(expr, written)) {
+  if (call == "setComponentProperties" || call == "renameComponentInClass") {
     const std::string model = edited_class(expr);
     return in_text(model, drawn(within(model) + listing(omc, model), model, {expr}));
   }
-  if (std::regex_search(expr, m, deletes)) {
+  if (call == "deleteComponent" || call == "deleteConnection") {
     const std::string model = edited_class(expr);
     std::string text;
     try {
       const std::string was = within(model) + listing(omc, model);
-      if (goes_in_text(was, model, expr) || (m[1] == "Component" && goes_public(was, model)))
+      if (goes_in_text(was, model, expr) || (call == "deleteComponent" && goes_public(was, model)))
         text = drawn(was, model, {expr});
     } catch (const Said&) {}  // text that isn't read here
     return text.empty() ? omc.call(expr) : in_text(model, text);
   }
-  const bool move = std::regex_search(expr, m, moves);
-  if (!move && !std::regex_search(expr, m, asks)) return omc.call(expr);
-  const std::string part = m[move ? 1 : 2], model = m[move ? 2 : 1], of = model + "." + part;
+  const bool move = call == "updateComponent";
+  if (!move && call != "getElementAnnotation") return omc.call(expr);
+  std::size_t end = 0;
+  const std::vector<std::string_view> given = between(expr, expr.find('('), &end);
+  std::string part, model;
+  if (move && given.size() > 3) part = given[0], model = given[2];
+  if (!move && given.size() == 1 && expr.find_first_not_of(" \t\r\n", end) == std::string::npos)
+    if (const std::size_t dot = given[0].rfind('.'); dot != std::string_view::npos)
+      part = given[0].substr(dot + 1), model = given[0].substr(0, dot);
+  const auto dotted = [](char c) { return c == '.' || word_byte(c); };
+  if (part.empty() || model.empty() || !std::ranges::all_of(part, word_byte) || !std::ranges::all_of(model, dotted))
+    return omc.call(expr);
+  const std::string of = model + "." + part;
   const std::string answer = omc.call("getElementAnnotation(" + of + ")"), now = text_of(answer);
   if (now.empty()) return move ? omc.call(expr) : answer;  // no component of the class's own: omc says so
   std::string after, text;

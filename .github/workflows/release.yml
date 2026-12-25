@@ -62,7 +62,7 @@ jobs:
           d=$RUNNER_TEMP/share
           gh release download -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -D "$d"
           for app in malachite simplicial julix; do gh release download -R paperboatlab/$app -p "$app-*.tar.gz" -D "$d"; done
-          rm "$d"/*-darwin-*.tar.gz
+          rm -f "$d"/*-darwin-*.tar.gz "$d"/*-app.tar.gz  # one for each app: Malachite's -app is its archive with the app.toml for the package index
           dpkg-deb -x "$d"/paperboat-cli_*_amd64.deb "$d/root"
           PATH="$d/root/usr/bin:$PATH" scripts/sandbox.sh -- scripts/pack-check.sh "$TARBALL" "$d"
       - uses: actions/upload-artifact@v4

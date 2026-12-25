@@ -130,7 +130,7 @@ struct Dae {
   std::vector<std::vector<int>> blt;     // equation ids per block, in solving order
   std::vector<std::string> events;       // a when-clause: its branches come from the flat model (when_clauses())
   std::set<int> when_equations;          // the equations a when-clause assigns (their variables are held)
-  std::vector<std::string> unsupported;  // equation kinds an ODE can't hold
+  std::map<int, std::pair<std::string, std::string>> unsupported;  // id → a kind an ODE can't hold, and its text
   std::vector<std::string>
       externals;  // external objects (an MSL table's ID), made by their constructors (articula#231)
   std::map<std::string, std::string> functions;  // the functions the model calls: name → their Modelica text
@@ -186,6 +186,42 @@ void scan(std::string_view x, Fn fn) {
   }
 }
 
+std::vector<std::string> split_list(std::string_view text, char sep = ',');
+
+// The value of the element `name`, `I[2,3]`: omc writes the whole array, `{{…}, {…}}`, at each of its elements.
+std::string of_element(const std::string& name, std::string value) {
+  const auto open = name.rfind('[');
+  if (open == std::string::npos || !name.ends_with("]") || !trim(value).starts_with("{")) return value;
+  std::string at = trim(value);
+  for (const auto& index : split_list(std::string_view(name).substr(open + 1, name.size() - open - 2))) {
+    const auto parts = at.starts_with("{") && at.ends_with("}")
+                           ? split_list(std::string_view(at).substr(1, at.size() - 2))
+                           : std::vector<std::string>();
+    const std::size_t i = index.find_first_not_of("0123456789") == std::string::npos ? std::stoul(index) : 0;
+    if (i == 0 || i > parts.size()) return value;
+    at = parts[i - 1];
+  }
+  return at;
+}
+
+// Where one equation solves a whole array, omc says which equation solves what, and in which order, by other numbers
+// than those of its list: each part of the model that stands alone counts on from the variables of the parts before it,
+// not from their equations. They are in the same order, so the n-th of them is the n-th of the list.
+void as_listed(Dae& d) {
+  std::set<int> listed, solving;
+  for (const auto& [id, text] : d.equations) listed.insert(id);
+  for (const auto& [id, other] : d.unsupported) listed.insert(id);
+  listed.insert(d.when_equations.begin(), d.when_equations.end());
+  for (const auto& [v, e] : d.solved) solving.insert(e);
+  if (listed.size() != solving.size()) return;
+  std::map<int, int> own;
+  for (auto at = listed.begin(); const int e : solving) own[e] = *at++;
+  for (auto& [v, e] : d.solved) e = own.at(e);
+  for (auto& block : d.blt)
+    for (int& e : block)
+      if (const auto it = own.find(e); it != own.end()) e = it->second;
+}
+
 Dae parse_dae(std::string_view xml) {
   Dae d;
   std::vector<Var>* list = nullptr;
@@ -220,7 +256,7 @@ Dae parse_dae(std::string_view xml) {
         d.when_equations.insert(std::stoi(attr("id")));
         if (std::find(d.events.begin(), d.events.end(), "a when-clause") == d.events.end())
           d.events.push_back("a when-clause");
-      } else if (depth == 0) d.unsupported.push_back("<" + n + ">");
+      } else if (depth == 0) d.unsupported[attr("id").empty() ? 0 : std::stoi(attr("id"))] = {n, trim(t.text)};
       if (!t.self) ++depth;
       return;
     }
@@ -245,9 +281,9 @@ Dae parse_dae(std::string_view xml) {
       v.fixed = attr("fixed") == "true";
       list->push_back(std::move(v));
       var = t.self ? nullptr : &list->back();
-    } else if (var && n == "bindExpression") var->bind = attr("string");
-    else if (var && n == "unit") var->unit = unquote(attr("string"));
-    else if (var && n == "initialValue") var->start = attr("string");
+    } else if (var && n == "bindExpression") var->bind = of_element(var->name, attr("string"));
+    else if (var && n == "unit") var->unit = unquote(of_element(var->name, attr("string")));
+    else if (var && n == "initialValue") var->start = of_element(var->name, attr("string"));
     else if (var && n == "fixed") var->fixed = attr("string") == "true";
     else if (n == "function") in_function = true, function = attr("id").empty() ? attr("name") : attr("id");
     else if (in_function && n == "ModelicaImplementation") d.functions[function] = t.text;
@@ -258,6 +294,7 @@ Dae parse_dae(std::string_view xml) {
       if (block >= 0) d.blt.emplace_back();
     } else if (block >= 0 && n == "involvedEquation") d.blt.back().push_back(std::stoi(attr("equationId")));
   });
+  if (!d.unsupported.empty()) as_listed(d);
   return d;
 }
 
@@ -1252,6 +1289,9 @@ char* ModelicaDuplicateStringWithErrorReturn(const char* str);
 
 // --- the MultiBody shapes (visual_shapes(): numbers, and crefs as names), on either path ---
 
+// Whether a shape is the World's own, an arrow or a letter of its axes: a station draws none of them.
+bool of_world(const nlohmann::json& sh) { return sh["ident"].get<std::string>().starts_with("world."); }
+
 // A shape's 24 values in shape_entity()'s order: T (world → frame, row-major), r, r_shape, lengthDir, widthDir, length,
 // width, height; a missing one is 0.
 void for_each_shape_value(const nlohmann::json& sh, const std::function<void(const nlohmann::json&)>& fn) {
@@ -1511,7 +1551,7 @@ std::vector<std::string> flat_statements(const std::string& text) {
 }
 
 // `a, f(b, c), {d, e}` split at its commas (or `sep`) outside brackets and strings, each part trimmed.
-std::vector<std::string> split_list(std::string_view text, char sep = ',') {
+std::vector<std::string> split_list(std::string_view text, char sep) {
   std::vector<std::string> out;
   int depth = 0;
   std::size_t from = 0;
@@ -1943,13 +1983,13 @@ class SpecBuilder {
         fixed(evaluated),
         flat(flat_model),
         externals(found),
-        shapes(shape_list) {}
+        shapes(shape_list),
+        blocks(dae.blt) {}
 
   Spec run() {
     names();
     s.externals = externals ? *externals : externals_of(d);
     wrapper = wrappers(s);
-    if (!s.ode_blocker && !d.unsupported.empty()) s.ode_blocker = "it has " + d.unsupported.front() + " equations";
     index_variables();
     enumerations();
     props();
@@ -1957,6 +1997,7 @@ class SpecBuilder {
     discrete_state();
     try {
       const Calling calling(&calls);
+      if (!s.ode_blocker && !d.unsupported.empty()) leave_out_unread();
       for (const auto& p : s.inputs) s.var_fields.push_back(cname(p.modelica));
       std::optional<Holding> holding(std::in_place, &hybrid);
       equations();
@@ -2119,6 +2160,7 @@ class SpecBuilder {
       throw GenerateError("der(" + n + ") of a non-state");
     }
     if (auto it = state_index.find(n); it != state_index.end()) return "x[" + std::to_string(it->second) + "]";
+    if (unread.contains(n)) throw GenerateError("it reads " + n + ", which a station can't solve yet");
     if (ordered.contains(n)) return "v." + cname(n);
     if (input_names.contains(n)) return "v." + cname(n);
     if (known.contains(n)) {
@@ -2422,9 +2464,104 @@ class SpecBuilder {
       }
   }
 
+  // The variables an equation or an expression names: der(x) too, an alias by what it stands for, an array by its
+  // elements.
+  void named_in(const std::string& text, std::vector<std::string>& out) const {
+    std::vector<Tok> toks;
+    try {
+      toks = lex(text);
+    } catch (const GenerateError&) {
+      return;  // the station can't have it: said where it is needed
+    }
+    for (const Tok& tok : toks) {
+      if (tok.kind != Tok::Id) continue;
+      if (ordered.contains("$DER." + tok.s)) out.push_back("$DER." + tok.s);
+      if (ordered.contains(tok.s) || alias.contains(tok.s)) out.push_back(tok.s);
+      else
+        for (auto it = ordered.lower_bound(tok.s + "["); it != ordered.end() && it->first.starts_with(tok.s + "[");
+             ++it)
+          out.push_back(it->first);
+    }
+  }
+
+  // Of a model with equations that a station can't hold, the ones nothing reads are left out: an ordinary World turns
+  // the letters of its axes with equations of whole matrices, and only the picture has them. What is read is what the
+  // station shows, its outputs and shapes, and what its states, its events and its start need. An equation that a
+  // station can't hold stops the export where one of these reads it; an assert that reads it is left out and said.
+  void leave_out_unread() {
+    std::map<std::string, std::size_t> block_of;  // the block that solves a variable
+    for (std::size_t b = 0; b < d.blt.size(); ++b)
+      for (const auto& [v, e] : d.solved)
+        if (by_id.contains(v) && std::ranges::find(d.blt[b], e) != d.blt[b].end()) block_of[by_id.at(v)->name] = b;
+    std::set<std::string> seen;
+    std::set<std::size_t> read;
+    // Why the station can't have what is in `todo`; none when it can, and then all that they need is read.
+    const auto why_unread = [&](std::vector<std::string> todo) -> std::optional<std::string> {
+      std::set<std::string> now_seen = seen;
+      std::set<std::size_t> now_read = read;
+      while (!todo.empty()) {
+        const std::string name = std::move(todo.back());
+        todo.pop_back();
+        if (!now_seen.insert(name).second) continue;
+        if (const auto it = alias.find(name); it != alias.end()) named_in(it->second->bind, todo);
+        const auto it = block_of.find(name);
+        if (it == block_of.end() || !now_read.insert(it->second).second) continue;
+        for (const int e : d.blt[it->second]) {
+          if (const auto other = d.unsupported.find(e); other != d.unsupported.end())
+            return why_not(other->second.first, other->second.second);
+          if (!d.equations.contains(e)) continue;
+          if (const auto sides = split_equation(d.equations.at(e)))
+            named_in(sides->first, todo), named_in(sides->second, todo);
+        }
+      }
+      seen = std::move(now_seen), read = std::move(now_read);
+      return std::nullopt;
+    };
+    std::vector<std::string> todo, checks;
+    for (const auto& [name, i] : state_index) todo.push_back(name);
+    for (const auto& [name, i] : discrete_slot) todo.push_back(name);
+    for (const auto& p : s.outputs) todo.push_back(p.modelica);
+    for (const auto& sh : shapes)
+      if (!of_world(sh))
+        for_each_shape_value(sh, [&](const nlohmann::json& v) {
+          if (v.is_string()) named_in(v.get<std::string>(), todo);
+        });
+    for (const auto& clause : when_clauses(flat))
+      for (const auto& branch : clause) {
+        named_in(branch.condition, todo);
+        for (const auto& st : branch.body)
+          if (is_call(st, "assert")) checks.push_back(st);
+          else named_in(st, todo);
+      }
+    for (const auto& text : initial_problem()) named_in(text, todo);
+    s.ode_blocker = why_unread(std::move(todo));
+    if (s.ode_blocker) return;
+    for (const auto& a : flat_asserts(flat))
+      if (!a.nested && !a.initial) checks.push_back(a.text);
+    for (const auto& text : checks) {
+      std::vector<std::string> names;
+      named_in(text, names);
+      why_unread(std::move(names));  // where it can't be had, checked() says so
+    }
+    for (const auto& [name, b] : block_of)
+      if (!read.contains(b)) unread.insert(name);
+    blocks.clear();
+    for (const std::size_t b : read) blocks.push_back(d.blt[b]);
+  }
+
+  // Why an equation that isn't one of numbers stops the export, with what to change in the model.
+  static std::string why_not(const std::string& kind, const std::string& text) {
+    if (kind == "arrayOfEquations")
+      return "the equation `" + text +
+             "` is of a whole array, which a station can't solve yet: write it out for each element in the model, or, "
+             "where only the picture needs it, turn the part's animation off";
+    return "it has " + (kind == "algorithm" ? std::string("an algorithm section") : "an equation of the kind " + kind) +
+           (text.empty() ? "" : ", `" + text + "`") + ", which a station can't solve yet";
+  }
+
   // The equations eval() runs, block by block of omc's BLT: an assignment, a torn set, or a when-clause's variable.
   void equations() {
-    for (const auto& block : d.blt) {
+    for (const auto& block : blocks) {
       if (s.ode_blocker) return;
       if (block.size() > 1) {
         if (!torn_set(block)) return;
@@ -2686,7 +2823,7 @@ class SpecBuilder {
   // The MultiBody shapes, each value as the equations spell its variable: before the parameters, which they may read.
   void add_shapes() {
     for (const auto& sh : shapes) {
-      if (sh["ident"].get<std::string>().starts_with("world.")) continue;  // the World's arrows and letters
+      if (of_world(sh)) continue;
       Spec::Shape shape{
           .ident = sh["ident"].get<std::string>(), .color = shape_color(sh), .kind = shape_kind(sh), .values = {}};
       for_each_shape_value(sh, [&](const nlohmann::json& v) {
@@ -2797,6 +2934,8 @@ class SpecBuilder {
   std::string_view flat;
   const Externals* externals;
   const nlohmann::json& shapes;
+  std::vector<std::vector<int>> blocks;  // omc's BLT, less what nothing reads (leave_out_unread())
+  std::set<std::string> unread;          // the variables those solve for
 
   Spec s;
   std::map<std::string, std::string> wrapper;  // an external "C" function → its wrapper (wrappers())
@@ -3675,6 +3814,9 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   Multibody m;
   if (parse_value(omc.call("list(" + model + ")")).atom.find("MultiBody") == std::string::npos) return m;
   const std::string prefix = label + "_visual";
+  const fs::path file = fs::path(omc.workdir()) / (prefix + "_visual.xml");
+  std::error_code ec;
+  fs::remove(file, ec);  // an earlier export's
   const std::string answer = [&] {
     const auto alone = omc.alone();  // the option is omc's, for every call
     const Omc::Undo option(omc, "setCommandLineOptions(\"-d=-visxml\")");
@@ -3684,7 +3826,8 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   }();
   const auto at = answer.find("resultFile = \"");
   const std::string mat = at == std::string::npos ? "" : answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
-  const std::string xml = read_file(fs::path(omc.workdir()) / (prefix + "_visual.xml"));
+  if (!fs::is_regular_file(file, ec)) return m;  // none of its parts draws anything
+  const std::string xml = read_file(file);
   m.shapes = visual_shapes(xml, [](const std::string& c) { return nlohmann::json(c); });
   if (mat.empty()) return m;
   // the start: each shape's two ends (its origin, then a length on), padded by its width
@@ -3694,7 +3837,7 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   });
   std::array<double, 3> lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
   for (const auto& sh : start) {
-    if (sh["ident"].get<std::string>().starts_with("world.")) continue;
+    if (of_world(sh)) continue;
     const auto n = [&](const char* k, std::size_t i) {
       return sh[k].size() > i && sh[k][i].is_number() ? sh[k][i].get<double>() : 0.0;
     };

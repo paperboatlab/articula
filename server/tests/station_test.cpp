@@ -723,6 +723,100 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   CHECK_NOTHROW(mo::ode_from_dae(quiet, "Relay"));
 }
 
+// Equations of whole arrays. An ordinary World turns the letters of its axes with some, and nothing but the picture
+// reads them. omc solves such a one by the number of its variables: the next part of the model counts on from those
+// (here 6, for the third equation of the list).
+static std::string arrays_dae(const std::string& last) {
+  const auto unknown = [](int id, const std::string& name, const char* kind = "continuous") {
+    return "<variable id=\"" + std::to_string(id) + "\" name=\"" + name + "\" variability=\"" + kind +
+           "\" direction=\"none\" type=\"Real\" fixed=\"" + (id == 6 ? "true" : "false") + "\">\n" +
+           (id == 6 ? "<attributesValues>\n<initialValue string=\"1.0\">\n</initialValue>\n</attributesValues>\n"
+                    : "") +
+           "</variable>\n";
+  };
+  std::string xml = "<dae>\n<variables>\n<orderedVariables>\n";
+  int id = 0;
+  for (const char* name : {"world.R[1,1]", "world.R[1,2]", "world.R[2,1]", "world.R[2,2]", "world.letter"})
+    xml += unknown(++id, name);
+  xml += unknown(6, "x", "continuousState") + unknown(7, "y") + unknown(8, "power") +
+         "</orderedVariables>\n<knownVariables>\n";
+  for (const char* name : {"I[1,1]", "I[1,2]", "I[2,1]", "I[2,2]"})
+    xml += "<variable id=\"" + std::to_string(++id) + "\" name=\"" + name +
+           "\" variability=\"parameter\" direction=\"none\" type=\"Real\" fixed=\"true\">\n"
+           "<bindExpression string=\"{{1.5, 2.5}, {3.5, max(4.0, 4.5)}}\">\n</bindExpression>\n</variable>\n";
+  xml +=
+      "</knownVariables>\n</variables>\n<equations>\n"
+      "<arrayOfEquations id=\"1\">world.R = turned({1.0, 0.0}, {0.0, 1.0})\n</arrayOfEquations>\n"
+      "<equation id=\"2\">world.letter = world.R[1,1] + world.R[2,2]\n</equation>\n"
+      "<equation id=\"3\">der(x) = -I[2,1] * x + y\n</equation>\n"
+      "<equation id=\"4\">" +
+      last +
+      "\n</equation>\n<equation id=\"5\">power = y * "
+      "x\n</equation>\n</equations>\n<solvingInfo>\n<matchingAlgorithm>\n";
+  for (const auto& [v, e] :
+       std::vector<std::pair<int, int>>{{1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 2}, {6, 6}, {7, 7}, {8, 8}})
+    xml += "<solvedIn variableId=\"" + std::to_string(v) + "\" equationId=\"" + std::to_string(e) + "\" />\n";
+  xml += "</matchingAlgorithm>\n<bltRepresentation>\n";
+  for (const int e : {1, 2, 7, 8, 6})
+    xml += "<bltBlock id=\"" + std::to_string(e) + "\">\n<involvedEquation equationId=\"" + std::to_string(e) +
+           "\" />\n</bltBlock>\n";
+  return xml + "</bltRepresentation>\n</solvingInfo>\n</dae>\n";
+}
+
+TEST_CASE("a station leaves out equations of whole arrays that only a picture reads", "[articula]") {
+  const std::string code = mo::ode_from_dae(arrays_dae("y = I[2,2] * x"), "Arrays");
+  INFO(code);
+  CHECK(code.find("world") == std::string::npos);
+  CHECK(code.find("power") == std::string::npos);  // nor what nothing reads
+  // each element of a matrix has its own value, where omc writes the whole matrix at each
+  CHECK(code.find(R"({.id = "I[2,1]", .default_value = 3.5})") != std::string::npos);
+  CHECK(code.find("p_.I_2_2 = std::max(4.0, 4.5);") != std::string::npos);
+  CHECK(code.find("v.y = (p_.I_2_2 * x[0]);") < code.find("v.der_x = ((-(p_.I_2_1 * x[0])) + v.y);"));
+#ifndef _WIN32
+  if (const auto run = run_events("arrays", code, R"({"I[2,1]", 3.5}, {"x_start", 1.0})", {0.5})) {
+    INFO(run->out);
+    CHECK(run->x.at(0.5)[0] == Catch::Approx(std::exp(0.5)).margin(1e-9));  // der(x) = (4.5 - 3.5) x
+  }
+#endif
+  // one that the states need stops the export, which says what to change in the model
+  CHECK_THROWS_WITH(mo::ode_from_dae(arrays_dae("y = world.letter * x"), "Arrays"),
+                    Catch::Matchers::ContainsSubstring(
+                        "the equation `world.R = turned({1.0, 0.0}, {0.0, 1.0})` is of a whole array") &&
+                        Catch::Matchers::ContainsSubstring("turn the part's animation off"));
+}
+
+TEST_CASE("a station that leaves out equations keeps those its asserts and its events read", "[articula]") {
+  const std::string xml = arrays_dae("y = I[2,2] * x"), props = R"({"I[2,1]", 3.5}, {"x_start", 1.0})";
+  const auto flat = [](const std::string& last) {
+    return "class Arrays\n  Real x(start = 1.0, fixed = true);\n  Real y;\n  Real power;\nequation\n"
+           "  der(x) = -I[2,1] * x + y;\n  y = I[2,2] * x;\n  power = y * x;\n" +
+           last + "end Arrays;\n";
+  };
+  // x = exp(t) and power = 4.5 x²: it is 9 at t = ln(2)/2. The letter is the picture's, by an equation of an array
+  const std::string checked = flat(
+      "  assert(power < 9.0, \"too much power\");\n"
+      "  assert(world.letter < 5.0, \"the letter is too long\");\n");
+  CHECK(mo::ode_left_out(xml, "Arrays", checked) ==
+        std::vector<std::string>{"assert(world.letter < 5.0, \"the letter is too long\"): it reads world.letter, which "
+                                 "a station can't solve yet"});
+  const std::string code = mo::ode_from_dae(xml, "Arrays", checked);
+  INFO(code);
+  CHECK(code.find("world") == std::string::npos);
+#ifndef _WIN32
+  if (const auto run = run_events("arrays", code, props, {0.2, 0.5})) {
+    INFO(run->out);
+    CHECK(run->x.at(0.2)[0] == Catch::Approx(std::exp(0.2)).margin(1e-9));
+    CHECK(run->ended == "too much power (at 0.346574 s)");
+  }
+  // an event's too: x goes back to 1 there, and has 1 s - ln(2)/2 left
+  const std::string back = flat("  when power > 9.0 then\n    reinit(x, 1.0);\n  end when;\n");
+  if (const auto run = run_events("arrays", mo::ode_from_dae(xml, "Arrays", back), props, {0.2, 0.6})) {
+    INFO(run->out);
+    CHECK(run->x.at(0.6)[0] == Catch::Approx(std::exp(0.6) / std::sqrt(2.0)).margin(1e-6));
+  }
+#endif
+}
+
 // When-clauses on the ODE path (F3b, #183): a ball that bounces (reinit, pre), counts its bounces until an elsewhen
 // resets the count at 2 s, and marks at the start (when initial()) whether it began low. omc's dump of Ball2 drops
 // the elsewhen, so the clauses come from its flat model.
@@ -1503,6 +1597,71 @@ TEST_CASE("QA's MultiBody variant draws its scene on the ODE path (#185)", "[mod
 // (#240), not at t = 0 with no inputs: `timed` moves along x as sin(time), `placed` along y as u, a step of 0.5 at
 // 0.1 s. On RK4 each frame, at its step's end, draws at that time exactly: its last stage is there. (The FMU path that
 // drew these right went with F6, #186: the motion is checked against its formula.)
+TEST_CASE("a model with bodies in space becomes a station, with an ordinary World and without a picture",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-bodies-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // a pendulum of `part` under `world`: its angle is the output
+  const auto pendulum = [](const std::string& world, const std::string& part) {
+    return "model Rig\n  inner Modelica.Mechanics.MultiBody.World world" + world +
+           ";\n  Modelica.Mechanics.MultiBody.Joints.Revolute rev(phi(fixed = true, start = 0.5), w(fixed = true));\n"
+           "  Modelica.Mechanics.MultiBody.Parts." +
+           part +
+           ";\n  output Real angle = rev.phi;\nequation\n  connect(world.frame_b, rev.frame_a);\n"
+           "  connect(rev.frame_b, b.frame_a);\nend Rig;\n";
+  };
+  const std::string still = "(animateWorld = false)", none = "(enableAnimation = false)";
+  const std::string point =
+      "Modelica.Mechanics.MultiBody.Parts.PointMass p(m = 1, r_0(each fixed = true, start = "
+      "{1, 0, 0}), v_0(each fixed = true));\n  output Real height = p.r_0[2];\nend Rig;\n";
+  const auto station = [&](const std::string& text) {
+    std::ofstream(dir / "Rig.mo") << text;
+    omc.call("deleteClass(Rig)");  // the one before it
+    return mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true})
+        .files.at("domain/rig.cpp");
+  };
+  for (const std::string& world : {std::string(), still, none})
+    for (const std::string part :
+         {"Body b(m = 1, r_CM = {0.5, 0, 0})", "BodyBox b(r = {0.5, 0, 0})", "BodyCylinder b(r = {0.5, 0, 0})"}) {
+      INFO("World" + world + " and " + part);
+      std::string code;
+      CHECK_NOTHROW(code = station(pendulum(world, part)));
+      CHECK((world == none) == (code.find("kShapes") == std::string::npos));  // drawn, also right after one that was
+    }
+  for (const std::string& world : {std::string(), still, none}) {
+    INFO("World" + world + " and PointMass");
+    CHECK_NOTHROW(station("model Rig\n  inner Modelica.Mechanics.MultiBody.World world" + world + ";\n  " + point));
+  }
+#ifndef _WIN32
+  // and it swings as a pendulum does: its energy stays
+  std::ofstream(dir / "Rig.mo") << pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0}, I_33 = 0.25)");
+  REQUIRE(omc.call("loadFile(\"" + (dir / "Rig.mo").string() + "\")") == "true");
+  const std::string dump = omc.call(
+      "dumpXMLDAE(Rig, translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
+      "fileNamePrefix=\"rig_bodies\")");
+  INFO(dump);
+  const fs::path xml = fs::path(omc.workdir()) / "rig_bodies.xml";
+  REQUIRE(fs::is_regular_file(xml));
+  const std::string code = mo::ode_from_dae(read_text(xml), "Rig");
+  if (const auto run = run_events("rig", code, R"({"rev_phi_start", 0.5}, {"rev_w_start", 0.0})", {0.3, 1.0})) {
+    INFO(run->out);
+    const std::size_t w = code.find("v.der_rev_phi = x[0];") == std::string::npos ? 1 : 0;
+    const auto energy = [&](double t) {
+      const std::vector<double>& x = run->x.at(t);
+      return 0.5 * (0.25 + 0.25) * x[w] * x[w] + 9.80665 * 0.5 * std::sin(x[1 - w]);
+    };
+    CHECK(run->x.at(0.0)[1 - w] == 0.5);
+    CHECK(run->x.at(1.0)[1 - w] < -1.6);  // it has come past the lowest place
+    CHECK(energy(0.3) == Catch::Approx(energy(0.0)).margin(1e-6));
+    CHECK(energy(1.0) == Catch::Approx(energy(0.0)).margin(1e-6));
+  }
+#endif
+  fs::remove_all(dir);
+}
+
 TEST_CASE("a shape that reads the time or an input is drawn at the run's time and inputs (#240)",
           "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");

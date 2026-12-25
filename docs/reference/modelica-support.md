@@ -33,7 +33,7 @@ You can place, move, turn, copy and delete parts, and set their values. [[guides
 | `connect(t[i].port, p[i].a);` in a loop | One wire between the two stacks. Write and delete it in the text |
 | A wire from one element of an array to the next | Not drawn. It is inside the stack |
 | Wires in an `if` | Drawn, those of every branch |
-| Wires of an expandable connector, a *bus* | Write them in the text |
+| Wires of an expandable connector, a *bus* | Drawn. You can draw one from a bus to a bus. A wire that brings a signal in, such as `connect(speed.y, bus.speed);`, gives it a name there, so write it in the text |
 | Texts, rectangles, ellipses, lines and polygons | Drawn under the parts. You can move, resize and delete them, and change the words of a text. The tools at the foot add texts, rectangles and lines |
 | A `Bitmap`, which is a picture from a file | Not drawn |
 

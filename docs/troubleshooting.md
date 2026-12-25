@@ -32,7 +32,7 @@ What goes wrong most often in Articula, and what to do. When Articula shows a me
 | --- | --- |
 | *Tank.mo changed on disk* | Another program has written the file while you had changes in the text. **Load from disk** takes the file, and **Keep mine** your text. |
 | *… isn't saved: the comment … would be lost* | A change on the diagram would drop a comment from the text. Make the change in the **Text** view. |
-| *Tank.mo isn't there any more* | Another window or program renamed, moved or deleted the file while you had changes. **Save it again** writes it where it was, with your changes. |
+| *This file is no longer there*, *Moved to the trash* | Another window, person or program deleted, renamed or moved the file. Your changes are still in this window: [[guides/organise/open-and-save#when-the-file-goes-away\|bring the file back or save the model as another]]. |
 | A new model isn't in your folder | No folder was open. The model is in `paperboat/articula` in your documents folder: [[concepts/workspaces\|Folders and hubs]]. |
 | An example's export isn't in its folder | Nothing is written into an example. The file is in `paperboat/articula/exports` in your documents folder. |
 

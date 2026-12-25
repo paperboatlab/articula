@@ -39,6 +39,8 @@ Vars eval(double t, const State& x, const Values& in, const Params& p_) {
 5. The C sources of external functions are looked up and copied.
 6. The icon and the connectors are read, and the files are written.
 
+Only what the station reads is written: the equations behind its states, its events, its start, its outputs, its shapes and its asserts. The others are left out, such as those for the arrows of the `World`.
+
 What the program can't hold ends the export with a reason: [[reference/export-station#what-a-station-cannot-take|What a station cannot take]]. The folder has these files:
 
 | File | What is in it | When you generate again |

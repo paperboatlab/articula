@@ -53,7 +53,7 @@ In Simplicial it is a block with the input `on` and the outputs `T` and `warm`. 
 | A start value, `T(start = 18)` | A property, `T_start`. That of `joint.phi`, inside a part, is `joint_phi_start`. One that is a parameter, `T(start = T0)`, follows it |
 | An `assert` | It ends the run, with the message from the model. [A few are left out](#when-a-station-stops) |
 | The icon | The face of the block |
-| Bodies of `MultiBody` | A scene in 3D. Boxes, spheres and cylinders look as they do in Articula. Pipes, gears and springs become cylinders, and shapes from a CAD file boxes |
+| Bodies of `MultiBody` | A scene in 3D. Boxes, spheres and cylinders look as they do in Articula. Pipes, gears and springs become cylinders, and shapes from a CAD file boxes. The arrows of the `World` are left out |
 
 A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0. The states they decide have no property for their start.
 
@@ -73,13 +73,13 @@ These parts of the Modelica Standard Library were tried, each in a small model. 
 | Analog | `Resistor`, `Capacitor`, `Inductor`, `RotationalEMF`, `IdealDiode`, `IdealClosingSwitch`, `IdealOpAmp3Pin` | `Diode` of the semiconductors |
 | Rotational | `Inertia`, `Damper`, `SpringDamper`, `IdealGear`, `ElastoBacklash` | `BearingFriction`, `Clutch`, `LossyGear` |
 | Translational | `Mass`, `SpringDamper`, `ElastoGap`, `MassWithStopAndFriction` | |
-| MultiBody | `Revolute`, `Prismatic`, `Body`, `BodyShape` | `BodyBox`, `BodyCylinder` |
+| MultiBody | `Revolute`, `Prismatic`, `Universal`, `Planar`, `Body`, `BodyShape`, `BodyBox`, `BodyCylinder`, `PointMass`, `FixedTranslation`, `Spring`, `WorldForce` | `FixedRotation` |
 | HeatTransfer | `HeatCapacitor`, `ThermalConductor`, `Convection`, `BodyRadiation` | |
 | StateGraph, Fluid | | `Step`, `OpenTank` |
 
 Three ways around:
 
-- **Bodies in space** need a world that doesn't draw its axes: `inner World world(animateWorld = false)`. Take `BodyShape` in place of `BodyBox`, and give it a mass.
+- **A body that can turn in every direction**, because it hangs on a spring or on a `Spherical` joint, needs angles as its states. Set `useQuaternions = false` in the body. With a `Spherical` joint, set `enforceStates = true` and `useQuaternions = false` in the joint.
 - **A square wave** comes from a `CombiTimeTable` that repeats: `table = [0, 0; 0.5, 0; 0.5, 1; 1, 1]` with `extrapolation = Modelica.Blocks.Types.Extrapolation.Periodic`.
 - **A switch with a gap**, as in `Hysteresis`, is one equation: `on = u > 1 or pre(on) and u > 0`, with `Boolean on(start = false, fixed = true)`.
 
@@ -90,9 +90,11 @@ The export names what it finds, and writes no file.
 | In the model | The message says | What to do |
 | --- | --- | --- |
 | `sample()`, a clock, or a part that has one | *it uses sample(), a sampled or clocked part* | Leave the sampled part out of the model and build it in the flow |
-| Bodies in space with the usual `World`, or a `BodyBox` | *it has \<arrayOfEquations\> equations* | Set `animateWorld = false` and take `BodyShape`, as [above](#library-parts-in-a-station) |
+| A body that can turn in every direction | *unknown variable $STATESET1.A…* | Choose its states, as [above](#library-parts-in-a-station) |
+| A closed chain of bodies, such as a linkage of four bars | *unknown variable $STATESET1.A…*, or, when the station starts, *the nonlinear torn set of equations … is singular* | Export an [[guides/share/export-an-fmu\|FMU]] for another program |
+| An equation of a whole array, such as `y = solve(A, b)` | *the equation … is of a whole array* | Write one equation for each element. Where only the picture of a part needs it, set `animation = false` in the part |
 | `delay()`, `spatialDistribution()` | *it uses delay()* | Put a [Transport Delay](pb:simplicial/reference/blocks/continuous/transport_delay) into the flow |
-| An `algorithm` section in a model, or an `initial algorithm` | *it has \<algorithm\> equations* | Write equations |
+| An `algorithm` section in a model, or an `initial algorithm` | *it has an algorithm section*, *it has an initial algorithm* | Write equations |
 | A function written in Modelica | *calls f()* | If it is one formula, add `annotation(Inline = true)` to the function |
 | `floor`, `ceil`, `integer`, `div`, `mod` or `rem` | *it calls floor() outside noEvent()* | Write `noEvent(floor(x))` |
 | An equation that has to be solved for its unknown, such as `y^2 + y = u` | *is implicit in y* | Solve it by hand: `y = -0.5 + sqrt(0.25 + u)` |

@@ -15,7 +15,7 @@ The Paperboat guide shows how to [share a hub](pb:paperboat/guides/hubs/share) a
 
 Open a model as you would in a folder of your own. In the **Text** view you see where the other guests type, what they have selected, their pointers and their names. In the **Diagram** view you see each step as soon as it is done: a part that Ada moves stands in its new place when Ada lets it go. Nobody locks a file and nothing has to be merged, because a model has one text that everyone changes.
 
-**Files** is the same for everyone too: a class that somebody adds, renames or removes comes and goes at once. When it is the one you have open, a line above the diagram says so, for example *Ada moved Sense.mo to the trash.*
+**Files** is the same for everyone too: a class that somebody adds, renames or removes comes and goes at once. When it is the one you have open, a line above the diagram says so, for example *Ada moved Sense.mo to the trash*, and **Restore** brings it back.
 
 A guest edits a model with the same tools as on their own computer: they place and wire parts, set values, put text on the diagram, draw the icon, and import parameters and data. Each change is saved as it is made. Only a drawing in the **Icon** view waits until you press **Save**.
 

@@ -442,15 +442,15 @@ Task: [[guides/organise/make-a-package|Make a package]].
 
 ## Save changes
 
-Four questions keep unsaved work from getting lost.
+Three questions keep unsaved work from getting lost.
 
 *Save changes to …?* comes before a model, a folder or a hub closes: **Save**, **Don't save**, or **Cancel** to stay.
 
 *… changed on disk* comes when another program wrote the file in the meantime, and you typed in the text or changed the same thing: **Load from disk** takes the file and drops your changes, **Keep mine** writes yours over it, and **Not now** leaves both as they are until the next save.
 
-*… isn't there any more* comes when another window or program renamed, moved or deleted the file: **Save it again** writes it where it was, with your changes, and **Not now** writes nothing.
-
 *Your changes to … aren't saved* comes when another window of Articula has opened another folder, since all windows work on the same one. The first key goes back to yours, **Discard changes** goes along to the other.
+
+When the file of the open model goes to the trash, or another program removes it, nothing is asked. The model stays, with a line above it: *Moved to the trash* or *This file is no longer there*. **Restore** brings the file back from the trash, **Save as…** writes the model into another one, and **Download copy** puts a copy into your downloads.
 
 ## Open an example of a missing package
 

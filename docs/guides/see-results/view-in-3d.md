@@ -28,7 +28,7 @@ Drag to turn the view, drag with the right button to move it, and turn the wheel
 
 Each part tells what it looks like: a `BodyBox` is a box, a `BodyCylinder` a cylinder, a joint a short cylinder around its axis. Their sizes and colours are parameters of the part, under **Animation** in its dialog. Pipes, gears and springs are drawn as cylinders, and shapes from a CAD file as a box of their size.
 
-[[tutorials/pendulum|Build a pendulum in 3D]] starts from an empty model.
+[[tutorials/pendulum|Build a pendulum in 3D]] starts from an empty model. When you export a model as a [[guides/share/export-a-station|station]], its bodies move in the 3D scene of Simplicial too.
 
 ## Troubleshooting
 

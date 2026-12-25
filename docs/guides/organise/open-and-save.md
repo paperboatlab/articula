@@ -45,6 +45,18 @@ When you have unsaved changes, nothing moves under your hands:
 
 **Load from disk** takes the file, **Keep mine** writes yours over it, and **Not now** leaves both as they are. To keep both texts, choose **Not now** and copy the lines you typed. Then press {kbd}`Ctrl S`, choose **Load from disk** and put your lines in again.
 
+## When the file goes away
+
+Another window, another person or another program can move the file of your open model to the trash, rename it or delete it. The model then stays on the screen with your changes, and a line above it says *Moved to the trash* or *This file is no longer there*. You can change it again when it has a file:
+
+| Key | What it does |
+| --- | --- |
+| **Restore** | Brings the file back from the trash |
+| **Save as…** | Writes the model into another file. {kbd}`Ctrl S` does the same now |
+| **Download copy** | Puts a copy into your downloads |
+
+When the file comes back by itself, the line goes, and you work on where you were.
+
 ## Tips
 
 - One model always stays open. Closing the last tab with {kbd}`Ctrl W` keeps it, and {menu}`File > Close folder` closes everything.
@@ -56,7 +68,6 @@ When you have unsaved changes, nothing moves under your hands:
 | Problem | Cause and fix |
 | --- | --- |
 | A save is refused | The message says why. Most often the file is read-only, or it belongs to an example: [[guides/organise/open-examples\|copy the example]] first. |
-| *Tank isn't in Tank.mo any more*, above the diagram | Another window or another program renamed, moved or deleted the file. You see the model as it was last. When the file is back, the diagram follows it again. When you save before that, Articula asks: **Save it again** writes the file where it was, **Not now** writes nothing. |
 | A model opens, but its parts are missing | It uses a library that you don't have. The line above the model installs it: [[guides/organise/manage-libraries#get-what-a-model-needs\|Get what a model needs]]. |
 
 ## See also

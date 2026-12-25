@@ -102,6 +102,7 @@ end Pendulum;
 
 - Hang a second joint and a second arm on the free end of the first. The example *05 Double pendulum* is that model: [[guides/organise/open-examples|Open an example]].
 - Put a motor in place of the damper. The parts of `Mechanics.Rotational` and of `Electrical` fit onto the same axle.
+- Take the pendulum to Simplicial. A station needs something that can be seen from outside, so add an output for the angle in the **Text** view, in a line above `equation`: `Modelica.Blocks.Interfaces.RealOutput phi = joint.phi;`. Then go on as in [[tutorials/station-for-simplicial|Control a model in Simplicial]]. The arm swings in the 3D scene there too, and the angle it starts from is a property, `joint_phi_start`.
 
 ## See also
 

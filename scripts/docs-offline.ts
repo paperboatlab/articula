@@ -30,12 +30,14 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i; // http://, https://, //host
 // what Malachite 0.7.0's export still sends to paperboatlab.org (a gap, listed for malachite; not a regression):
 // the kit's messages (kit.msg.*) are the platform guide's, and their help/<id>.html go on to it
 const KNOWN_REDIRECT = /^help\/kit\.msg\.[^/]+\.html$/;
-// absolute addresses reader.js holds that it never loads: SVG and XML namespaces, React's error text, and the base of
-// a pb: link into another guide (a link, opened in the browser; also in a message's example)
+// absolute addresses reader.js holds that it never loads: SVG and XML namespaces, React's error text, the base of a pb:
+// link into another guide (a link, opened in the browser; also in a message's example), and the base an address is made
+// with where there is no page
 const SCRIPT_TEXT = [
   /^http:\/\/www\.w3\.org\//,
   /^https:\/\/react\.dev\/errors\//,
   /^https:\/\/paperboatlab\.org\/docs\//,
+  /^http:\/\/127\.0\.0\.1\/$/,
 ];
 
 // --- 1. the files ---------------------------------------------------------------------------------------------------
@@ -148,14 +150,15 @@ try {
   const at = (p: string) => page.waitForFunction((want) => location.href.endsWith(want), p, { timeout: 5000 });
   const doc = page.locator("article.pb-reader-doc"); // the page as the reader draws it
   // the reader changes the address before it scrolls: wait until the heading is at the top of the view, then read where
-  // it is (after 5 s, wherever it is: the check fails with its position)
+  // it is (after 5 s, wherever it is: the check fails with its position). The heading as the reader draws it: the page as
+  // written has it too, and the browser jumps to it there before the reader draws over it
   const landed = async (heading: string) => {
     const inPlace = (sel: string) => {
-      const top = document.querySelector(sel)?.getBoundingClientRect().top ?? -1;
+      const top = document.querySelector(`article.pb-reader-doc ${sel}`)?.getBoundingClientRect().top ?? -1;
       return top >= 0 && top < 300;
     };
     await page.waitForFunction(inPlace, heading, { timeout: 5000 }).catch(() => {});
-    const top = await page.locator(heading).evaluate((h) => h.getBoundingClientRect().top);
+    const top = await doc.locator(heading).evaluate((h) => h.getBoundingClientRect().top);
     assert.ok(top >= 0 && top < 300, `the heading at the top of the view (${Math.round(top)} px)`);
   };
 

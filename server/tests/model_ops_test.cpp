@@ -599,6 +599,47 @@ TEST_CASE("a run says what omc said as it translated: a start value it assumed (
       op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"rerun", true}})["result"].contains("messages"));
   fs::remove_all(dir);
 }
+
+// A run that is refused at its start (here for a flag) leaves an empty file, or none: nothing of the run before is given
+// as its own, and what omc says of such a file is no fault of the model.
+TEST_CASE("a run that stops before it writes anything gives no curves, the ones of the run before least of all",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-run-own-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Free.mo";
+  std::ofstream(file) << "model Free\n  parameter Real k = 1;\n  Real x;\nequation\n  der(x) = -k*x;\nend Free;\n";
+  mo::Omc omc(in_tmp());
+  std::vector<std::string> console;
+  omc.on_log([&](const mo::OmcMessage& m) { console.push_back(m.text); });
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json good{{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}};
+  for (const bool rerun : {false, true})
+    for (const char* flags : {"-gbm=nothing", "-nosuch=1"}) {
+      INFO(flags << (rerun ? ", what is built" : ""));
+      REQUIRE(op(omc, good)["result"]["t"].size() > 1);
+      console.clear();
+      json asked = good;
+      asked.update({{"rerun", rerun}, {"flags", flags}});
+      const json refused = op(omc, asked);
+      INFO(refused.dump());
+      REQUIRE(refused["ok"] == true);
+      const json& result = refused["result"];
+      CHECK(result.contains("failure"));
+      CHECK(result["rebuilt"] == !rerun);
+      CHECK(result["t"].empty());
+      CHECK(result["series"].empty());
+      // what omc said of the model stays
+      const std::string said = result.value("messages", json::array()).dump();
+      CHECK((said.find("initial conditions") != std::string::npos) == !rerun);
+      CHECK(said.find("simulation result") == std::string::npos);
+      op(omc, good);
+      for (const std::string& line : console)
+        CHECK_THAT(line, !Catch::Matchers::ContainsSubstring("simulation result"));
+    }
+  fs::remove_all(dir);
+}
 #endif
 
 // The last value of each of `vars` in a run of `model`, its inputs `given` a stimulus.

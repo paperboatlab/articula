@@ -140,7 +140,8 @@ test("a guest opens the hub's files, saves a copy that replaces none, and copies
     // an example: a new folder of the hub, and its model
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox").fill("Copy example: 01");
-    await page.getByRole("option", { name: /Copy example: 01/ }).click();
+    // the command's own row: the guide's, "Look for …", has these words too
+    await page.getByRole("option", { name: /^Copy example: 01/ }).click();
     await page.locator(".toast", { hasText: "Copied 01" }).waitFor();
     await shows("model Decay");
     assert.match(onDisk(root)["01-decay/Decay.mo"], /model Decay/);

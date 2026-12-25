@@ -25,6 +25,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import { useWorkflow } from "../state/page.tsx";
 import { toast } from "./docs.ts";
 import type { RailTab } from "./Rail.tsx";
+import { resultsService } from "./results.ts";
 import { inWorkspace, openingFile, type Workspace } from "./workspace.ts";
 
 /** A file of the workspace as the server serves it to the preview (GET /api/file), by its path in the workspace. */
@@ -117,7 +118,12 @@ export function useSwitcher(o: SwitcherOf) {
     before: settle,
     // a results file opens in the app that wrote it
     originOf:
-      apps.length > 1 ? (path) => omc.op<{ app?: string }>("results_app", { path }).then((r) => r.app) : undefined,
+      apps.length > 1
+        ? (path) =>
+            resultsService(omc)
+              .head(path)
+              .then((r) => r.origin.app)
+        : undefined,
     failed: (e, path) => stay(e, "articula.msg.open-elsewhere-failed", { name: baseName(path) }),
   });
   const waiting = useRef<{ root: string; path: string; how?: { explicit?: boolean } } | null>(null);

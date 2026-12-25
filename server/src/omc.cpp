@@ -52,13 +52,7 @@ std::string env(const char* name) {
 }
 
 // paperboatd's socket (paperboat/docs/control.md).
-fs::path control_socket() {
-  fs::path dir = !env("PAPERBOAT_RUNTIME_DIR").empty() ? fs::path(env("PAPERBOAT_RUNTIME_DIR"))
-                 : !env("XDG_RUNTIME_DIR").empty()
-                     ? fs::path(env("XDG_RUNTIME_DIR")) / "paperboat"
-                     : fs::temp_directory_path() / ("paperboat-" + std::to_string(getuid()));
-  return dir / "control.sock";
-}
+fs::path control_socket() { return paperboat_runtime_dir() / "control.sock"; }
 
 // paperboatd: $PAPERBOATD, else beside `paperboat` on PATH.
 std::string daemon_path() {
@@ -91,6 +85,25 @@ int connect_unix(const fs::path& path) {
   if (ok) return fd;
   if (fd >= 0) ::close(fd);
   return -1;
+}
+
+// A connection to paperboatd, started as the CLI starts it when it isn't running. `waiting` is asked between two tries:
+// what it throws ends the wait.
+int daemon_connection(const std::function<void()>& waiting = {}) {
+  const fs::path sock = control_socket();
+  if (const int fd = connect_unix(sock); fd >= 0) return fd;
+  const std::string d = daemon_path();
+  if (d.empty())
+    throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
+  fs::create_directories(sock.parent_path());
+  posix::spawn_daemon(fs::absolute(d).string(), {"--socket", fs::absolute(sock).string()},
+                      (sock.parent_path() / "paperboatd.log").string());
+  for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
+    if (waiting) waiting();
+    std::this_thread::sleep_for(100ms);
+    if (const int fd = connect_unix(sock); fd >= 0) return fd;
+  }
+  throw OmcError("paperboatd did not start; see " + (sock.parent_path() / "paperboatd.log").string());
 }
 
 bool write_all(int fd, std::string_view data) {
@@ -126,6 +139,14 @@ std::string replace_all(std::string s, const std::string& from, const std::strin
 }
 
 }  // namespace
+
+fs::path paperboat_runtime_dir() {
+  return !env("PAPERBOAT_RUNTIME_DIR").empty() ? fs::path(env("PAPERBOAT_RUNTIME_DIR"))
+         : !env("XDG_RUNTIME_DIR").empty()     ? fs::path(env("XDG_RUNTIME_DIR")) / "paperboat"
+                                               : fs::temp_directory_path() / ("paperboat-" + std::to_string(getuid()));
+}
+
+void start_paperboatd() { ::close(daemon_connection()); }
 
 // ── Modelica libraries are yours, in every workspace (the owner, 2026-12-06): paperboat's packages, its user scope ──
 
@@ -504,27 +525,9 @@ struct Omc::Impl {
 
   // A connection to paperboatd, what listens to its events subscribed first (Omc::on_daemon).
   int open_control() {
-    const int fd = connect_daemon();
+    const int fd = daemon_connection([this] { not_stopped(); });
     if (daemon_fn) daemon_fn();
     return fd;
-  }
-
-  // paperboatd, started as the CLI starts it when it isn't running.
-  int connect_daemon() {
-    const fs::path sock = control_socket();
-    if (const int fd = connect_unix(sock); fd >= 0) return fd;
-    const std::string d = daemon_path();
-    if (d.empty())
-      throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
-    fs::create_directories(sock.parent_path());
-    posix::spawn_daemon(fs::absolute(d).string(), {"--socket", fs::absolute(sock).string()},
-                        (sock.parent_path() / "paperboatd.log").string());
-    for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
-      not_stopped();
-      std::this_thread::sleep_for(100ms);
-      if (const int fd = connect_unix(sock); fd >= 0) return fd;
-    }
-    throw OmcError("paperboatd did not start; see " + (sock.parent_path() / "paperboatd.log").string());
   }
 
   void not_stopped() const {

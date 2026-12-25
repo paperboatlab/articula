@@ -288,23 +288,6 @@ TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page
   CHECK(op(omc, {{"op", "sessions"}})["result"] == json::array());
 }
 
-TEST_CASE("results_app: the app that wrote a results file, as Paperboat reads it", "[articula]") {
-  const Store store;
-  mo::Omc omc;
-  const auto app = [&](const std::string& path) { return op(omc, {{"op", "results_app"}, {"path", path}}); };
-  CHECK(app("swing 1.pbr")["ok"] == false);  // the Start page: no folder
-  REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
-  for (const char* name : {"swing 1.pbr", "script.pbr", "notes.pbr"}) std::ofstream(store.hub / name) << "x";
-  std::ofstream(store.hub.parent_path() / "outside.pbr") << "x";
-  CHECK(app("swing 1.pbr")["result"] == json{{"app", "simplicial"}});
-  CHECK(app("script.pbr")["result"] == json::object());  // it doesn't say
-  CHECK(app("notes.pbr")["ok"] == false);                // not a results file
-  CHECK(app("gone.pbr")["ok"] == false);
-  CHECK(app("../outside.pbr")["ok"] == false);
-  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
-  CHECK(app("swing 1.pbr")["ok"] == false);
-}
-
 TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[articula]") {
   const Store store;
   mo::Omc omc;

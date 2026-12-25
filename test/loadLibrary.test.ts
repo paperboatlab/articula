@@ -1,6 +1,5 @@
-// Load a library… takes a package.mo named from the open folder, as its field says, and the model that uses it is read
-// and checked again with it: its part gets its picture, and the notch loses its error. Needs the built page, the built
-// server, omc (paperboat's omc runtime) with the library, and a Chrome or Chromium; skipped without.
+// Load a library… takes a package.mo named from the open folder, as its field says, and the Library tab has it. Needs the
+// built page, the built server, omc (paperboat's omc runtime) and a Chrome or Chromium; skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,12 +15,13 @@ const PUMPS = `package Pumps
   end Pump;
 end Pumps;
 `;
+// a model that names nothing of it: one that does has the folder's package loaded for it already
 const RIG = `model Rig
-  Pumps.Pump p annotation(Placement(transformation(origin = {0, 0}, extent = {{-10, -10}, {10, 10}})));
+  Real x = 1;
 end Rig;
 `;
 
-test("a package.mo named from the open folder is loaded, and the part of it gets its picture", {
+test("a package.mo named from the open folder is loaded, and the Library has it", {
   skip,
   timeout: 420_000,
 }, async () => {
@@ -34,10 +34,10 @@ test("a package.mo named from the open folder is loaded, and the part of it gets
   try {
     page.setDefaultTimeout(120_000);
     await page.locator('.file-row[data-path$="/Rig.mo"]').click();
-    // the class isn't known yet: a part without a picture, and a check that fails
-    await page.locator('.react-flow__node[data-id="p"]').waitFor();
-    const picture = page.locator('.react-flow__node[data-id="p"] ellipse');
-    assert.equal(await picture.count(), 0);
+    await page.getByRole("tab", { name: "Library" }).click();
+    const row = (name: string) => page.getByRole("tree", { name: "Packages" }).locator(`.tree-name:text-is("${name}")`);
+    await row("Modelica").waitFor();
+    assert.equal(await row("Pumps").count(), 0);
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Load a library");
     await page.keyboard.press("Enter");
@@ -45,8 +45,8 @@ test("a package.mo named from the open folder is loaded, and the part of it gets
     await field.fill("libs/Pumps/package.mo");
     await field.press("Enter");
     await page.locator(".toast", { hasText: "Loaded libs/Pumps/package.mo" }).waitFor();
-    await picture.waitFor();
-    await page.getByText("balanced", { exact: true }).waitFor();
+    await row("Pumps").click();
+    await page.locator('.library-card b.card-name:text-is("Pump")').waitFor();
     await shot(page, "library-loaded");
   } finally {
     await close();

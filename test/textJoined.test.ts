@@ -88,7 +88,11 @@ test("the same line changed on both sides asks, and Keep mine keeps their other 
   await page.keyboard.press("Escape");
   await asks(page).waitFor({ state: "detached" });
   await page.keyboard.press("ControlOrMeta+s");
-  assert.match(await asks(page).innerText(), /in the lines both changed, and their other changes stay\./);
+  // what they wrote next to the line goes with it: the words speak of the place, not of its lines
+  assert.match(
+    await asks(page).innerText(),
+    /Keep mine keeps yours where both changed, and their other changes stay\./,
+  );
   await asks(page).getByRole("button", { name: "Keep mine" }).click();
   await page.waitForFunction(() => window.state.waiting.length === 1);
   await page.evaluate(() => window.release());

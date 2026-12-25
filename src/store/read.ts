@@ -12,6 +12,7 @@ import type {
   StudioModel,
   Undrawn,
 } from "../model/types.ts";
+import { words } from "../component/dialog.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
 import { asWritten } from "./diff.ts";
@@ -505,8 +506,9 @@ type Inst = {
   connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
 };
 
+// a subscript is a number, or omc's expression: a loop's `e[i]`
 const crefText = (c: Cref) =>
-  c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.join(",")}]` : "")).join(".");
+  c.parts.map((p) => p.name + (p.subscripts?.length ? `[${p.subscripts.map(words).join(",")}]` : "")).join(".");
 /** A declaration's own binding as written (`= 300.15`), "" without one. */
 const declared = (m: Mods | boolean | undefined) =>
   typeof m === "string" ? m : typeof m === "object" && typeof m.$value === "string" ? m.$value : "";

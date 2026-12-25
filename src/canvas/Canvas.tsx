@@ -358,9 +358,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
         type: "wire",
         ...(off(pa.part) || off(pb.part) ? { className: "part-off" } : {}), // a conditional part's wires go with it
         source: pa.part,
-        sourceHandle: pa.port.replace(/\[\d+\]$/, ""), // u[2] of an array port is drawn to the port u
+        sourceHandle: pa.port.replace(/\[[^\]]*\]$/, ""), // u[2] of an array port (a loop's u[i]) is drawn to the port u
         target: pb.part,
-        targetHandle: pb.port.replace(/\[\d+\]$/, ""),
+        targetHandle: pb.port.replace(/\[[^\]]*\]$/, ""),
         selected: wire?.a === c.a && wire.b === c.b,
         markerEnd: kind === "signal" ? { type: MarkerType.ArrowClosed, width: 14, height: 14 } : undefined,
         data: {

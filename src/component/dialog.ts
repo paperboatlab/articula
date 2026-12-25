@@ -83,8 +83,8 @@ type Node = {
   rhs?: unknown;
 };
 
-/** An enable expression in Modelica's words: `controllerType == SimpleController.PD or …`. */
-function words(e: unknown): string {
+/** One of omc's expressions (an enable, a wire's index) in Modelica's words: `controllerType == SimpleController.PD or …`. */
+export function words(e: unknown): string {
   const n = e as Node;
   if (typeof e === "boolean" || typeof e === "number") return String(e);
   if (n?.$kind === "cref") return (n.parts ?? []).map((p) => p.name).join(".");

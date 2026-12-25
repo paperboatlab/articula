@@ -474,7 +474,7 @@ TEST_CASE("a station that is served has a folder of its own, which goes with it"
   // one that ends by itself: its last words are read, and then its folder goes
   std::ofstream(breaks) << "";
   const int third = served();
-  json last;
+  json last = json::object();
   for (int i = 0; i < 200 && last.value("state", "") != "exited"; ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     last = op(omc, {{"id", 4}, {"op", "export"}, {"mode", "status"}, {"port", third}})["result"];

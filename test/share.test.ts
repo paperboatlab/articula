@@ -377,7 +377,7 @@ test("a link, a pipe or a folder under a hold's name keeps nobody waiting for lo
   const holds = async (name: string) => {
     const code = `import(process.argv[1]).then(({ held }) =>
       console.log(held(process.argv[2], ({ keep, stands }) => (keep(), stands()))));`;
-    const one = spawn(process.execPath, ["-e", code, new URL("../share/held.ts", import.meta.url).href, name], {
+    const one = spawn(process.execPath, ["-e", code, path.resolve("share/held.ts"), name], {
       timeout: 20_000,
     });
     let said = "";

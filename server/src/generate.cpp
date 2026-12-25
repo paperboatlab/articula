@@ -1690,6 +1690,7 @@ struct Spec {
   std::vector<std::pair<std::string, std::string>> unchecked;
   std::vector<std::string> notices;
   std::vector<std::string> no_props;       // the parameters that are no prop, each with why
+  std::size_t dead_props = 0;              // those of them the station reads nowhere
   std::optional<std::string> ode_blocker;  // why this can't be an ODE
   // The external functions (F4, articula#184), and those eval() or params_of() call, through their C wrappers
   Externals externals;
@@ -2354,6 +2355,7 @@ class SpecBuilder {
         if (!initial.empty()) initial_residuals(initial);
         if (!s.chains.empty()) chain_places();
         parameters();
+        leave_out_dead_props();
       }
     } catch (const GenerateError& e) {
       if (!s.ode_blocker) s.ode_blocker = e.what();  // the first reason: what follows from it says less
@@ -2500,6 +2502,38 @@ class SpecBuilder {
       };
       return rank(a) < rank(b);
     });
+    parameter_props = s.props.size();
+  }
+
+  // A parameter the station reads nowhere is no prop, as changing it would change nothing: omc has put its value into
+  // the equations, or the model reads it nowhere.
+  void leave_out_dead_props() {
+    std::vector<std::string> names;
+    for (std::size_t i = 0; i < parameter_props;) {
+      const std::string id = s.props[i].id;
+      if (needed.contains(id)) {
+        ++i;
+        continue;
+      }
+      const Var& v = *known.at(id);
+      names.push_back(id);
+      if (names.size() == 1) names.push_back(v.bind.empty() ? v.start : v.bind);  // one alone is said with its value
+      s.props.erase(s.props.begin() + static_cast<std::ptrdiff_t>(i));
+      --parameter_props;
+      ++s.dead_props;
+    }
+    if (s.dead_props == 1)
+      s.no_props.push_back("parameter " + names[0] + " = " + names[1] +
+                           " is fixed in the station, not a prop: the station's equations don't read it (change it in "
+                           "the model and export again)");
+    if (s.dead_props > 1) {
+      names.erase(names.begin() + 1);
+      std::string all;
+      for (const auto& n : names) all += (all.empty() ? "" : ", ") + n;
+      s.no_props.push_back("parameters " + all +
+                           " are fixed in the station, not props: the station's equations don't read them (change them "
+                           "in the model and export again)");
+    }
   }
 
   // The inputs and outputs (and probes), each in declaration order.
@@ -3445,6 +3479,7 @@ class SpecBuilder {
                                  "switch",   "template", "this",     "throw",   "true",    "try",       "typedef",
                                  "union",    "unsigned", "using",    "virtual", "void",    "volatile",  "while"};
   std::set<std::string> prop_vars;
+  std::size_t parameter_props = 0;  // the first of s.props, before the states' starts
   std::set<std::string> input_names;
 
   std::set<std::string> needed;            // known variables the C++ reads
@@ -5164,7 +5199,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   Multibody mb = multibody_shapes(omc, r.model, short_name(r.model));
   std::vector<std::string> mesh_notices;
   const auto meshes = take_meshes(omc, mb.shapes, mesh_notices);
-  const auto equations = [&](const std::string& model, const std::set<std::string>& fixed) {
+  const auto equations_now = [&](const std::string& model, const std::set<std::string>& fixed) {
     const OmValue dump =
         parse_value(ok_call(omc, "dumpXMLDAE(" + model +
                                      ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
@@ -5180,6 +5215,22 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     Externals externals = externals_of(dae);  // their C, found through omc (articula#184)
     find_c(omc, externals);
     return build(dae, r.model, components, probed, fixed, flat, &externals, mb.shapes, mb.starts);
+  };
+  // omc writes some parameters' values into the equations: a length a part is also drawn along, as that direction is
+  // Evaluate = true. Without that step of its back end they stay in, so a model with such a parameter is taken again.
+  const auto equations = [&](const std::string& model, const std::set<std::string>& fixed) {
+    Spec spec = equations_now(model, fixed);
+    if (spec.ode_blocker || !spec.dead_props) return spec;
+    const auto alone = omc.alone();  // the option is omc's, for every call
+    // All set again as it was: a step that is only added again goes to the end of omc's list of them.
+    std::string as_before = "clearCommandLineOptions()";
+    for (const OmValue& set : parse_value(ok_call(omc, "getCommandLineOptions()")).items)
+      as_before += "; setCommandLineOptions(" + quote(set.atom) + ")";
+    const Omc::Undo options(omc, as_before);
+    ok_call(omc, "setCommandLineOptions(\"--preOptModules-=evaluateParameters\")");
+    if (Spec again = equations_now(model, fixed); !again.ode_blocker && again.dead_props < spec.dead_props)
+      return again;
+    return spec;
   };
   Unfolded unfolded(omc, r.model);
   unfold(unfolded);

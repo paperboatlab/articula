@@ -2101,6 +2101,73 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
   fs::remove_all(dir);
 }
 
+// A pendulum whose arm has the length `arm`, or whose mass sits len away; `spare` is read nowhere.
+static std::string pendulum(const std::string& name, const std::string& arm, const std::string& mass) {
+  return "model " + name +
+         "\n  parameter Real len(unit = \"m\") = 0.5;\n  parameter Real spare = 2 \"read nowhere\";\n"
+         "  inner Modelica.Mechanics.MultiBody.World world;\n"
+         "  Modelica.Mechanics.MultiBody.Joints.Revolute pivot(phi(start = 0, fixed = true), "
+         "w(start = 0, fixed = true));\n"
+         "  Modelica.Mechanics.MultiBody.Parts.FixedTranslation arm(r = " +
+         arm + ");\n  Modelica.Mechanics.MultiBody.Parts.Body bob(m = 1, r_CM = " + mass +
+         ");\n  output Real angle = pivot.phi;\nequation\n  connect(world.frame_b, pivot.frame_a);\n"
+         "  connect(pivot.frame_b, arm.frame_a);\n  connect(arm.frame_b, bob.frame_a);\nend " +
+         name + ";\n";
+}
+
+// A length a part is also drawn along: omc puts its value into the equations, and a station offered a setting that
+// changed nothing (#819).
+TEST_CASE("a length's setting is read by the station, and no setting is offered that would change nothing (#819)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-length-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Mass.mo") << pendulum("Mass", "{0.1, 0, 0}", "{len, 0, 0}");  // omc keeps len by itself
+  std::ofstream(dir / "Swing.mo") << pendulum("Swing", "{len, 0, 0}", "{0, 0, 0}");
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Mass.mo", .out = dir / "mass-cpp", .dry = true});
+  const std::string options = omc.call("getCommandLineOptions()");
+  const auto r = mo::generate(omc, {.source = dir / "Swing.mo", .out = dir / "swing-cpp", .dry = true});
+  CHECK(omc.call("getCommandLineOptions()") == options);  // omc's step is on again, for the editor and the next export
+  const std::string& code = r.files.at("domain/swing.cpp");
+  INFO(code);
+  CHECK(code.find(R"({.id = "len", .default_value = 0.5, .unit = "m"})") != std::string::npos);
+  CHECK(code.find("p_.len = get_or(in, \"len\");") != std::string::npos);
+  CHECK(code.find(R"({.id = "spare")") == std::string::npos);
+  REQUIRE(r.left_out.size() == 1);
+  CHECK(r.left_out[0] ==
+        "parameter spare = 2.0 is fixed in the station, not a prop: the station's equations don't read it (change it "
+        "in the model and export again)");
+  fs::remove_all(dir);
+}
+
+#ifndef _WIN32
+TEST_CASE("a longer arm, set on the block, swings as OpenModelica says it does (#819)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-length-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Swing.mo") << pendulum("Swing", "{len, 0, 0}", "{0, 0, 0}");
+  std::ofstream(dir / "swing.psf") << R"({"paperboat": 1,
+  "overrides": {"objects": {"swing-1": {"props": {"len": 0.8}}}},
+  "flow": {"flow": "signal", "nodes": [
+    {"id": "swing-1", "type": "swing", "pos": [0, 0], "params": {}},
+    {"id": "graph-angle", "type": "graph", "pos": [260, 0], "params": {}}],
+  "edges": [{"from": ["swing-1", "angle"], "to": ["graph-angle", "in"]}]},
+  "run": {"duration": 1.0, "dt": 0.001, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  REQUIRE(mo::generate(omc, {.source = dir / "Swing.mo", .model = "Swing", .out = dir / "swing"}).path == "ode");
+  const auto angle = run_station(dir / "swing", "swing", dir / "swing.psf", "graph-angle");
+  REQUIRE_FALSE(angle.empty());
+  CHECK(angle.rbegin()->first == Catch::Approx(1.0));
+  CHECK(angle.rbegin()->second == Catch::Approx(-3.1196071871).margin(1e-6));  // len = 0.5 ends at -2.8889
+}
+#endif
+
 TEST_CASE("a shape that reads the time or an input is drawn at the run's time and inputs (#240)",
           "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");

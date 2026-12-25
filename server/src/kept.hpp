@@ -110,7 +110,11 @@ class Kept {
   nlohmann::json listed(const std::string& of, const Person& person) const;
   Run* find(const std::string& of, int run);
   void drop(std::vector<Run>& runs, std::size_t at);
-  std::set<std::string> make_room(std::uint64_t order);
+  // The run whose file goes first, but for that of `order`: a copy of what the folder has, then one deleted, then
+  // the oldest; `copies`: of the first kind alone. Null: none can go.
+  const Run* first_to_go(std::uint64_t order, bool copies = false) const;
+  void let_go(const Run& run, std::set<std::string>& told);
+  std::set<std::string> make_room(std::uint64_t order, bool copies = false);
   bool bring(const std::string& of, int run);
   void set_pin(const std::string& of, int run, bool on, bool deleting = false);
   void forget();

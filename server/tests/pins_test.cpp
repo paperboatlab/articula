@@ -204,6 +204,27 @@ TEST_CASE("a pinned run that is deleted leaves the folder, and Undo brings it ba
   CHECK(lab.files(lab.folder).empty());
 }
 
+TEST_CASE("looking at a pinned run costs no run that isn't pinned, and its copy makes room first", "[kept][pins]") {
+  const Lab lab;
+  constexpr std::size_t rows = 1000;  // 24 kB a run: the time twice and a curve
+  mo::Kept kept(60000);               // two of them, not three
+  kept.open(lab.pins(), lab.folder);
+  kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(1, rows));
+  kept.pin("Drive", 1, true);
+  kept.open(lab.pins(), lab.folder);  // of another day, and two of today
+  for (int i = 2; i <= 3; ++i) kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(i, rows));
+  CHECK(kept.result("Drive", 1, {})["series"]["w"][0] == 1.0);
+  CHECK(numbers(kept, "Drive") == std::vector<int>{1, 2, 3});
+
+  // the newest pinned: its file here goes before an older run that nothing else has
+  mo::Kept now(60000);
+  now.open(mo::Pins(lab.folder, lab.folder / "other"), lab.folder);
+  for (int i = 1; i <= 2; ++i) now.add(now.began(), {.model = "Rig", .at = kNoon}, a_run(i, rows));
+  now.pin("Rig", 2, true);
+  now.add(now.began(), {.model = "Rig", .at = kNoon}, a_run(3, rows));
+  CHECK(numbers(now, "Rig") == std::vector<int>{1, 2, 3});
+}
+
 TEST_CASE("a pin that fails leaves nothing in the folder, and the run as it was", "[kept][pins]") {
   const Lab lab;
   lab.says("cp \"$3\" \"$5\"; echo '{\"error\": \"the disk is full\"}'; exit 1", "false");

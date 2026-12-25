@@ -319,23 +319,37 @@ void Kept::drop(std::vector<Run>& runs, std::size_t at) {
   if (run.pin.empty()) runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(at));
 }
 
-// The oldest go for the one of `order`, until all together are small enough: the models whose runs they were.
-std::set<std::string> Kept::make_room(std::uint64_t order) {
+const Kept::Run* Kept::first_to_go(std::uint64_t order, bool copies) const {
+  // a copy of what the folder has, then one that was deleted, then the oldest
+  const auto turn = [](const Run& run) { return std::pair(run.gone ? 1 : run.pin.empty() ? 2 : 0, run.order); };
+  const Run* first = nullptr;
+  for (const auto& [_, all] : runs_)
+    for (const Run& other : all)
+      if (other.order != order && !other.busy && other.bytes && (!copies || (!other.gone && !other.pin.empty())) &&
+          (!first || turn(other) < turn(*first)))
+        first = &other;
+  return first;
+}
+
+// Takes its file; `told`: the model whose list lost a run by it.
+void Kept::let_go(const Run& run, std::set<std::string>& told) {
+  const std::string whose = of(run.about);
+  if (run.pin.empty()) told.insert(whose);
+  auto& all = runs_[whose];
+  drop(all, static_cast<std::size_t>(&run - all.data()));
+}
+
+// Files go for the one of `order`, until all together are small enough: the models whose runs they were.
+std::set<std::string> Kept::make_room(std::uint64_t order, bool copies) {
   std::set<std::string> told;
   // on a disk that is nearly full they take no more than half of what is left
   std::error_code ec;
   const auto space = fs::space(place_, ec);
   const std::uintmax_t most = ec ? most_ : std::min(most_, (space.available + bytes_) / 2);
   while (bytes_ > most) {
-    const Run* first = nullptr;
-    for (const auto& [_, all] : runs_)
-      for (const Run& other : all)
-        if (other.order != order && !other.busy && other.bytes && (!first || other.goes_before(*first))) first = &other;
+    const Run* first = first_to_go(order, copies);
     if (!first) break;  // the new one alone
-    const std::string whose = of(first->about);
-    if (first->pin.empty()) told.insert(whose);
-    auto& all = runs_[whose];
-    drop(all, static_cast<std::size_t>(first - all.data()));
+    let_go(*first, told);
   }
   return told;
 }
@@ -554,7 +568,7 @@ bool Kept::bring(const std::string& of, int n) {
   run->file = file;
   run->bytes = written.bytes;
   bytes_ += written.bytes;
-  make_room(order);
+  make_room(order, true);  // looking at one costs no run that isn't pinned
   return true;
 }
 

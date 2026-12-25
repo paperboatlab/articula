@@ -586,6 +586,36 @@ const inheritedParts = (i: Inst): number =>
     0,
   );
 
+/** The values a class has from the classes it extends, each as the outermost `extends` that says one has it: listed
+ *  beside the model's own, not edited there. */
+function inheritedVars(cls: Inst, over: (Mods | undefined)[] = []): ModelVar[] {
+  return (cls.elements ?? []).flatMap((e) => {
+    const base = e.$kind === "extends" ? e.baseClass : undefined;
+    if (typeof base !== "object") return [];
+    const said = [...over, e.modifiers];
+    const own = components(base)
+      .filter(isValue)
+      .map((v): ModelVar => {
+        const variability = variabilityOf(v);
+        const bound = variability === "parameter" || variability === "constant";
+        const value = [...said.map((m) => (typeof m === "object" ? m[v.name] : undefined)), v.modifiers]
+          .map(declared)
+          .find((s) => s !== "");
+        return {
+          name: v.name,
+          type: shortName(typeof v.type === "string" ? v.type : v.type.name),
+          variability,
+          causality: v.prefixes?.direction ?? "unspecified",
+          visibility: v.prefixes?.public === false ? "protected" : "public",
+          inherited: shortName(base.name),
+          ...(v.comment ? { comment: v.comment } : {}),
+          ...(bound && value ? { value } : {}),
+        };
+      });
+    return [...own, ...inheritedVars(base, said)];
+  });
+}
+
 /** classDefaults from a class as the instance has it: its parameters' own bindings, else their `start`. */
 function defaultsIn(cls: Inst): Record<string, string> {
   const out: Record<string, string> = {};
@@ -698,6 +728,12 @@ async function fromInstance(
   }
   const values = new Map(params.map((p) => [p.id, String(p.default)]));
   for (const v of vars) if (values.has(v.name)) v.value = values.get(v.name);
+  // a constant is no parameter: its value is the one it is declared with
+  for (const e of comps) {
+    const v = vars.find((x) => x.name === e.name && x.variability === "constant");
+    if (v && declared(e.modifiers)) v.value = declared(e.modifiers);
+  }
+  for (const v of inheritedVars(inst)) if (!vars.some((o) => o.name === v.name)) vars.push(v);
   const stopTime = stopTimeOf(inst) ?? 1;
   const inherited = inheritedParts(inst);
   if (inherited) undrawn.inherited = inherited;

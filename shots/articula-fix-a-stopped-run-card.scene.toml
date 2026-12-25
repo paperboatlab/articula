@@ -1,0 +1,51 @@
+version = 1
+app = "articula"
+name = "articula-fix-a-stopped-run-card"
+
+[open]
+launch = "articula"
+folder = "stopped/tank"
+wait = { label = "Folder: tank \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Tank", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+click = { css = "input[aria-label=\"Stop time\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "100"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/stopped/i.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 4
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = "section.panel.simside" }
+pad = -1

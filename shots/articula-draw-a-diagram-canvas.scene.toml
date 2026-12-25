@@ -55,6 +55,7 @@ n = 3
 on = { css = ".react-flow__edge[data-id=\"V1.n|C1.n\"]" }
 place = "bottom"
 dy = 12
+dx = 55
 
 [[mark]]
 kind = "number"

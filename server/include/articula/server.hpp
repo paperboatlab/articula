@@ -67,8 +67,8 @@
 //                                              → {path, bytes, notes}   Export as ▸: transfer_export(); `out`
 //                                                  relative to the workspace's root, or anywhere outside a hub;
 //                                                  → {exists} when a file is there, unless `replace`
-//   read_data {file, limit?}                    → {text, bytes, truncated}   a .csv/.txt/.toml/.json/.jl in the
-//                                                  workspace, for an import to read (its first `limit` bytes, 1 MB)
+//   read_data {file}                            → {text}   a .csv/.txt/.toml/.json/.jl in the workspace, for an
+//                                                  import to read: whole, or refused (over 16 MB)
 //   simulate  {model, stop, vars?, method?, tolerance?, intervals?, start?}
 //                                               → {t, series, names, shapes?}  a local check run with omc,
 //                                                  method dassl, tolerance 1e-6, 500 intervals from 0 unless given; series for `vars` (all when omitted),
@@ -104,11 +104,12 @@ struct Person {
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo
-// the server was started on (empty: none), and in a shared hub who asks.
+// the server was started on (empty: none), in a shared hub who asks, and a message to every other client (`tell`).
 struct Session {
   std::function<void(const std::string&)> push = {};
   std::filesystem::path file = {};
   Person person = {};
+  std::function<void(const std::string&)> tell = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).

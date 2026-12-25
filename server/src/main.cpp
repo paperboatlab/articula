@@ -33,7 +33,7 @@ void print_help(std::string_view prog) {
       << "  " << prog << " export <Model.mo> --model <Name> --as <kind> [--out <file>] [options]\n"
       << "                   kind: station | linear-station | linear | fmu | flat | equations\n"
       << "                   --set a=1,b=2 (the operating point)  --at <s>  --lang julia|python|matlab|modelica\n"
-      << "                   --fmi 2.0|3.0  --type cs|me  --solver cvode|euler  --stage flat|optimiser|backEnd  "
+      << "                   --fmi 2.0  --type cs|me  --solver cvode|euler  --stage flat|optimiser|backEnd  "
          "--replace\n"
       << "  " << prog << " export --from-pst <old.pst> [--out <new.pst>] [--replace]\n"
       << "                   A station exported before (an FMU one too) exported again from the Modelica inside it,\n"

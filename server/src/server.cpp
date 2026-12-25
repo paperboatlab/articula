@@ -483,6 +483,7 @@ const std::map<std::string, Op>& ops() {
       {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
       {"parse_text", {.run = route(op_parse_text), .disk_only = false}},
       {"icon", {.run = route(op_icon), .disk_only = false}},
+      {"parts", {.run = route(op_parts), .disk_only = false}},
       {"diagram", {.run = route(op_diagram), .disk_only = false}},
       {"components", {.run = route(op_components), .disk_only = false}},
       {"put_back", {.run = route(op_put_back), .disk_only = false}},
@@ -500,6 +501,21 @@ const std::map<std::string, Op>& ops() {
       {"run_result", {.run = route(op_run_result), .disk_only = true}},
   };
   return table;
+}
+
+// What the other pages hear of a request that changed which files the open folder or hub has, so that their Files show
+// it too (#639): `by`, who asked (in a shared hub), and `gone`, each file or folder that isn't where it was: `to` where it
+// is now, without it in the trash.
+std::optional<json> files_news(const std::string& op, const json& in, const json& result, const std::string& by) {
+  static const std::set<std::string> others = {"create_class", "duplicate_class", "example_copy", "new_package",
+                                               "transfer",     "trash_delete",    "trash_empty",  "trash_restore"};
+  json gone = json::array();
+  if (op == "delete_class") gone.push_back({{"file", result.value("file", "")}});
+  else if (op == "delete_package") gone.push_back({{"file", result.value("dir", "")}});
+  else if (op == "rename_class" || op == "move_class")
+    gone.push_back({{"file", in.value("file", "")}, {"to", result.value("file", "")}});
+  else if (!others.contains(op) && !(result.is_object() && result.contains("made"))) return std::nullopt;
+  return json{{"op", "files"}, {"by", by}, {"gone", gone}};
 }
 
 }  // namespace
@@ -565,7 +581,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     // it is its turn (op_simulate): one that is refused waits for nothing.
     if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
     // an edit or a save of a class names the file the page read it from
-    if (in.contains("from") && in["from"].is_string()) refuse_other_file(omc, in);
+    // (catch_up looks for that file itself, first)
+    if (in.contains("from") && in["from"].is_string() && op != "catch_up") refuse_other_file(omc, in);
     if (errors_read) {
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
@@ -587,6 +604,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      if (!cls.empty() && answer.starts_with("Error occurred building AST")) throw say("articula.msg.value-not-read");
       if (!cls.empty() && answer != "false" && !answer.empty())
         omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});
       out["result"] = answer;
@@ -632,6 +650,8 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
     if (held && (op == "rename_class" || op == "move_class"))
       held->moved(in.value("file", ""), out["result"].value("file", ""));
+    if (session.tell)
+      if (const auto news = files_news(op, in, out["result"], session.person.name)) session.tell(wire(*news));
   } catch (const Said& e) {
     out["ok"] = false;
     out["error"] = readonly_hint(e.what(), current_place(), omc.workdir());
@@ -849,6 +869,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       page.out->say(
           wire(json{{"op", "runs"}, {"model", model}, {"runs", server_state().kept.list(model, page.person)}}));
   };
+  std::atomic<bool> started = false;  // the file the server was started on has been there
   server.setOnClientMessageCallback(
       [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open &&
@@ -901,7 +922,11 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             out->wait();
             ws.sendText(text);
           };
-          const Session session{answer, file, person};
+          // the server may be started on a new model's file; once it was there, one that is gone is made no second time
+          std::error_code ec;
+          if (!file.empty() && fs::exists(file, ec)) started = true;
+          const Session session{answer, started && !fs::exists(file, ec) ? fs::path() : file, person,
+                                [&](const std::string& text) { push(text, &ws); }};
           const fs::path was = current_place().root;
           if (std::string reply = handle(omc, msg->str, session); !reply.empty()) answer(reply);
           // the open folder or hub switched: the other pages hear it

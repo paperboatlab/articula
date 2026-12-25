@@ -317,6 +317,83 @@ end Lag;
   fs::remove_all(dir);
 }
 
+TEST_CASE("the icon of a class whose part others look for by its name says that name (#643)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-inner-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Lab.mo";
+  std::ofstream(file) << R"(package Lab
+  model Sky annotation(defaultComponentName = "sky", defaultComponentPrefixes = "inner"); end Sky;
+  model Valve annotation(defaultComponentName = "valve"); end Valve;
+end Lab;
+)";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto inner = [&](const char* cls) {
+    const json said = op(omc, {{"id", 2}, {"op", "icon"}, {"class", cls}}, session);
+    INFO(said.dump().substr(0, 400));
+    REQUIRE(said["ok"] == true);
+    return said["result"].value("inner", "none");
+  };
+  CHECK(inner("Lab.Sky") == "sky");
+  CHECK(inner("Lab.Valve") == "none");
+  CHECK(inner("Modelica.Mechanics.MultiBody.World") == "world");
+  CHECK(inner("Modelica.Fluid.System") == "system");
+  CHECK(inner("Modelica.StateGraph.StateGraphRoot") == "stateGraphRoot");
+  CHECK(inner("Modelica.Blocks.Noise.GlobalSeed") == "globalSeed");
+  CHECK(inner("Modelica.Electrical.Analog.Basic.Resistor") == "none");
+  fs::remove_all(dir);
+}
+
+TEST_CASE("the parts of a package: a model with a class inside of it is one, a package isn't (#640)",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-parts-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Lab.mo";
+  std::ofstream(file) << R"(package Lab
+  model World
+    function pull end pull;
+    model Arrow end Arrow;
+  end World;
+  package Rigs
+    model Swing end Swing;
+  end Rigs;
+end Lab;
+)";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  const auto parts = [&](json of) {
+    of.update({{"id", 1}, {"op", "parts"}});
+    const json said = op(omc, of, session);
+    INFO(said.dump().substr(0, 400));
+    REQUIRE(said["ok"] == true);
+    return said["result"]["names"];
+  };
+  // the library isn't read for a question that doesn't ask for it
+  CHECK(parts({{"package", "Modelica"}}) == json::array());
+  const json msl = parts({{"package", "Modelica"}, {"load", true}});
+  const auto found = [&](const char* name) { return std::ranges::find(msl, json(name)) != msl.end(); };
+  for (const char* part : {"Modelica.Mechanics.MultiBody.World", "Modelica.Fluid.Pipes.DynamicPipe",
+                           "Modelica.Mechanics.Translational.Components.MassWithStopAndFriction",
+                           "Modelica.Electrical.Analog.Basic.Resistor"}) {
+    INFO(part);
+    CHECK(found(part));
+  }
+  for (const char* none :
+       {"Modelica", "Modelica.Mechanics.MultiBody", "Modelica.Fluid.Pipes.DynamicPipe.HeatTransfer"}) {
+    INFO(none);
+    CHECK_FALSE(found(none));
+  }
+  CHECK(parts({{"package", "Modelica"}}) == msl);
+
+  REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  CHECK(parts({{"package", "Lab"}}) == json{"Lab.World", "Lab.Rigs.Swing"});
+  CHECK(op(omc, {{"id", 3}, {"op", "parts"}, {"package", "Lab)"}}, session)["msg"] == "articula.msg.bad-request");
+  fs::remove_all(dir);
+}
+
 TEST_CASE("opening a class inside a package loads the package chain", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-package-open";

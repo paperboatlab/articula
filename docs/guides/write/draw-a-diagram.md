@@ -38,7 +38,7 @@ Click a wire to select it (3). It gets a small square on each of its stretches: 
 
 *With a wire selected, the part goes into the wire.*
 
-Select a wire, press {kbd}`/` and type the name of the part. The line under the list says what is going to happen, here *Insert L1: R1.n -> p, n -> C1.p*. {kbd}`Enter` cuts the wire, places the part and joins both ends to it. When a part doesn't fit into the wire, the line says why.
+Select a wire, press {kbd}`/` and type the name of the part. The box opens under the wire or over it, and beside a wire that is tall, so that you see both parts while you type. A line in the box says what is going to happen, here *Insert L1: R1.n -> p, n -> C1.p*. {kbd}`Enter` cuts the wire, places the part and joins both ends to it. When a part doesn't fit into the wire, the line says why.
 
 ## Arrange the diagram
 
@@ -86,6 +86,40 @@ Some parts stand for more than one, or are there only sometimes. The diagram sho
 - A part in a `protected` section isn't drawn; the text shows it. A part that the class **inherits** from another one isn't drawn either; open the other class to see it. The menu **⋮** of the notch says how many there are.
 
 A part that you declared as text, without a place, stands in a row with the others until you drag it where you want it.
+
+## Bring signals together in a bus
+
+A *bus* is a connector that carries many signals, each under a name of its own, so that one wire between a machine and its controller is enough. In Modelica it is an `expandable connector`. You don't list the signals in it, because each wire adds its own. Make one as a [[guides/write/make-a-class|class]] in your folder:
+
+```modelica
+expandable connector DriveBus "The signals of a drive"
+  extends Modelica.Icons.SignalBus;
+end DriveBus;
+```
+
+Once you have opened it, it stands in the Library under **Project**. Drag it onto the diagram like any other part. In this example it is called `bus`, and beside it is a speed sensor called `sensor`.
+
+Drag a wire from the port `w` of the sensor to the bus and let go. A card asks for the **Name in the bus** and proposes that of the port. Type a better one, such as `speed`, and press {kbd}`Enter`.
+
+To use the signal, drag a wire between the bus and an input. The card lists what the bus carries: press `speed` under **In it already**, then **Connect**. In the text these are two plain lines:
+
+```modelica
+connect(sensor.w, bus.speed);
+connect(bus.speed, error.u2);
+```
+
+{kbd}`Esc`, or a click beside the card, takes the wire back. Later, one {kbd}`Ctrl Z` takes the wire and the name together.
+
+Under the field, the card says what becomes of the name:
+
+| The card says | What it means |
+| --- | --- |
+| *joins speed, which sensor.w is wired to* | The bus has this signal, and the wire uses it |
+| *speed comes from sensor.w already* | Two outputs can't give the same signal. Choose another name |
+| *end is a word of Modelica's own* | Modelica uses the word itself. Choose another name |
+| *a signal name starts with a letter or _ and holds letters, digits and _* | The name has a space, a dash or another character that Modelica doesn't take |
+
+A wire from one bus to another joins them whole, with all their signals, and asks for no name.
 
 ## Troubleshooting
 

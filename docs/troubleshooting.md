@@ -18,6 +18,7 @@ What goes wrong most often in Articula, and what to do. When Articula shows a me
 | --- | --- |
 | *under-determined by 1* | The model has one equation too few. [[guides/run/check-a-model#a-missing-equation\|Check a model]] shows how to find out which. |
 | *R1.R needs a value* | The class of the part has no default for this parameter. Click the part and type the value. |
+| *Tank.mo has a mistake on line 4: nothing can be drawn until it is corrected in Text.* | OpenModelica can't read the file. Choose **Text**, where the mistake is marked, and correct it. A check, a run and an export wait for it as well: [[guides/write/edit-as-text#open-a-file-with-a-mistake\|Open a file with a mistake]]. |
 | *Class Tank not found in scope Filling.* | The name is misspelt, its library isn't installed, or the file with `Tank` is outside the [[concepts/workspaces#what-a-folder-means-for-a-model\|open folder]]. A mistake in the text of `Tank` gives the same message: open `Tank` to see it. |
 | A part is an empty tile | Its class isn't found. A line above the model names a library that is missing. A class of your own has to lie in the open folder. |
 | Two connectors can't be joined | They are of different kinds, and the message says which. A voltage or a speed becomes a signal through a sensor: [[guides/write/draw-a-diagram#join-two-parts\|Join two parts]]. |

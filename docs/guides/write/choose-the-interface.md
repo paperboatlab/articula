@@ -50,7 +50,7 @@ The names of parameters are what other people will see, so make them clear befor
 
 *The block as Simplicial draws it. Each pin has a side and a position.*
 
-The tab **paperboat** of the sheet lists the parameters with a key at the right of each. **passthrough** makes the parameter a property: whoever uses the station can change `A` without Articula. **off** keeps the value inside the model; in the text, the parameter becomes `protected`. Public parameters that the model inherits become properties too, though this list leaves them out.
+The tab **paperboat** of the sheet lists the parameters with a key at the right of each. **passthrough** makes the parameter a property: whoever uses the station can change `A` without Articula. **off** keeps the value inside the model; in the text, the parameter becomes `protected`. Public parameters that the model inherits stand in the list too, with a grey key. You change them in the class they come from, and pointing at the key says which one that is.
 
 Pass on what describes the thing, such as its size or its mass. Keep what holds only together with the equations, such as a factor you fitted.
 
@@ -62,7 +62,7 @@ Under **Paperboat block** you see the block as others see it. Each pin has a sid
 
 | Problem | Cause and fix |
 | --- | --- |
-| *No pins yet* | The model has no input and no output. Add one first. |
+| *No pins yet* | The model itself declares no input and no output. Add one first. Those that it inherits are pins of the station, though they don't show here. |
 | A variable has a dash instead of a key | Only parameters can become properties. To give out the value of a variable, declare a `RealOutput` for it. |
 | The sheet has no tab **paperboat** | The class can't be exported, for example a connector or a package. |
 

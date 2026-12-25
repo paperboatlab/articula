@@ -6,7 +6,7 @@ Files lists the classes of your folder or hub: packages with their classes insid
 
 A model in a subfolder that is no package stands among the other files, with its ending, such as `Tank.mo`. It opens with a click and has the same menu.
 
-What another program writes into the folder shows up by itself after a few seconds.
+What another program writes into the folder shows up by itself after a few seconds, and what it deletes goes.
 
 ## Rename, duplicate and move
 

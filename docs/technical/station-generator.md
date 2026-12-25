@@ -126,6 +126,7 @@ The station solves the initial equations when it is made, with the same Newton's
 A model with initial equations needs one for each state that isn't fixed. With more or fewer, or with an `initial algorithm`, it can't be a station. These points decide what counts:
 
 - A variable with `fixed = true` that isn't a state is held at its `start` value like an initial equation. That happens to the position of a mass when OpenModelica has taken the stretch of a spring as the state.
+- Where equations are missing, OpenModelica mostly holds states at their `start` values itself. Such a state counts as fixed.
 - An `assert` or `terminate` in the section is a check and doesn't count.
 - `homotopy(actual, simplified)` stands for `actual`.
 
@@ -272,7 +273,7 @@ A `parameter Real` of the model becomes a property of the station's object, in t
 
 So the generator works on a copy of the model, `<Model>__articula_station`, in which these parameters have the mark `annotation(Evaluate = false)`. The copy is in OpenModelica's memory only and goes at the end of the export, also when you cancel it. Your model and its file stay as they are.
 
-Some parameters can't be kept. That is so for one that decides whether a part exists, and for every `Integer` or `Boolean` one that shapes the model. They are fixed, and `articula generate` says so:
+Some parameters can't be kept. That is so for one that decides whether a part exists, and for every `Integer` or `Boolean` one that shapes the model. They are fixed, and the export says so, as `articula generate` does here:
 
 ```text
 note: parameter n = 3 is fixed in the station, not a prop: omc evaluates it, as it

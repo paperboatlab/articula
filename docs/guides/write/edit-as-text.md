@@ -40,6 +40,22 @@ This first look finds mistakes in the writing, such as a missing semicolon or `e
 
 You can save at any time, also in the middle of a sentence. When OpenModelica can't read the text, the file is still written as you typed it, and a line under the text says *Saved, but omc can't read it*, where omc is OpenModelica's compiler. The diagram keeps showing the last version that could be read, and follows again after the next save without a mistake.
 
+## Open a file with a mistake
+
+A file that OpenModelica can't read opens too, wherever you open it from. It shows its text, with the mistake marked, because there is nothing to draw yet. For the coffee above, without its semicolon, the **Diagram** view says so:
+
+*Coffee.mo has a mistake on line 7: nothing can be drawn until it is corrected in Text.*
+
+The line is the one at which OpenModelica stumbled, so the mistake can also be just above it. Until it is gone, the rest of the window waits:
+
+| What you choose | What Articula says |
+| --- | --- |
+| **Check**, **Flat model**, **Causal ODE (C++)** | *The text has a mistake: correct it in Text first* |
+| **Simulate** | *The text doesn't parse: Simulate waits for it (see the mark in Text)* |
+| **Export…** | *Export failed*, with the line and what OpenModelica expected there |
+
+Correct the text and press {kbd}`Ctrl S`. The diagram, the icon and the check are there at once. When another program corrects the file, they come by themselves after a few seconds.
+
 ## When the file changes outside Articula
 
 Git, a script or another editor may change the file while it is open. If you have typed nothing, the view shows the new text by itself. If you have, Articula asks which version stays:

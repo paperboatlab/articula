@@ -22,12 +22,19 @@ stop() {
   rm -rf "$here"
 }
 trap stop EXIT
-fail() { echo "pack-check.sh: $1" >&2; cat "$here/share.log" >&2; exit 1; }
+fail() { echo "pack-check.sh: $1" >&2; [ ! -f "$here/share.log" ] || cat "$here/share.log" >&2; exit 1; }
 
 export PAPERBOAT_HOME=$here/home  # no app but these
 installed() { mkdir -p "$PAPERBOAT_HOME/apps/$1" && tar -xzf "$2" -C "$PAPERBOAT_HOME/apps/$1" --strip-components=1; }
 installed articula "$tgz"
-for app in malachite simplicial; do installed "$app" "$(echo "$others/$app"-*.tar.gz)"; done
+# the archive of $1 in <dir>, and never a guess which: a release may have more than one for Linux (Malachite's -app)
+other() {
+  local all
+  mapfile -t all < <(cd "$others" && compgen -G "$1-*.tar.gz")
+  [ ${#all[@]} = 1 ] || fail "$others has ${#all[@]} archives of $1 and must have exactly one${all[*]:+: ${all[*]}}"
+  installed "$1" "$others/${all[0]}"
+}
+for app in malachite simplicial; do other "$app"; done
 paperboat hub new "Furuta Lab" --in "$here/hub" >/dev/null
 
 # the hub shared, and a guest in it. $1: with what, for the messages
@@ -52,8 +59,7 @@ guest() {
   echo "pack-check.sh: a guest of a shared hub gets Articula from $(basename "$tgz") ($1)"
 }
 guest "with Malachite and Simplicial"
-for julix in "$others"/julix-*.tar.gz; do
-  [ -f "$julix" ] || continue
-  installed julix "$julix"
+if compgen -G "$others/julix-*.tar.gz" >/dev/null; then
+  other julix
   guest "with Julix beside"
-done
+fi

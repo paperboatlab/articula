@@ -11,7 +11,7 @@ import { Canvas } from "../../src/canvas/Canvas.tsx";
 import { NO_INDEX } from "../../src/library/classIndex.ts";
 import { liveText } from "../../src/live/liveText.ts";
 import type { LiveFile } from "../../src/live/types.ts";
-import type { ComponentInst, StudioApi, StudioModel } from "../../src/model/types.ts";
+import type { ArtGraphic, ComponentInst, StudioApi, StudioModel } from "../../src/model/types.ts";
 import type { Actions } from "../../src/store/index.tsx";
 import { connectors } from "../fixtures/icons.ts";
 import { memoryHub } from "./liveMemory.ts";
@@ -19,7 +19,7 @@ import { memoryHub } from "./liveMemory.ts";
 document.documentElement.dataset.app = "articula";
 document.head.append(
   Object.assign(document.createElement("style"), {
-    textContent: "html, body { margin: 0; } .canvas { width: 700px; height: 340px; }",
+    textContent: "html, body { margin: 0; } .canvas { width: 700px; height: 440px; }",
   }),
 );
 declare global {
@@ -43,10 +43,13 @@ const part = (name: string, x: number, y: number): ComponentInst => ({
   ...{ name, class: "Modelica.Electrical.Analog.Basic.Resistor", params: {}, defaults: {}, ports },
   ...{ placement: { x, y, rotation: 0 }, icon: { g: [], ports } },
 });
+const note: ArtGraphic = { t: "Text", at: 0, extent: [145, -70, 215, -52], text: "The supply" };
 const model: StudioModel = {
   ...{ name: "Arm", file: `/Furuta Lab/${FILE}`, params: [], entries: [], connectors },
   components: [part("R1", 200, 160), part("R2", 480, 160)],
   connections: [{ a: "R1.n", b: "R2.p" }],
+  diagram: [{ extent: [-100, -100, 100, 100], g: [note] }],
+  drawn: ["Text()"],
 };
 
 function Window({ id, live }: { id: string; live: LiveFile }) {

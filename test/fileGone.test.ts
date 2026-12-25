@@ -123,3 +123,58 @@ test("a file that another program removes leaves what was read, and its text can
     await close();
   }
 });
+
+test("a model moved into a package and back takes a redo at once, though its file was looked for meanwhile", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const { page, close, file, banner } = await open("articula-moved-back-");
+  try {
+    const work = path.dirname(file);
+    fs.mkdirSync(path.join(work, "Dest"));
+    fs.writeFileSync(path.join(work, "Dest/package.mo"), "within ;\npackage Dest\nend Dest;\n");
+    let moves = 0;
+    await page.routeWebSocket(/.*/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((m) => ws.send(m));
+      ws.onMessage((m) => {
+        server.send(m);
+        // another window makes a file just then: this one looks at its own file, too, which is on its way to Dest
+        if (JSON.parse(String(m)).op === "move_class" && !moves++)
+          ws.send(JSON.stringify({ op: "files", by: "", gone: [] }));
+      });
+    });
+    await page.reload();
+    const shows = (name: string, k: number) =>
+      until(`${name} with k=${k}`, async () => {
+        const tab = await page.locator('.editor-tabs [aria-selected="true"]').allInnerTexts();
+        const gain = await node(page, "d").allTextContents();
+        return tab.join().split("\n").at(-1) === name && gain.join().includes(`k=${k}`);
+      });
+    const press = async (key: string) => {
+      await page.waitForTimeout(700); // the canvas settles into one step
+      await page.locator(".canvas").focus(); // else it is the undo of Files
+      await page.keyboard.press(`ControlOrMeta+${key}`);
+    };
+    await node(page, "d").click({ timeout: 120_000 });
+    await page.getByRole("dialog", { name: "d parameters" }).getByLabel("d.k", { exact: true }).fill("5");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await shows("Rig", 5);
+    await press("z");
+    await shows("Rig", 3);
+
+    const row = (name: string) => page.locator(`.file-row[data-path$="/work/${name}"]`);
+    await row("Rig.mo").dragTo(row("Dest"));
+    await shows("Dest.Rig", 3);
+    const moved = page.locator(".toast", { hasText: "Done: move of Rig" });
+    await moved.getByRole("button", { name: "Undo" }).click();
+    await page.locator(".toast", { hasText: "Undone: move of Rig" }).waitFor();
+    await shows("Rig", 3);
+    assert.equal(await banner.count(), 0);
+    await press("Shift+z");
+    await shows("Rig", 5);
+  } finally {
+    await close();
+  }
+});

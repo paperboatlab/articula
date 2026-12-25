@@ -259,10 +259,10 @@ export function FigurePanel({
       <Fragment key={name}>
         {lacks && <Gone {...of} by={likely(name, lacks, runs)} onUse={onUse} onChoose={onChoose} />}
         {apart.map((u) => (
-          <p key={u.unit} className="fig-gone" role="status">
+          <p key={`${u.called} ${u.unit}`} className="fig-gone" role="status">
             <Icon name="warning" />
             <span>
-              <b>{name}</b> {u.unit ? `is in ${u.unit}` : "has no unit"} in {runsOf(u.runs)}
+              <b>{u.called}</b> {u.unit ? `is in ${u.unit}` : "has no unit"} in {runsOf(u.runs)}
             </span>
           </p>
         ))}

@@ -110,7 +110,12 @@ test("a run that has a variable in another unit stays out of its plot, and is sa
       ["v", "Run 1", "Run 2", "Run 3"],
     ],
   );
-  assert.deepEqual(otherUnits(time, runs, figure), [{ name: "x", unit: "rpm", runs: [1] }]);
+  assert.deepEqual(otherUnits(time, runs, figure), [{ name: "x", called: "x", unit: "rpm", runs: [1] }]);
+  // where a variable took another's place in the plot, each run's line names what that run has
+  const renamed = [{ ...runs[0], series: {}, names: ["y"], units: { y: "rpm" } }, runs[1]];
+  assert.deepEqual(otherUnits({ ...time, also: { x: ["y"] } }, renamed, choose(NO_FIGURE, [1, 2])), [
+    { name: "x", called: "y", unit: "rpm", runs: [1] },
+  ]);
   assert.deepEqual(
     drawn({ ...time, kind: "xy", picks: ["x", "v"] }, runs, figure, color)[0].series.map((c) => c.label),
     ["Run 2", "Run 3"],

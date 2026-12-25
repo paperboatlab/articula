@@ -217,15 +217,18 @@ const apart = (plot: Plot, runs: Kept[], figure: InFigure, r: Kept, name: string
   return unit !== undefined && unit !== unitOf(plot, runs, figure, name);
 };
 
-/** The variables of a plot that some runs have in another unit than the plot's, and which runs. */
+/** The variables of a plot that some runs have in another unit than the plot's, and which runs; `called`: what those
+ *  runs call the variable. */
 export function otherUnits(plot: Plot, runs: Kept[], figure: InFigure) {
   return plot.picks.filter(Boolean).flatMap((name) => {
-    const out = runs.filter((r) => isIn(figure, r) && apart(plot, runs, figure, r, name));
-    return [...new Set(out.map((r) => unitIn(r, plot, name) ?? ""))].map((unit) => ({
-      name,
-      unit,
-      runs: out.filter((r) => unitIn(r, plot, name) === unit).map((r) => r.id),
-    }));
+    const by = new Map<string, { name: string; called: string; unit: string; runs: number[] }>();
+    for (const r of runs.filter((r) => isIn(figure, r) && apart(plot, runs, figure, r, name))) {
+      const called = nameIn(r, plot, name) ?? name,
+        unit = unitIn(r, plot, name) ?? "";
+      const one = by.get(`${called} ${unit}`) ?? { name, called, unit, runs: [] };
+      by.set(`${called} ${unit}`, { ...one, runs: [...one.runs, r.id] });
+    }
+    return [...by.values()];
   });
 }
 

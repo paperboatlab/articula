@@ -4,11 +4,11 @@
 //  - fills: white is paper tinted with the block's own hue, a solid colour gets light from above,
 //    cylinders and spheres a smooth metal ramp, hatches go thin and soft;
 //  - lines: one weight scale (1.5 / 2 / 2.75 px) that doesn't scale with the icon, sharp joins;
-//  - text: the UI sans; `%name` is left to the plate's caption.
+//  - text: the UI sans, or its mono for a Courier; `%name` is left to the plate's caption.
 // The plate (kit CompactBlock) still sizes the block and draws its connector ports.
 
 import { useId, useSyncExternalStore, type ReactNode } from "react";
-import { plateSize, type IconDef } from "@paperboatlab/ui/canvas";
+import { FONT, plateSize, type IconDef } from "@paperboatlab/ui/canvas";
 import type { ArtGraphic, ArtLayer, Placement, Rgb, Xy } from "../model/types.ts";
 
 // ---------------------------------------------------------------- colour (OKLCH)
@@ -245,10 +245,16 @@ function arrowHead(from: Xy, to: Xy, kind: string, size: number, color: string, 
   );
 }
 
+/** How high a text of `fontSize` is drawn, in the units of its icon's coordinate system. */
+export const textHeight = (fontSize: number) => fontSize * 1.4;
+
+/** The typeface of a Text: the UI sans, or its mono for a Courier. */
+export const fontOf = (g: ArtGraphic) => FONT[g.font ?? "sans"];
+
 /** How high the words `s` of the Text `g` are drawn, in its units: as it says, or as they fit into its box. */
 export function textSize({ fontSize, extent = [0, 0, 0, 0] }: ArtGraphic, s: string): number {
   const [w, h] = [Math.abs(extent[2] - extent[0]), Math.abs(extent[3] - extent[1])];
-  return fontSize ? fontSize * 1.4 : Math.min(h * 0.78, w / Math.max(1, s.length * 0.58));
+  return fontSize ? textHeight(fontSize) : Math.min(h * 0.78, w / Math.max(1, s.length * 0.58));
 }
 
 /** How a part is placed: its turn (degrees anticlockwise) and its mirror, which its text undoes to stay readable. */
@@ -315,7 +321,7 @@ function graphic(
         fill={fill}
         textAnchor={anchor}
         dominantBaseline="central"
-        style={{ fontFamily: "var(--font-sans)" }}
+        style={{ fontFamily: fontOf(g) }}
         transform={upright}
       >
         {s}
@@ -369,6 +375,11 @@ function graphic(
 
 const PAD = 8; // the kit's plate inset for icon art (icon.ts)
 
+/** The pixels a unit of the coordinate system `extent` has on a plate `w` by `h`: one scale for both axes. */
+export function unitOn([x1, y1, x2, y2]: ArtLayer["extent"], w: number, h: number): number {
+  return Math.min((w - 2 * PAD) / (Math.abs(x2 - x1) || 200), (h - 2 * PAD) / (Math.abs(y2 - y1) || 200));
+}
+
 /**
  * The class's graphics as an SVG the size of `icon`'s plate (turned and mirrored as `place` says),
  * or null when there is nothing to draw.
@@ -391,13 +402,10 @@ export function IconArt({
   const rot = place?.rotation ?? 0;
   const mirror = Boolean(place?.mirror);
   const swap = rot === 90 || rot === 270;
-  // the drawing area before the turn, inside the plate's inset, one scale for both axes
-  const [aw, ah] = swap ? [h - 2 * PAD, w - 2 * PAD] : [w - 2 * PAD, h - 2 * PAD];
   const pen = new Pen(id, dark, mainHue(art));
   const layers = art.map((layer, i) => {
     const [x1, y1, x2, y2] = layer.extent;
-    const [ew, eh] = [Math.abs(x2 - x1) || 200, Math.abs(y2 - y1) || 200];
-    const k = Math.min(aw / ew, ah / eh);
+    const k = swap ? unitOn(layer.extent, h, w) : unitOn(layer.extent, w, h); // on the plate before the turn
     const [cx, cy] = [(x1 + x2) / 2, -(y1 + y2) / 2];
     return (
       <g key={i} transform={`scale(${k}) translate(${-cx},${-cy})`}>

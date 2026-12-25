@@ -1,7 +1,6 @@
 // An IconDef written into the class's own Icon(graphics) (articula/0 `set_icon`), the inverse of quantise_icon in
 // icon.cpp. Every token becomes one fixed Modelica value, chosen so the importer reads it back as the same token (the
 // icon goldens round-trip); what the person didn't change stays as the class has it, and a base's shape stays the base's.
-// The one lossy corner: text holding {param} comes back mono, as the importer always draws parameter text.
 
 #include <algorithm>
 #include <array>

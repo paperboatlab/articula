@@ -4,7 +4,7 @@
 
 import { EdgeLabelRenderer, useReactFlow, type Node, type NodeProps } from "@xyflow/react";
 import { createContext, useContext, useRef, useState, type CSSProperties } from "react";
-import { GraphicArt, textSize } from "../icon/art.tsx";
+import { fontOf, GraphicArt, textSize } from "../icon/art.tsx";
 import { boxOf, gripsOf, inGraphic, onDiagram, withPoints } from "../model/drawings.ts";
 import type { ArtGraphic, Xy } from "../model/types.ts";
 import { GRID, PX_PER_UNIT, snap, toPx, toUnits } from "../store/exprs.ts";
@@ -84,7 +84,7 @@ function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string
         position: "absolute",
         transform: `translate(-50%, -50%) translate(${at[0]}px, ${at[1]}px) rotate(${-(g.rotation ?? 0)}deg)`,
         width: Math.max(Math.abs(x2 - x1) * PX_PER_UNIT, 60),
-        font: `${textSize(g, said) * PX_PER_UNIT}px var(--font-sans)`,
+        font: `${textSize(g, said) * PX_PER_UNIT}px ${fontOf(g)}`,
         textAlign: g.align === "Left" ? "left" : g.align === "Right" ? "right" : "center",
         pointerEvents: "all",
       }}

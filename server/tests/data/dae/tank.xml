@@ -1,0 +1,385 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dae xmlns:p1="http://www.w3.org/1998/Math/MathML"
+                                                xmlns:xlink="http://www.w3.org/1999/xlink"
+                                                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                                xsi:noNamespaceSchemaLocation="http://home.dei.polimi.it/donida/Projects/AutoEdit/Images/DAE.xsd">
+<variables dimension="29">
+<orderedVariables dimension="4">
+<variablesList>
+<variable id="1" name="r.LossPower" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector" comment="Loss power leaving component via heatPort">
+<attributesValues>
+<quantity string="&quot;Power&quot;">
+</quantity>
+<unit string="&quot;W&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="2" name="y" variability="continuous" direction="output" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector">
+</variable>
+<variable id="3" name="h" variability="continuousState" direction="none" type="Real" differentiatedIndex="1" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<initialValue string="1.0">
+</initialValue>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="4" name="$whenCondition1" variability="discrete" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="h &gt; 1.5">
+<attributesValues>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+</variablesList>
+</orderedVariables>
+<knownVariables dimension="13">
+<variablesList>
+<variable id="1" name="v.V" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Value of constant voltage">
+<bindExpression string="1.0">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricPotential&quot;">
+</quantity>
+<unit string="&quot;V&quot;">
+</unit>
+<initialValue string="1.0">
+</initialValue>
+</attributesValues>
+</variable>
+<variable id="2" name="r.T_ref" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Reference temperature">
+<bindExpression string="300.15">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ThermodynamicTemperature&quot;">
+</quantity>
+<unit string="&quot;K&quot;">
+</unit>
+<displayUnit string="&quot;degC&quot;">
+</displayUnit>
+<minValue string="0.0">
+</minValue>
+<nominal string="300.0">
+</nominal>
+<initialValue string="288.15">
+</initialValue>
+</attributesValues>
+</variable>
+<variable id="3" name="r.T" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Fixed device temperature if useHeatPort = false">
+<bindExpression string="r.T_ref">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ThermodynamicTemperature&quot;">
+</quantity>
+<unit string="&quot;K&quot;">
+</unit>
+<displayUnit string="&quot;degC&quot;">
+</displayUnit>
+<minValue string="0.0">
+</minValue>
+<nominal string="300.0">
+</nominal>
+<initialValue string="288.15">
+</initialValue>
+</attributesValues>
+</variable>
+<variable id="4" name="r.useHeatPort" variability="parameter" direction="none" type="Boolean" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="= true, if heatPort is enabled">
+<bindExpression string="false">
+</bindExpression>
+</variable>
+<variable id="5" name="r.alpha" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Temperature coefficient of resistance (R_actual = R*(1 + alpha*(T_heatPort - T_ref))">
+<bindExpression string="0.0">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;LinearTemperatureCoefficient&quot;">
+</quantity>
+<unit string="&quot;1/K&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="6" name="r.R" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Resistance at temperature T_ref">
+<bindExpression string="2.0">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;Resistance&quot;">
+</quantity>
+<unit string="&quot;Ohm&quot;">
+</unit>
+<initialValue string="1.0">
+</initialValue>
+</attributesValues>
+</variable>
+<variable id="7" name="u" variability="continuous" direction="input" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<attributesValues>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="8" name="alpha" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="0.1">
+</bindExpression>
+</variable>
+<variable id="9" name="area" variability="parameter" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector">
+<bindExpression string="1.0">
+</bindExpression>
+</variable>
+<variable id="10" name="g.p.v" variability="continuous" direction="none" type="Real" fixed="true" flow="NonFlow" stream="NonStream" comment="Potential at the pin">
+<bindExpression string="0.0">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricPotential&quot;">
+</quantity>
+<unit string="&quot;V&quot;">
+</unit>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="11" name="g.p.i" variability="continuous" direction="none" type="Real" fixed="true" flow="Flow" stream="NonStream" comment="Current flowing into the pin">
+<bindExpression string="0.0">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricCurrent&quot;">
+</quantity>
+<unit string="&quot;A&quot;">
+</unit>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="12" name="r.R_actual" variability="continuous" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Actual resistance = R*(1 + alpha*(T_heatPort - T_ref))">
+<bindExpression string="r.R * (1.0 + r.alpha * (r.T - r.T_ref))">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;Resistance&quot;">
+</quantity>
+<unit string="&quot;Ohm&quot;">
+</unit>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+<variable id="13" name="v.i" variability="continuous" direction="none" type="Real" fixed="true" flow="NonConnector" stream="NonStreamConnector" comment="Current flowing from pin p to pin n">
+<bindExpression string="(-v.V) / r.R_actual">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricCurrent&quot;">
+</quantity>
+<unit string="&quot;A&quot;">
+</unit>
+<fixed string="true">
+</fixed>
+</attributesValues>
+</variable>
+</variablesList>
+</knownVariables>
+<aliasVariables dimension="12">
+<variablesList>
+<variable id="1" name="v.p.i" variability="continuous" direction="none" type="Real" fixed="false" flow="Flow" stream="NonStream" comment="Current flowing into the pin">
+<bindExpression string="v.i">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricCurrent&quot;">
+</quantity>
+<unit string="&quot;A&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="2" name="v.n.i" variability="continuous" direction="none" type="Real" fixed="false" flow="Flow" stream="NonStream" comment="Current flowing into the pin">
+<bindExpression string="-v.i">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricCurrent&quot;">
+</quantity>
+<unit string="&quot;A&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="3" name="r.p.i" variability="continuous" direction="none" type="Real" fixed="false" flow="Flow" stream="NonStream" comment="Current flowing into the pin">
+<bindExpression string="-v.i">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricCurrent&quot;">
+</quantity>
+<unit string="&quot;A&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="4" name="r.i" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector" comment="Current flowing from pin p to pin n">
+<bindExpression string="-v.i">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricCurrent&quot;">
+</quantity>
+<unit string="&quot;A&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="5" name="r.n.i" variability="continuous" direction="none" type="Real" fixed="false" flow="Flow" stream="NonStream" comment="Current flowing into the pin">
+<bindExpression string="v.i">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricCurrent&quot;">
+</quantity>
+<unit string="&quot;A&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="6" name="v.v" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector" comment="Voltage drop of the two pins (= p.v - n.v)">
+<bindExpression string="v.V">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricPotential&quot;">
+</quantity>
+<unit string="&quot;V&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="7" name="r.n.v" variability="continuous" direction="none" type="Real" fixed="false" flow="NonFlow" stream="NonStream" comment="Potential at the pin">
+<bindExpression string="g.p.v">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricPotential&quot;">
+</quantity>
+<unit string="&quot;V&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="8" name="v.n.v" variability="continuous" direction="none" type="Real" fixed="false" flow="NonFlow" stream="NonStream" comment="Potential at the pin">
+<bindExpression string="g.p.v">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricPotential&quot;">
+</quantity>
+<unit string="&quot;V&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="9" name="r.T_heatPort" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector" comment="Temperature of heatPort">
+<bindExpression string="r.T">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ThermodynamicTemperature&quot;">
+</quantity>
+<unit string="&quot;K&quot;">
+</unit>
+<displayUnit string="&quot;degC&quot;">
+</displayUnit>
+<minValue string="0.0">
+</minValue>
+<nominal string="300.0">
+</nominal>
+<initialValue string="288.15">
+</initialValue>
+</attributesValues>
+</variable>
+<variable id="10" name="r.p.v" variability="continuous" direction="none" type="Real" fixed="false" flow="NonFlow" stream="NonStream" comment="Potential at the pin">
+<bindExpression string="v.V">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricPotential&quot;">
+</quantity>
+<unit string="&quot;V&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="11" name="v.p.v" variability="continuous" direction="none" type="Real" fixed="false" flow="NonFlow" stream="NonStream" comment="Potential at the pin">
+<bindExpression string="v.V">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricPotential&quot;">
+</quantity>
+<unit string="&quot;V&quot;">
+</unit>
+</attributesValues>
+</variable>
+<variable id="12" name="r.v" variability="continuous" direction="none" type="Real" fixed="false" flow="NonConnector" stream="NonStreamConnector" comment="Voltage drop of the two pins (= p.v - n.v)">
+<bindExpression string="v.V">
+</bindExpression>
+<attributesValues>
+<quantity string="&quot;ElectricPotential&quot;">
+</quantity>
+<unit string="&quot;V&quot;">
+</unit>
+</attributesValues>
+</variable>
+</variablesList>
+</aliasVariables>
+</variables>
+<equations dimension="4">
+<equation id="1">r.LossPower = (-v.V) * v.i
+</equation>
+<equation id="2">$whenCondition1 = h &gt; 1.5
+</equation>
+<equation id="3">y = h
+</equation>
+<equation id="4">der(h) = (u - h) / area
+</equation>
+</equations>
+<simpleEquations dimension="6">
+<algorithm id="1">algorithm
+  assert(h &lt; 2.0, &quot;the tank overflows&quot;);
+
+</algorithm>
+<algorithm id="2">algorithm
+  assert(h &gt; 0.1, &quot;nearly empty: &quot; + String(h, 6, 0, true));
+
+</algorithm>
+<whenEquation id="3">
+<WhenOperator>
+assert(u &lt; 50.0, &quot;too fast&quot;, AssertionLevel.error)
+</WhenOperator>
+<whenEquationCondition>
+$whenCondition1
+</whenEquationCondition>
+</whenEquation>
+<algorithm id="4">algorithm
+  assert(1.0 + r.alpha * (r.T - r.T_ref) &gt;= 1e-15, &quot;Temperature outside scope of model!&quot;);
+
+</algorithm>
+<algorithm id="5">algorithm
+  assert(area &gt; 0.0, &quot;the area must be positive&quot;);
+
+</algorithm>
+<algorithm id="6">algorithm
+  assert(u &lt; 100.0, &quot;too much inflow&quot;);
+
+</algorithm>
+</simpleEquations>
+<zeroCrossingList dimension="1">
+<zeroCrossingElement string="h &gt; 1.5">
+<involvedEquations>
+<equationId>
+1
+</equationId>
+</involvedEquations>
+</zeroCrossingElement>
+</zeroCrossingList>
+<additionalInfo>
+<solvingInfo>
+<matchingAlgorithm>
+<solvedIn variableId="1" equationId="1" />
+<solvedIn variableId="2" equationId="3" />
+<solvedIn variableId="3" equationId="4" />
+<solvedIn variableId="4" equationId="2" />
+</matchingAlgorithm>
+<bltRepresentation>
+<bltRepresentation>
+<bltBlock id="1">
+<involvedEquation equationId="1" />
+</bltBlock>
+</bltRepresentation>
+<bltRepresentation>
+<bltBlock id="2">
+<involvedEquation equationId="4" />
+</bltBlock>
+<bltBlock id="3">
+<involvedEquation equationId="3" />
+</bltBlock>
+<bltBlock id="4">
+<involvedEquation equationId="2" />
+</bltBlock>
+</bltRepresentation>
+</bltRepresentation>
+</solvingInfo>
+</additionalInfo>
+</dae>

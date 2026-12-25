@@ -308,12 +308,20 @@ TEST_CASE("results_app: the app that wrote a results file, as Paperboat reads it
 TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[articula]") {
   const Store store;
   mo::Omc omc;
+  // the temp folder is everybody's: what another user of the computer has there is not in the way
+  const fs::path temp = store.base / "temp";
+  fs::create_directories(temp / "articula-launcher.log");
+  const SetEnv everybodys("TMPDIR", temp.string());
   REQUIRE(op(omc, {{"op", "manage_runtimes"}})["ok"] == true);
   std::string args;
   std::getline(std::ifstream(store.home.parent_path() / "launcher-args"), args);
   CHECK(args == "launcher --page runtimes --runtime omc");
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
-  CHECK(op(omc, {{"op", "manage_runtimes"}})["ok"] == false);
+  const json refused = op(omc, {{"op", "manage_runtimes"}});
+  CHECK(refused["ok"] == false);
+  CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("cannot run /nonexistent/paperboat"));
+  for (const auto& e : fs::directory_iterator(store.socket.parent_path()))  // what it said is read, and gone after
+    CHECK_FALSE(e.path().filename().string().starts_with("articula-"));
 }
 
 TEST_CASE("settings: the file as it is; a patch written by paperboat settings set, on its stdin", "[articula]") {
@@ -379,7 +387,7 @@ TEST_CASE("a page on another folder or hub than the open one reads and writes no
       {{"op", "save"}, {"model", "Tank"}},
       {{"op", "save"}, {"model", "Tank"}, {"file", tank}, {"content", "model Tank end Tank;\n"}},  // the Text view's
       {{"op", "set_icon"}, {"model", "Tank"}, {"icon", json::object()}},
-      {{"op", "add_graphic"}, {"model", "Tank"}, {"tool", "rect"}, {"x", 0}, {"y", 0}},
+      {{"op", "set_graphic"}, {"model", "Tank"}, {"graphic", {{"tool", "rect"}, {"x", 0}, {"y", 0}}}},
       {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}},
       {{"op", "open"}, {"file", (a / "Tank.mo").string()}},  // it would switch back under the other window
       {{"op", "read_file"}, {"file", tank}},
@@ -433,7 +441,7 @@ TEST_CASE("an edit or a save names the file its class was read from", "[articula
   const json icon = op(omc, {{"op", "icon"}, {"class", "Tank"}})["result"]["icon"];
   const std::vector<json> asked = {
       {{"op", "omc"}, {"expr", "addComponent(probe, Real, Tank)"}},
-      {{"op", "add_graphic"}, {"tool", "rect"}, {"x", 0}, {"y", 0}},
+      {{"op", "set_graphic"}, {"graphic", {{"tool", "rect"}, {"x", 0}, {"y", 0}}}},
       {{"op", "set_icon"}, {"icon", {{"was", icon}, {"now", icon}}}},
       {{"op", "save"}},
   };
@@ -457,6 +465,39 @@ TEST_CASE("an edit or a save names the file its class was read from", "[articula
   CHECK(op(omc, {{"op", "save"}, {"model", "Tank"}, {"from", b}})["ok"] == true);
   CHECK(read_text(b).find("probe") != std::string::npos);
   CHECK(read_text(a) == was);
+}
+
+// Two files that say the same: what was built from the one is no build of the other, and a run is of the file it names.
+TEST_CASE("a run and its build belong to the file of the class", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path w = store.home.parent_path() / "w";
+  const std::string a = (w / "a" / "Tank.mo").string(), b = (w / "b" / "Tank.mo").string();
+  for (const std::string& file : {a, b}) {
+    fs::create_directories(fs::path(file).parent_path());
+    std::ofstream(file) << "model Tank\n  Real h(start = 1, fixed = true);\nequation\n  der(h) = -h;\nend Tank;\n";
+  }
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", w.string()}})["ok"] == true);
+  const auto open = [&](const std::string& file) { REQUIRE(op(omc, {{"op", "open"}, {"file", file}})["ok"] == true); };
+  const auto run = [&](const std::string& from) {
+    return op(omc, {{"op", "simulate"}, {"model", "Tank"}, {"from", from}, {"vars", {"h"}}, {"rerun", true}});
+  };
+  const auto fresh = [&] { return op(omc, {{"op", "build_fresh"}, {"model", "Tank"}})["result"]["fresh"]; };
+  open(a);
+  CHECK(run(a)["result"]["rebuilt"] == true);
+  CHECK(fresh() == true);
+  open(b);
+  CHECK(fresh() == false);
+  CHECK(run(a)["msg"] == "articula.msg.other-file");
+  CHECK(run(b)["result"]["rebuilt"] == true);
+  CHECK(run(b)["result"]["rebuilt"] == false);
+  // the same for what else the page asks of a class
+  for (const char* asked : {"check_model", "instantiate_model", "build_fresh", "inputs"}) {
+    INFO(asked);
+    CHECK(op(omc, {{"op", asked}, {"model", "Tank"}, {"from", a}})["msg"] == "articula.msg.other-file");
+    CHECK(op(omc, {{"op", asked}, {"model", "Tank"}, {"from", b}})["ok"] == true);
+  }
 }
 
 // A switch while a diagram's save is on its way: the save lands whole in its own hub before the switch, or not at all
@@ -566,6 +607,11 @@ TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[ar
     CHECK(read_text(dir / "work" / "Decay.mo") == saved);
     // a file that was there: kept, as it was
     CHECK(op(omc, {{"op", "open"}, {"file", "Kept.mo"}})["ok"] == false);
+    CHECK(read_text(dir / "Kept.mo") == "model Kept\nend Kept;\n");
+    // New model with a name that is there: refused with the file's name, not opened as if it had been made
+    const json taken = op(omc, {{"op", "open"}, {"file", "Kept.mo"}, {"new", true}});
+    CHECK(taken["ok"] == false);
+    CHECK_THAT(taken.value("error", ""), Catch::Matchers::ContainsSubstring("Kept.mo already exists"));
     CHECK(read_text(dir / "Kept.mo") == "model Kept\nend Kept;\n");
     op(omc, {{"op", "close_workspace"}});
   }

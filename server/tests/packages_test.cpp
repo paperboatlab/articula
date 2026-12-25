@@ -260,6 +260,12 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   std::ofstream(lab / "Valve.mo") << "model Valve\nend Valve;\n";
   std::ofstream(lab / "P" / "Tank Two.mo") << "within P;\nmodel TankTwo\nend TankTwo;\n";
   std::ofstream(dir / "Outside.mo") << "model Outside\nend Outside;\n";
+  std::ofstream(lab / "Room.mo") << "model Room\n  annotation(uses(Modelica(version=\"4.0.0\"), "
+                                    "Buildings(version = \"12.0\"), Fluids(version=\"trunk\")));\nend Room;\n";
+  fs::create_directories(lab / "Q" / "Air");
+  std::ofstream(lab / "Q" / "package.mo") << "package Q\n  annotation(uses(Buildings(version=\"12.0.0\")));\nend Q;\n";
+  std::ofstream(lab / "Q" / "Air" / "package.mo") << "within Q;\npackage Air\nend Air;\n";
+  std::ofstream(lab / "Q" / "Air" / "Duct.mo") << "within Q.Air;\nmodel Duct\nend Duct;\n";
   std::ofstream(made / "paperboat-package.toml") << "paperboat-package = 1\n";
   std::ofstream(unwell / "paperboat-package.toml") << "paperboat-package = 1\n";
   fs::create_directories(store.hub / "packages" / "hubtools");
@@ -279,6 +285,12 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
       << "  \"package make taken\") echo 'checking' >&2; printf '%s\\n' '{\"error\":\"a package folder taken is "
          "already "
          "there\\nmake it elsewhere\",\"msg\":null}'; exit 2 ;;\n"
+      << "  \"package make needy\") echo '{\"name\":\"needy\",\"folder\":\"/x/needy\",\"files\":[],\"addons\":[],"
+         "\"unpackaged\":[{\"kind\":\"modelica-library\",\"name\":\"Fluids\",\"why\":\"in no package\"}]}' ;;\n"
+      // a Paperboat before 0.17.0
+      << "  \"package make older\") case \"$*\" in *--needs*) echo '{\"error\":\"no --needs here\","
+         "\"msg\":\"paperboat.msg.unknown-flag\"}'; exit 2 ;; esac;\n"
+      << "    echo '{\"name\":\"older\",\"folder\":\"/x/older\",\"files\":[],\"addons\":[]}' ;;\n"
       << "  \"package make unwell\") echo '{\"name\":\"unwell\",\"folder\":\"" << unwell.string()
       << "\",\"files\":1,\"hub\":null}' ;;\n"
       << "  \"package make given\") echo 'reading the kinds' >&2; echo '{'; echo '  \"name\": \"given\",'; echo '  "
@@ -320,6 +332,26 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
   REQUIRE(given["ok"] == true);
   CHECK(given["result"].value("installed", json()) ==
         json{{"name", "given"}, {"version", "2.0.0"}, {"source", "index:paperboat-index"}, {"hub", nullptr}});
+  // the libraries the models use, each once with the files that use it, and none that comes with omc: Paperboat is told,
+  // and so is the dialog, with Paperboat's words on one that is in no package
+  const std::string room = (lab / "Room.mo").string(), duct = (lab / "Q" / "Air" / "Duct.mo").string();
+  const auto needing = [&](const std::string& name) {
+    const json answer = op(omc, {{"op", "package_make"}, {"name", name}, {"files", {room, duct}}, {"dry", true}});
+    INFO(answer.dump());
+    REQUIRE(answer["ok"] == true);
+    return answer["result"];
+  };
+  const json rows = {
+      {{"kind", "modelica-library"}, {"name", "Buildings"}, {"range", "12.0.0"}, {"files", {room, duct}}},
+      {{"kind", "modelica-library"}, {"name", "Fluids"}, {"range", ""}, {"files", {room}}}};
+  const json needy = needing("needy");
+  CHECK(needy.value("needs", json()) == rows);
+  CHECK(needy.value("unpackaged", json()) ==
+        json::array({{{"kind", "modelica-library"}, {"name", "Fluids"}, {"why", "in no package"}}}));
+  // one that can't be told makes the package all the same
+  const json older = needing("older");
+  CHECK(older.value("folder", "") == "/x/older");
+  CHECK(older.value("needs", json()) == rows);
   // the make: into the folder given, with the licence
   const json make = op(omc, {{"op", "package_make"},
                              {"name", "mytools"},
@@ -399,6 +431,8 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
         true);
   CHECK(installed(hubtools)["state"] == "done");
 
+  const std::string needs = R"( --needs [{"kind":"modelica-library","name":"Buildings","range":"12.0.0"},)"
+                            R"({"kind":"modelica-library","name":"Fluids","range":""}])";
   std::ifstream in(said);
   std::vector<std::string> lines;
   for (std::string line; std::getline(in, line);)
@@ -407,6 +441,9 @@ TEST_CASE("package_make, package_install_made and package_pack: the CLI asked, t
                      "package make mytools " + valve + " " + tank + " --dry-run --json",
                      "package make control " + valve + " --dry-run --json",
                      "package make given " + valve + " --dry-run --json",
+                     "package make needy " + room + " " + duct + " --dry-run --json" + needs,
+                     "package make older " + room + " " + duct + " --dry-run --json" + needs,
+                     "package make older " + room + " " + duct + " --dry-run --json",
                      "package make mytools " + valve + " --to " + out.string() + " --license CC-BY-4.0 --json",
                      "package make taken " + valve + " --to " + out.string() + " --json",
                      "package install --from " + made.string() + " --json",

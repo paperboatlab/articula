@@ -1,11 +1,13 @@
 // A hub whose code can run a program, shared with running code on. A guest has the notice with Allow; what they type in
 // the live text keeps what they allowed; a change from outside asks again. Nothing of it is written for the host.
+// And two people at two files that each have a model of one name: each has the run and the check of their own file.
 // Needs: the app shared (share/), the server's guest rules, the live routes and live text in the Text view.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { launch, tempDir } from "../browser.ts";
+import { cards, ended } from "../run-cards.ts";
 import { startFront } from "./front.ts";
 import { furutaLab } from "./hub.ts";
 import { needs } from "./needs.ts";
@@ -69,6 +71,73 @@ test("a guest who may run code allows it for the share, and typing in the live t
     assert.equal(hostAllowed(), before, "nothing is kept for the host");
     assert.equal(fs.existsSync(path.join(root, "ran")), false);
     assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await front?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+/** A tank of the area `A` that empties: from 1 to (1 - 1 / (2 A))² in a second. */
+const tank = (A: number) => `model Tank
+  parameter Real A = ${A} "area";
+  Real h(start = 1, fixed = true) "level";
+equation
+  A * der(h) = -sqrt(h);
+end Tank;
+`;
+
+test("two people at two files' models of one name each see their own file's run", {
+  skip: needs("share", "guestRules", "liveRoutes", "liveText"),
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-shared-tanks-");
+  const root = furutaLab(tmp);
+  for (const [folder, A] of [["one", 2] as const, ["two", 5] as const]) {
+    fs.mkdirSync(path.join(root, folder));
+    fs.writeFileSync(path.join(root, folder, "Tank.mo"), tank(A));
+  }
+  let front: Awaited<ReturnType<typeof startFront>> | undefined;
+  let browser: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    front = await startFront(root, { execute: true });
+    browser = await launch();
+    const ada = await signIn(browser, front, "Ada", { patience: 60_000 });
+    const ben = await signIn(browser, front, "Ben", { patience: 60_000 });
+    const open = async ({ page }: typeof ada, folder: string, A: number) => {
+      await page.locator(`.file-row[data-path$="/${folder}"]`).click();
+      await openText(page, `${folder}/Tank.mo`);
+      // the window opened a model on its own as it started: its text shows until this one's is there
+      assert.ok(await until(async () => (await textSeen(page)).includes(`A = ${A} `), 60_000), `${folder}'s text`);
+      await page.getByRole("radio", { name: "Diagram" }).click();
+    };
+    const level = ({ page }: typeof ada) => page.locator(".vars-list .var", { hasText: /^h/ }).locator(".vv");
+    const run = async (who: typeof ada) => {
+      await who.page.keyboard.press("ControlOrMeta+r");
+      await ended(who.page, 1, 120_000);
+      await who.page.getByRole("region", { name: "Run 1", exact: true }).waitFor();
+      return level(who).innerText();
+    };
+    await open(ada, "one", 2);
+    await open(ben, "two", 5); // the one OpenModelica has from here on
+
+    assert.equal(await run(ada), "0.5625");
+    await ben.page.waitForTimeout(2000);
+    assert.deepEqual(await cards(ben.page), [], "Ada's run at Ben's file");
+    assert.equal(await run(ben), "0.81");
+    await ada.page.waitForTimeout(2000);
+    assert.equal(await level(ada).innerText(), "0.5625", "Ben's run at Ada's file");
+
+    // Ada's file changes while OpenModelica has Ben's class: what she sees is read from hers
+    await ada.page.getByRole("radio", { name: "Text" }).click();
+    await typeAfter(ada.page, "Real h", "Real twice = 2 * h;");
+    const file = path.join(root, "one/Tank.mo");
+    assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("twice")), "typing reaches the file");
+    await ada.page.getByRole("radio", { name: "Diagram" }).click();
+    await ada.page.waitForTimeout(3000);
+    await ada.page.locator(".var-row-head", { hasText: "A" }).getByText("2", { exact: true }).waitFor();
+    assert.equal(fs.readFileSync(path.join(root, "two/Tank.mo"), "utf8"), tank(5));
+    assert.deepEqual([...ada.errors, ...ben.errors], []);
   } finally {
     await browser?.close();
     await front?.close();

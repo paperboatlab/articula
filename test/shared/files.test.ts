@@ -58,7 +58,8 @@ test("a class that one person makes, renames or removes does so in the other's F
     await row(ben, "Gainer").waitFor();
     assert.equal(await row(ben, "Fresh").count(), 0);
     await notice.getByText("Ada renamed Fresh.mo to Gainer.mo.").waitFor();
-    await ben.keyboard.press("ControlOrMeta+s");
+    await ben.keyboard.press("ControlOrMeta+s"); // Save as, which he leaves
+    await ben.keyboard.press("Escape");
     await row(ben, "Gainer").click();
     await shows(ben, "Gainer.mo");
     await notice.waitFor({ state: "detached" });
@@ -69,7 +70,9 @@ test("a class that one person makes, renames or removes does so in the other's F
     await row(ada, "Gainer").press("Delete");
     await row(ben, "Gainer").waitFor({ state: "detached" });
     await notice.getByText("Ada moved Gainer.mo to the trash.").waitFor();
+    await ben.locator(".pb-banner", { hasText: "Moved to the trash" }).waitFor();
     await ben.keyboard.press("ControlOrMeta+s");
+    await ben.keyboard.press("Escape");
     await ben.locator(".react-flow__pane").click({ position: { x: 200, y: 200 } });
     await ben.keyboard.press("t");
     await ben.locator(".react-flow__pane").click({ position: { x: 240, y: 200 } });

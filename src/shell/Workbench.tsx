@@ -43,7 +43,7 @@ import { FIGURE_MIN, SIMULATE_W, STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
-import { StageView } from "./StageView.tsx";
+import { StageView, type StageViewProps } from "./StageView.tsx";
 import type { LibTab } from "./strip.ts";
 import type { TrashList } from "./trash.ts";
 import type { Doc, GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
@@ -62,6 +62,7 @@ export type WorkbenchProps = {
   classes: ClassIndex;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
+  coming: StageViewProps["coming"];
   createNewClass: (spec: NewClassSpec) => Promise<void>;
   current: string | null;
   dialogs: DialogsView;
@@ -72,7 +73,6 @@ export type WorkbenchProps = {
   editing: string | null;
   editor: EditorSettings;
   editorHandle: RefObject<TextEditorHandle | null>;
-  exportReady: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   extending: { cls: string; as: "copy" | "extend" } | null;
@@ -92,6 +92,7 @@ export type WorkbenchProps = {
   laid: Record<Side | "v" | "f", boolean>;
   lastCheck: LastCheck | null;
   libClass: LibTab | null;
+  markOf: StageViewProps["markOf"];
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
@@ -130,6 +131,7 @@ export type WorkbenchProps = {
   /** A shared hub's run this window watches (Simulate's), and what hears of it. */
   watched: NotchOwner | null;
   setWatched: (owner: NotchOwner | null) => void;
+  saveAs: () => void;
   saveCurrent: (asked?: boolean) => Promise<void>;
   say: (text: string, level?: Log["level"]) => void;
   setChanged: Dispatch<SetStateAction<number>>;
@@ -178,7 +180,7 @@ export type WorkbenchProps = {
 };
 
 export function Workbench(o: WorkbenchProps) {
-  const [balanced, setBalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
+  const [unbalanced, setUnbalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
   const [figureSlot, setFigureSlot] = useState<HTMLElement | null>(null);
   const {
     actions,
@@ -194,6 +196,7 @@ export function Workbench(o: WorkbenchProps) {
     classes,
     closeDialog,
     closeDocuments,
+    coming,
     createNewClass,
     current,
     dialogs,
@@ -204,7 +207,6 @@ export function Workbench(o: WorkbenchProps) {
     editing,
     editor,
     editorHandle,
-    exportReady,
     exportWhy,
     fail,
     extending,
@@ -221,6 +223,7 @@ export function Workbench(o: WorkbenchProps) {
     laid,
     lastCheck,
     libClass,
+    markOf,
     libraries,
     model,
     moveEntry,
@@ -257,6 +260,7 @@ export function Workbench(o: WorkbenchProps) {
     running,
     watched,
     setWatched,
+    saveAs,
     saveCurrent,
     say,
     setChanged,
@@ -410,6 +414,7 @@ export function Workbench(o: WorkbenchProps) {
                       api,
                       classes,
                       closeDocuments,
+                      coming,
                       current,
                       docMenu,
                       docStates,
@@ -421,6 +426,7 @@ export function Workbench(o: WorkbenchProps) {
                       keep,
                       lastCheck,
                       libClass,
+                      markOf,
                       model,
                       omc,
                       openDocument,
@@ -429,6 +435,7 @@ export function Workbench(o: WorkbenchProps) {
                       preview,
                       readOnly,
                       runCheck,
+                      saveAs,
                       setEditing,
                       setExtending,
                       setPopover,
@@ -451,7 +458,7 @@ export function Workbench(o: WorkbenchProps) {
                   />
                   <RunNotch
                     openMode={shared.open}
-                    canExport={exportReady}
+                    canExport={canExport}
                     why={exportWhy}
                     beforeExport={() =>
                       // the station is built from the file: one that can't be saved stops here, and says so
@@ -473,7 +480,8 @@ export function Workbench(o: WorkbenchProps) {
                     waits={textWaits}
                     checked={lastCheck}
                     unchecked={textDirty}
-                    onBalanced={setBalanced}
+                    onUnbalanced={setUnbalanced}
+                    libraries={libraries}
                   />
                 </div>
                 <div className="figure-slot" ref={setFigureSlot} />
@@ -487,12 +495,11 @@ export function Workbench(o: WorkbenchProps) {
                   fit,
                   folder,
                   icon: iconShown,
-                  balanced,
-                  lastCheck,
                   model,
                   onRunning,
                   onWatch: setWatched,
                   openStop,
+                  place,
                   readOnly,
                   mayPin: !!place && !readOnly,
                   setChanged,
@@ -503,8 +510,8 @@ export function Workbench(o: WorkbenchProps) {
                   shownDocs,
                   simSlot,
                   simWidth,
-                  textDirty,
                   textWaits,
+                  unbalanced,
                 }}
               />
             </Gutter>

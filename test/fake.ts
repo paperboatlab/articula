@@ -364,6 +364,7 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
     status: options.status ?? { state: "ready", version: "1.27.0" },
     omc,
     calls,
+    onFile: (job) => job({ model: model.name, from: model.file }),
 
     setCheckModelReply(reply) {
       checkReply = reply;

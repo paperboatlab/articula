@@ -18,18 +18,22 @@ test("each person sees who else is in the hub, and in which file", { skip, timeo
   try {
     const [ada, ben, cleo] = hub.people;
     await people(ada.page).waitFor();
-    await row(ben.page, "Pendulum.mo").click();
+    // the hub's first model is what each of them sees first
     await disc(ada.page, "Pendulum.mo", /^Ben/).waitFor();
-    assert.equal(await disc(ben.page, "Pendulum.mo", /^Ben/).count(), 0, "not oneself");
+    for (const { page } of [ada, ben]) await page.locator(".file-row", { hasText: "Control" }).click();
+    await row(ben.page, "Balance.mo").click();
+    await disc(ada.page, "Balance.mo", /^Ben/).waitFor();
+    await disc(ada.page, "Pendulum.mo", /^Ben/).waitFor({ state: "detached" });
+    assert.equal(await disc(ben.page, "Balance.mo", /^Ben/).count(), 0, "not oneself");
 
     // the menu says where each is, and goes to Ben's file
     await people(ada.page).click();
     const ofBen = ada.page.getByRole("menuitem", { name: /Ben/ });
-    assert.match(await ofBen.innerText(), /Pendulum\.mo/);
-    assert.match(await ada.page.getByRole("menuitem", { name: /Cleo/ }).innerText(), /In the hub/);
+    assert.match(await ofBen.innerText(), /Balance\.mo/);
+    assert.match(await ada.page.getByRole("menuitem", { name: /Cleo/ }).innerText(), /Pendulum\.mo/);
     await ofBen.click();
-    await ada.page.waitForFunction(() => document.title.includes("Pendulum"));
-    await disc(ben.page, "Pendulum.mo", /^Ada/).waitFor();
+    await ada.page.waitForFunction(() => document.title.includes("Balance"));
+    await disc(ben.page, "Balance.mo", /^Ada/).waitFor();
 
     // who leaves is gone
     await cleo.page.close({ runBeforeUnload: true });

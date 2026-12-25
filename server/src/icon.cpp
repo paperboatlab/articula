@@ -271,6 +271,12 @@ std::string substitute_text_params(std::string_view raw, bool& has_param) {
   return out;
 }
 
+// Whether the font `name` of a Text has letters of one width
+bool is_mono(std::string_view name) {
+  return std::ranges::any_of(std::array<std::string_view, 3>{"Mono", "mono", "Courier"},
+                             [&](std::string_view part) { return name.find(part) != std::string_view::npos; });
+}
+
 double nearest_font_size(double modelica_pt, double box_h_100, bool has_param) {
   constexpr std::array<double, 5> kSizes = {12.0, 12.5, 13.0, 15.0, 30.0};
   double target = modelica_pt;
@@ -415,6 +421,7 @@ std::optional<nlohmann::json> art_graphic(const OmValue& raw_item) {
     g["text"] = txt->is_string ? txt->atom : unquote_all(txt->atom);
     g["fontSize"] = num("fontSize", 10, 0.0);
     g["textColor"] = rgb("textColor", 11);
+    if (const OmValue* font = at("fontName", 12); font && is_mono(font->atom)) g["font"] = "mono";
     g["align"] = en(at("horizontalAlignment", 14), "Center");
   }
   return g;
@@ -705,9 +712,7 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
         std::string font = has_param ? "mono" : "sans";
         if (const OmValue* fn = arg_at(args, named, "fontName", 12)) {
           const std::string fname = fn->is_string ? fn->atom : unquote_all(fn->atom);
-          if (fname.find("Mono") != std::string::npos || fname.find("mono") != std::string::npos ||
-              fname.find("Courier") != std::string::npos)
-            font = "mono";
+          if (!fname.empty()) font = is_mono(fname) ? "mono" : "sans";
         }
 
         nlohmann::json prim = {{"t", "text"}, {"x", center[0]}, {"y", center[1]}, {"s", s}};
@@ -1067,7 +1072,7 @@ std::string class_graphics(Omc& omc, const std::string& cls, const std::string& 
   return out + "}";
 }
 
-nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations) {
+nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations, bool placed) {
   nlohmann::json layers = nlohmann::json::array();
   IconExtent ext{};
   for (const auto& anno : icon_annotations) {
@@ -1075,9 +1080,15 @@ nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations) {
     const OmValue* glist = extract_graphics_list(anno);
     if (!glist) continue;
     nlohmann::json g = nlohmann::json::array();
-    for (const auto& item : glist->items)
-      if (auto one = art_graphic(item)) g.push_back(std::move(*one));
-    if (!g.empty()) layers.push_back({{"extent", {ext.x1, ext.y1, ext.x2, ext.y2}}, {"g", std::move(g)}});
+    for (std::size_t at = 0; at < glist->items.size(); ++at) {
+      auto one = art_graphic(glist->items[at]);
+      if (!one) continue;
+      if (placed) (*one)["at"] = at;
+      g.push_back(std::move(*one));
+    }
+    if (g.empty()) continue;
+    layers.push_back({{"extent", {ext.x1, ext.y1, ext.x2, ext.y2}}, {"g", std::move(g)}});
+    if (placed) layers.back()["of"] = glist->items.size();
   }
   return layers;
 }

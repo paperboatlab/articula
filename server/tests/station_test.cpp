@@ -630,9 +630,10 @@ int main() {
 }
 )";
   const std::string q = "'" + dir.string() + "'";
-  REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + " -o " + q +
-                       "/run " + q + "/run.cpp " + q + "/" + id + ".cpp > " + q + "/cc.log 2>&1")
-                          .c_str()) == 0);
+  REQUIRE(
+      std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -I" +
+                   q + " -o " + q + "/run " + q + "/run.cpp " + q + "/" + id + ".cpp > " + q + "/cc.log 2>&1")
+                      .c_str()) == 0);
   REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
   EventRun r;
   r.out = read_text(dir / "out.txt");
@@ -2957,10 +2958,11 @@ int main() {
                     .c_str()) == 0);
     objects += " '" + o + "'";
   }
-  REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + "/sdk -I'" +
-                       domain.string() + "' -o " + q + "/run " + q + "/run.cpp " + q + "/profile.cpp" + objects +
-                       " -lm >> " + q + "/cc.log 2>&1")
-                          .c_str()) == 0);
+  REQUIRE(
+      std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -I" +
+                   q + "/sdk -I'" + domain.string() + "' -o " + q + "/run " + q + "/run.cpp " + q + "/profile.cpp" +
+                   objects + " -lm >> " + q + "/cc.log 2>&1")
+                      .c_str()) == 0);
   REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
   const std::string out = read_text(dir / "out.txt");
   INFO(out);

@@ -43,8 +43,6 @@ export type IconEditor = {
   setTool: Dispatch<SetStateAction<Tool>>;
   grid: boolean;
   setGrid: Dispatch<SetStateAction<boolean>>;
-  snap: boolean;
-  setSnap: Dispatch<SetStateAction<boolean>>;
   /** The shape being drawn, not yet in the drawing. */
   preview: Prim | null;
   previewRef: RefObject<Prim | null>;
@@ -97,7 +95,6 @@ export function IconEditorProvider({
   const [port, setPort] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
   const [grid, setGrid] = useState(true);
-  const [snap, setSnap] = useState(true);
   const [preview, showPreview] = useState<Prim | null>(null);
   const [saved, setSaved] = useState(false);
   const previewRef = useRef<Prim | null>(null);
@@ -208,8 +205,6 @@ export function IconEditorProvider({
     setTool,
     grid,
     setGrid,
-    snap,
-    setSnap,
     preview,
     previewRef,
     setPreview,

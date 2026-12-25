@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { treeAfter } from "../src/shell/followTree.ts";
 import {
   closeDoc,
   emptyFiles,
@@ -150,4 +151,11 @@ test("a folder opened with nothing named shows the class its example writes resu
   assert.equal(openingFile(loose), `${root}/pedal/Tone.mo`);
   assert.equal(openingFile({ root, entries: [row("Pumps", "package", 0)] }), `${root}/Pumps/package.mo`);
   assert.equal(openingFile({ root, entries: [] }), undefined);
+});
+
+test("the folder is looked at again soon after one slow look, and later when it is slow each time", () => {
+  assert.equal(treeAfter(0, 0), 3000);
+  assert.equal(treeAfter(5000, 0), 3000); // the first look waited for the model that opened
+  assert.equal(treeAfter(200, 5000), 10_000);
+  assert.equal(treeAfter(5000, 5000), 30_000);
 });

@@ -141,6 +141,13 @@ export function explainOmcError(why: string): string {
   return why;
 }
 
+/** omc's first error in `said` (getErrorString). Its look for its package index, which fails without a network, is
+ *  none: omc does that as it loads a library, whatever it was asked (the server's index_lookup). */
+export const firstError = (said: string): string | undefined =>
+  [...said.matchAll(/Error: ([^\n"]*)/g)]
+    .map((m) => m[1])
+    .find((why) => !/^(Failed to download package index |Curl error for URL \S+\/index\.json: )/.test(why));
+
 /** What a Check said (articula#145): its first error, or else the balance in its reply. */
 export function checkedBalance(check: { reply: string; messages: { level: string; text: string }[] }): BalanceResult {
   const error = check.messages.find((m) => m.level === "error");
@@ -247,7 +254,7 @@ export async function checkModelBalance(api: {
     const res = await balanceOf(reply, api.omc, api.model.name);
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why
-    const why = /Error: ([^\n"]*)/.exec(await api.omc.call("getErrorString()").catch(() => ""))?.[1];
+    const why = firstError(await api.omc.call("getErrorString()").catch(() => ""));
     if (why) return { ...res, words: explainOmcError(why) };
     // or that it has the class no more, its file moved or deleted: then there is nothing to count
     const kind = await api.omc.call(`getClassRestriction(${api.model.name})`).catch(() => undefined);
@@ -508,6 +515,9 @@ export async function openAfterSave(
   await open();
 }
 
+/** The Text view's text doesn't parse, in the key at rest, and in the open row where its longer words have no room. */
+export const UNPARSED = "text doesn't parse";
+
 /** The run notch's key visual at rest (articula#100; the kit's NotchPeek), the busiest state first: a run, an export, a station's build, a check, errors. */
 export function peekOf(s: {
   /** Seconds since the simulation started, while it runs. */
@@ -540,7 +550,7 @@ export function peekOf(s: {
       ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" }
       : { spin: true, text: "building" };
   if (s.checking) return { spin: true, text: "checking" };
-  if (s.unparsed) return { icon: "warning", tone: "danger", text: "text doesn't parse" };
+  if (s.unparsed) return { icon: "warning", tone: "danger", text: UNPARSED };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
   if (s.needs?.length)
     return {

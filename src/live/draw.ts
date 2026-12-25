@@ -49,8 +49,9 @@ function meet(a: ChangeSet, b: ChangeSet) {
   return met;
 }
 
-/** What the server's op `draw` makes of a class: the page's calls, the graphics of its diagram, its icon as drawn. */
-export type LiveEdit = { exprs?: string[]; graphics?: GraphicEdit[]; icon?: IconEdit };
+/** What the server's op `draw` makes of a class: the page's calls, the graphics of its diagram, its icon as drawn.
+ *  `free`: signals of a bus that nothing in the text may be wired to yet. */
+export type LiveEdit = { exprs?: string[]; free?: string[]; graphics?: GraphicEdit[]; icon?: IconEdit };
 
 /** An icon as it was read (`was`, with what else the reading said of it) and as it is now: each shape that was in `was`
  *  says its place there, `from`. `old`: words that shapes of it had, the last ones last: one that is brought back to what

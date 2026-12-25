@@ -34,8 +34,9 @@ export type Move = { part: string; class: string; to: Placement; as?: string };
  *  it was before that edit. `changes`: what is taken back for it, the last one first. */
 export type Back = { of: Edited; changes: Change[]; parts: string[]; wires: [string, string][] };
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, a graphic of
- *  the diagram, or what an edit took. */
-export type Edit = string | Move | Back | { graphic: GraphicEdit };
+ *  the diagram, or what an edit took. `free`: it changes nothing, but in a shared hub the edit is refused as taken where
+ *  somebody has wired one of these signals of a bus meanwhile. */
+export type Edit = string | Move | Back | { graphic: GraphicEdit } | { free: string[] };
 /** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves, Deletes and
  *  their undo. */
 export const isAnew = (one: Edit) =>
@@ -178,15 +179,16 @@ export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
   return { parts, wires: [...wires.values()], params, ...(step.drawn ? { drawn } : {}) };
 }
 
-/** A modifier as a snapshot has it: written `each` again (R[3](each R = 10)), or plain again when it was `each` and the
- *  snapshot's isn't (a merge at its parent drops the `each`; a plain set would keep it). */
-function put(model: string, part: string, k: string, v: string, each: boolean, wasEach: boolean): string {
+/** A modifier as it is to be written: `each` (R[3](each R = 10)), or plain where it was `each` before (a merge at its
+ *  parent drops the `each`; a plain set would keep it). The value is checked before the name is written around it: what
+ *  a message names is what was typed, and a value can't close the bracket and set another parameter. */
+export function put(model: string, part: string, k: string, v: string, each: boolean, wasEach: boolean): string {
   if (!each && !wasEach) return x.setModifier(model, `${part}.${k}`, v);
   const dot = k.lastIndexOf(".");
   return x.setElementModifier(
     model,
     dot < 0 ? part : `${part}.${k.slice(0, dot)}`,
-    `(${each ? "each " : ""}${k.slice(dot + 1)} = ${v})`,
+    `(${each ? "each " : ""}${k.slice(dot + 1)} = ${x.typed(v)})`,
   );
 }
 

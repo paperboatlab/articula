@@ -409,6 +409,8 @@ export function RunNotch({
 
   // a balanced count with a parameter unset is not ready: the pill says that, not the count (#253)
   const missing = isBalanced && !balancing ? needsWords(needs) : "";
+  // of the counts' words, those in brackets go first where the room is small
+  const [short, rest] = balance.equations === null ? [balance.words] : balance.words.split(/(?= \()/);
   const pill = (
     <output
       className={`run-balance${held || (isBalanced && !missing) ? "" : " unbalanced"}${balancing || held ? " wait" : ""}`}
@@ -417,9 +419,16 @@ export function RunNotch({
     >
       <span className="dot" aria-hidden="true" />
       <span>
-        {balancing
-          ? "checking…"
-          : missing || (isBalanced ? `${balance.equations} / ${balance.unknowns}` : balance.words)}
+        {balancing ? (
+          "checking…"
+        ) : missing || isBalanced ? (
+          missing || `${balance.equations} / ${balance.unknowns}`
+        ) : (
+          <>
+            {short}
+            {rest && <span className="run-wide">{rest}</span>}
+          </>
+        )}
       </span>
     </output>
   );

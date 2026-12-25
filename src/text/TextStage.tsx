@@ -141,6 +141,8 @@ const TEXTS: { value: TextView; label: string; hint: string }[] = [
   { value: "cpp", label: "C++", hint: "The code of the model's station" },
 ];
 
+const fileOf = (model: StudioModel) => model.file?.split(/[\\/]/).pop() || `${model.name}.mo`;
+
 /** The view's head: which text it is, how it stands, the choice of the three, and the keys of the one that shows. */
 function Head(o: {
   model: StudioModel;
@@ -154,10 +156,9 @@ function Head(o: {
   children?: ReactNode;
 }) {
   const { model, made } = o;
-  const file = model.file ? model.file.split(/[\\/]/).pop() : `${model.name}.mo`;
   return (
     <header className="code-head">
-      <b>{made?.name ?? file}</b>
+      <b>{made?.name ?? fileOf(model)}</b>
       <span className="lbl">· {made ? "read-only" : model.name}</span>
       <span className="spacer" />
       {o.status}
@@ -649,7 +650,7 @@ function FileStage({
         createPortal(
           // on the body: a Save from another view asks too, while this one is hidden
           <ChangedOnDisk
-            name={model.file?.split(/[\\/]/).pop() ?? model.name}
+            name={fileOf(model)}
             since="Text read it, and what you typed isn't saved"
             onLoad={() => {
               take(theirs);

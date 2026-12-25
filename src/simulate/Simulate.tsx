@@ -1207,7 +1207,7 @@ export function Simulate({
   );
   // the newest run's chip is the last of up to 20
   const chips = useRef<HTMLDivElement>(null);
-  useEffect(() => chips.current?.scrollTo(0, chips.current.scrollHeight), [runs.length]);
+  useEffect(() => void chips.current?.scrollTo(0, chips.current.scrollHeight), [runs.length]); // a browser may return a promise
   const series = plotSeries(plot, runs, shown, seriesColor);
   // an x–y curve goes where its points lead (x falls as well as rises): a line layer, not a series on a shared x
   const layers: Plot2DLayer[] =

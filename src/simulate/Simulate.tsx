@@ -1468,7 +1468,7 @@ export function Simulate({
       <div className="sim-plot">
         {series.length ? (
           <Plot2D
-            key={`${runVersion} ${plots.indexOf(plot)} ${plot.kind}`}
+            key={`${target} ${runVersion} ${plots.indexOf(plot)} ${plot.kind}`}
             series={plot.kind === "xy" ? [] : series}
             layers={layers}
             axes={axes}

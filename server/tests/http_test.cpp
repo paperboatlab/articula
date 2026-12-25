@@ -658,6 +658,8 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   fs::remove_all(tmp);
   fs::create_directories(tmp / "dist");
   fs::create_directories(tmp / "run");
+  // the temp folder is everybody's: what another user of the computer has there is not in the way
+  fs::create_directories(tmp / "temp" / "articula-machine.log");
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
   const fs::path cli = tmp / "paperboat", go = tmp / "go", fail = tmp / "fail", started = tmp / "started";
   std::ofstream(cli)
@@ -688,6 +690,7 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
     setenv("PAPERBOATD", "/bin/false", 1);
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("TMPDIR", (tmp / "temp").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
     std::freopen("/dev/null", "w", stdout);
     std::freopen("/dev/null", "w", stderr);
@@ -742,6 +745,13 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   CHECK_FALSE(line("The machine is ready").is_null());
   const json made = reply_to(1);
   CHECK(made.value("ok", false));
+  const auto logs = [&] {
+    std::vector<fs::path> all;
+    for (const auto& e : fs::directory_iterator(tmp / "run"))
+      if (e.path().filename().string().starts_with("articula-machine-")) all.push_back(e.path());
+    return all;
+  };
+  CHECK(logs().empty());
 
   // not made: the CLI's words are the reply
   {
@@ -753,6 +763,11 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   const json refused = reply_to(3);
   CHECK_FALSE(refused.value("ok", true));
   CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("no network"));
+  // and all it said is in the file that they name, the user's alone to read
+  CHECK(logs().size() == 1);
+  const fs::path log = logs().empty() ? fs::path() : logs().front();
+  CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("full log: " + log.string()));
+  CHECK((fs::status(log).permissions() & fs::perms::all) == (fs::perms::owner_read | fs::perms::owner_write));
 
   // the server ends while it is making it: the program is told to stop, nothing waits out the download
   fs::remove(go);

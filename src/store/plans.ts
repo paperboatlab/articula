@@ -234,6 +234,12 @@ export async function iconPortExprs(
   return out;
 }
 
+/** Why a wire with a loop's index (`e[i].p`) is left as it is, and where to do `what` with it. */
+export const unnamedWords = (wire: Connection, what: "delete" | "change") => {
+  const part = (end: string) => end.split(/[.[]/)[0]!;
+  return `The wire from ${part(wire.a)} to ${part(wire.b)} has an index that is no number, as in a loop: ${what} it in the Text view`;
+};
+
 export const removeEntryExprs = (model: StudioModel, entry: string) => removeExprs(model, [entry], []);
 
 /** Delete parts (and every wire on them) and the wires picked, wires first. A part takes along the wires on it that
@@ -243,10 +249,7 @@ export function removeExprs(model: StudioModel, names: string[], wires: Connecti
   const part = (end: string) => end.split(/[.[]/)[0]!;
   const on = (w: Connection) => gone.has(part(w.a)) || gone.has(part(w.b));
   const picked = wires.find((w) => !x.isNamed(w) && !on(w));
-  if (picked)
-    throw new Error(
-      `The wire from ${part(picked.a)} to ${part(picked.b)} has an index that is no number, as in a loop: delete it in the Text view`,
-    );
+  if (picked) throw new Error(unnamedWords(picked, "delete"));
   const seen = new Set<string>();
   const out: string[] = [];
   for (const w of [...wires, ...model.connections.filter(on)]) {

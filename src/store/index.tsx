@@ -58,6 +58,7 @@ import {
   removeVariableExprs,
   renameVariableExprs,
   setParamExprs,
+  unnamedWords,
 } from "./plans.ts";
 import {
   changedIn,
@@ -1272,6 +1273,7 @@ export function useStudioStore(
       async bend(wire, points) {
         const m = current.current;
         if (!m) return;
+        if (!x.isNamed(wire)) return setNotice({ text: unnamedWords(wire, "change"), failed: true });
         await edit([
           x.deleteConnection(m.name, wire.a, wire.b),
           x.addConnection(

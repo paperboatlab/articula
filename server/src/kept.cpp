@@ -256,6 +256,7 @@ void Kept::moved(const std::string& from, const std::string& to, const std::stri
   const std::lock_guard one(pinning_);
   std::optional<Pins> pins;
   std::vector<fs::path> pinned;  // the folder says of them where the model is
+  std::string there;
   {
     std::lock_guard lock(mutex_);
     moves_.push_back({from, to, model});
@@ -279,10 +280,10 @@ void Kept::moved(const std::string& from, const std::string& to, const std::stri
         own.push_back(std::move(run));
       }
     std::ranges::sort(own, {}, &Run::order);
-    pins = pins_;
+    pins = pins_, there = in_folder(to);
   }
   for (const fs::path& file : pinned) try {
-      pins->follow(file, in_folder(to), model);
+      pins->follow(file, there, model);
     } catch (const std::exception& e) {
       std::cerr << "articula: a pinned run still says " << from << ": " << e.what() << '\n';
     }

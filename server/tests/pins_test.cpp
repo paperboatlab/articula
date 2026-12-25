@@ -373,11 +373,11 @@ TEST_CASE("a pinned run is a results file that Paperboat reads, in a folder and 
     CAPTURE(dir);
     const mo::Pins pins(lab.folder, dir);
     mo::Kept kept;
-    kept.open(pins);
+    kept.open(pins, lab.folder);
     kept.add(kept.began(), {.model = "Drive", .at = kNoon}, run);
     kept.pin("Drive", 1, true);
     CHECK(lab.files(dir).size() == 2);
-    kept.open(pins);
+    kept.open(pins, lab.folder);
     json back = kept.result("Drive", 1, {});
     for (const char* key : {"t", "series", "names", "units", "over"}) CHECK(back[key].dump() == run[key].dump());
   }

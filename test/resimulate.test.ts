@@ -149,7 +149,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     });
     assert.match(fs.readFileSync(path.join(work, "Decay.mo"), "utf8"), /-k \* x \/ 10/);
     await page.getByRole("radio", { name: "Diagram" }).click();
-    await page.locator(".notch-peek").hover();
+    await openNotch(page);
     assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "a stale build: no Re-simulate");
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     await full.getByRole("button", { name: "Stop", exact: true }).waitFor();

@@ -1973,6 +1973,8 @@ export function useStudioStore(
           if (instead) setDrawn(null);
           setModel(m, undefined, instead);
           if (instead) penned(ledger.current.pen.base);
+          // read just now, so it is there: a look at it while this window moved the model away and back found it gone
+          if (goneRef.current && goneRef.current.file === m.file) back();
           setDirty(false);
           setDrawn(null);
           setSelection([]);

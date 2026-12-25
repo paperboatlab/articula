@@ -26,6 +26,8 @@ export type SimulatePanelProps = {
   editor: EditorSettings;
   fit: ReturnType<typeof usePanelFit>;
   focus: Focus;
+  /** Whose runs these are: models of one name in two folders have nothing in common, and the runs count from 1 in each. */
+  folder: string;
   /** The Icon tab shows: the panel holds the icon editor's tools. */
   icon: boolean;
   lastCheck: { reply: string; messages: Message[] } | null;
@@ -59,6 +61,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     editor,
     fit,
     focus,
+    folder,
     icon,
     lastCheck,
     model,
@@ -113,6 +116,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
             <>
               <Split model={model} actions={actions} view={view} onView={setView} settings={editor} appTheme={shown} />
               <Simulate
+                key={folder}
                 slot={simSlot}
                 inView={!icon && focus !== "code" && (!side.hidden || !!side.overlay)}
                 actions={actions}

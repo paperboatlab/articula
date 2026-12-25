@@ -236,7 +236,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // What the model shown needs (paperboat#259, articula#204): its uses() checked with `paperboat package check` as its
   // file opens, what isn't met in the kit's NeedsNotice at the top of the bay; an install loads the library at once
   const needsIO = useMemo(
-    () => omcNeeds(omc, (lib) => loadLibrary.current(lib).then(() => setLibraries((n) => n + 1))),
+    () => omcNeeds(omc, (lib, version) => loadLibrary.current(lib, version).then(() => setLibraries((n) => n + 1))),
     [omc],
   );
   const needs = useModelNeeds(

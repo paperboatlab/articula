@@ -61,6 +61,13 @@ test("the Text view marks a parse error where it is and in Messages; the diagram
 
     // Save: the error in Messages, its source the line; the diagram keeps the model that parsed
     await page.keyboard.press("ControlOrMeta+s");
+    await page.locator(".code-error").waitFor({ timeout: 30_000 });
+    // the file has this text: typing on isn't a change of somebody else's
+    for (const key of ["Space", "Space", "Backspace", "Backspace", "Space", "Backspace"]) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(500);
+    }
+    assert.equal(await page.getByRole("dialog", { name: /changed on disk/ }).count(), 0);
     await page.keyboard.press("ControlOrMeta+Backquote");
     const win = page.getByRole("dialog", { name: "Console" });
     await win.waitFor();

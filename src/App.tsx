@@ -788,6 +788,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     onConnect={hubsWindow()}
                     onRecent={openRecent}
                     onDrop={onDrop}
+                    drops="a .mo file"
                   />
                 </div>
               </div>

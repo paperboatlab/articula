@@ -33,8 +33,6 @@ The package is version 0.1.0 and has the licence CC-BY-4.0, which lets everybody
 
 **Install it for me now** is on, so the library is there at once: open the **Library** tab and find it below the Modelica Standard Library. You place its parts like any others.
 
-After the next start of Articula, the tab lists the library again as soon as you open a model that uses it. To see it before that, choose {menu}`Model > Load a library…`, type `Tanks` and press **Load**.
-
 ## Give it to others
 
 - **As a file:** press **Save as .pbpkg…** in the message that says the package is made, and choose a folder. The bell at the top right keeps the message. The other person installs that file with Paperboat.

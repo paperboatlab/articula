@@ -33,7 +33,7 @@ Take the last equation away and save. Nothing is misspelt, but nothing says any 
 
 To find what is missing, go through the unknowns and ask of each which equation gives it a value. OpenModelica helps when you simulate the model all the same. The **Log** in the Console ({kbd}`` Ctrl ` ``) then says *Variable h does not have any remaining equation to be solved in*: the first equation has to give `q_out`, and nothing is left for `h`. So the variable that it names is not always the one you forgot, but it is close to it.
 
-A model with more equations than unknowns is called **unbalanced**; there, two equations say something about the same unknown.
+With one equation too many, the notch says *unbalanced · 4 / 3 (1 more equation than unknowns)*. There, two equations say something about the same unknown.
 
 ## A wrong name
 
@@ -55,13 +55,15 @@ The notch counts the errors, and the **Messages** tab of the Console shows each 
 
 A pin or a shaft that is wired to nothing is allowed: no current flows through it, and no torque. Mostly it was forgotten. The notch counts such connectors. Click the number in the open notch, and it names each one, for example *C1.n unconnected*, and offers a part that closes it: **Fix: Ground** for an electrical pin, **Fix: Fixed** for a shaft.
 
-A part whose class has no default for a parameter is named too, as in *R1.R needs a value*. Click the part and [[guides/write/set-parameters|type the value]]. Until then, OpenModelica takes the start value that the class suggests, here 1 Ω.
+A part whose class has no default for a parameter is named too, as in *R1.R needs a value*. Click the part and [[guides/write/set-parameters|type the value]]. Until then OpenModelica takes a value of its own. Point at the words in the notch to see it: *No value set: R1.R counts as 1*.
 
 ## Check a whole package
 
 In Files, right-click a package and choose **Check all**. Every model, block and class in it is checked. The Console sums it up and lists the result of each class:
 
 *Check all in Tanks: 3 of 3 pass · 2.1 s*
+
+Files marks each class that was checked, too.
 
 Partial classes are skipped. They leave something open on purpose, for the classes that extend them.
 
@@ -72,7 +74,7 @@ In a terminal, `articula check` checks one file, for example in a script that te
 | Problem | Cause and fix |
 | --- | --- |
 | *Class Tank not found in scope Filling.* | The name is misspelt, its library isn't installed, or the file with `Tank` is outside the [[concepts/workspaces#what-a-folder-means-for-a-model\|open folder]]. A mistake in the text of `Tank` gives the same message: open `Tank` to see it. |
-| *not checked* | The folder holds code that could run a program, and you haven't allowed it. The notice above the model shows the code and has **Allow**: [[concepts/openmodelica\|OpenModelica and Articula]]. |
+| *not checked* | The open class is a connector, a record or a function: only what can be simulated is counted. Or the folder holds code that could run a program, and you haven't allowed it. The notice above the model then shows the code and has **Allow**: [[concepts/openmodelica\|OpenModelica and Articula]]. |
 | The check passes, and the simulation doesn't start | A check counts equations; it doesn't solve them. A circuit without a ground passes, for example. See [[guides/run/fix-a-stopped-run\|Fix a stopped run]]. |
 
 ## See also

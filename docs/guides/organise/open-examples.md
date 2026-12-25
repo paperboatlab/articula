@@ -7,9 +7,8 @@ Articula comes with finished models, from a single equation to a motor with its 
 ## Open and run
 
 1. Press {kbd}`Ctrl K` and type `open example`.
-2. Choose **Open example: 02 Mass-spring-damper**. It opens in a window of its own, and your folder stays as it was.
-3. In that window, click `MassSpringDamper` in **Files**.
-4. Press {kbd}`Ctrl R`.
+2. Choose **Open example: 02 Mass-spring-damper**. Its model opens in a window of its own, and your folder stays as it was.
+3. Press {kbd}`Ctrl R` in that window.
 
 > [!note] Picture: articula-open-examples-search
 > **Shows:** the examples in Search.

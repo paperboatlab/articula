@@ -38,7 +38,7 @@ end Port;
 
 The word `flow` makes the difference. When two openings are wired, their pressures become equal, and their flows add up to zero: what leaves one part enters the other.
 
-Save it with {kbd}`Ctrl S`. The notch shows *1 error*, because a connector alone has two unknowns and one equation. Leave it at that: the parts that use the connector bring the rest.
+Save it with {kbd}`Ctrl S`. The notch says **not checked**: a connector has unknowns but no equations of its own, which come with the parts that use it.
 
 ## Write the tank
 

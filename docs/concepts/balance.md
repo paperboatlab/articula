@@ -38,7 +38,7 @@ equation
   a.q + b.q = 0;
 ```
 
-The first one is the law of the pipe. The second says that what goes in comes out. The two that are still missing come from the wires at its ends.
+The first one is the law of the pipe. The second says that what goes in comes out. The two that are still missing come from the wires at its ends. A connector alone has no equations, so the notch says **not checked** when you open one.
 
 ## Open ends
 

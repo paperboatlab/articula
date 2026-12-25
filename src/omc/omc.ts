@@ -2,6 +2,7 @@
 // against its allow-list and answers in order. Status pushes drive the top-bar chip.
 
 import { heardServer, serverReplaced, watchServer, type ServerHello } from "@paperboatlab/ui/workspace";
+import { say } from "../messages.ts";
 import { docsUrl } from "../shell/docs.ts";
 
 export type OmcState = "ready" | "checking" | "failed";
@@ -42,17 +43,22 @@ type Reply = {
   workspace?: OpenPlace;
   stage?: string;
   fraction?: number;
+  said?: OmcLog[];
   level?: OmcLog["level"];
   text?: string;
   file?: string;
   line?: number;
   column?: number;
 } & Partial<OmcStatus>;
+/** Hears the server's {op: "progress"} pushes for a call. `said`: what a run's program says since the last one. */
+type Progress = (stage: string, fraction: number, said?: OmcLog[]) => void;
 type Waiter = {
   op: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  progress?: (stage: string, fraction: number) => void;
+  progress?: Progress;
+  /** An export's, by which it is stopped (stopExport). */
+  job?: string;
 };
 
 /** A shared hub's simulation, one at a time, as each of its pages hears it (server/src/runs.hpp); the desktop has
@@ -300,8 +306,7 @@ export class OmcClient {
       left,
       calls: {
         call: (expr, of) => ask(() => this.call(expr, of)),
-        op: <T>(op: string, args?: OpArgs, progress?: (stage: string, fraction: number) => void) =>
-          ask(() => this.op<T>(op, args, progress)),
+        op: <T>(op: string, args?: OpArgs, progress?: Progress) => ask(() => this.op<T>(op, args, progress)),
       },
     };
   }
@@ -331,18 +336,14 @@ export class OmcClient {
   // One of Articula's own articula/0 ops (open, save, icon, set_icon, generate, simulate); `progress`
   // hears the server's {op: "progress"} pushes for this call. `id` is the message's own (the reply is matched by
   // it), so no op takes an argument of that name (articula#236: the trash's entry, an example).
-  async op<T = unknown>(
-    op: string,
-    args: OpArgs = {},
-    progress?: (stage: string, fraction: number) => void,
-  ): Promise<T> {
+  async op<T = unknown>(op: string, args: OpArgs = {}, progress?: Progress): Promise<T> {
     if ("id" in args) throw new TypeError(`${op}: "id" is the message's own, name the argument`);
     const early = Object.keys(args).length === 0 ? this.early.get(op) : undefined;
     if (early) this.early.delete(op);
     return (await (early ?? this.send({ op, ...args }, progress))) as T;
   }
 
-  private async send(message: Record<string, unknown>, progress?: Waiter["progress"]): Promise<unknown> {
+  private async send(message: Record<string, unknown>, progress?: Progress): Promise<unknown> {
     // the folder or hub as it is when asked: what was read from one is never sent as another's
     const workspace = this.on;
     const op = String(message.op);
@@ -352,7 +353,8 @@ export class OmcClient {
     const id = this.next++;
     if (MOVES.has(op)) this.moving++;
     return new Promise((resolve, reject) => {
-      this.waiting.set(id, { op, resolve, reject, progress });
+      const job = typeof message.job === "string" ? message.job : undefined;
+      this.waiting.set(id, { op, resolve, reject, progress, job });
       // last: nothing in the message can stand for them
       this.ws!.send(JSON.stringify({ ...message, ...(workspace === undefined ? {} : { workspace }), id }));
     });
@@ -390,6 +392,18 @@ export class OmcClient {
   }
 
   /**
+   * Stop the export that was asked for with this `job`, aside: its own `op` then rejects with export-stopped. One that
+   * waits for OpenModelica behind other work answers only once that is through, and is not waited for.
+   */
+  async stopExport(job: string): Promise<void> {
+    await this.aside({ op: "cancel", job });
+    await new Promise((done) => setTimeout(done, 1000)); // its answer is on its way: it may have been done just before
+    const stopped = say("articula.msg.export-stopped");
+    for (const w of this.waiting.values())
+      if (w.job === job) w.reject(Object.assign(new Error(stopped.title), { id: stopped.id }));
+  }
+
+  /**
    * A file's text as it is on disk. While omc works on a call, the file is asked for aside: the disk answers at once.
    * What this window still writes is not waited for: the store does that.
    */
@@ -402,13 +416,18 @@ export class OmcClient {
   }
 
   /**
-   * Has omc read the Modelica Standard Library, where it hasn't yet, and the server list its parts. Aside, as that takes
-   * seconds in which this window asks for other things. Nobody asked for it, so what omc says of it meanwhile (that it
-   * finds no library) is told in the Console as information, not as an error.
+   * Has omc read a library, where it hasn't yet: the Modelica Standard Library, with the server listing its parts, or
+   * another of yours, at `version` or else its newest. Aside, as that takes seconds in which this window asks for other
+   * things. What omc says of it meanwhile (that it finds no library) is told in the Console as information, not as an
+   * error.
    */
-  async readLibrary(): Promise<void> {
+  async readLibrary(library = "Modelica", version?: string): Promise<void> {
     this.unasked++;
-    await this.aside({ op: "parts", package: "Modelica", load: true, workspace: this.on }, 180_000);
+    const read =
+      library === "Modelica"
+        ? { op: "parts", package: library, load: true }
+        : { op: "omc", expr: `loadModel(${library}${version ? `, {"${version}"}` : ""})` };
+    await this.aside({ ...read, workspace: this.on }, 180_000);
     setTimeout(() => this.unasked--, 500); // its last words come on this connection, maybe after the answer
   }
 
@@ -530,7 +549,7 @@ export class OmcClient {
     const waiter = msg.id === undefined ? undefined : this.waiting.get(msg.id);
     if (!waiter || msg.id === undefined) return;
     if (msg.op === "progress") {
-      waiter.progress?.(msg.stage ?? "", msg.fraction ?? 0);
+      waiter.progress?.(msg.stage ?? "", msg.fraction ?? 0, msg.said);
       return;
     }
     this.waiting.delete(msg.id);

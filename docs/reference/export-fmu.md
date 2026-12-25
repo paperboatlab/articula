@@ -102,6 +102,8 @@ articula export Tank.mo --model Tank --as fmu --out out/Tank.fmu
 ```
 
 ```text
+loading Tank.mo…
+building the FMU…
 wrote out/Tank.fmu (1328286 bytes)
 ```
 

@@ -7,7 +7,7 @@ Two kinds in the export dialog write down the equations of a model: **Flat model
 | **Flat model** | `out/<model>.flat.mo` | The equations of all parts in one class, as Modelica text |
 | **Equations** | `out/<model>.dae.xml` | The equations that are left to solve, their order, and every variable |
 
-Both files go beside the model. The examples on this page come from the circuit in [[tutorials/rc-circuit|Build an RC circuit from parts]].
+Both files go beside the model. **Equations** needs a model or a block, and **Flat model** takes a connector or a record too. The examples on this page come from the circuit in [[tutorials/rc-circuit|Build an RC circuit from parts]].
 
 ## The flat model
 

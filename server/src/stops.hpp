@@ -1,0 +1,62 @@
+// What a person can stop while it goes: a simulation or an export. Each has a stop of its own, which ends the calls it
+// makes to omc (Omc::Work) and the programs it started, and nothing of anybody else's.
+
+#pragma once
+
+#include <deque>
+#include <list>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "articula/omc.hpp"
+#include "articula/server.hpp"
+
+namespace articula {
+
+class Stops {
+ public:
+  // One that goes, for as long as this lives, on the thread that made it. An export has the name its page gave it
+  // (`job`), to be stopped by; a run has none.
+  class Going {
+   public:
+    Going(Stops& all, const Person& who, std::optional<std::string> job);
+    ~Going();
+    Going(const Going&) = delete;
+    Going& operator=(const Going&) = delete;
+    std::stop_token token() const { return stop_.get_token(); }
+    std::stop_source stop() const { return stop_; }
+    bool stopped() const { return stop_.stop_requested(); }
+
+   private:
+    Stops& all_;
+    std::stop_source stop_;
+    Omc::Work work_;
+  };
+
+  // Whether a run or an export goes, or waits for its turn.
+  bool any() const;
+  // The simulation that goes, the first of them; none while none does.
+  std::optional<std::stop_source> run() const;
+  // The export that `who` named `job`. One that hasn't begun yet (its page still waits for another answer) is stopped
+  // as it begins.
+  std::optional<std::stop_source> job(const Person& who, const std::string& job);
+  // The server ends: all that goes, to be stopped. What begins after this is stopped as it begins.
+  std::vector<std::stop_source> end();
+
+ private:
+  struct One {
+    std::string who;
+    std::optional<std::string> job;
+    std::stop_source stop;
+  };
+  mutable std::mutex mutex_;
+  bool ended_ = false;
+  std::list<One> going_;
+  std::deque<std::pair<std::string, std::string>> early_;  // who and job, stopped before they began: the last few
+};
+
+}  // namespace articula

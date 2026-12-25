@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-messages/1",
   "app": "articula",
-  "version": "0.11.0",
+  "version": "0.11.2",
   "messages": [
     {
       "id": "articula.msg.omc-back",
@@ -479,6 +479,14 @@
       },
       "meaning": "The import put a block in the model, made from the file.",
       "fix": "Connect it."
+    },
+    {
+      "id": "articula.msg.export-stopped",
+      "level": "info",
+      "from": "server",
+      "title": "Export stopped",
+      "meaning": "The export was stopped before it was done. A file that was there before is as it was.",
+      "fix": "Export again when you want it."
     },
     {
       "id": "articula.msg.export-failed",
@@ -1153,12 +1161,23 @@
       "id": "articula.msg.not-allowed",
       "level": "error",
       "from": "server",
-      "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)",
+      "title": "not allowed: {call}",
       "params": {
         "call": "the omc function"
       },
       "meaning": "The page may call only the omc functions Articula lists; this one isn't among them.",
       "fix": "Nothing to do in the page; a script can use omc itself."
+    },
+    {
+      "id": "articula.msg.value-call",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing changed: a value can't call {call}",
+      "params": {
+        "call": "the function, as the value names it"
+      },
+      "meaning": "A value may call Modelica's own functions, such as sqrt, and the functions of the libraries and models that are loaded. This is none of them, or it runs a program.",
+      "fix": "Check how the function's name is written, with its package: Modelica.Math.atan3."
     },
     {
       "id": "articula.msg.value-not-read",
@@ -1683,16 +1702,16 @@
       "id": "articula.msg.paperboat-failed",
       "level": "error",
       "from": "server",
-      "title": "paperboat {what} failed (exit {code}){hint}{said}full log: {log}",
+      "title": "paperboat {what} failed (exit {code}){hint}{said}{log}",
       "params": {
         "what": "the command",
         "code": "its exit code",
         "hint": "where to look when paperboat wasn't found",
         "said": "the last lines it wrote",
-        "log": "its log file"
+        "log": "where its full log is, if it was kept"
       },
       "meaning": "The paperboat command failed.",
-      "fix": "Read the lines and the log; they say why."
+      "fix": "Read the lines; they say why."
     },
     {
       "id": "articula.msg.paperboat-missing",
@@ -2100,6 +2119,18 @@
       },
       "meaning": "The files changed since the step (one is gone, a name is taken), so it can't be undone or redone as it was.",
       "fix": "Read the reason. If part of it was done, look at the files in Files; the step leaves the history."
+    },
+    {
+      "id": "kit.msg.offer-installed",
+      "level": "done",
+      "from": "kit",
+      "title": "{package} installed",
+      "detail": "for you, in every app",
+      "params": {
+        "package": "the package and its version"
+      },
+      "meaning": "The package of something chosen in the search is installed: what it brings is in every app that takes it.",
+      "fix": "Nothing to do. The Launcher's Packages page lists it, and removes it."
     },
     {
       "id": "kit.msg.make-files-unreadable",

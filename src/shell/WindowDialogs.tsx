@@ -148,7 +148,10 @@ export function WindowDialogs(o: WindowDialogsProps) {
         <LibraryModal
           onLoad={(lib) => {
             const id = show({ ...toast("articula.msg.library-loading", { library: lib }), state: "working" });
-            return actions.loadLibrary(lib).then(
+            // a package.mo named from the open folder, as the field offers: omc would look for it in a folder of its own
+            const named = lib.trim();
+            const inFolder = named.endsWith(".mo") && !/^([/\\~]|[A-Za-z]:)/.test(named) && place?.root;
+            return actions.loadLibrary(inFolder ? `${place.root}/${named}` : lib).then(
               () => (
                 setLibraries((n) => n + 1), void show({ id, ...toast("articula.msg.library-loaded", { library: lib }) })
               ),

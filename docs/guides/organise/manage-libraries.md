@@ -18,9 +18,7 @@ Most models use the Modelica Standard Library. Articula offers it the first time
 > **Alt:** The dialog Modelica libraries with the installed libraries and their versions.
 > **Caption:** The libraries on this computer. **Add libraries** lists those of the OpenModelica index.
 
-A message says when it is there; a small library takes some seconds. It then stands under **Installed** and in the **Library** tab at the left, without a restart.
-
-At its next start, Articula lists only the Modelica Standard Library in the **Library** tab. The others are still installed. One of them comes back into the tab when you open a model that uses it, or when you choose {menu}`Model > Load a library…`, type its name and press **Load**.
+A message says when it is there; a small library takes some seconds. It then stands under **Installed**, and it has a row in the **Library** tab at the left. Open the row to see its parts. After a restart, Articula reads a library only when you open its row or a model that uses it. The row of a large one says *reading…* for a moment, and the search of the tab finds its parts from then on.
 
 ## Get what a model needs
 
@@ -34,11 +32,9 @@ A model names the libraries it was written with. When you open one that uses a l
 > **Alt:** A line above a model names a library that is missing, with its version.
 > **Caption:** The model opens. The line above it names the library that is missing.
 
-1. Install the library as above, in the version that the line names. The line goes.
-2. Press **Check** at the top right.
-3. If tiles are still empty, close the window and open the folder again. Then the parts have their icons.
+Press the key in the line, here **Install VehicleInterfaces 2.0.2**. Articula gets the library, from a Paperboat package or from the index of OpenModelica, and loads it. The tiles become parts with their icons, the model is checked, and the line goes. When your version is too old, the key says **Update**.
 
-The line can install a library itself when a Paperboat package brings it. It then has a key such as **Install modelica-standard-library**, or **Update** when your version is too old. For all others it says *isn't in any index you have*, meaning Paperboat's packages, and offers **Find in Packages…**, which opens the Launcher to look for one.
+When the line says *isn't in any index you have*, neither of the two has the library. **Find in Packages…** opens the Launcher to look for it there. A library that somebody gave you as a folder can be [loaded from your own folder](#change-or-load-libraries).
 
 The line also stands above a model that was written for another main version of a library, such as 3.2.3 when you have 4.1.0. Check the model: the errors name the classes that are no longer there.
 
@@ -48,8 +44,7 @@ The line also stands above a model that was written for another main version of 
 | --- | --- |
 | Get the newest version of each | **Upgrade all** in the dialog |
 | Read the installed libraries again | **Reload** in the dialog |
-| See an installed library in the **Library** tab | {menu}`Model > Load a library…`, type its name, then **Load** |
-| Load a library that lies in the open folder | The same, with the full path of its `package.mo`, such as `/home/mei/lab/Pumps/package.mo` |
+| Load a library that lies in the open folder | {menu}`Model > Load a library…`, then the path of its `package.mo` in the folder, such as `Pumps/package.mo`, and **Load** |
 | Install from a terminal | `paperboat package add omc VehicleInterfaces` |
 | Remove a library | `paperboat package remove omc VehicleInterfaces` in a terminal. It stays loaded until Articula restarts |
 
@@ -60,7 +55,7 @@ The line also stands above a model that was written for another main version of 
 | *the package index could not be read* | The computer is offline, or the server can't be reached. Check the network and open the dialog again. |
 | *… came with the package …: it changes with that package* | A Paperboat package brought the library. [Update or remove the package](pb:paperboat/guides/packages/update-remove). |
 | **Install** ends with an error | The message has the reason, and **Details** shows all that the installer said. A library that was to be replaced is kept. |
-| *Couldn't load …*, *file does not exist* | The name is misspelt, or the library isn't installed. A path must be complete and lead into the open folder; OpenModelica sees no other folders. |
+| *Couldn't load …*, *file does not exist* | The name is misspelt, or the library isn't installed. A path must lead into the open folder; OpenModelica sees no other folders. |
 
 ## See also
 

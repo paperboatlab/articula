@@ -14,11 +14,12 @@ The model stands in the middle, and what you need for it around it.
 
 | Part | What it is for | Show and hide |
 | --- | --- | --- |
-| [Files](#files) | The models of your folder or hub | {kbd}`Ctrl B` |
-| [Library](#library) | The parts that you build with | {kbd}`Ctrl B`, then the tab |
-| [The model](#the-model) | The open model as a diagram, an icon, in 3D or as text | |
-| [The notch](#the-notch) | Simulate, the stop time, the solver and the check | {kbd}`Ctrl .` |
-| [Source and Simulate](#source-and-simulate) | The equations, the plots, the parameters and the variables | {kbd}`Ctrl Alt B` |
+| The bar | The menus (1), the folder or hub (2), and at its right end a few keys (8) | |
+| [Files](#files) (3) | The models of your folder or hub | {kbd}`Ctrl B` |
+| [Library](#library) (3) | The parts that you build with | {kbd}`Ctrl B`, then the tab |
+| [The model](#the-model) (5) | The open model as a diagram, an icon, in 3D or as text (4) | |
+| [The notch](#the-notch) (6) | Simulate, the stop time, the solver and the check | {kbd}`Ctrl .` |
+| [Source and Simulate](#source-and-simulate) (7) | The equations, the plots, the parameters and the variables | {kbd}`Ctrl Alt B` |
 | [Variables sheet](#variables-sheet) | What the model declares, and how it looks as a station | {kbd}`Alt V` |
 | [Console](#console) | What OpenModelica says, and what is wrong with the model | {kbd}`` Ctrl ` `` |
 
@@ -34,7 +35,7 @@ A hidden part leaves a slim bar at its side, which brings it back. In a narrow w
 > **Alt:** The bar with the menus, the hub, and the keys at its right end.
 > **Caption:** The bar.
 
-The bar has the menus and the folder or hub at the left, as [in every app](pb:paperboat/reference/interface#the-bar). At its right end are these keys:
+The bar has the menus (1) and the folder or hub (2) at the left, as [in every app](pb:paperboat/reference/interface#the-bar). At its right end are these keys:
 
 | Key | What it does |
 | --- | --- |
@@ -62,7 +63,7 @@ Task: [[guides/organise/open-and-save|Open and save models]].
 
 ## Files
 
-The classes of the folder or hub as a tree, packages with their classes inside, and the other files below them. A letter tells the kind of a class: **M** model, **B** block, **C** connector or class, **R** record, **F** function, **T** type. A package has a box. A model in a subfolder that is no package stands among the other files, as `Tank.mo`; a click opens it too, and its menu has **Open** and **Copy path** only.
+The classes of the folder or hub as a tree, packages with their classes inside, and the other files below them. A letter tells the kind of a class: **M** model, **B** block, **C** connector or class, **R** record, **F** function, **T** type. A package has a box. A model in a subfolder that is no package stands among the other files, as `Tank.mo`, with the same menu. What another program writes into the folder shows up by itself.
 
 | At the top of the panel | What it does |
 | --- | --- |
@@ -73,7 +74,7 @@ The classes of the folder or hub as a tree, packages with their classes inside, 
 
 | In the menu of a row | What it does |
 | --- | --- |
-| **Check all** | On a package: checks every class in it |
+| **Check all** | On a package: checks every class in it, and marks each with the result |
 | **New class…**, **New package…** | Makes one in the package of the row |
 | **Open** | Opens the class in a tab, as a click does |
 | **Rename…** {kbd}`F2` | [Renames](#rename-a-class) the class and its file |
@@ -88,11 +89,11 @@ Task: [[guides/organise/manage-files|Manage files]]. The keys of the tree are [t
 
 ## Library
 
-The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Another library is listed from the moment you install it. After a restart it is there again once a model that uses it is open, or after [Load a library…](#load-a-library). Your own packages have their names there, and single classes are under **Project**, both once you have opened them or a model that uses them.
+The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Every library that is installed has a row. Articula reads a library when you open its row, in the version that the open model names, or else the newest; the row says *reading…* meanwhile. Your own packages have their names there, and single classes are under **Project**, both once you have opened them or a model that uses them.
 
 | Control | What it does |
 | --- | --- |
-| **Search components, ports, domains…** | Finds a class in all libraries by its name, its description, a connector or a field, such as `rotational`. With a package chosen it searches there first |
+| **Search components, ports, domains…** | Finds a class by its name, its description, a connector or a field, such as `rotational`. With a package chosen it searches there first. It doesn't look into a library that hasn't been read |
 | A card | Shows the icon, the name, the package, a few words and the connectors of a class. Drag it onto the diagram, or double-click it |
 | **Add** | Places the part on the diagram |
 | **⋮** on the card, or a right click | **Add to** the open model, **Open (read-only)**, **Duplicate into the workspace…**, **Extend into a new model…**, **Documentation** and **Copy name** |
@@ -111,9 +112,9 @@ The lines above a model that uses libraries you don't have, one line for each.
 
 | Control | What it does |
 | --- | --- |
-| **Install …**, **Update …** | Gets the library, when a Paperboat package brings it in the version that the model asks for |
+| **Install …**, **Update …** | Gets the library in the version that the model asks for, from a Paperboat package or from the index of OpenModelica, and checks the model again |
 | **Install all** | Gets all of them, when there are several |
-| **Find in Packages…** | Stands beside a library that no Paperboat package brings. It opens the Launcher to look for one. A library of the OpenModelica index comes from {menu}`Model > Libraries…` |
+| **Find in Packages…** | Stands beside a library that neither of them has. It opens the Launcher to look for one |
 | **Details** | After a failure: all that the installer said |
 | **×** | Hides the lines until the file is opened again |
 
@@ -121,7 +122,7 @@ Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
 ## The model
 
-The middle of the window. Every open model has a tab, and the views stand at the right of the tabs. A class offers those that fit its kind.
+The middle of the window. Every open model has a tab with the letter of its kind, as in Files, and the views (1) stand at the right of the tabs. A class offers those that fit its kind.
 
 | View | What it shows | For |
 | --- | --- | --- |
@@ -134,10 +135,12 @@ A name in italics marks a preview, whose place the next model takes, and a dot m
 
 | On the diagram | What it does |
 | --- | --- |
-| **?** | Lists what the pointer and the keys do |
+| **?** {kbd}`?` | Lists what the pointer and the keys do |
+| A part (2) | Click it to see its values, and double-click it for all of them. Drag it to move it |
+| A wire (3) | Click it to select it, and drag one of its squares to move a stretch. A new one starts at a connector |
 | Zoom out, zoom in, fit | Change how much of the diagram you see |
-| **T**, **▭**, **╱** | Put a text, a rectangle or a line on the diagram: choose one, then click the place. You change it in the **Text** view |
-| The map | Shows the whole diagram. Click in it to go there |
+| **T**, **▭**, **╱** (4) | Put a text, a rectangle or a line on the diagram: choose one, then click the place. Drag it to move it and its squares to change its size, and double-click a text to change its words |
+| The map (5) | Shows the whole diagram. Click in it to go there |
 | {kbd}`/`, or a double click on an empty place | Finds a part and places it |
 
 | In 3D | What it does |
@@ -163,12 +166,12 @@ The small panel at the foot of the model. It opens when you point at it or press
 | --- | --- |
 | **Simulate** (1), **Stop** | Starts a run, as {kbd}`Ctrl R` does, and ends it |
 | **Re-simulate**, **Revert** | After you changed a parameter: runs with the new value without building again, or goes back to the values of the run you see |
-| The name of a model | With several models open: which of them runs |
+| The name of a model | With several models open: which of them runs. Two of the same name show their folders too, such as *Tank (one)* |
 | **stop** (2) | The time at which the run ends, in seconds. {kbd}`Enter` starts the run |
 | The solver and its tolerance (3) | Opens [Simulation setup](#simulation-setup) |
 | **23 / 23** (4) | The number of equations and of unknowns, or what is wrong with them. Both must be equal |
 | **unconnected**, with **Fix: Ground** or **Fix: Fixed** | Names a connector that nothing is wired to, and adds the part that holds it. With several, the list has a key for each |
-| **⋮** (5) | [**Export station…**](#export-and-import), **Start in Simplicial** and **Check model**. While a station runs also **Restart the station**, **Open in Simplicial** and **Stop the station**. The last line says when parts of the model aren't drawn |
+| **⋮** (5) | [**Export station…**](#export-and-import), **Start in Simplicial** and **Check model**. While a station runs also **Restart the station**, **Open in Simplicial** and **Stop the station**. The last line counts the parts that aren't drawn |
 
 Closed, the notch shows the most important thing about the model:
 
@@ -176,7 +179,7 @@ Closed, the notch shows the most important thing about the model:
 | --- | --- |
 | *balanced* | The model has as many equations as unknowns |
 | *checking* | OpenModelica is counting |
-| *not checked* | The text has changes that no check has seen |
+| *not checked* | The text has changes that no check has seen, or the class has no equations to count, as a connector |
 | *text doesn't parse* | The text has a mistake, and runs wait until it is mended |
 | *1 error* | The equations and the unknowns don't match, or a connector needs a part |
 | *V1.V needs a value* | A parameter has none, neither from you nor from its class |
@@ -222,7 +225,7 @@ Tasks: [[guides/see-results/plot-results|Plot results]], [[guides/run/change-par
 
 ## Variables sheet
 
-The list of what the model declares, and its look as a Paperboat block. {kbd}`Alt V` opens it over the right panel.
+The list of what the model declares and what it inherits, and its look as a Paperboat block. {kbd}`Alt V` opens it over the right panel.
 
 | On **variables** | What it does |
 | --- | --- |
@@ -231,7 +234,7 @@ The list of what the model declares, and its look as a Paperboat block. {kbd}`Al
 | The name and the value of a parameter | Change them in their fields. The equations follow a new name |
 | **×** | Takes the parameter, the input or the output out of the model |
 | **components** | The variables of each part, to look at |
-| **Entry points** | The inputs and outputs of the model |
+| **Entry points** | The inputs and outputs that the model declares itself |
 
 | On **paperboat** | What it does |
 | --- | --- |
@@ -268,7 +271,7 @@ A window with what OpenModelica said. {kbd}`` Ctrl ` `` opens and closes it.
 | Control | What it does |
 | --- | --- |
 | **Log** | Every line that OpenModelica and Articula wrote, the newest at the end. **Copy all** copies them |
-| **Messages** | The errors and warnings of the model, as cards. A click on the file and line of a card opens that place in the text |
+| **Messages** | The errors and warnings of the model, and what the last run said, as cards. A click on the file and line of a card opens that place in the text |
 | **all**, **errors**, **warnings** | Which cards you see |
 | **Check model** | Checks again |
 
@@ -276,7 +279,7 @@ Task: [[guides/run/check-a-model|Check a model]].
 
 ## New model
 
-{menu}`File > New model` ({kbd}`Ctrl N`) asks for a name and makes an empty model of that name in the open folder.
+{menu}`File > New model` ({kbd}`Ctrl N`) asks for a name and makes an empty model of that name in the open folder. A name that a file there has already is refused.
 
 ## New class
 
@@ -324,7 +327,7 @@ A double click on a part opens all its parameters, in the tabs and groups that t
 
 | Control | What it does |
 | --- | --- |
-| A field | Takes a number or an expression. While it is empty, it shows the value of the class in grey |
+| A field | Takes a number or an expression, which may call a function such as `sqrt(2)`. While it is empty, it shows the value of the class in grey |
 | **×** | Goes back to the value of the class |
 | **start**, **fixed** | Under **Initialization**: where a run begins, and whether it must begin exactly there |
 | **Modifiers** | Takes anything else, as Modelica text, for example `v(start = 0, fixed = true)` |
@@ -335,7 +338,7 @@ Task: [[guides/write/set-parameters|Set the parameters of a part]].
 
 ## Load a library
 
-{menu}`Model > Load a library…` makes a library known to OpenModelica, and lists it in the **Library** tab: one of the list, or another by its name, or by the full path of a `package.mo` in the open folder.
+{menu}`Model > Load a library…` makes a library known to OpenModelica, and lists it in the **Library** tab: one of the list, or another by its name, or by the path of a `package.mo` in the open folder, such as `Pumps/package.mo`.
 
 Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
@@ -361,7 +364,7 @@ Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 | **General** | The solver, the tolerance, the output intervals and the start time |
 | **Output** | What goes into the file of results |
 | **Simulation flags** | Options for OpenModelica's solver and its log |
-| **Keep in the model** | Writes the settings into the model, where OMEdit reads them too. Off, they stay in this browser |
+| **Keep in the model** | Writes the settings into the model, where OMEdit reads them too. Off, they stay in this browser, with the file of the model |
 | **Defaults** | Goes back to the usual settings |
 
 Every setting: [[reference/simulation-settings|Simulation settings]]. Task: [[guides/run/set-up-a-simulation|Set up a simulation]].
@@ -375,6 +378,7 @@ Every setting: [[reference/simulation-settings|Simulation settings]]. Task: [[gu
 | **Save to** | The file that is written. In a hub, **Change…** picks another place |
 | **In a terminal** | The same export as a command, with a key that copies it |
 | The key at the foot | Starts the export or the import. It is named after the kind, for example **Export FMU** |
+| **Stop** | Ends an export that is going. A file that was there before stays |
 
 Tasks: [[guides/share/index|Export and share models]].
 
@@ -441,15 +445,15 @@ Task: [[guides/organise/make-a-package|Make a package]].
 
 ## Save changes
 
-Four questions keep unsaved work from getting lost.
+Three questions keep unsaved work from getting lost.
 
 *Save changes to …?* comes before a model, a folder or a hub closes: **Save**, **Don't save**, or **Cancel** to stay.
 
 *… changed on disk* comes when another program wrote the file in the meantime, and you typed in the text or changed the same thing: **Load from disk** takes the file and drops your changes, **Keep mine** writes yours over it, and **Not now** leaves both as they are until the next save.
 
-*… isn't there any more* comes when another window or program renamed, moved or deleted the file: **Save it again** writes it where it was, with your changes, and **Not now** writes nothing.
-
 *Your changes to … aren't saved* comes when another window of Articula has opened another folder, since all windows work on the same one. The first key goes back to yours, **Discard changes** goes along to the other.
+
+When the file of the open model goes to the trash, or another program removes it, nothing is asked. The model stays, with a line above it: *Moved to the trash* or *This file is no longer there*. **Restore** brings the file back from the trash, **Save as…** writes the model into another one, and **Download copy** puts a copy into your downloads.
 
 ## Open an example of a missing package
 

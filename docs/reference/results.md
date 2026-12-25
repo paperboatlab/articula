@@ -55,7 +55,7 @@ After a new run you see that run, and with it the one before if it had other par
 | Goes to | The downloads of the browser | The open folder |
 | Has | The curves you see, of every run that is shown | Every variable of the last run |
 
-Both are text with commas between the columns and a line with the names at the top. Numbers have a decimal point. An empty cell means that there was no number at that moment.
+Both are text with commas between the columns and a line with the names at the top. Numbers have a decimal point. A name with a comma in it stands in quotation marks, such as `"x[1,2]"`. An empty cell means that there was no number at that moment.
 
 The file of a plot has a column with the time for each run, because two runs need not have the same rows. This one has two runs of the coffee from [[getting-started|Getting started with Articula]]:
 

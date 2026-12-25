@@ -15,7 +15,7 @@ The Paperboat guide shows how to [share a hub](pb:paperboat/guides/hubs/share) a
 
 Open a model as you would in a folder of your own. In the **Text** view you see where the other guests type, what they have selected, their pointers and their names. In the **Diagram** view you see each step as soon as it is done: a part that Ada moves stands in its new place when Ada lets it go. Nobody locks a file and nothing has to be merged, because a model has one text that everyone changes.
 
-**Files** is the same for everyone too: a class that somebody adds, renames or removes comes and goes at once. When it is the one you have open, a line above the diagram says so, for example *Ada moved Sense.mo to the trash.*
+**Files** is the same for everyone too: a class that somebody adds, renames or removes comes and goes at once. When it is the one you have open, a line above the diagram says so, for example *Ada moved Sense.mo to the trash*, and **Restore** brings it back.
 
 A guest edits a model with the same tools as on their own computer: they place and wire parts, set values, put text on the diagram, draw the icon, and import parameters and data. Each change is saved as it is made. Only a drawing in the **Icon** view waits until you press **Save**.
 
@@ -57,11 +57,10 @@ What you can't do is grey and says why. Your settings, such as the theme and the
 | Problem | Cause and fix |
 | --- | --- |
 | *Running code needs host permission.* | Ask the host to share the hub with `--run-code`. |
-| *Access ended. Copy what you need, then sign in again.* | A sign-in lasts a week, and no longer than the host shares the hub. Copy what you typed last, load the page again and sign in. |
+| *Access ended. Copy what you need, then sign in again.* | A sign-in lasts a week, and no longer than the host shares the hub. Sign in again in another tab. When you come back to this one, the text goes on with what you typed. |
 | A file can't be changed | It belongs to a package of the hub, and only the host changes those. |
 | A library is missing | The host installs it, on their computer. |
 | *Nothing changed: the text has an error* | Somebody is in the middle of a line in the **Text** view. Draw again when the line is finished. |
-| *An element with name step1 is already declared in this scope.* | Two people added the same kind of part at the same moment. Give the second one another name in the **Text** view. On the diagram it then lies on the first, so drag it away. |
 
 ## See also
 

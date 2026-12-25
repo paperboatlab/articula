@@ -18,7 +18,7 @@ The set point jumps to 10 rad/s at half a second. The shaft gets there at 1.8 se
 
 Why does it take that long? Press **+** once more and tick `tau` under **torque**. The torque stands at 5 N·m, the most that the controller may give, until 1.75 seconds. The shaft can't speed up faster than that.
 
-Articula remembers the plots of each model, so they are there again after the next run.
+Articula remembers the plots of each model, so they are there again after the next run, also when you have renamed or moved its file in **Files**.
 
 ## Read values
 

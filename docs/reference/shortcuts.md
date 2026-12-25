@@ -18,8 +18,9 @@ On a Mac, {kbd}`Cmd` takes the place of {kbd}`Ctrl`, and {kbd}`Option` that of {
 | {kbd}`F` | Flips them left to right |
 | {kbd}`Alt F` or {kbd}`Shift F` | Flips them top to bottom |
 | {kbd}`Ctrl D` | Makes a copy with the same values |
-| {kbd}`Delete` or {kbd}`Backspace` | Removes the parts with their wires, or the selected wire |
+| {kbd}`Delete` or {kbd}`Backspace` | Removes the parts with their wires, the selected wire, or the selected drawing |
 | {kbd}`Esc` | Ends the selection |
+| {kbd}`?` | Lists what the mouse and the keys do on a diagram |
 
 With the mouse:
 
@@ -27,8 +28,10 @@ With the mouse:
 | --- | --- |
 | Click a part | Selects it, and opens its values beside it |
 | {kbd}`Ctrl` and a click | Selects one more part, or takes it out of the selection |
+| {kbd}`Shift`, and drag over the empty diagram | Selects everything in the box |
 | Double-click a part | Opens the dialog with all its parameters |
-| Click a wire | Selects it. Its bends get handles that you can drag |
+| Double-click a text that is drawn on the diagram | Opens it for typing. {kbd}`Enter` keeps the new words, {kbd}`Esc` goes back to the old ones |
+| Click a wire | Selects it. Drag a small square on it to move that stretch |
 | Drag from one connector to another | Joins the two with a wire |
 | Drag the empty diagram, turn the wheel | Moves the view, and zooms |
 
@@ -75,12 +78,10 @@ Click the plot first.
 
 ## In the 3D view
 
-Click the view first.
-
 | Keys | What they do |
 | --- | --- |
 | {kbd}`Space` | Stops the motion, or starts it |
-| {kbd}`F` | Fits the model into the view |
+| {kbd}`F` | Shows the whole motion again, as at first. Click the view before that |
 
 ## In Files and in the Library
 

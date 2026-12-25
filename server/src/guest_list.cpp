@@ -6,8 +6,6 @@
 
 #include <toml++/toml.hpp>
 
-#include "articula/splice.hpp"
-
 namespace articula {
 
 namespace {
@@ -22,23 +20,8 @@ std::string read_file(const fs::path& file) {
   return {std::istreambuf_iterator<char>(in), {}};
 }
 
-// What `uses(Buildings(version = "10.0.0"), Modelica)` names in a model file's text.
 void add_uses(const std::string& text, std::set<std::string>& out) {
-  if (text.find("uses") == std::string::npos) return;
-  const auto lexed = lex(text);
-  if (!lexed) return;
-  const std::vector<Token>& code = lexed->code;
-  for (std::size_t i = 0; i + 1 < code.size(); ++i) {
-    if (code[i].text != "uses" || code[i + 1].text != "(") continue;
-    const std::size_t end = closing(code, i + 1);
-    int depth = 0;
-    for (std::size_t at = i + 2; at < end; ++at) {
-      if (code[at].text == "(") ++depth;
-      else if (code[at].text == ")") --depth;
-      else if (depth == 0 && word_byte(code[at].text.front())) out.emplace(code[at].text);
-    }
-    i = end;
-  }
+  for (const auto& [library, version] : uses_in(text)) out.insert(library);
 }
 
 }  // namespace

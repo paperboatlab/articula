@@ -53,6 +53,7 @@ export type StudioCommandsOf = {
   current: string | null;
   editor: EditorSettings;
   examples: Example[];
+  canExport: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   fileSteps: FileHistory;
@@ -123,6 +124,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     current,
     editor,
     examples,
+    canExport,
     exportWhy,
     fail,
     fileSteps,
@@ -236,7 +238,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     chosen: chosenFiles.length,
     makeWhy: keyWords(MAKE_WHY),
     stationWhy: exportWhy,
-    exportKinds: exportKinds({ model, stationWhy: exportWhy || undefined, run: lastRun }),
+    exportKinds: exportKinds({ model, canExport, stationWhy: exportWhy || undefined, run: lastRun }),
     importKinds: importKinds(model),
     undo: {
       files: !!undoWords.files,

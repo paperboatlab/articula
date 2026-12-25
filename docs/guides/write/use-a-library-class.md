@@ -62,7 +62,8 @@ An open library class has the same two choices, **Duplicate…** and **Extend…
 | Problem | Cause and fix |
 | --- | --- |
 | The Library doesn't show a class that you know is there | The Library lists ready parts, and leaves out the interfaces, icons, types and examples of a library. Type the full name of such a class as the **base class** of a new one, as in [[guides/write/make-a-class\|Make a model or another class]]. |
-| The whole library is missing | Load it with {menu}`Model > Load a library…`. If you don't have it yet, [[guides/organise/manage-libraries\|install it]] first. |
+| The search finds nothing in a library that you have | Articula hasn't read it yet. Open its row in the tree once. |
+| The whole library is missing | It isn't installed: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
 
 ## See also
 

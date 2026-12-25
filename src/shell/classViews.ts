@@ -1,12 +1,13 @@
 // What the open class can do, by its kind from omc: the stage's views it offers (no diagram for a connector, no 3D
-// without MultiBody parts or a run), and whether it can be exported to Paperboat and why not.
+// without MultiBody parts or a run), the mark of each open one's tab, and whether it can be exported to Paperboat and
+// why not.
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 import type { StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
 import type { Stage } from "./commands.ts";
-import { openClassKind, type Workspace } from "./workspace.ts";
+import { type Doc, openClassKind, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type ClassViewsOf = {
   model: StudioModel | undefined;
@@ -19,22 +20,31 @@ export type ClassViewsOf = {
 
 export function useClassViews(o: ClassViewsOf) {
   const { model, omc, setStageView, shapeRun, stageView, workspace } = o;
-  const currentEntry = workspace?.entries.find((entry) => entry.path === model?.file);
-  // the open class's own kind, from omc: a model the Files tree doesn't list (a hub's pedal/ToneFilter.mo) exports too
-  const [ownKind, setOwnKind] = useState("");
+  // each opened class's own kind, from omc: a model the Files tree doesn't list (a hub's pedal/ToneFilter.mo) exports too
+  const [own, setOwn] = useState<Record<string, string>>({});
+  const name = model?.name;
   useEffect(() => {
     let live = true;
-    setOwnKind("");
-    if (model?.name)
-      void omc.call(`getClassRestriction(${model.name})`).then(
-        (a) => live && setOwnKind(atom(parseValue(a))),
+    if (name)
+      void omc.call(`getClassRestriction(${name})`).then(
+        (a) => live && setOwn((was) => ({ ...was, [name]: atom(parseValue(a)) })),
         () => undefined,
       );
     return () => {
       live = false;
     };
-  }, [omc, model?.name]);
-  const classKind = openClassKind(ownKind, currentEntry);
+  }, [omc, name]);
+  const kindOf = (file: string | undefined, cls = "") =>
+    openClassKind(
+      own[cls] ?? "",
+      workspace?.entries.find((entry) => entry.path === file),
+    );
+  const classKind = kindOf(model?.file, name);
+  /** An open class as its row in Files is marked. */
+  const markOf = (doc: Doc): Pick<WorkspaceEntry, "kind" | "classKind"> => ({
+    kind: /(^|[\\/])package\.mo$/.test(doc.file) ? "package" : "class",
+    classKind: kindOf(doc.file, doc.name) ?? "model",
+  });
   const canExport = classKind === "model" || classKind === "block";
   // A station needs an interface: an input/output pin or a public parameter becomes the block's
   // port / Station property. Without one the export makes nothing Paperboat can connect.
@@ -46,8 +56,8 @@ export function useClassViews(o: ClassViewsOf) {
     : !hasInterface
       ? "add a public parameter or an input/output first"
       : "";
-  // A class only offers the views it can use: no diagram for a connector/record/function, no icon for a
-  // record/function, no 3D unless the model has MultiBody parts or a run.
+  // A class only offers the views it can use: no diagram for a connector/record/function/type, no icon for a
+  // record/function/type, no 3D unless the model has MultiBody parts or a run.
   const hasMultiBody =
     Boolean(shapeRun?.shapes?.length) || Boolean(model?.components.some((c) => /MultiBody/i.test(c.class)));
   const stageOptions = useMemo(() => {
@@ -66,5 +76,5 @@ export function useClassViews(o: ClassViewsOf) {
   useEffect(() => {
     if (!stageOptions.some((o) => o.value === stageView)) setStageView(stageOptions[0]?.value ?? "text");
   }, [stageOptions, stageView]);
-  return { canExport, exportReady, exportWhy, stageOptions };
+  return { canExport, exportReady, exportWhy, markOf, stageOptions };
 }

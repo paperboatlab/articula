@@ -54,11 +54,12 @@ time,q_in
 180,0.004
 ```
 
-- The first line has the names of the columns, with commas between them.
+- The first line has the names of the columns, with commas between them. A name with a comma in it stands in quotation marks: `"x[1,2]"`.
 - The first column is the time in seconds, and it goes up from row to row.
 - Every other cell is a number with a decimal point, such as `0.01`, `-3` or `1e-3`.
 - Every row has as many cells as the first line. Empty lines are skipped.
 - The rows are written into the model, with every column of the file. It takes at most 100,000 rows and 500,000 numbers.
+- The file `run.csv` of an export has this form too.
 
 ### Linear model: .toml
 

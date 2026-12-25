@@ -3,6 +3,7 @@
 
 #include "ops.hpp"
 #include "state.hpp"
+#include "temp_dir.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -14,6 +15,7 @@
 #include <future>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -57,6 +59,8 @@ namespace articula {
 
 namespace {
 
+constexpr const char* kExportFolder = "articula-export";  // -XXXXXX, under the temp folder
+
 // "status": building (not listening yet), running, or exited (with the log's tail). `offset`
 // asks for the log from that byte on: the console streams a long build instead of re-reading it.
 json serve_status(int port, std::size_t offset) {
@@ -64,7 +68,9 @@ json serve_status(int port, std::size_t offset) {
   std::lock_guard lock(served.mutex);
   const auto it = served.stations.find(port);
   if (it == served.stations.end()) throw say("articula.msg.no-station", {{"port", std::to_string(port)}});
-  const auto [pid, log] = it->second;
+  const pid_t pid = it->second.pid;
+  const fs::path log = it->second.log;
+  ServedStation exited;  // its log is read here for the last time, and then it goes
   std::string state = listening(port) ? "running" : "building";
 #ifdef _WIN32
   if (!win32::running(pid)) {
@@ -74,6 +80,7 @@ json serve_status(int port, std::size_t offset) {
   if (waitpid(pid, &st, WNOHANG) == pid) {
 #endif
     state = "exited";
+    exited = std::move(it->second);
     served.stations.erase(it);
   }
   std::error_code ec;
@@ -117,97 +124,122 @@ json serve_stop(int port) {
   std::lock_guard lock(served.mutex);
   if (const auto it = served.stations.find(port); it != served.stations.end()) {
 #ifdef _WIN32
-    win32::kill_tree(it->second.first);  // its job: the build or station it started too
-    win32::wait(it->second.first);
+    win32::kill_tree(it->second.pid);  // its job: the build or station it started too
+    win32::wait(it->second.pid);
 #else
-    kill(-it->second.first, SIGTERM);
-    waitpid(it->second.first, nullptr, 0);
+    kill(-it->second.pid, SIGTERM);
+    waitpid(it->second.pid, nullptr, 0);
 #endif
     served.stations.erase(it);
   }
   return json{{"port", port}, {"state", "stopped"}};
 }
 
-}  // namespace
-
-// Export without a folder of the user's, into <tmp>/articula_<model>: mode "pst" packs it there and returns its
-// path (`pst_path`, which transfer copies into the workspace); "serve" starts it on the given port if free, else a free one and returns at once (poll "status": the
-// first start builds the engine, minutes); "stop" ends one.
-json op_export(Omc& omc, const json& in, const Session& session) {
-  const std::string mode = in.value("mode", "pst");
-  if (mode == "status") return serve_status(in.value("port", 0), in.value("offset", 0));
-  if (mode == "stop") return serve_stop(in.value("port", 0));
-  if (mode != "pst" && mode != "serve")
-    throw say("articula.msg.bad-request", {{"why", "export mode is pst, serve, status or stop"}});
-  const std::string model = user_model(in);
-  const std::string restriction = text_of(omc.call("getClassRestriction(" + model + ")"));
-  if (restriction != "model" && restriction != "block") throw say("articula.msg.station-model-only");
-  std::string stem = model;
-  stem = stem.substr(stem.rfind('.') == std::string::npos ? 0 : stem.rfind('.') + 1);
-  for (auto& c : stem)
+// Where a station of `model` is made: in `at`, a folder of its export's own that goes with it. An export so finds nothing
+// of an earlier one's (generate keeps a station's descriptor), and no other user of the computer reads it.
+fs::path station_folder(const TempDir& at, const std::string& model) {
+  if (at.path.empty())
+    throw say("articula.msg.cannot-write",
+              {{"path", fs::temp_directory_path().string()}, {"why", std::strerror(errno)}});
+  std::string name = model.substr(model.rfind('.') == std::string::npos ? 0 : model.rfind('.') + 1);
+  for (auto& c : name)
     if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
-  const fs::path dir = fs::temp_directory_path() / ("articula_" + stem);
+  return at.path / name;
+}
+
+// The station of in's model, generated in `dir`: generate's answer.
+json make_station(Omc& omc, const json& in, const Session& session, const fs::path& dir) {
+  const std::string restriction = text_of(omc.call("getClassRestriction(" + user_model(in) + ")"));
+  if (restriction != "model" && restriction != "block") throw say("articula.msg.station-model-only");
   json g = in;
   g["out"] = dir.string();
   g["dry"] = false;
   json out = op_generate(omc, g, session);
   if (session.push)
     session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", "build"}, {"fraction", 0.8}}));
-  const fs::path log = dir.string() + ".log";
-  if (mode == "pst") {
-    const fs::path pst = dir.string() + ".pst";
-    // the station module for Julix (simplicial#256), built in Paperboat's build image (paperboat#300); pack packs it
-    if (session.push)
-      session.push(
-          wire(json{{"op", "log"}, {"level", "info"}, {"text", "building the station module (station.wasm)…"}}));
-    const ModuleBuild module = build_station_module(dir, dir.string() + ".module.log", [&](const std::string& line) {
-      if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
-    });
-    // a station runs from its module everywhere (paperboat#301): without one there is no .pst, and the export says why
-    if (!module.built) throw say("articula.msg.station-not-packed", {{"why", module.note}});
-    out["module"] = true;
-    // pack verifies first, and the catalog check builds a C++ station: minutes on a cold build/
-    const auto tell = [&](const std::string& line) {
-      if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
-    };
-    const int code = run_paperboat_streaming(
-        {"pack", dir.string(), "--out", pst.string(), "--json-stream"}, log, [&](const std::string& line) {
-          // its JSON-stream lines are progress, not prose: show the readable milestones only
-          try {
-            const json e = json::parse(line);
-            if (e.value("event", "") == "progress") {
-              const int files = e.value("files", 0), total = e.value("total", 0);
-              if (total > 0 && (files == total || files % std::max(1, total / 10) == 0))
-                tell("packing " + std::to_string(files) + "/" + std::to_string(total) + " files…");
-            } else if (e.value("event", "") == "result") {
-              if (e.value("ok", false))
-                tell("packed " + e.value("name", std::string("station")) + " · " + std::to_string(e.value("files", 0)) +
-                     " files");
-            } else {
-              tell(line);
-            }
-          } catch (const std::exception&) {
+  return out;
+}
+
+// The station made in `dir`, its module built and the two packed beside it: generate's answer with the package,
+// `pst_path`.
+json pack_station(Omc& omc, const json& in, const Session& session, const fs::path& dir) {
+  json out = make_station(omc, in, session, dir);
+  const auto tell = [&](const std::string& line) {
+    if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
+  };
+  // the station module for Julix (simplicial#256), built in Paperboat's build image (paperboat#300); pack packs it
+  tell("building the station module (station.wasm)…");
+  const ModuleBuild module = build_station_module(dir, dir.string() + ".module.log", tell, session.stop);
+  // a station runs from its module everywhere (paperboat#301): without one there is no .pst, and the export says why
+  if (!module.built) throw say("articula.msg.station-not-packed", {{"why", module.note}});
+  out["module"] = true;
+  const fs::path pst = dir.string() + ".pst", log = dir.string() + ".log";
+  const int code = run_paperboat_streaming(
+      {"pack", dir.string(), "--out", pst.string(), "--json-stream"}, log,
+      [&](const std::string& line) {
+        // its JSON-stream lines are progress, not prose: show the readable milestones only
+        try {
+          const json e = json::parse(line);
+          if (e.value("event", "") == "progress") {
+            const int files = e.value("files", 0), total = e.value("total", 0);
+            if (total > 0 && (files == total || files % std::max(1, total / 10) == 0))
+              tell("packing " + std::to_string(files) + "/" + std::to_string(total) + " files…");
+          } else if (e.value("event", "") == "result") {
+            if (e.value("ok", false))
+              tell("packed " + e.value("name", std::string("station")) + " · " + std::to_string(e.value("files", 0)) +
+                   " files");
+          } else {
             tell(line);
           }
-        });
-    if (code != 0) throw paperboat_failed("pack", code, log);
-    out["pst_path"] = pst.string();  // transfer's Station and Linear station copy it into the workspace
-  } else {
-    // a restart asks for the port it just left, so a paperboat tab on it reconnects
-    const int want = in.value("port", 0);
-    const int port = want > 0 && !listening(want) ? want : free_port();
-    const pid_t pid =
-        spawn_paperboat({"run", dir.string(), "--port", std::to_string(port), "--verbose", "--time"}, log);
-    {
-      std::lock_guard lock(server_state().served.mutex);
-      server_state().served.stations[port] = {pid, log};
-    }
-    out["name"] = stem;
-    out["state"] = "building";
-    out["port"] = port;
-    out["log"] = log.string();
-  }
+        } catch (const std::exception&) {
+          tell(line);
+        }
+      },
+      session.stop);
+  if (code != 0) throw paperboat_failed("pack", code, log, false);
+  out["pst_path"] = pst.string();
   return out;
+}
+
+}  // namespace
+
+// The run notch's station: mode "serve" starts it on the given port if free, else a free one, and returns at once (poll
+// "status": it builds first, minutes); "stop" ends one.
+json op_export(Omc& omc, const json& in, const Session& session) {
+  const std::string mode = in.value("mode", "");
+  if (mode == "status") return serve_status(in.value("port", 0), in.value("offset", 0));
+  if (mode == "stop") return serve_stop(in.value("port", 0));
+  if (mode != "serve") throw say("articula.msg.bad-request", {{"why", "export mode is serve, status or stop"}});
+  auto at = std::make_unique<TempDir>(kExportFolder);
+  const fs::path dir = station_folder(*at, user_model(in)), log = dir.string() + ".log";
+  json out = make_station(omc, in, session, dir);
+  // a restart asks for the port it just left, so a paperboat tab on it reconnects
+  const int want = in.value("port", 0);
+  const int port = want > 0 && !listening(want) ? want : free_port();
+  const pid_t pid = spawn_paperboat({"run", dir.string(), "--port", std::to_string(port), "--verbose", "--time"}, log);
+  {
+    std::lock_guard lock(server_state().served.mutex);
+    server_state().served.stations[port] = {pid, log, std::move(at)};
+  }
+  out["name"] = dir.filename().string();
+  out["state"] = "building";
+  out["port"] = port;
+  out["log"] = log.string();
+  return out;
+}
+
+void leave_stations() {
+  auto& served = server_state().served;
+  std::lock_guard lock(served.mutex);
+  for (auto& [port, one] : served.stations) {
+#ifdef _WIN32
+    const bool runs = win32::running(one.pid);
+#else
+    const bool runs = waitpid(one.pid, nullptr, WNOHANG) == 0;
+#endif
+    if (runs) one.at->path.clear();
+  }
+  served.stations.clear();
 }
 
 // ── Export as ▸ (the kit's TransferDialog; plans/2026-11-27_10-55_articula_export_import.md): writes into the workspace.
@@ -244,6 +276,8 @@ std::pair<fs::path, json> linearize(Omc& omc, const std::string& model, const js
   const double at = in.value("at", 0.0);
   const json set = in.value("set", json::object());
   const std::string flags = overrides(set);
+  const auto alone = omc.alone();  // the option is omc's, for every call
+  const Omc::Undo option(omc, "setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=" + lang + "\")");
   const fs::path file = fs::path(omc.workdir()) / ("linearized_model." + ext.at(lang));
   std::error_code ec;
@@ -251,7 +285,6 @@ std::pair<fs::path, json> linearize(Omc& omc, const std::string& model, const js
   const std::string said = omc.call("linearize(" + model + ", startTime=0, stopTime=" + std::to_string(at) +
                                         (flags.empty() ? "" : ", simflags=\"-override=" + flags + "\"") + ")",
                                     Omc::kToItsEnd);
-  omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
   if (!fs::is_regular_file(file)) throw say("articula.msg.linearize-failed", {{"omc", omc.errors()}, {"said", said}});
   if (flags.empty()) return {file, json::array()};
   return {file, untaken(omc, model, fs::path(omc.workdir()) / (model + "_init.xml"), "", set)};
@@ -345,6 +378,26 @@ std::string linear_class(const Linear& l, const std::string& name, const std::st
   return o.str();
 }
 
+// The folders on the way to a file, made before it is worked out: those that were made for it go again while empty.
+class MadeFolders {
+ public:
+  explicit MadeFolders(const fs::path& folder) : folder_(folder) {
+    for (fs::path at = folder; !at.empty() && !fs::exists(at); at = at.parent_path()) ++made_;
+    fs::create_directories(folder);
+  }
+  ~MadeFolders() {
+    std::error_code ec;
+    for (; made_ && fs::is_empty(folder_, ec) && !ec && fs::remove(folder_, ec); --made_)
+      folder_ = folder_.parent_path();
+  }
+  MadeFolders(const MadeFolders&) = delete;
+  MadeFolders& operator=(const MadeFolders&) = delete;
+
+ private:
+  fs::path folder_;
+  int made_ = 0;
+};
+
 }  // namespace
 
 // Export as ▸ one kind, into `root` (the workspace; the CLI: the current folder). See server.hpp.
@@ -367,12 +420,17 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   // a file there already: say so and write nothing, unless the caller asked (and so the user agreed) to replace it
   const auto shown = [&] { return inside(out, root) ? out.lexically_relative(root).generic_string() : out.string(); };
   if (fs::exists(out) && !in.value("replace", false)) return {{"exists", shown()}};
-  fs::create_directories(out.parent_path());
+  const MadeFolders folders(out.parent_path());
   const auto stage = [&](const char* s) {
     if (session.push)
       session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", s}, {"fraction", 0}}));
   };
-  const auto copy = [&](const fs::path& from) { write_file(out, read_whole(from)); };
+  // written whole, at the end (write_file), and not once it was stopped: a file there before is as it was
+  const auto write = [&](const std::string& bytes) {
+    if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
+    write_file(out, bytes);
+  };
+  const auto copy = [&](const fs::path& from) { write(read_whole(from)); };
   json notes = json::array();
   const auto went_without = [&](const json& left) {
     for (const auto& one : left)
@@ -380,11 +438,11 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
                       " was not used: " + one["why"].get<std::string>());
   };
   if (kind == "station") {
-    json g = in;
-    g["mode"] = "pst";
-    const json r = op_export(omc, g, session);
+    const TempDir own(kExportFolder);
+    const json r = pack_station(omc, in, session, station_folder(own, model));
     copy(r.at("pst_path").get<std::string>());
     notes.push_back(r.value("reason", ""));
+    for (const auto& one : r.at("left_out")) notes.push_back(one);
     notes.push_back("with its station module (station.wasm)");
   } else if (kind == "linear") {
     stage("linearizing");
@@ -401,13 +459,12 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const std::string comment = model + " linearised at " + (at.empty() ? "its start" : at) + " (Articula)";
     const fs::path file = fs::path(omc.workdir()) / (stem + ".mo");
     std::ofstream(file) << linear_class(l, stem, comment);
+    const Omc::Undo drop(omc, "deleteClass(" + stem + ")");
     if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true")
       throw say("articula.msg.linear-load", {{"omc", omc.errors()}});
     json g = in;
-    g["mode"] = "pst";
     g["model"] = stem;
     g["source"] = file.string();
-    g["path"] = "ode";
     // the exact matrices, so the station gives them (Model::linear()) over the ports and states it names
     json ins = json::array(), outs = json::array(), states = json::array();
     for (const auto& u : l.inputs) ins.push_back(ident(u));
@@ -416,15 +473,10 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
       states.push_back(k < l.states.size() ? l.states[k] : "x[" + std::to_string(k + 1) + "]");
     g["linear"] = {{"states", states}, {"inputs", ins}, {"outputs", outs}, {"A", l.A},
                    {"B", l.B},         {"C", l.C},      {"D", l.D}};
-    try {
-      const json r = op_export(omc, g, session);
-      copy(r.at("pst_path").get<std::string>());
-      notes.push_back("with its station module (station.wasm)");
-    } catch (...) {
-      omc.call("deleteClass(" + stem + ")");
-      throw;
-    }
-    omc.call("deleteClass(" + stem + ")");
+    const TempDir own(kExportFolder);
+    const json r = pack_station(omc, g, session, station_folder(own, stem));
+    copy(r.at("pst_path").get<std::string>());
+    notes.push_back("with its station module (station.wasm)");
     notes.push_back(std::to_string(l.A.size()) + " states, inputs and outputs from the operating point");
   } else if (kind == "fmu") {
     stage("building the FMU");
@@ -436,6 +488,8 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     if (type != "cs" && type != "me") throw say("articula.msg.bad-request", {{"why", "the FMU is cs or me"}});
     if (solver != "cvode" && solver != "euler")
       throw say("articula.msg.bad-request", {{"why", "the FMU solver is cvode or euler"}});
+    const auto alone = omc.alone();  // the option is omc's, for every call
+    const Omc::Undo option(omc, "setCommandLineOptions(\"--fmiFlags=\")");
     if (type == "cs") omc.call("setCommandLineOptions(\"--fmiFlags=s:" + solver + "\")");
     // Built under the model's name: omc's C sources include one another by the name as an identifier, and make takes a
     // name with a space for two, so the file's own name, which a person chooses, isn't one to build under (#655).
@@ -443,7 +497,6 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
         parse_value(omc.call("buildModelFMU(" + model + ", version=" + quote(version) + ", fmuType=" + quote(type) +
                                  ", fileNamePrefix=" + quote(ident(model)) + ", platforms={\"static\"})",
                              Omc::kToItsEnd));
-    omc.call("setCommandLineOptions(\"--fmiFlags=\")");
     if (!fs::is_regular_file(built.atom))
       throw say("articula.msg.omc-failed", {{"call", "buildModelFMU"}, {"omc", omc.errors()}});
     copy(built.atom);
@@ -451,7 +504,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     stage("flattening");
     const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
     if (text.empty()) throw say("articula.msg.omc-failed", {{"call", "instantiateModel"}, {"omc", omc.errors()}});
-    write_file(out, text);
+    write(text);
   } else if (kind == "equations") {
     stage("flattening");
     const std::string level = in.value("stage", "backEnd");
@@ -468,7 +521,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   } else if (kind == "results") {
     const std::string text = in.value("text", "");
     if (text.empty()) throw say("articula.msg.no-results");
-    write_file(out, text);
+    write(text);
   } else {
     throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
   }
@@ -525,12 +578,8 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
               {{"path", from.string()}});
   const std::string label =
       fs::path(sources[0]).stem().string();  // generate's modelica/<label>.mo: the model's short name
-  std::string stem = label;
-  for (auto& c : stem)
-    if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
-  const fs::path dir = fs::temp_directory_path() / ("articula_" + stem);  // where op_export generates it
-  std::error_code ec;
-  fs::remove_all(dir, ec);
+  const TempDir own(kExportFolder);
+  const fs::path dir = station_folder(own, label);
   for (const auto& [name, bytes] : files) {
     fs::create_directories((dir / name).parent_path());
     std::ofstream(dir / name, std::ios::binary) << bytes;
@@ -561,11 +610,8 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
   if (found.size() != 1)
     throw say(found.empty() ? "articula.msg.pst-no-class" : "articula.msg.pst-many-classes",
               {{"source", sources[0]}, {"path", from.string()}, {"label", label}});
-  const json g{{"source", source.string()},
-               {"model", found[0]},
-               {"mode", "pst"},
-               {"path", "auto"}};  // auto: the equations path, its reason said, not "asked for --path ode" (QA N1)
-  const json r = op_export(omc, g, session);
+  const json g{{"source", source.string()}, {"model", found[0]}};
+  const json r = pack_station(omc, g, session, dir);
   // the new package lands only now, the old one (in place) kept beside it as <name>.old.pst
   json notes = json::array({r.value("reason", ""), "with its station module (station.wasm)"});
   fs::path old;
@@ -588,10 +634,19 @@ json op_transfer(Omc& omc, const json& in, const Session& session) {
   if (p.kind.empty()) throw say("articula.msg.export-needs-place");
   if (in.value("mode", "export") != "export")
     throw say("articula.msg.bad-request", {{"why", "transfer exports; an import runs in the app"}});
-  // an example's exports go to Articula's own folder (exports/<its name>), relative paths too: nothing lands in it
-  if (p.example) return transfer_export(omc, in, example_exports(p), false, session);
-  return transfer_export(omc, in, p.root, p.kind == "hub",
-                         session);  // a hub keeps its exports; a folder lets them go anywhere
+  // under the name its page gave it, for its Stop (`cancel`)
+  const Stops::Going going(server_state().stops, session.person, in.value("job", ""));
+  Session mine = session;
+  mine.stop = going.token();
+  try {
+    // an example's exports go to Articula's own folder (exports/<its name>), relative paths too: nothing lands in it
+    if (p.example) return transfer_export(omc, in, example_exports(p), false, mine);
+    return transfer_export(omc, in, p.root, p.kind == "hub",
+                           mine);  // a hub keeps its exports; a folder lets them go anywhere
+  } catch (const std::exception&) {
+    if (going.stopped()) throw say("articula.msg.export-stopped");
+    throw;
+  }
 }
 
 }  // namespace articula

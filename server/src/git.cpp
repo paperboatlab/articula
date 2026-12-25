@@ -3,8 +3,10 @@
 // neither the folder's settings and attributes nor its index. The files are compared with HEAD's copies here.
 
 #include "ops.hpp"
+#include "temp_dir.hpp"
 
 #include "articula/posix.hpp"
+#include "articula/write.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -186,29 +188,6 @@ std::vector<std::string> nul_split(const std::string& z) {
   return out;
 }
 
-// A folder of our own under the temp folder, removed with it.
-class TempDir {
- public:
-  TempDir() {
-#ifdef _WIN32
-    std::random_device random;
-    const fs::path at = fs::temp_directory_path() / ("articula-git-" + std::to_string(random()));
-    std::error_code ec;
-    if (fs::create_directory(at, ec)) path = at;
-#else
-    std::string at = (fs::temp_directory_path() / "articula-git-XXXXXX").string();
-    if (::mkdtemp(at.data())) path = at;  // ours alone to read and write
-#endif
-  }
-  ~TempDir() {
-    std::error_code ec;
-    if (!path.empty()) fs::remove_all(path, ec);
-  }
-  TempDir(const TempDir&) = delete;
-  TempDir& operator=(const TempDir&) = delete;
-  fs::path path;  // "" when none could be made
-};
-
 bool write_text(const fs::path& file, const std::string& text) {
   std::ofstream out(file, std::ios::binary);
   out << text;
@@ -292,7 +271,7 @@ class OwnGit {
     return std::nullopt;
   }
 
-  TempDir own_;
+  TempDir own_{"articula-git"};
   std::string program_;
   Repo repo_;
   fs::path root_, dir_;
@@ -314,7 +293,7 @@ bool unchanged(const fs::path& root, const fs::path& path, const std::string& bl
     if (fs::is_symlink(at, ec)) return false;
   if (fs::is_symlink(path, ec)) return link && fs::read_symlink(path, ec).string() == blob;
   if (link || !fs::is_regular_file(path, ec)) return false;
-  std::ifstream in(path, std::ios::binary);
+  std::ifstream in = open_file(path);
   if (!in) return false;
   const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   return text == blob || without_cr(text) == without_cr(blob);

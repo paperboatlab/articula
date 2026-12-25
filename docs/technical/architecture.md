@@ -36,7 +36,7 @@ Undo works the same way: the window compares the model before and after a step, 
 
 1. The window sends the name of the model, the setup and the signals at its inputs.
 2. The server has OpenModelica translate and compile the model. When only values have changed since the last run, it takes the program that is there.
-3. The program runs in the container and writes its result into the work folder.
+3. The program runs in the container and writes its result into the work folder. The server passes on what it says meanwhile. When the page that asked for the run is gone, the server stops it, except in a shared hub, where others watch it.
 4. The server reads from it the variables that the window asks for, and the window draws the curves. When the run has stopped early, the server reads from the program's log what went wrong and in which line.
 
 [[concepts/runs|Runs]] tells the same from the side of the model.

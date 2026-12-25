@@ -483,7 +483,7 @@ const std::map<std::string, Op>& ops() {
       {"diagram", {.run = route(op_diagram), .disk_only = false}},
       {"components", {.run = route(op_components), .disk_only = false}},
       {"put_back", {.run = route(op_put_back), .disk_only = false}},
-      {"add_graphic", {.run = route(op_add_graphic), .disk_only = false}},
+      {"set_graphic", {.run = route(op_set_graphic), .disk_only = false}},
       {"draw", {.run = route(op_draw), .disk_only = true}},
       {"set_icon", {.run = route(op_set_icon), .disk_only = false}},
       {"generate", {.run = route(op_generate), .disk_only = false, .writes = true}},
@@ -536,13 +536,19 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   const std::string op = in.value("op", "");
   // Cancel comes on its own connection while a run holds this one; it never asks omc anything.
   if (op == "cancel") {
-    // a shared hub's stops the run that goes: one's own, or the one the page names, having asked
-    const json named = in.value("run", json());
-    const bool stops =
-        !shared || server_state().runs.stop(session.person,
-                                            named.is_number_integer() ? std::optional(named.get<int>()) : std::nullopt);
+    // an export, by the name its page gave it: one's own alone. Else the run that goes; a shared hub's is one's own, or
+    // the one the page names, having asked
+    auto& stops = server_state().stops;
+    const json named = in.value("run", json()), job = in.value("job", json());
+    const bool an_export = job.is_string();
+    const auto work = an_export ? stops.job(session.person, job) : stops.run();
+    const auto the_run = [&] {
+      const auto n = named.is_number_integer() ? std::optional(named.get<int>()) : std::nullopt;
+      return !shared || (work && server_state().runs.stop(session.person, n));
+    };
+    const bool may = an_export ? work.has_value() : the_run();
     out["ok"] = true;
-    out["result"] = stops ? op_cancel(omc) : json{{"stopped", 0}};
+    out["result"] = may ? op_cancel(omc, work) : json{{"stopped", 0}};
     return wire(out);
   }
   const auto known = ops().find(op);
@@ -582,11 +588,22 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
       const std::string expr = in["expr"];
-      if (!allowed(expr)) {
-        out["ok"] = false;
-        out["error"] = words("articula.msg.not-allowed", {{"call", expr.substr(0, expr.find('('))}});
-        out["msg"] = "articula.msg.not-allowed";
-        return wire(out);
+      const std::string cls = edited_class(expr);
+      const auto function = [&](const std::string& name) {
+        const auto may = may_call(omc, cls, name);
+        if (may || cls.empty()) return may;
+        // it may be in a file of the folder that nothing names yet
+        const std::size_t at = name.starts_with('.') ? 1 : 0;
+        const std::string first = name.substr(at, name.find('.', at) - at);
+        return load_named(omc, text_of(omc.call("getSourceFile(" + cls + ")")), first).empty()
+                   ? may
+                   : may_call(omc, cls, name);
+      };
+      if (const auto call = refused_call(expr, function)) {
+        const std::string named = call->empty() ? trim(expr.substr(0, expr.find('('))) : *call;
+        if (cls.empty()) throw say("articula.msg.not-allowed", {{"call", named}});
+        if (call->empty()) throw say("articula.msg.value-not-read");
+        throw say("articula.msg.value-call", {{"call", named}});
       }
       // an example's models take no edits (paperboat#75): omc would only change them in memory, but the page
       // offers Copy instead, and a save would be refused anyway
@@ -599,7 +616,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       if (expr.starts_with("checkModel(") || expr.starts_with("instantiateModel(")) load_named(omc);
-      const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      const std::string answer = page_call(omc, expr);
       if (!cls.empty() && answer.starts_with("Error occurred building AST")) throw say("articula.msg.value-not-read");
       if (!cls.empty() && answer != "false" && !answer.empty())
         omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});
@@ -639,7 +656,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
             "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
             "diagram, "
-            "put_back, add_graphic, set_icon, generate, export, simulate, run_result, cancel"}});
+            "put_back, set_graphic, set_icon, generate, export, simulate, run_result, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
@@ -679,10 +696,10 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   // If an op already read the messages (errors() or its own drain), keep that read. The disk-only ops never start omc
   // for it.
   const bool disk_only = entry && entry->disk_only;
-  // a never-started omc has said nothing, nor has one just ended (the next call starts it). A shared hub's run holds omc
-  // until it ends: no answer waits for that only to hear omc
-  const bool running = shared && server_state().runs.going();
-  if (!errors_read && !restarted && !disk_only && !running && !omc.version().empty()) {
+  // a never-started omc has said nothing, nor has one just ended (the next call starts it). A run or an export holds omc
+  // until it ends: no answer waits for somebody else's only to hear omc, least of all that of a run stopped as it waited
+  const bool running = server_state().stops.any();
+  if (!errors_read && !restarted && !disk_only && !running && omc.up()) {
     try {
       if (omc.last_messages().empty()) omc.messages();
     } catch (const OmcAnswerError&) {
@@ -731,6 +748,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   Omc omc(std::move(options));
   if (shared) {
     stop_with_stdin();
+    files::no_links_in(shared->root);          // others work in it too: a file in it is opened beneath it
     work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
   } else {
     if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));
@@ -915,8 +933,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           // the server may be started on a new model's file; once it was there, one that is gone is made no second time
           std::error_code ec;
           if (!file.empty() && fs::exists(file, ec)) started = true;
-          const Session session{answer, started && !fs::exists(file, ec) ? fs::path() : file, person,
-                                [&](const std::string& text) { push(text, &ws); }};
+          const Session session{.push = answer,
+                                .file = started && !fs::exists(file, ec) ? fs::path() : file,
+                                .person = person,
+                                .tell = [&](const std::string& text) { push(text, &ws); },
+                                // while it is answered, this connection's thread hears nothing: only sending finds
+                                // that the page went
+                                .there = [&] { return ws.ping("").success; }};
           const fs::path was = current_place().root;
           if (std::string reply = handle(omc, msg->str, session); !reply.empty()) answer(reply);
           // the open folder or hub switched: the other pages hear it
@@ -1005,10 +1028,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     making.thread.request_stop();
   }
   making.thread = {};
+  // omc goes once its call is through, which a run's or an export's may never be: those are stopped first (#672)
+  for (const std::stop_source& work : server_state().stops.end()) op_cancel(omc, work);
   omc.shutdown();
   first.join();
   server.stop();
   server_state().runs.changed = nullptr;  // what it tells is this scope's
+  leave_stations();
   return 0;
 }
 

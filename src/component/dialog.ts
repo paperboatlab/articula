@@ -2,6 +2,7 @@
 // Dialog(tab, group, enable), read from omc's getModelInstance. Pure, so a test feeds it an instance.
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
+import { arrayValued } from "../store/plans.ts";
 
 /** One row: a field for its kind, the class's value greyed when the part doesn't set it. */
 export type Row = {
@@ -14,6 +15,9 @@ export type Row = {
   unit: string;
   /** The class's binding as written ("world.defaultJointLength"), "" when it has none; a start row's: its start. */
   dflt: string;
+  /** What counts for a parameter with no binding: its `start`, its own or its type's, else 0, false or the first
+   *  literal. None for a record. */
+  start?: string;
   /** omc's value of that binding, when it is a literal ({255, 0, 0}, 0.1). */
   value?: string;
   options?: string[];
@@ -44,15 +48,25 @@ export type Inst = { name: string; restriction?: string; elements?: Elem[] };
 const binding = (m: Mods | undefined) => (typeof m === "string" ? m : typeof m?.$value === "string" ? m.$value : "");
 const unquote = (s: string) => s.replace(/^"|"$/g, "");
 
-/** The unit an element's type declares, through its extends (SI.Inertia → MomentOfInertia → kg.m2). */
-function unitOf(t: string | Inst | undefined): string {
+const attribute = (m: Mods | undefined, name: string) => (typeof m === "object" ? binding(m[name] as Mods) : "");
+
+/** A declaration's unit, what it says itself before its type: "" when neither says one. */
+function unitHere(e: Elem): string {
+  return unquote(
+    attribute(e.modifiers, "unit") || typeAttribute(typeof e.type === "object" ? e.type : undefined, "unit"),
+  );
+}
+
+/** The unit as a field shows it: Modelica's "1" is no unit. */
+export const shownUnit = (unit: string | undefined) => (unit === "1" ? "" : (unit ?? ""));
+
+/** An attribute an element's type declares, through its extends (SI.Inertia → MomentOfInertia → unit kg.m2). */
+function typeAttribute(t: string | Inst | undefined, name: string): string {
   if (!t || typeof t === "string") return "";
   for (const e of t.elements ?? []) {
     if (e.$kind !== "extends") continue;
-    const u = typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "";
-    if (u) return unquote(u);
-    const deeper = unitOf(e.baseClass);
-    if (deeper) return deeper;
+    const own = attribute(e.modifiers, name) || typeAttribute(e.baseClass, name);
+    if (own) return own;
   }
   return "";
 }
@@ -74,8 +88,8 @@ type Node = {
   rhs?: unknown;
 };
 
-/** An enable expression in Modelica's words: `controllerType == SimpleController.PD or …`. */
-function words(e: unknown): string {
+/** One of omc's expressions (an enable, a wire's index) in Modelica's words: `controllerType == SimpleController.PD or …`. */
+export function words(e: unknown): string {
   const n = e as Node;
   if (typeof e === "boolean" || typeof e === "number") return String(e);
   if (n?.$kind === "cref") return (n.parts ?? []).map((p) => p.name).join(".");
@@ -111,18 +125,27 @@ export function dialogRows(inst: Inst): Row[] {
         ? type.elements!.filter((t) => t.$kind === "component" && t.name).map((t) => `${tn}.${t.name}`)
         : undefined;
       const value = literal(e.value?.value) ?? literal(e.value?.binding);
+      const counts =
+        attribute(e.modifiers, "start") ||
+        typeAttribute(type, "start") ||
+        (tn === "Boolean"
+          ? "false"
+          : tn === "String"
+            ? '""'
+            : enumOf
+              ? enumOf[0]?.split(".").slice(-2).join(".")
+              : !type || type.restriction === "type"
+                ? "0"
+                : "");
       rows.push({
         name: e.name,
         comment: e.comment ?? "",
         kind: start ? "start" : tn === "Boolean" ? "bool" : enumOf ? "enum" : dlg?.colorSelector ? "color" : "expr",
         tab: dlg?.tab || "General",
         group: dlg?.group || "Parameters",
-        unit: unquote(typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "") || unitOf(type),
-        dflt: start
-          ? typeof e.modifiers === "object"
-            ? binding(e.modifiers.start as Mods)
-            : ""
-          : binding(e.modifiers),
+        unit: unitHere(e),
+        dflt: start ? attribute(e.modifiers, "start") : binding(e.modifiers),
+        ...(!start && counts ? { start: counts } : {}),
         ...(start && (e.dims?.typed?.length || e.dims?.absyn?.length) ? { vec: true } : {}),
         ...(value !== undefined ? { value } : {}),
         ...(enumOf ? { options: enumOf } : {}),
@@ -133,6 +156,17 @@ export function dialogRows(inst: Inst): Row[] {
   walk(inst);
   // a name declared again in a subclass keeps its first place and its last word (a Map keeps the first key's place)
   return [...new Map(rows.map((r) => [r.name, r])).values()];
+}
+
+/** The unit of each element of a class, inherited ones too: what the popover shows beside a parameter. */
+export function unitsOf(inst: Inst): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of inst.elements ?? []) {
+    if (e.$kind === "extends") {
+      if (typeof e.baseClass === "object") Object.assign(out, unitsOf(e.baseClass));
+    } else if (e.name) out[e.name] = unitHere(e);
+  }
+  return out;
 }
 
 /** The public, non-final elements a part's modifier may name, inherited ones too: parameters and variables, then connectors. */
@@ -250,10 +284,9 @@ export function parseModifiers(
     shown: Record<string, string> = {};
   const fail = (error: string) => ({ items: [], shown: {}, error });
   for (const p of parts) {
-    // `final J = 2`, `each n = {…}`, `redeclare package Medium = …`: merged at the part as written (no call in it, which
-    // the server's allow-list would refuse there)
+    // `final J = 2`, `each n = {…}`, `redeclare package Medium = …`: merged at the part as written
     const pre =
-      /^((?:(?:each|final)\s+)+|redeclare\s+(?:(?:replaceable|final|each)\s+)*(?:package|model|block|record|function|connector|type|class)\s+)([A-Za-z_]\w*)\s*=\s*([^()]+)$/.exec(
+      /^((?:(?:each|final)\s+)+|redeclare\s+(?:(?:replaceable|final|each)\s+)*(?:package|model|block|record|function|connector|type|class)\s+)([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(
         p,
       );
     if (pre) {
@@ -307,7 +340,7 @@ export function parseModifiers(
 }
 
 /** The Modifiers field's example: a variable on no tab, else one with a start row, else any; never a connector (#155). */
-export function modifierExample(d: ClassDialog): string {
+export function modifierExample(d: Pick<ClassDialog, "rows" | "names" | "tree">): string {
   const onTab = (n: string) => d.rows.some((r) => r.name === n);
   const scalars = Object.keys(d.tree).filter((n) => d.tree[n].scalar);
   return `${scalars.find((n) => !onTab(n)) ?? d.rows.find((r) => r.kind === "start")?.name ?? scalars[0] ?? "x"}(nominal = 0.1)`;
@@ -371,7 +404,7 @@ export function rgb(v: string | undefined): string | undefined {
 const instances = new Map<string, Promise<ClassDialog>>();
 
 /** A class's rows, and the names of all its public elements (what the Modifiers field may name). */
-export type ClassDialog = { rows: Row[]; names: string[]; tree: Tree };
+export type ClassDialog = { rows: Row[]; names: string[]; tree: Tree; units: Record<string, string> };
 
 export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
   let got = instances.get(cls);
@@ -390,7 +423,7 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
         );
         if (rgb(v)) r.value = v;
       }
-      return { rows, names: elementNames(inst), tree: elementTree(inst) };
+      return { rows, names: elementNames(inst), tree: elementTree(inst), units: unitsOf(inst) };
     });
     if (cls.startsWith("Modelica.")) {
       got.catch(() => instances.delete(cls));
@@ -402,14 +435,15 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
 
 /** The part's modifier as the text will read after OK: `phi.start`, `phi.fixed` as `phi(start = …, fixed = …)`;
  *  `changed` marks what the edits change. Unset ("") rows drop out. `each`: arrays, whose fixed is `each fixed`.
- *  `array`: the part is one, whose values are `each` but a {…} one (#149). */
+ *  `array`: the part is one, whose values are `each` but an array's (#149); `arrays`: the model's own. */
 export function modifierParts(
   now: Record<string, string>,
   edits: Record<string, string>,
   each: string[] = [],
   array = false,
+  arrays: ReadonlySet<string> = new Set(),
 ): { text: string; changed: boolean }[] {
-  const all = (v: string) => (array && !v.startsWith("{") ? "each " : "");
+  const all = (v: string) => (array && !arrayValued(v, arrays) ? "each " : "");
   const after: Record<string, string> = { ...now, ...edits };
   const heads = new Map<string, { own?: string; subs: string[]; changed: boolean }>();
   for (const [k, raw] of Object.entries(after)) {

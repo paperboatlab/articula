@@ -81,7 +81,7 @@ struct NoBackend {
               subscribed = c;
             }
             const std::string reply = json{{"id", m.value("id", 0)}, {"ok", false}, {"error", why}}.dump() + "\n";
-            if (::write(c, reply.data(), reply.size()) < 0) break;
+            if (::send(c, reply.data(), reply.size(), MSG_NOSIGNAL) < 0) break;  // the server may be gone by now
           }
           ::close(c);
         });
@@ -217,6 +217,28 @@ Opened open_from(int port, const std::string& origin, const std::string& host = 
   ws.stop();  // its own close comes in too: not the server's
   return seen;
 }
+
+/** A test's folder. Made before the server that writes in it, it is deleted after that has ended (Killed). */
+struct Folder {
+  fs::path path;
+  explicit Folder(const std::string& name)
+      : path(fs::temp_directory_path() / ("articula_" + name + "_" + std::to_string(::getpid()))) {
+    fs::remove_all(path);
+  }
+  Folder(const Folder&) = delete;
+  Folder& operator=(const Folder&) = delete;
+  ~Folder() {
+    std::error_code ec;
+    fs::remove_all(path, ec);
+  }
+};
+
+/** A server, killed and waited for however its test ends: one that is stuck does not stop when asked. */
+struct Killed {
+  pid_t pid;
+  ~Killed() { ::kill(pid, SIGKILL), ::waitpid(pid, nullptr, 0); }
+};
+
 }  // namespace
 
 TEST_CASE("the server answers only this computer: its own name and its own page", "[server]") {
@@ -385,10 +407,12 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   CHECK(save("a-dark.webp", webp) == "HTTP/1.1 200 OK");
   CHECK(save("a.scene.toml", "version = 1\n") == "HTTP/1.1 200 OK");
   CHECK(read(shots / "a-light.png") == png);
+  std::ofstream(shots / ".a-dark.webp.writing") << "123-4";  // somebody saves it now
   CHECK(listed() ==
         std::vector<std::string>{"screenshots/a-dark.webp", "screenshots/a-light.png", "screenshots/a.scene.toml"});
   CHECK(read(shots / "a-dark.webp") == webp);
   CHECK(read(shots / "a.scene.toml") == "version = 1\n");
+  fs::remove(shots / ".a-dark.webp.writing");
   CHECK(save("a.scene.toml", "version = 1\napp = \"articula\"\n") == "HTTP/1.1 200 OK");
   CHECK(read(shots / "a.scene.toml") == "version = 1\napp = \"articula\"\n");
 
@@ -634,6 +658,8 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   fs::remove_all(tmp);
   fs::create_directories(tmp / "dist");
   fs::create_directories(tmp / "run");
+  // the temp folder is everybody's: what another user of the computer has there is not in the way
+  fs::create_directories(tmp / "temp" / "articula-machine.log");
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
   const fs::path cli = tmp / "paperboat", go = tmp / "go", fail = tmp / "fail", started = tmp / "started";
   std::ofstream(cli)
@@ -664,6 +690,7 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
     setenv("PAPERBOATD", "/bin/false", 1);
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("TMPDIR", (tmp / "temp").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
     std::freopen("/dev/null", "w", stdout);
     std::freopen("/dev/null", "w", stderr);
@@ -718,6 +745,13 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   CHECK_FALSE(line("The machine is ready").is_null());
   const json made = reply_to(1);
   CHECK(made.value("ok", false));
+  const auto logs = [&] {
+    std::vector<fs::path> all;
+    for (const auto& e : fs::directory_iterator(tmp / "run"))
+      if (e.path().filename().string().starts_with("articula-machine-")) all.push_back(e.path());
+    return all;
+  };
+  CHECK(logs().empty());
 
   // not made: the CLI's words are the reply
   {
@@ -729,6 +763,11 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
   const json refused = reply_to(3);
   CHECK_FALSE(refused.value("ok", true));
   CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("no network"));
+  // and all it said is in the file that they name, the user's alone to read
+  CHECK(logs().size() == 1);
+  const fs::path log = logs().empty() ? fs::path() : logs().front();
+  CHECK_THAT(refused.value("error", ""), Catch::Matchers::ContainsSubstring("full log: " + log.string()));
+  CHECK((fs::status(log).permissions() & fs::perms::all) == (fs::perms::owner_read | fs::perms::owner_write));
 
   // the server ends while it is making it: the program is told to stop, nothing waits out the download
   fs::remove(go);
@@ -915,8 +954,8 @@ TEST_CASE("a message whose op is not a word is answered an error, and the server
 // state and waited for the list. The two waited for each other, and no page was answered again.
 TEST_CASE("pages that go away as a status is pushed to them leave the server answering", "[server]") {
   ix::initNetSystem();
-  const fs::path tmp = fs::temp_directory_path() / ("articula_gone_" + std::to_string(::getpid()));
-  fs::remove_all(tmp);
+  const Folder folder("gone");
+  const fs::path& tmp = folder.path;
   fs::create_directories(tmp / "dist");
   fs::create_directories(tmp / "run");
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
@@ -937,11 +976,7 @@ TEST_CASE("pages that go away as a status is pushed to them leave the server ans
           (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
-  // killed however the test ends: a server that is stuck does not stop when asked
-  const struct Killed {
-    pid_t pid;
-    ~Killed() { ::kill(pid, SIGKILL), ::waitpid(pid, nullptr, 0); }
-  } server{pid};
+  const Killed server{pid};
   const std::string here = "127.0.0.1:" + std::to_string(port);
   for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -983,7 +1018,6 @@ TEST_CASE("pages that go away as a status is pushed to them leave the server ans
   for (int i = 0; i < 1000 && answered == asks; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
   CHECK(answered > asks);
   asking.stop();
-  fs::remove_all(tmp);
 }
 
 // A page whose window is frozen, or whose computer sleeps, takes nothing more, and a send to it waits for as long as
@@ -991,8 +1025,8 @@ TEST_CASE("pages that go away as a status is pushed to them leave the server ans
 // kept all others from hearing anything and a new one from its greeting.
 TEST_CASE("a page that reads nothing keeps no other page waiting, and is let go when far behind", "[server]") {
   ix::initNetSystem();
-  const fs::path tmp = fs::temp_directory_path() / ("articula_frozen_" + std::to_string(::getpid()));
-  fs::remove_all(tmp);
+  const Folder folder("frozen");
+  const fs::path& tmp = folder.path;
   fs::create_directories(tmp / "dist");
   fs::create_directories(tmp / "run");
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
@@ -1013,10 +1047,7 @@ TEST_CASE("a page that reads nothing keeps no other page waiting, and is let go 
           (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
-  const struct Killed {
-    pid_t pid;
-    ~Killed() { ::kill(pid, SIGKILL), ::waitpid(pid, nullptr, 0); }
-  } server{pid};
+  const Killed server{pid};
   const std::string here = "127.0.0.1:" + std::to_string(port);
   for (int i = 0; i < 100 && (status_of(port, "GET", "/", here).empty() || paperboatd.subscribed < 0); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1065,7 +1096,6 @@ TEST_CASE("a page that reads nothing keeps no other page waiting, and is let go 
   ::close(frozen.fd);
   ::close(later.fd);
   other.stop();
-  fs::remove_all(tmp);
 }
 
 // A send that finds its page gone closes the page's connection, on its own thread, while the page's thread may be about

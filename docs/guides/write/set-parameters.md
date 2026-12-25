@@ -1,6 +1,6 @@
 # Set the parameters of a part
 
-A part from a library comes with default values, and most models need others. You type them on the diagram, beside the part. A value is a number, or the name of a parameter of your model, so that one number sets several parts and can be changed before a run.
+A part from a library comes with default values, and most models need others. You type them on the diagram, beside the part. A value is a number, a formula, or the name of a parameter of your model, so that one number sets several parts and can be changed before a run.
 
 ## Type a value
 
@@ -46,6 +46,8 @@ Choose **=** beside a field to join it to a parameter. The list shows the parame
 
 Double-click the part to open all its parameters, in the tabs and groups that its authors chose, each with its unit and a few words of explanation. **×** beside a value goes back to that of the class.
 
+A field here takes a formula too, such as `2 * R` or `100 * sqrt(2)`. It may use the parameters of the model, the functions of Modelica, and those of a library or of your own classes by their full names. A drive that turns at 1500 revolutions per minute gets `Modelica.Units.Conversions.from_rpm(1500)`, because its speed is in rad/s.
+
 A part that stores something has **start** values too, under **Initialization**. A run begins there when **fixed** is on: the load in the picture starts at the angle 0, at rest. With **fixed** off, the number is only a first guess, and OpenModelica may choose another start.
 
 **Modifiers**, at the foot, takes what has no field of its own, written as in Modelica. The classes of the capacitor and the inductor, for example, offer no start values in the dialog. Type `v(start = 0, fixed = true)` here, and the capacitor begins empty. Below it stands the line that goes into the text. **OK** writes all your changes as one step that {kbd}`Ctrl Z` takes back; **Cancel** drops them.
@@ -54,16 +56,15 @@ A part that stores something has **start** values too, under **Initialization**.
 
 A parameter that is a vector takes its numbers in braces, `{1, 2, 3}`. A matrix stands in square brackets, with a semicolon between two rows: `[0, 1; -2, -3]` is the matrix `A` of a `StateSpace` block with the rows 0, 1 and −2, −3.
 
-For an array of parts, the popover asks how to read a value: **each** gives every element the same one, **per element** has a field for each.
+For an array of parts, the popover asks how to read a value: **each** gives every element the same one, **per element** has a field for each. In the dialog, write the values of all elements in braces, `{100, 220, 330}`; one value without braces counts for every element.
 
 ## Troubleshooting
 
 | Problem | Cause and fix |
 | --- | --- |
-| *Not a number: write 1000, 1k or 4.7m.* | The field takes numbers. For a formula such as `2 * R`, open the dialog with a double click. |
-| *not allowed: setComponentModifierValue …* | The value calls a function, such as `sqrt(2)`. The dialog takes numbers, names and formulas without a call. Write this one in the **Text** view. |
-| A field shows an expression that you can't change | It was written in the text. Change it there. |
-| The unit beside a field doesn't fit the part, for example K at the time constant `T` of a `FirstOrder` | The popover goes by the letter of the parameter. Double-click the part: the dialog shows the unit that the class declares, here s. |
+| *Not a number: write 1000, 1k or 4.7m.* | The field beside the part takes numbers. For a formula such as `2 * R`, open the dialog with a double click. |
+| A value beside the part is a formula that you can't change | Double-click the part and change it in the dialog. |
+| *Nothing changed: a value can't call …* | Modelica has no function of this name, or none that is loaded. Write a library's function with its full name, for example `Modelica.Math.atan3(y, x)`. |
 | The notch says that a parameter *needs a value* | The class has no default for it. Click the part and type one. |
 
 ## See also

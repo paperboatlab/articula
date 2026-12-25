@@ -11,7 +11,7 @@
 | **At** | Seconds | 0 | How long the model runs before it is made linear |
 | **Save to** | A file | In `out` | Where the file goes: `out/<model>-lin.jl` beside the model, or with `.py`, `.m` or `.mo` |
 
-The inputs keep their start values, which are 0 unless the model says otherwise. For a moment later than the start, the model has to run up to it, and the export takes as long as that.
+Only a model or a block can be exported. The inputs keep their start values, which are 0 unless the model says otherwise. For a moment later than the start, the model has to run up to it, and the export takes as long as that.
 
 ## What the file has
 
@@ -69,6 +69,8 @@ articula export Pendulum.mo --model Pendulum --as linear --set phi=0.1 --at 0.5 
 ```
 
 ```text
+loading Pendulum.mo…
+linearizing…
 wrote pendulum_lin.py (567 bytes)
 ```
 

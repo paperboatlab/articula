@@ -27,7 +27,9 @@ print(run[run["T"] < 60].index[0])
 
 It prints `338.4`: the coffee is below 60 °C after five and a half minutes. The rows are 7.2 seconds apart, because a run of an hour has 500 intervals unless you set another number in [[guides/run/set-up-a-simulation|Simulation setup]].
 
-The names of the columns are those of the list in Articula. A variable of a part has the name of the part in front, as in `load.w`.
+The names of the columns are those of the list in Articula. A variable of a part has the name of the part in front, as in `load.w`. A name with a comma in it stands in quotation marks, `"x[1,2]"`.
+
+The file also goes back into a model, as a signal that plays the run: [[guides/share/import-data|Import parameters and data]].
 
 ## Troubleshooting
 

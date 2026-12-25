@@ -4,7 +4,9 @@ Rename, copy, move and delete models in **Files**, and take any of it back.
 
 Files lists the classes of your folder or hub: packages with their classes inside, in the order the package gives them, and other files below. The letter in front of a class tells its kind, for example **M** for a model and **C** for a connector. {kbd}`Ctrl B` shows and hides the panel. To see the classes alone, without notes, tables and pictures, open the menu **⋮** at the head of Files and choose **Modelica files only**. A small label under the head reminds you of it, and its key brings the other files back.
 
-A model in a subfolder that is no package stands among the other files, with its ending, such as `Tank.mo`. It opens with a click too. To rename or delete it, open its own folder first.
+A model in a subfolder that is no package stands among the other files, with its ending, such as `Tank.mo`. It opens with a click and has the same menu.
+
+What another program writes into the folder shows up by itself after a few seconds.
 
 ## Rename, duplicate and move
 
@@ -26,7 +28,7 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 **Move to trash** in the menu, or {kbd}`Del`, takes a class out of the folder and keeps it in the trash. In a folder it stays there for 30 days. In a hub it stays until you empty the trash, unless you chose a time under **Keep in Trash** in the hub's settings.
 
 - Straight after, press **Undo** in the message, or {kbd}`Ctrl Z` while Files has the focus. The last 50 steps in Files (deletes, renames, moves and new files) can be undone one by one.
-- Later, open the **⋮** menu of Files and choose **Trash (n)…**, then **Restore**. If a newer class has the name by now, rename that one first. Otherwise the old class comes back beside it as `Tank (restored).mo`, a name that Articula can't change any more.
+- Later, open the **⋮** menu of Files and choose **Trash (n)…**, then **Restore**. If a newer class has the name by now, rename that one first. Otherwise the old class comes back beside it as `Tank (restored)`. Give it a name of its own with **Rename…**.
 
 > [!note] Picture: articula-manage-files-trash
 > **Shows:** the trash with two deleted models.

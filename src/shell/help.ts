@@ -1,7 +1,6 @@
 // OM's side of the shared Help window: its manual and Paperboat's (paperboatlab.github.io), the
 // canvas gestures, and every Modelica class omc has loaded, with its documentation annotation
 // (Documentation(info=…)).
-import { CANVAS_GESTURES } from "@paperboatlab/ui/canvas";
 import {
   combineHelp,
   docsHelp,
@@ -15,6 +14,8 @@ import {
 import { atom, list, parseValue } from "../omc/parse.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { flat, search } from "../library/classes.ts";
+import { GESTURES } from "../canvas/gestures.ts";
+import { keyWords } from "./docs.ts";
 
 const GUIDES: (HelpItem & { text: string })[] = [
   {
@@ -22,7 +23,7 @@ const GUIDES: (HelpItem & { text: string })[] = [
     title: "On the canvas",
     kind: "guide",
     summary: "gestures and keys",
-    text: CANVAS_GESTURES.map(([what, how]) => `- ${what}: ${how}`).join("\n"),
+    text: keyWords(GESTURES.map(([what, how]) => `- ${what}: ${how}`).join("\n")),
   },
   {
     id: "guide:docs",

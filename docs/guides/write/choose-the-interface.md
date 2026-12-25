@@ -44,7 +44,7 @@ equation
 
 A pin of a circuit or a flange isn't a signal. Place a sensor on it first, and probe the sensor.
 
-{kbd}`Alt V` opens the Variables sheet, which lists what the model declares. Its inputs and outputs are under **Entry points**, each with a key that removes it.
+{kbd}`Alt V` opens the Variables sheet, which lists the variables of the model with their types and values. Those that the model inherits stand there too; you change them in the class they come from. The inputs and outputs are under **Entry points**, each with a key that removes it.
 
 The names of parameters are what other people will see, so make them clear before you export. Click the name in the sheet and type another one: the equations, the start values and the texts of the icon follow, and the unit, the description and the value stay.
 
@@ -57,7 +57,7 @@ The names of parameters are what other people will see, so make them clear befor
 > **Alt:** The block of a tank with an input at the left and an output at the right, and a list of its parameters.
 > **Caption:** The block as Simplicial draws it. Each pin has a side and a position.
 
-The tab **paperboat** of the sheet lists the parameters with a key at the right of each. **passthrough** makes the parameter a property: whoever uses the station can change `A` without Articula. **off** keeps the value inside the model; in the text, the parameter becomes `protected`.
+The tab **paperboat** of the sheet lists the parameters with a key at the right of each. **passthrough** makes the parameter a property: whoever uses the station can change `A` without Articula. **off** keeps the value inside the model; in the text, the parameter becomes `protected`. Public parameters that the model inherits become properties too, though this list leaves them out.
 
 Pass on what describes the thing, such as its size or its mass. Keep what holds only together with the equations, such as a factor you fitted.
 

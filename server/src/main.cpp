@@ -48,8 +48,7 @@ void print_help(std::string_view prog) {
       << "  --version <V>    Target version tag\n\n"
       << "Generate options:\n"
       << "  --model <Name>   Qualified Modelica model name inside file\n"
-      << "  --out <dir>      Output station directory (default: <model>-cpp/)\n"
-      << "  --path <path>    auto | ode, the same: the equations path (default: auto)\n";
+      << "  --out <dir>      Output station directory (default: <model>-cpp/)\n";
 }
 
 // omc sees only the lease's project: the folder holding `path` (a top package's parent for a package).
@@ -113,7 +112,6 @@ int cmd_check_or_generate(std::string_view action, const std::vector<std::string
     const std::string value(args[++i]);
     if (flag == "--model" || flag == "-m") o.model = value;
     else if (flag == "--out" || flag == "-o") o.out = value;
-    else if (flag == "--path" || flag == "-p") o.path = value;
     else {
       std::cerr << "error: unknown option " << flag << '\n';
       return 2;
@@ -138,6 +136,25 @@ int cmd_check_or_generate(std::string_view action, const std::vector<std::string
     std::cerr << "error: " << e.what() << '\n';
     return 1;
   }
+}
+
+// What an export is doing, a line for each of its stages, as one can take minutes. Beside what it answers (stdout).
+void tell(std::string_view doing) { std::cerr << doing << "…" << std::endl; }
+
+mo::Session telling() {
+  static const std::map<std::string, const char*> words{{"check", "checking the model"},
+                                                        {"flatten", "flattening the model"},
+                                                        {"generate", "writing the station"},
+                                                        {"build", "building the station"}};
+  return {.push = [last = std::string()](const std::string& pushed) mutable {
+    const auto m = nlohmann::json::parse(pushed, nullptr, false);
+    if (!m.is_object() || m.value("op", "") != "progress") return;
+    const std::string stage = m.value("stage", "");
+    if (stage == last) return;  // generate says it again when it is through
+    last = stage;
+    const auto it = words.find(stage);
+    tell(it == words.end() ? stage : it->second);
+  }};
 }
 
 // `articula export`: the app's Export as ▸, from a terminal (the dialog shows the same line).
@@ -168,7 +185,7 @@ int cmd_export_from_pst(const std::vector<std::string_view>& args) {
   }
   try {
     mo::Omc omc(around(pst));  // started only once the package is read: what it refuses comes first
-    const auto r = mo::export_from_pst(omc, pst, out, replace);
+    const auto r = mo::export_from_pst(omc, pst, out, replace, telling());
     if (r.contains("exists")) {
       std::cerr << "error: " << r["exists"].get<std::string>() << " is there already ("
                 << (r.value("kept", false)
@@ -201,8 +218,8 @@ int cmd_export(const std::vector<std::string_view>& args) {
   const fs::path source = fs::absolute(std::string(args[0]));
   nlohmann::json in{{"source", source.string()}, {"set", nlohmann::json::object()}};
   static const std::map<std::string_view, const char*> flag{
-      {"--model", "model"},  {"--as", "kind"},           {"--out", "out"},     {"--lang", "lang"}, {"--fmi", "fmi"},
-      {"--type", "fmuType"}, {"--solver", "fmu_solver"}, {"--stage", "stage"}, {"--path", "path"}};
+      {"--model", "model"}, {"--as", "kind"},      {"--out", "out"},           {"--lang", "lang"},
+      {"--fmi", "fmi"},     {"--type", "fmuType"}, {"--solver", "fmu_solver"}, {"--stage", "stage"}};
   for (std::size_t i = 1; i < args.size(); ++i) {
     if (args[i] == "--replace") {
       in["replace"] = true;
@@ -248,11 +265,12 @@ int cmd_export(const std::vector<std::string_view>& args) {
   }
   try {
     const mo::AskedToRun asked;  // the command asks for it: an export runs the model's code
+    tell("loading " + source.filename().string());
     mo::Omc omc(around(source));
     omc.call("loadModel(Modelica)");
     mo::load_class_file(omc, source);  // with the package it is in
     mo::load_named(omc);
-    const auto r = mo::transfer_export(omc, in, fs::current_path(), false);
+    const auto r = mo::transfer_export(omc, in, fs::current_path(), false, telling());
     if (r.contains("exists")) {
       std::cerr << "error: " << r["exists"].get<std::string>() << " is there already (--replace writes over it)\n";
       return 1;
@@ -302,7 +320,7 @@ int cmd_server(const std::vector<std::string_view>& args, const fs::path& exe_di
 
   app = find_app_dir(app, exe_dir);
   if (app.empty()) {
-    std::cerr << "note: Studio dist/ not found; serving articula/0 only\n";
+    std::cerr << "note: Articula's dist/ not found; serving articula/0 only\n";
   }
 
   return mo::serve_articula(port, app, {}, file);

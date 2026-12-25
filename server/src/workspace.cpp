@@ -169,20 +169,24 @@ json op_open_simplicial(const json& in) {
 
 // Manage runtimes…: the Paperboat Launcher on Runtimes › omc, started or focused (paperboat#69).
 json op_manage_runtimes() {
-  const fs::path log = fs::temp_directory_path() / "articula-launcher.log";
-  if (run_paperboat({"launcher", "--page", "runtimes", "--runtime", "omc"}, log) != 0) {
-    std::ifstream f(log);
-    std::string why((std::istreambuf_iterator<char>(f)), {});
-    throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat launcher failed" : why}});
-  }
+  const fs::path log = private_file("launcher");
+  const int code = run_paperboat({"launcher", "--page", "runtimes", "--runtime", "omc"}, log);
+  std::ifstream f(log);
+  const std::string why((std::istreambuf_iterator<char>(f)), {});
+  f.close();
+  std::error_code ec;
+  fs::remove(log, ec);
+  if (code != 0) throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat launcher failed" : why}});
   return json::object();
 }
 
 // Make Podman's virtual machine (`paperboat runtime machine init`): only on the user's key, never by itself.
 void make_machine(const std::function<void(const std::string& line)>& on_line, std::stop_token stop) {
-  const fs::path log = fs::temp_directory_path() / "articula-machine.log";
+  const fs::path log = private_file("machine");
   const int code = run_paperboat_streaming({"runtime", "machine", "init"}, log, on_line, std::move(stop));
-  if (code != 0) throw paperboat_failed("runtime machine init", code, log);
+  if (code != 0) throw paperboat_failed("runtime machine init", code, log);  // which names the log: it stays
+  std::error_code ec;
+  fs::remove(log, ec);
 }
 
 json op_app_open(const json& in) {
@@ -523,6 +527,8 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   }
   if (file.extension() != ".mo") throw say("articula.msg.not-mo", {{"name", file.filename().string()}});
   const bool made = !fs::exists(file);
+  // New model: a name that is there is refused, not opened as if it had been made
+  if (!made && in.value("new", false)) throw say("articula.msg.already-exists", {{"path", file.string()}});
   if (made && file != session.file && !in.contains("content") && !in.value("new", false))
     throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   // where it lives, when the open workspace doesn't hold it: a hub's file may go by another path from here on
@@ -537,7 +543,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   for (fs::path d = file.parent_path(); new_model && !d.empty() && !fs::exists(d) && d != d.parent_path();
        d = d.parent_path())
     made_folder = d;
-  fs::create_directories(file.parent_path());
+  files::Beneath::to_write(file).make_parents();
   std::string written;  // the new model's text, as this open wrote it
   std::string model;
   // a new model in the open folder is the window's own write: code that was allowed stays so (allow.hpp)
@@ -546,7 +552,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     if (in.contains("content") && in["content"].is_string()) {
       // a dropped file lands here: never over another one of that name
       const std::string content = in["content"].get<std::string>();
-      std::ifstream there(file, std::ios::binary);
+      std::ifstream there = open_file(file);
       const bool same = there && std::string((std::istreambuf_iterator<char>(there)), {}) == content;
       if (there && !same)
         throw say("articula.msg.already-in",
@@ -568,12 +574,16 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     });
   } catch (...) {
     std::error_code ec;
-    std::ifstream now_there(file, std::ios::binary);
+    std::ifstream now_there = open_file(file);
     const bool untouched = now_there && std::string((std::istreambuf_iterator<char>(now_there)), {}) == written;
     now_there.close();
-    if (new_model && untouched) fs::remove(file, ec);
-    // the folders made for it, deepest first, each only while empty
-    if (!made_folder.empty())
+    try {
+      if (const auto left = files::Beneath::to_write(file);
+          new_model && untouched && left.what() == files::Beneath::What::file)
+        left.remove();
+    } catch (const std::runtime_error&) {}  // its folder is another one now: it stays there
+    // the folders made for it, deepest first, each only while empty; in a shared hub others see them, and they stay
+    if (!made_folder.empty() && !server_state().shared)
       for (fs::path d = file.parent_path(); fs::remove(d, ec) && d != made_folder; d = d.parent_path()) {}
     throw;
   }

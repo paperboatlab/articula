@@ -13,7 +13,7 @@ import {
   Unsaved,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
-import type { Dispatch, JSX, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type JSX, type RefObject, type SetStateAction } from "react";
 import { madeLibraries, MAKE_LEAD, makeLicenceHint } from "../library/make.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
@@ -21,7 +21,7 @@ import type { OmcClient } from "../omc/omc.ts";
 import type { Dialog, DialogsView } from "../state/dialogs.ts";
 import { useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
-import { ArticulaTransfer, type Run as TransferRun } from "../transfer/Transfer.tsx";
+import { ArticulaTransfer, type Exporting, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { HELP, news } from "./docs.ts";
 import { hubList, unreplaceable, useIsGuest } from "./guest.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
@@ -37,6 +37,7 @@ export type OpenDialogsProps = {
   describeFile: (e: FileEntry) => JSX.Element;
   dialogs: DialogsView;
   example: PlaceExample | null;
+  canExport: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   home: string | undefined;
@@ -76,6 +77,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
     describeFile,
     dialogs,
     example,
+    canExport,
     exportWhy,
     fail,
     home,
@@ -122,6 +124,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
     makeFolder: askMakeFolder,
     setAskMakeFolder,
   } = useWorkflow();
+  const [exporting, setExporting] = useState<Exporting | null>(null);
   const guest = useIsGuest();
   // the hub the pickers are over; a guest has only the shared one, as `hubs` is the host's
   const picked = guest && place ? ({ id: place.root, name: place.name } as AppHub) : hub;
@@ -131,7 +134,6 @@ export function OpenDialogs(o: OpenDialogsProps) {
       {changed && (
         <ChangedOnDisk
           name={changed.name}
-          gone={changed.gone}
           since="Articula read it, and your changes aren't saved"
           onLoad={() => changed.done("load")}
           onKeep={() => changed.done("keep")}
@@ -289,7 +291,10 @@ export function OpenDialogs(o: OpenDialogsProps) {
           exportsTo={example?.exports}
           hub={place.kind === "hub"}
           pickOut={place.kind === "hub" ? (hub ? pickExport : undefined) : shell() ? pickExport : undefined}
+          canExport={canExport}
           stationWhy={exportWhy || undefined}
+          exporting={exporting}
+          setExporting={setExporting}
           onKind={(m, k) => {
             lastKind.current = { ...lastKind.current, [m]: k };
             writeStored("articula.transfer", lastKind.current);

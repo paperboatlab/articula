@@ -63,7 +63,7 @@ The **Output** tab matters for large models. **Variable filter** keeps only the 
 
 ## Ask OpenModelica for more
 
-The **Simulation flags** tab is for the options of OpenModelica itself. Its **Log** choices make a run say more about its start, its steps or its equations, which helps to [[guides/run/fix-a-stopped-run|find out why it stopped]].
+The **Simulation flags** tab is for the options of OpenModelica itself. Its **Log** choices make a run say more about its start, its steps or its equations, which helps to [[guides/run/fix-a-stopped-run|find out why it stopped]]. You find what they write in **Messages**.
 
 ## Keep the setup
 
@@ -74,7 +74,7 @@ annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval =
   __OpenModelica_simulationFlags(s = "dassl"));
 ```
 
-With it off, the setup stays in your browser, where it goes before the one in the model, and the model isn't touched. That is also so for an example. **Defaults** goes back to the settings Articula starts with.
+With it off, the setup stays in your browser, where it goes before the one in the model, and the model isn't touched. That is also so for an example. It belongs to the file: rename or move the file in **Files**, and the setup goes along. **Defaults** goes back to the settings Articula starts with.
 
 ## See also
 

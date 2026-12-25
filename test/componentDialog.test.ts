@@ -11,9 +11,11 @@ import {
   modifierParts,
   parseModifiers,
   scalarNames,
+  shownUnit,
   type Inst,
+  unitsOf,
 } from "../src/component/dialog.ts";
-import { modifierExprs } from "../src/store/plans.ts";
+import { arrayValued, modifierExprs, setParamExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
 const SI = (name: string, unit: string) => ({
@@ -100,6 +102,24 @@ const REVOLUTE = {
     { $kind: "component", name: "world", type: "Modelica.Mechanics.MultiBody.World", prefixes: { outer: true } },
   ],
 } as Inst;
+
+test("a parameter's unit is what its class declares, inherited too: the dialog's and the popover's (#677)", () => {
+  const base = {
+    name: "Base",
+    elements: [{ $kind: "component", name: "c", type: SI("RotationalSpringConstant", "N.m/rad") }],
+  };
+  const units = unitsOf({
+    name: "Spring",
+    elements: [
+      { $kind: "extends", baseClass: base },
+      { $kind: "component", name: "area", type: "Real", modifiers: { unit: '"m2"' } },
+      { $kind: "component", name: "k", type: "Real", modifiers: { unit: '"1"' } },
+      { $kind: "component", name: "x", type: "Real" },
+    ],
+  });
+  assert.deepEqual(units, { c: "N.m/rad", area: "m2", k: "1", x: "" });
+  assert.equal(shownUnit(units.k), "", "Modelica's 1 is no unit");
+});
 
 test("the component dialog: a class's rows as its Dialog annotations lay them out (gap 01)", () => {
   const rows = dialogRows(REVOLUTE);
@@ -302,6 +322,26 @@ test("the component dialog on an array part (R[3]) writes each, as the popover d
   );
 });
 
+test("a value that is an array itself has no each: the name of one, or what builds one", () => {
+  const arrays = new Set(["gains"]);
+  for (const v of ["{1, 2, 3}", "[1; 2]", "gains", "2*gains", "-gains", "fill(1, 3)", "zeros(3)"])
+    assert.equal(arrayValued(v, arrays), true, v);
+  for (const v of ["5", "k", "gains[2]", "sum(gains)", "size(gains, 1)", "a.gains", "Modelica.Constants.pi"])
+    assert.equal(arrayValued(v, arrays), false, v);
+  const array = [true, arrays] as const;
+  assert.deepEqual(modifierExprs("Mixer", "R", {}, { R: "gains" }, [], [], ...array), [
+    "setComponentModifierValue(Mixer, R.R, $Code(=gains))",
+  ]);
+  assert.deepEqual(
+    modifierParts({}, { R: "gains", "T.start": "300" }, [], ...array).map((p) => p.text),
+    ["R = gains", "T(each start = 300)"],
+  );
+  const mixer = { name: "Mixer", components: [{ name: "R", dims: ["3"] }], vars: [{ name: "gains", array: true }] };
+  assert.deepEqual(setParamExprs(mixer as never, "R.R", "gains"), [
+    "setElementModifierValue(Mixer, R, $Code((R = gains)))",
+  ]);
+});
+
 test("the Modifiers field: a Real's attributes are checked; final, each, redeclare and a dotted path are Modelica (#150)", () => {
   const names = elementNames(REVOLUTE),
     scalars = elementTree(REVOLUTE);
@@ -383,7 +423,11 @@ test("the Modifiers field: a Real's attributes are checked; final, each, redecla
       "redeclare package Medium = Modelica.Media.Water.StandardWater",
     ],
   );
-  // at the part: no nested call, so the server's allow-list takes it
+  // with a call in the value too
+  assert.deepEqual(parseModifiers("final phi = 2*sqrt(2), phi(start = sqrt(2))", names, "Revolute", scalars).items, [
+    { head: "", code: "(final phi = 2*sqrt(2))" },
+    { head: "phi", code: "(start = sqrt(2))" },
+  ]);
   assert.deepEqual(modifierExprs("Pendulum", "pivot", {}, {}, [], m.items.slice(0, 1)), [
     "setElementModifierValue(Pendulum, pivot, $Code((final animation = false)))",
   ]);

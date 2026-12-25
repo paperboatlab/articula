@@ -18,9 +18,8 @@ Only a model or a block can be exported, and it needs an input, an output or a p
 | Option | For | At first | What it does |
 | --- | --- | --- | --- |
 | **Save to** | Both | `stations/<name>.pst` | The place of the file, counted from the open folder |
-| **Path** | **Station** | **Auto** | **Auto** and **Equations** do the same |
 | **Parameters** | **Linear station** | None | Other values at the operating point, such as `phi0 = 0.1`. The model keeps its own |
-| **At** | **Linear station** | 0 | The time of the operating point, in seconds. The inputs are 0 there |
+| **At** | **Linear station** | 0 | The time of the operating point, in seconds. An input has its start value there |
 
 ## What arrives in Simplicial
 
@@ -50,11 +49,11 @@ In Simplicial it is a block with the input `on` and the outputs `T` and `warm`. 
 | A parameter of the model, `C` | A property with the same name. A Boolean one is 0 or 1 |
 | A parameter that follows from others, `tau` | No property. When you change `C`, it follows |
 | A parameter of a part | No property. [[guides/write/set-parameters\|Join it to a parameter of the model]] to make it one |
-| A parameter that decides how the model is built: the size of an array, or whether a part is there | No property. It keeps its value, and the export says *parameter n = 3 is fixed in the station* |
+| A parameter that decides how the model is built: the size of an array, or whether a part is there | No property. It keeps its value: change it in the model and export again |
 | A start value, `T(start = 18)` | A property, `T_start`. That of `joint.phi`, inside a part, is `joint_phi_start`. One that is a parameter, `T(start = T0)`, follows it |
-| An `assert` | Nothing. The station goes on where a run in Articula would stop |
+| An `assert` | It ends the run, with the message from the model. [A few are left out](#when-a-station-stops) |
 | The icon | The face of the block |
-| Bodies of `MultiBody` | A scene in 3D. Boxes, spheres and cylinders look as they do in Articula. Pipes, gears and springs become cylinders, and shapes from a CAD file boxes |
+| Bodies of `MultiBody` | A scene in 3D. Boxes, spheres and cylinders look as they do in Articula. Pipes, gears and springs become cylinders, and shapes from a CAD file boxes. The arrows of the `World` are left out |
 
 A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0. The states they decide have no property for their start.
 
@@ -74,13 +73,13 @@ These parts of the Modelica Standard Library were tried, each in a small model. 
 | Analog | `Resistor`, `Capacitor`, `Inductor`, `RotationalEMF`, `IdealDiode`, `IdealClosingSwitch`, `IdealOpAmp3Pin` | `Diode` of the semiconductors |
 | Rotational | `Inertia`, `Damper`, `SpringDamper`, `IdealGear`, `ElastoBacklash` | `BearingFriction`, `Clutch`, `LossyGear` |
 | Translational | `Mass`, `SpringDamper`, `ElastoGap`, `MassWithStopAndFriction` | |
-| MultiBody | `Revolute`, `Prismatic`, `Body`, `BodyShape` | `BodyBox`, `BodyCylinder` |
+| MultiBody | `Revolute`, `Prismatic`, `Universal`, `Planar`, `Body`, `BodyShape`, `BodyBox`, `BodyCylinder`, `PointMass`, `FixedTranslation`, `Spring`, `WorldForce` | `FixedRotation` |
 | HeatTransfer | `HeatCapacitor`, `ThermalConductor`, `Convection`, `BodyRadiation` | |
 | StateGraph, Fluid | | `Step`, `OpenTank` |
 
 Three ways around:
 
-- **Bodies in space** need a world that doesn't draw its axes: `inner World world(animateWorld = false)`. Take `BodyShape` in place of `BodyBox`, and give it a mass.
+- **A body that can turn in every direction**, because it hangs on a spring or on a `Spherical` joint, needs angles as its states. Set `useQuaternions = false` in the body. With a `Spherical` joint, set `enforceStates = true` and `useQuaternions = false` in the joint.
 - **A square wave** comes from a `CombiTimeTable` that repeats: `table = [0, 0; 0.5, 0; 0.5, 1; 1, 1]` with `extrapolation = Modelica.Blocks.Types.Extrapolation.Periodic`.
 - **A switch with a gap**, as in `Hysteresis`, is one equation: `on = u > 1 or pre(on) and u > 0`, with `Boolean on(start = false, fixed = true)`.
 
@@ -91,9 +90,11 @@ The export names what it finds, and writes no file.
 | In the model | The message says | What to do |
 | --- | --- | --- |
 | `sample()`, a clock, or a part that has one | *it uses sample(), a sampled or clocked part* | Leave the sampled part out of the model and build it in the flow |
-| Bodies in space with the usual `World`, or a `BodyBox` | *it has \<arrayOfEquations\> equations* | Set `animateWorld = false` and take `BodyShape`, as [above](#library-parts-in-a-station) |
+| A body that can turn in every direction | *unknown variable $STATESET1.A…* | Choose its states, as [above](#library-parts-in-a-station) |
+| A closed chain of bodies, such as a linkage of four bars | *unknown variable $STATESET1.A…*, or, when the station starts, *the nonlinear torn set of equations … is singular* | Export an [[guides/share/export-an-fmu\|FMU]] for another program |
+| An equation of a whole array, such as `y = solve(A, b)` | *the equation … is of a whole array* | Write one equation for each element. Where only the picture of a part needs it, set `animation = false` in the part |
 | `delay()`, `spatialDistribution()` | *it uses delay()* | Put a [Transport Delay](pb:simplicial/reference/blocks/continuous/transport_delay) into the flow |
-| An `algorithm` section in a model, or an `initial algorithm` | *it has \<algorithm\> equations* | Write equations |
+| An `algorithm` section in a model, or an `initial algorithm` | *it has an algorithm section*, *it has an initial algorithm* | Write equations |
 | A function written in Modelica | *calls f()* | If it is one formula, add `annotation(Inline = true)` to the function |
 | `floor`, `ceil`, `integer`, `div`, `mod` or `rem` | *it calls floor() outside noEvent()* | Write `noEvent(floor(x))` |
 | An equation that has to be solved for its unknown, such as `y^2 + y = u` | *is implicit in y* | Solve it by hand: `y = -0.5 + sqrt(0.25 + u)` |
@@ -105,7 +106,11 @@ The export names what it finds, and writes no file.
 
 ## When a station stops
 
-Some equations of a model must be solved together, at every step. When that fails during a run, Simplicial stops and its log has one of these messages:
+An `assert` in the model, or in a library part of it, ends the run at the moment when its condition no longer holds. The log of Simplicial has its message and the time, such as *the tank overflows (at 0.693147 s)*. When the condition is about parameters alone, the station checks it at its start.
+
+A station leaves out a warning (`AssertionLevel.warning`), an `assert` inside an `if`, and one about the start alone. The export names each of them with its line: *the station doesn't check assert(h > 0.1, …), line 16 of Tank.mo: a station shows no warnings*.
+
+The other messages are about equations that must be solved together, at every step:
 
 | Message | Cause and fix |
 | --- | --- |
@@ -120,15 +125,20 @@ Some equations of a model must be solved together, at every step. When that fail
 articula export Tank.mo --model Tank --as station --out stations/tank.pst
 ```
 
-After a minute or two it prints:
+It says what it is doing, and after a minute or two what it wrote:
 
 ```text
+loading Tank.mo…
+checking the model…
+flattening the model…
+writing the station…
+building the station…
 wrote stations/tank.pst (1120833 bytes)
   ODE: no events, no external functions
   with its station module (station.wasm)
 ```
 
-The lines below the first are notes on the station. A parameter that became no property is named here too. All options: [[reference/commands#articula-export|Commands]].
+The last lines are notes on the station. An `assert` that it leaves out is named here too. [[reference/commands#articula-generate|articula generate]] says more: it also names the parameters that became no property. All options: [[reference/commands#articula-export|Commands]].
 
 ## See also
 

@@ -23,16 +23,12 @@ All Paperboat apps share what you choose on **General** and **Editor**: the them
 | **Keys** | Standard, Vim, Helix | Standard |
 | **Tab size** | 2, 4 or 8 spaces | 4 |
 | **Wrap lines** | On, off | Off |
-| **Autocomplete** | On, off | On |
 | **Close brackets** | On, off | On |
-| **Lint** | On, off | On |
 | **Preview tabs** | On, off | On |
 
 **Theme** is about the colours of the text. The theme of the window is on **General**.
 
 With the **Keys** of Vim or Helix, the mode and the `:` line show below the text, and `:w` saves. The commands of Articula [[reference/shortcuts#in-the-text|keep their keys]].
-
-**Autocomplete** and **Lint** are for the other apps. Articula completes no names, and it always marks what OpenModelica can't read in a model.
 
 With **Preview tabs**, all models that you only look at share one tab in italics. Turn it off, and each of them opens in a tab that stays.
 
@@ -101,7 +97,7 @@ The browser keeps how you left the window, so another browser starts without it:
 - which folders are open in **Files**, and whether it shows only Modelica files,
 - what you exported and imported last, and what you used lately in the search.
 
-Plots and setups are kept by the name of the model. Two models called `Tank` in two folders share them.
+Plots and setups belong to the file of a model, so two models called `Tank` in two folders have their own. They go along when you rename or move the file in **Files**. A copy starts without them, and so does a file that another program has moved.
 
 Open tabs and the results of a run aren't kept. [[guides/share/export-results|Export results]] shows how to save a run.
 

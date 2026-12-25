@@ -66,6 +66,8 @@ type Waiter = {
 export type SharedRun = {
   n: number;
   model: string;
+  /** The model's file: another one may have a model of its name. */
+  file?: string;
   stop: number;
   stage: "starting" | "compiling" | "simulating" | "done" | "failed" | "cancelled";
   who: { name: string; color: number };
@@ -86,6 +88,9 @@ const HELD = new Set(["articula.msg.code-not-run", "articula.msg.needs-run"]);
 
 /** `e` is such a refusal: nothing is wrong with the model. */
 export const isHeld = (e: unknown) => HELD.has((e as { id?: string } | null)?.id ?? "");
+
+/** `e` says that omc holds another file's class of that name: it has one of each. */
+export const isOtherFile = (e: unknown) => (e as { id?: string } | null)?.id === "articula.msg.other-file";
 
 /** The refusals the line above the diagram answers (shell/codeNotice.tsx): held code, and a save nobody asked for over a
  *  file that changed outside. */

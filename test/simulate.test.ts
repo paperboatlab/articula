@@ -10,6 +10,7 @@ import {
   Simulate,
   changedOf,
   conditionVars,
+  labelOf,
   outputWarnings,
   overridable,
   runSaid,
@@ -29,16 +30,61 @@ test("simulate sends the picked model to the op", async () => {
   let actions: Actions | undefined;
   const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
   renderToStaticMarkup(createElement(Probe));
-  await actions!.simulate(2, {}, { method: "euler" }, undefined, "Pendulum");
+  await actions!.simulate(2, {}, { method: "euler" }, undefined, { model: "Pendulum" });
   assert.deepEqual(sent, [["simulate", { model: "Pendulum", stop: 2, inputs: {}, method: "euler" }]]);
   // no pick and no model open: nothing to run
   await assert.rejects(actions!.simulate(2), { message: "no model" });
 });
 
+test("another file's class of the name is there: the asked one is loaded, then asked again, and not once it was stopped", async () => {
+  const sent: string[] = [];
+  let holds = "/lab/one/Tank.mo";
+  let opening = () => undefined as void;
+  const omc = {
+    async op(op: string, args: { file?: string; from?: string }) {
+      sent.push(`${op} ${args.file ?? args.from}`);
+      if (op === "open") return (opening(), void (holds = args.file!));
+      if (args.from !== holds) throw Object.assign(new Error("another file's"), { id: "articula.msg.other-file" });
+      return { t: [], series: {}, names: [], fresh: true };
+    },
+    cancel: async () => undefined,
+  } as unknown as OmcClient;
+  let actions: Actions | undefined;
+  const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
+  renderToStaticMarkup(createElement(Probe));
+  const [one, two] = ["/lab/one/Tank.mo", "/lab/two/Tank.mo"].map((from) => ({ model: "Tank", from }));
+  await actions!.simulate(1, {}, undefined, undefined, two);
+  assert.deepEqual(sent.splice(0), [`simulate ${two.from}`, `open ${two.from}`, `simulate ${two.from}`]);
+  assert.equal(await actions!.buildFresh(one), true);
+  assert.deepEqual(sent.splice(0), [`build_fresh ${one.from}`, `open ${one.from}`, `build_fresh ${one.from}`]);
+  opening = () => void actions!.cancelSimulate();
+  await assert.rejects(actions!.simulate(1, {}, undefined, undefined, two), { message: "cancelled" });
+  assert.deepEqual(sent, [`simulate ${two.from}`, `open ${two.from}`]);
+});
+
+test("two open models of one name are told apart by the folders they are in", () => {
+  const [one, two] = ["/lab/one/Tank.mo", "/lab/two/Tank.mo"].map((file) => ({ file, name: "Tank" }));
+  const rod = { file: "/lab/Rod.mo", name: "Rod" };
+  assert.deepEqual(
+    [one, two, rod].map((m, _, all) => labelOf(m, all)),
+    ["Tank (one)", "Tank (two)", "Rod"],
+  );
+  const deep = [
+    { file: "/lab/a/parts/Tank.mo", name: "Tank" },
+    { file: "/lab/b/parts/Tank.mo", name: "Tank" },
+  ];
+  assert.deepEqual(
+    deep.map((m) => labelOf(m, deep)),
+    ["Tank (a/parts)", "Tank (b/parts)"],
+  );
+});
+
 test("the Select lists the open models when there is more than one", () => {
   const model = { name: "Motor", entries: [], components: [] } as unknown as StudioModel;
-  const html = (models: string[]) =>
-    renderToStaticMarkup(createElement(Simulate, { actions: {} as Actions, model, models }));
+  const html = (names: string[]) =>
+    renderToStaticMarkup(
+      createElement(Simulate, { actions: {} as Actions, model, models: names.map((name) => ({ name })) }),
+    );
   assert.match(html(["Motor", "Pendulum"]), /aria-label="Model to simulate"/);
   assert.match(html(["Motor", "Pendulum"]), />Motor</);
   assert.doesNotMatch(html(["Motor"]), /Model to simulate/);
@@ -54,12 +100,19 @@ test("Re-simulate (#109): a run's overrides and rerun go to the op; none, and th
   let actions: Actions | undefined;
   const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
   renderToStaticMarkup(createElement(Probe));
-  const r = await actions!.simulate(1, {}, undefined, undefined, "Pendulum", {
-    overrides: { alpha0: 0.3 },
-    rerun: true,
-  });
+  const r = await actions!.simulate(
+    1,
+    {},
+    undefined,
+    undefined,
+    { model: "Pendulum" },
+    {
+      overrides: { alpha0: 0.3 },
+      rerun: true,
+    },
+  );
   assert.equal(r.rebuilt, false);
-  await actions!.simulate(1, {}, undefined, undefined, "Pendulum", { overrides: {} });
+  await actions!.simulate(1, {}, undefined, undefined, { model: "Pendulum" }, { overrides: {} });
   assert.deepEqual(sent, [
     { model: "Pendulum", stop: 1, inputs: {}, overrides: { alpha0: 0.3 }, rerun: true },
     { model: "Pendulum", stop: 1, inputs: {} },

@@ -22,21 +22,22 @@ export function useClassViews(o: ClassViewsOf) {
   const { model, omc, setStageView, shapeRun, stageView, workspace } = o;
   // each opened class's own kind, from omc: a model the Files tree doesn't list (a hub's pedal/ToneFilter.mo) exports too
   const [own, setOwn] = useState<Record<string, string>>({});
-  const name = model?.name;
+  const { name, file } = model ?? {};
   useEffect(() => {
     let live = true;
     if (name)
-      void omc.call(`getClassRestriction(${name})`).then(
-        (a) => live && setOwn((was) => ({ ...was, [name]: atom(parseValue(a)) })),
+      void omc.call(`getClassRestriction(${name})`, { model: name, from: file }).then(
+        (a) => live && setOwn((was) => ({ ...was, [file ?? name]: atom(parseValue(a)) })),
         () => undefined,
       );
     return () => {
       live = false;
     };
-  }, [omc, name]);
+  }, [omc, name, file]);
+  // by its file: another one may have a class of its name
   const kindOf = (file: string | undefined, cls = "") =>
     openClassKind(
-      own[cls] ?? "",
+      own[file ?? cls] ?? "",
       workspace?.entries.find((entry) => entry.path === file),
     );
   const classKind = kindOf(model?.file, name);

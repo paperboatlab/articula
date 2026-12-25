@@ -619,7 +619,8 @@ std::string build_fingerprint(Omc& omc) {
     if (c.atom == "ArticulaSimHarness") continue;  // rebuilt from the run's inputs, which the signature has
     const std::string source = text_of(omc.call("getSourceFile(" + c.atom + ")"));
     if (std::ranges::any_of(libraries, [&](const std::string& d) { return source.starts_with(d); })) continue;
-    all += c.atom + "\n" + omc.call("list(" + c.atom + ")") + "\n";
+    // with its file: another file's class may read the same
+    all += c.atom + "\n" + source + "\n" + omc.call("list(" + c.atom + ")") + "\n";
   }
   return std::to_string(std::hash<std::string>{}(all));
 }
@@ -768,8 +769,9 @@ json op_run_result(const json& in) { return server_state().runs.result(in.value(
 
 json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& runs = server_state().runs;
+  const std::string model = user_model(in), from = in.value("from", "");
   // a shared hub's: one at a time, and seen by everyone (runs.hpp); none, 0, on the desktop
-  const int shared = server_state().shared ? runs.begin(session.person, user_model(in), in.value("stop", 1.0)) : 0;
+  const int shared = server_state().shared ? runs.begin(session.person, model, in.value("stop", 1.0), from) : 0;
   const Stops::Going going(server_state().stops, session.person, std::nullopt);
   RunLog log;
   json messages = json::array();  // what the program said, for the window's Messages
@@ -814,12 +816,19 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
     news();  // what it wrote last, before the run is answered
   });
   try {
-    if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
-      omc.read_again();
-      load_named(omc);
-      omc.allow_code();
-    }
-    json result = simulate_run(omc, in, log);
+    json result = [&] {
+      // omc holds one class of a name: none of another file comes in from here to the run's end
+      const auto alone = omc.alone();
+      if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
+        omc.read_again();
+        if (!from.empty() && !class_is_from(omc, model, from)) load_file(omc, from);
+        load_named(omc);
+        omc.allow_code();
+      } else if (!from.empty()) {
+        refuse_other_file(omc, in);  // the page has it read again, with what isn't saved of it
+      }
+      return simulate_run(omc, in, log);
+    }();
     watch.request_stop();
     watch.join();
     // a run that stopped has its whole log in `failure`

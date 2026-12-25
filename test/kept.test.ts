@@ -40,11 +40,16 @@ test("a file renamed or moved in Files takes what was kept for it along (#703)",
   (globalThis as { window?: unknown }).window = window;
 
   // to a name a deleted file left something under: that goes
-  moved("/a/Rig.mo", "/a/Gone.mo");
+  moved(null, "/a/Rig.mo", "/a/Gone.mo");
   assert.deepEqual(Object.fromEntries(stored), {
     "articula-solver:/a/Gone.mo": "cvode",
     "articula.plots:/a/Gone.mo": "[1]",
     "articula-solver:/a/Other.mo": "rk",
   });
-  assert.deepEqual(said, [["/a/Rig.mo", "/a/Gone.mo"]]);
+  // in a hub: by the hub and the paths in it, and the files themselves are said too
+  moved({ root: "/a", hub: "Furuta Lab" }, "/a/Gone.mo", "/a/parts/Gone.mo");
+  assert.deepEqual(said, [
+    { files: ["/a/Rig.mo", "/a/Gone.mo"], keys: ["/a/Rig.mo", "/a/Gone.mo"] },
+    { files: ["/a/Gone.mo", "/a/parts/Gone.mo"], keys: ["Furuta Lab:Gone.mo", "Furuta Lab:parts/Gone.mo"] },
+  ]);
 });

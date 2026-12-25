@@ -20,7 +20,7 @@ import {
   type TransferMode,
 } from "@paperboatlab/ui";
 import { parse as parseToml } from "smol-toml";
-import type { OmcClient } from "../omc/omc.ts";
+import type { Of, OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
 import { csvField } from "../simulate/plots.ts";
@@ -460,14 +460,16 @@ export function ArticulaTransfer({
   /** false: a file is there and the user is asked first; the dialog stays. */
   const exportRun = async (k: string, job: string, replace = picked[k] === out(k)) => {
     if (bad) throw new Error(`the operating point takes name = number: ${bad}`);
-    const r = await omc.op<{ path: string; notes: string[]; exists?: string }>(
-      "transfer",
-      { mode: "export", ...args(k), replace, job },
-      (stage) =>
-        setExporting((e) =>
-          e?.job === job && !e.stopping ? { job, said: `${stage[0].toUpperCase()}${stage.slice(1)}…` } : e,
-        ),
-    );
+    const ask = (of?: Of) =>
+      omc.op<{ path: string; notes: string[]; exists?: string }>(
+        "transfer",
+        { mode: "export", ...args(k), ...(of?.from ? { from: of.from } : {}), replace, job },
+        (stage) =>
+          setExporting((e) =>
+            e?.job === job && !e.stopping ? { job, said: `${stage[0].toUpperCase()}${stage.slice(1)}…` } : e,
+          ),
+      );
+    const r = await (api ? api.onFile(ask) : ask());
     if (r.exists) {
       setReplacing({
         help: HELP["replace-file"],

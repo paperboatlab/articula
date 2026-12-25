@@ -581,9 +581,10 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
     if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
-    // an edit or a save of a class names the file the page read it from
-    // (catch_up looks for that file itself, first)
-    if (in.contains("from") && in["from"].is_string() && op != "catch_up") refuse_other_file(omc, in);
+    // an edit, a save or a check of a class names the file the page read it from
+    // (catch_up looks for that file itself, first; a run once it is its turn)
+    if (in.contains("from") && in["from"].is_string() && op != "catch_up" && !(entry && entry->runs))
+      refuse_other_file(omc, in);
     if (errors_read) {
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {

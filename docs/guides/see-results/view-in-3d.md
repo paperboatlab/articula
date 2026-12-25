@@ -2,13 +2,9 @@
 
 When a model is built from the **MultiBody** parts of the Modelica Standard Library, Articula draws its bodies in space and plays the last run. You see at once whether a joint turns the right way or a body hangs where it should.
 
-> [!note] Picture: articula-view-in-3d-pendulum
-> **Shows:** the 3D view with its controls.
-> **State:** the example *05 Double pendulum* copied to a folder `pendulum`, `DoublePendulum` open in the **3D** view; run once, paused at about 1.2 s.
-> **Labels:** 1 play and pause, 2 the time, 3 speed and loop, 4 camera, grid and axes, 5 the view cube.
-> **Crop:** the 3D view.
-> **Alt:** A double pendulum in 3D with a transport bar and a view cube.
-> **Caption:** The last run in 3D, paused.
+![A double pendulum in 3D with a transport bar and a view cube.](../../shots/articula-view-in-3d-pendulum-light.webp)
+
+*The last run in 3D, paused.*
 
 ## Play a run
 

@@ -2,13 +2,9 @@
 
 A bar hangs on a joint and swings. You put it together from three parts of the library that know how bodies move in space, watch it in 3D, and then slow it down with a damper.
 
-> [!note] Picture: articula-pendulum-view
-> **Shows:** a pendulum in 3D, on its way down.
-> **State:** the model `Pendulum` at the end of the page, run once; the **3D** view, paused with the arm to the left and below the joint, the view as it opens; the transport bar visible.
-> **Crop:** 16:10, the 3D view.
-> **Place:** Also in `tutorials/index.md`, table *Tutorials*, second row, column 1, and in `index.md`, table *Featured examples*, column 2.
-> **Alt:** A pendulum in the 3D view, a bar on a joint.
-> **Caption:** The pendulum of this page: a bar that hangs on a joint and swings.
+![A pendulum in the 3D view, a bar on a joint.](../shots/articula-pendulum-view-light.webp)
+
+*The pendulum of this page: a bar that hangs on a joint and swings.*
 
 ## Before you start
 

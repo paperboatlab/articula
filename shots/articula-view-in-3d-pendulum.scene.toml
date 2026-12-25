@@ -1,0 +1,84 @@
+version = 1
+app = "articula"
+name = "articula-view-in-3d-pendulum"
+
+[open]
+launch = "articula"
+folder = "pendulum"
+wait = { label = "Folder: pendulum \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "DoublePendulum", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+click = { text = "3D", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+sleep = 3
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { label = "Pause" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "const i = document.querySelector('input.viewport3d-scrub, .viewport3d-scrub input, input[aria-label=\"Time\"].viewport3d-scrub') || [...document.querySelectorAll('input[aria-label=\"Time\"]')].pop(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '1.2'); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true }))"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".viewport3d-bar" }, { css = ".viewport3d-scene", pad = [0, -30] }]
+pad = 0
+
+[[mark]]
+kind = "number"
+n = 1
+on = { label = "Play" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { label = "Time" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { label = "Speed" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 4
+on = { text = "Grid", in = { css = ".viewport3d-bar" } }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 5
+on = { label = "Home" }
+place = "left"

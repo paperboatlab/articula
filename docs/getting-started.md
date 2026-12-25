@@ -48,12 +48,9 @@ end Coffee;
 
 This is Modelica, the language Articula models are written in. The model has two **parameters**, numbers that stay the same during a run, and one **variable**, `T`, which starts at 90. Below `equation` stands the physics: the temperature changes with the rate `der(T)`, fast while the coffee is much hotter than the room and slower as it comes near.
 
-> [!note] Picture: articula-getting-started-text
-> **Shows:** the model of this page as text, with *balanced* in the notch below it.
-> **State:** a folder `models` with the model `Coffee` of this page, typed, saved and checked with {kbd}`Ctrl Shift C`; the **Text** view; no error.
-> **Crop:** the middle of the window: tabs, text and notch.
-> **Alt:** A short Modelica model in the Text view, and a notch that says balanced.
-> **Caption:** The model as text. The notch at its foot says that it has as many equations as unknowns.
+![A short Modelica model in the Text view, and a notch that says balanced.](shots/articula-getting-started-text-light.webp)
+
+*The model as text. The notch at its foot says that it has as many equations as unknowns.*
 
 ## Run it
 

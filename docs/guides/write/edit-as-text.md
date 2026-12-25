@@ -26,12 +26,9 @@ The unit then stands beside the value wherever the class is a part, and the dial
 
 ## Find and repair a mistake
 
-> [!note] Picture: articula-edit-as-text-error
-> **Shows:** a missing semicolon marked in the text.
-> **State:** the model `Coffee` of *Getting started with Articula* in the **Text** view, with the semicolon after its equation deleted; the pointer on the marked place, so that its message shows.
-> **Crop:** the text and the message.
-> **Alt:** A line of a model underlined, with a message and a key that adds the semicolon.
-> **Caption:** The line with the mistake is marked. **Add ;** repairs it.
+![A line of a model underlined, with a message and a key that adds the semicolon.](../../shots/articula-edit-as-text-error-light.webp)
+
+*The line with the mistake is marked. **Add ;** repairs it.*
 
 When you stop typing for a moment, OpenModelica reads the text and underlines the place of a mistake. Point at it to read what is wrong.
 

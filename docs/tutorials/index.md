@@ -10,6 +10,7 @@ Each tutorial builds one model step by step and shows what you see on the way. S
 | --- | --- | --- |
 | **[[tutorials/rc-circuit\|Build an RC circuit from parts]]** | **[[tutorials/bouncing-ball\|Write a bouncing ball]]** | **[[tutorials/two-tanks\|Make two tanks and a pipe]]** |
 | Place four parts, wire them, and plot how the capacitor charges. | Write a model as text, with an event at each bounce, and compare two balls. | Write a connector, a tank and a pipe, draw their icons, and use them in a diagram. |
+| ![A pendulum in the 3D view, a bar on a joint.](../shots/articula-pendulum-view-light.webp) |  | |
 | **[[tutorials/pendulum\|Build a pendulum in 3D]]** | **[[tutorials/station-for-simplicial\|Control a model in Simplicial]]** | |
 | Put a bar on a joint, let it swing, and slow it down with friction. | Make a tank a block in a flow, and let a controller hold its level. | |
 
@@ -29,7 +30,7 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 | --- | --- | --- |
 | **01 First-order decay** | **02 Mass-spring-damper** | **03 Tank loop** |
 | The smallest model: one variable, one equation. | A second-order system written as two equations. | A pump fills a tank until the pressure of the water stops it. The model is a package of small parts. |
-| ![A plot of two speeds that rise and settle.](../shots/articula-tutorials-dc-motor-light.webp) |  |  |
+| ![A plot of two speeds that rise and settle.](../shots/articula-tutorials-dc-motor-light.webp) | ![The Articula window with a double pendulum in the 3D view and two curves beside it.](../shots/articula-overview-window-light.webp) |  |
 | **04 DC motor** | **05 Double pendulum** | **06 Speed control** |
 | A step of the voltage starts a rotor and its load: electrical and mechanical parts in one model. | Two bodies on two joints, in 3D. | A controller with a limited torque holds a speed. |
 | ![The diagram of a DC drive with an input and two outputs.](../shots/articula-tutorials-dc-drive-station-light.webp) | ![An error and a note in the Console, each with the line of the file.](../shots/articula-tutorials-messages-light.webp) | |

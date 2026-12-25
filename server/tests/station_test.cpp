@@ -1694,6 +1694,17 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
     INFO("World" + world + " and PointMass");
     CHECK_NOTHROW(station("model Rig\n  inner Modelica.Mechanics.MultiBody.World world" + world + ";\n  " + point));
   }
+  // the camera fits its start, also with a solver kept in the model that omc no longer has (#646)
+  const auto window = [&](const std::string& text) {
+    std::ofstream(dir / "Rig.mo") << text;
+    omc.call("deleteClass(Rig)");
+    return mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true}).files.at("main.cpp");
+  };
+  std::string rig = pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0})");
+  const std::string fitted = window(rig);
+  CHECK(fitted.find("camera") != std::string::npos);
+  rig.insert(rig.rfind("end Rig;"), "  annotation(__OpenModelica_simulationFlags(s = \"heun\"));\n");
+  CHECK(window(rig) == fitted);
 #ifndef _WIN32
   // and it swings as a pendulum does: its energy stays
   std::ofstream(dir / "Rig.mo") << pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0}, I_33 = 0.25)");

@@ -3,6 +3,7 @@
 #include "articula/import.hpp"
 #include "articula/server.hpp"
 #include "articula/write.hpp"
+#include "run_flags.hpp"
 #include "text.hpp"
 
 #include <algorithm>
@@ -3943,11 +3944,14 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   const fs::path file = fs::path(omc.workdir()) / (prefix + "_visual.xml");
   std::error_code ec;
   fs::remove(file, ec);  // an earlier export's
+  nlohmann::json set;
+  const std::string flags = own_flags(omc, model, set).text();
   const std::string answer = [&] {
     const auto alone = omc.alone();  // the option is omc's, for every call
     const Omc::Undo option(omc, "setCommandLineOptions(\"-d=-visxml\")");
     omc.call("setCommandLineOptions(\"-d=visxml\")");
-    return omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")",
+    return omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix +
+                        "\", simflags=" + quote(flags) + ")",
                     Omc::kToItsEnd);
   }();
   const auto at = answer.find("resultFile = \"");

@@ -95,6 +95,8 @@ function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string
       onFocus={(e) => e.currentTarget.select()}
       onBlur={(e) => end(e.currentTarget.value)}
       onKeyDown={(e) => {
+        // Save goes on to the window, with what is typed; the other keys are the field's
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") return end(e.currentTarget.value);
         e.stopPropagation();
         if (e.key === "Enter") end(e.currentTarget.value);
         if (e.key === "Escape") end(null);

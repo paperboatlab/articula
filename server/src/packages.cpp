@@ -449,9 +449,9 @@ json needs_of(const std::vector<fs::path>& models, const fs::path& root) {
     if (top != model) std::ranges::move(uses_in(text_of_file(top)), std::back_inserter(uses));
     for (const auto& [library, version] : uses) {
       if (comes_with_omc(library)) continue;
-      std::smatch m;
+      std::smatch m;  // the match goes as deep as the text is long: a very long one is no version
       const std::string range =
-          std::regex_match(version, m, numbers)
+          version.size() < 100 && std::regex_match(version, m, numbers)
               ? m.str(1) + "." + (m[2].matched ? m.str(2) : "0") + "." + (m[3].matched ? m.str(3) : "0") + m.str(4)
               : "";
       const auto same = std::ranges::find_if(

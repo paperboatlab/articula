@@ -1161,7 +1161,7 @@
       "id": "articula.msg.not-allowed",
       "level": "error",
       "from": "server",
-      "title": "not allowed: {call} (Studio may call only the articula/0 allow-list)",
+      "title": "not allowed: {call} (Articula may call only the articula/0 allow-list)",
       "params": {
         "call": "the omc function"
       },

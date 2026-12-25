@@ -994,7 +994,7 @@ export const MESSAGES = msg([
     id: "articula.msg.not-allowed",
     level: "error",
     from: "server",
-    title: "not allowed: {call} (Studio may call only the articula/0 allow-list)",
+    title: "not allowed: {call} (Articula may call only the articula/0 allow-list)",
     params: { call: "the omc function" },
     meaning: "The page may call only the omc functions Articula lists; this one isn't among them.",
     fix: "Nothing to do in the page; a script can use omc itself.",

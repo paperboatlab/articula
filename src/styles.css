@@ -231,6 +231,10 @@ body {
   margin: 0;
   border-radius: 0;
 }
+/* above the run notch, which rises over the stage's foot */
+p.code-error {
+  margin-bottom: calc(var(--notch-rise, 40px) + 8px);
+}
 
 /* ---- Icon tab (#43, #424): the canvas in the stage, the tools in the right panel ---------- */
 .icon-view {

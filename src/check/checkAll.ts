@@ -44,26 +44,21 @@ export type CheckResult = {
   messages: Message[];
 };
 
-/** One class's check as Messages shows it: a pass as an info card with omc's counts, a failure as its messages. */
+/** One class's check as Messages shows it: a pass as an info card with omc's counts, a failure as its messages. omc
+ *  passes a class with too few equations and one with too many, so without an error of its own the counts are said. */
 export function resultMessages(r: CheckResult): Message[] {
-  if (r.ok)
+  const counts = `${r.equations} equations, ${r.unknowns} variables`;
+  if (r.ok) return [{ level: "info", text: `${r.name}: check completed successfully · ${counts}` }];
+  const over = r.equations - r.unknowns;
+  const said = r.messages.map((m) => ({ ...m, text: `${r.name}: ${m.text}` }));
+  if (over && !said.some((m) => m.level === "error"))
     return [
-      {
-        level: "info",
-        text: `${r.name}: check completed successfully · ${r.equations} equations, ${r.unknowns} variables`,
-      },
+      over < 0
+        ? { level: "warning", text: `${r.name}: under-determined by ${-over} · ${counts}` }
+        : { level: "error", text: `${r.name}: over-determined by ${over} · ${counts}` },
+      ...said,
     ];
-  const under = r.unknowns - r.equations;
-  if (!r.messages.length && under > 0)
-    return [
-      {
-        level: "warning",
-        text: `${r.name}: under-determined by ${under} · ${r.equations} equations, ${r.unknowns} variables`,
-      },
-    ];
-  return r.messages.length
-    ? r.messages.map((m) => ({ ...m, text: `${r.name}: ${m.text}` }))
-    : [{ level: "error", text: `${r.name}: ${r.reply || "omc couldn't check it"}` }];
+  return said.length ? said : [{ level: "error", text: `${r.name}: ${r.reply || "omc couldn't check it"}` }];
 }
 
 /** Check all's summary line: how many pass of those checked, how many were skipped, how long it took. */

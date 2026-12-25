@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MESSAGES } from "../src/messages.ts";
 import { CodeNotice, type HeldCode } from "../src/shell/codeNotice.tsx";
 
 const CODE: HeldCode = {
@@ -89,7 +90,11 @@ test("a file with unsaved changes that changed or went outside says what Save an
     keys: ["Open again"],
   });
   assert.deepEqual(said({ ...unsaved, gone: true }), {
-    words: "Greenhouse/package.mo was deleted outside Articula: Save asks before it writes it back with your changes.",
+    words:
+      "Greenhouse/package.mo was deleted outside Articula: Save as writes it, with your changes, where you choose.",
     keys: [],
   });
+  // Save is Save as then: the message says the same
+  const { fix } = MESSAGES.find((m) => m.id === "articula.msg.file-removed")!;
+  assert.match(fix, /^Save as writes it, with your changes, where you choose\./);
 });

@@ -3,6 +3,7 @@
 import type { KeyBinding } from "@codemirror/view";
 import { Icon, Key, type MenuEntry, type Message, Segmented, type useToasts } from "@paperboatlab/ui";
 import { type DocStates, type EditorSettings, EditorTabs } from "@paperboatlab/ui/editor";
+import { baseName } from "@paperboatlab/ui/workspace";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Canvas } from "../canvas/Canvas.tsx";
 import { IconView } from "../icon/IconView.tsx";
@@ -168,13 +169,23 @@ export function StageView(o: StageViewProps) {
       )}
       <div className="stage-view" hidden={!!libClass}>
         <div className="stage-pane" hidden={stageView !== "diagram"}>
-          <Canvas
-            api={api}
-            actions={actions}
-            classes={classes}
-            onOpen={setPopover}
-            onEdit={(n) => (setPopover(null), setEditing(n))}
-          />
+          {model.unread ? (
+            <p className="stage-empty">
+              <span>
+                <span className="mono">{baseName(model.file ?? model.name)}</span>{" "}
+                {model.unread.line ? `has a mistake on line ${model.unread.line}` : "has no model that can be read"}:
+                nothing can be drawn until it is corrected in Text.
+              </span>
+            </p>
+          ) : (
+            <Canvas
+              api={api}
+              actions={actions}
+              classes={classes}
+              onOpen={setPopover}
+              onEdit={(n) => (setPopover(null), setEditing(n))}
+            />
+          )}
         </div>
         {stageView === "3d" &&
           (shapeRun?.shapes?.length ? (

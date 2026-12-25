@@ -17,9 +17,12 @@ namespace articula {
 //
 // A component goes with the connections at it, a connection with an `if` or a loop that has nothing else in it (#565).
 //
+// `free`: signals of a bus, `bus.speed`, that the calls name anew: refused as taken where a connection has one already.
+//
 // Throws articula.msg.does-not-parse (the file can't be read through), articula.msg.draw-gone (what a call names
 // isn't there) and articula.msg.draw-refused (it can't be done in place).
-std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls);
+std::string drawn(std::string_view text, std::string_view model, const std::vector<std::string>& calls,
+                  const std::vector<std::string>& free = {});
 
 // The class's own annotation, by a path of names in it, {"Icon", "graphics"}: `text` with the argument there written as
 // `with`, made with all around it where it isn't there; `text` without it, nor what is left empty around it; and the

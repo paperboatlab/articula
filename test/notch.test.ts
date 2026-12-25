@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { hoverNotch } from "./notch-open.ts";
 import { CTRL, shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("notch.test.ts", { omc: true });
@@ -40,7 +41,6 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
   fs.writeFileSync(path.join(work, "Divider.mo"), MODEL);
   const { page, close } = await startApp(path.join(work, "Divider.mo"), tmp);
   try {
-    const peek = page.locator(".notch-peek");
     const opened = () => page.evaluate(() => !!document.querySelector(".notch[data-open]"));
     // the pointer leaves and Esc closes it (focus in it holds it open, as the kit's notch does)
     const away = async () => {
@@ -91,8 +91,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     await page.waitForFunction(() => !document.querySelector(".notch[data-open]"));
 
     // two errors: behind their key, each with its Fix; one: inline, with its Fix
-    await peek.hover(); // hovering opens it, as a focus or its key does
-    await page.waitForFunction(() => !!document.querySelector(".notch[data-open]"));
+    await hoverNotch(page); // hovering opens it, as a focus or its key does
     await page.getByRole("button", { name: "2 unconnected: Fix them" }).click();
     const list = page.getByRole("group", { name: "Unconnected connectors" });
     assert.deepEqual(

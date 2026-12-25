@@ -48,10 +48,8 @@ export function wireError(model: StudioModel, a: string, b: string): string | nu
   const from = endOf(model, a);
   const to = endOf(model, b);
   if (!from || !to) return `no port ${!from ? a : b} to join`;
-  // the kit refuses these: a bus joins a bus here, and a signal needs the name it has in the bus
-  const buses = [from, to].filter((e) => e.kind === "expandable").length;
-  if (buses) return buses === 2 ? null : "a signal joins a bus under a name: write that connect in the Text view";
-  return connectError(from, to);
+  // the kit refuses these: a bus joins a bus here, and any signal once it has a name there (bus.ts)
+  return from.kind === "expandable" || to.kind === "expandable" ? null : connectError(from, to);
 }
 
 /** Does the wire a-b already exist (either way round)? */

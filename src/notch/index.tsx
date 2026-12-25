@@ -30,6 +30,7 @@ import {
   fixDanglingPort,
   openAfterSave,
   peekOf,
+  UNPARSED,
   runStationExport,
   undrawnNote,
   type BalanceResult,
@@ -486,8 +487,9 @@ export function RunNotch({
           <NotchSep />
           <span className="run-mid" data-notch-fit>
             {waits && (
-              <span className="run-err one run-waits" title={waits}>
-                <span>{waits}</span>
+              <span className="run-err run-waits" title={waits}>
+                <span className="run-long">{waits}</span>
+                <span className="run-short">{UNPARSED}</span>
               </span>
             )}
             {!waits && (!found.length || !isBalanced || needs.length > 0) && pill}

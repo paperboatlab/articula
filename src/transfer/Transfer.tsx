@@ -24,6 +24,7 @@ import type { Of, OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
 import { csvField } from "../simulate/plots.ts";
+import type { Actions } from "../store/index.tsx";
 import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
@@ -316,6 +317,7 @@ export function ArticulaTransfer({
   omc,
   api,
   model,
+  centre,
   root,
   hub,
   exportsTo,
@@ -335,6 +337,8 @@ export function ArticulaTransfer({
   omc: OmcClient;
   api: StudioApi | null;
   model?: StudioModel;
+  /** The middle of the diagram's view: what an import adds goes there. */
+  centre: Actions["centre"];
   /** The workspace's root: exports go in it (outside a hub, anywhere), imports read from it. */
   root: string;
   /** In a hub: its exports stay in it. */
@@ -491,8 +495,9 @@ export function ArticulaTransfer({
   };
   const importRun = async (k: string) => {
     if (!api || !model) throw new Error("open a model first");
-    // on free room, as a part from the Library is: an import after an import would lie on the first
-    const at = freeSpot(model, { x: -160, y: -160 });
+    // in the middle of the view, on free room, as a part from the Library is: an import after an import would lie on the
+    // first
+    const at = freeSpot(model, centre.current?.());
     const file = pick(k, importKinds(model).find((x) => x.id === k)!.types as string[]);
     const got = await reading.current; // a long file may still be on its way
     if (!got?.text || got.file !== file) throw new Error(got?.error ?? `couldn't read ${file || "the file"}`);

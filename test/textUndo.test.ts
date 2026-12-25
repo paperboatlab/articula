@@ -244,3 +244,50 @@ test("Ctrl Z never changes a line that somebody else has changed since: that ste
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("what the window itself wrote from another view is a step of Ctrl Z, and what a guest wrote before it is none", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-town-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("textUndo", dir);
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(url);
+    const code = page.locator(".cm-content");
+    const reads = async (has: string) => {
+      for (let i = 0; i < 100 && !(await code.innerText()).includes(has); i++) await page.waitForTimeout(50);
+      assert.ok((await code.innerText()).includes(has), `the text reads ${has}: ${await code.innerText()}`);
+    };
+    const undo = async () => {
+      await code.click();
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForTimeout(300);
+      return code.innerText();
+    };
+    await reads("model A");
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // typed");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => window.disk["/w/A.mo"].includes("// typed"));
+    // a guest writes, and then the diagram, before the Text view has looked
+    await page.evaluate(() => {
+      window.disk["/w/A.mo"] = window.disk["/w/A.mo"].replace("  Real x;", "  Real x; // guest");
+      window.draw("drawn");
+    });
+    await reads("// drawn");
+
+    const first = await undo();
+    assert.doesNotMatch(first, /drawn/, "the diagram's change is taken back first");
+    assert.match(first, /typed[\s\S]*guest/);
+    const second = await undo();
+    assert.doesNotMatch(second, /typed/, "then what was typed");
+    assert.match(second, /guest/, "and never the guest's words");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

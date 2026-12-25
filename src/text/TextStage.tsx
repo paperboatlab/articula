@@ -22,7 +22,7 @@ import {
 } from "@paperboatlab/ui/editor";
 import { lintGutter, linter, setDiagnostics } from "@codemirror/lint";
 import type { Message } from "@paperboatlab/ui";
-import { forgetAllSteps, takeIn } from "./steps.ts";
+import { bring, forgetAllSteps, takeIn } from "./steps.ts";
 import { diagnosticsOf, notLoaded } from "./textLint.ts";
 import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
@@ -419,6 +419,8 @@ function FileStage({
   const looks = useRef<Promise<unknown>>(Promise.resolve()); // one read at a time, in the order asked
   const follow = useRef(actions.follow);
   follow.current = actions.follow;
+  const wroteNow = useRef(actions.wrote);
+  wroteNow.current = actions.wrote;
   // what a file holds that changed while another was shown, for its editor to take as it comes back
   const since = useRef<string | null>(null);
   const missed = useRef(0); // the looks in a row that found no file
@@ -431,6 +433,7 @@ function FileStage({
   const [behind, setBehind] = useState(false);
   /** The file's text becomes the editor's: only what differs is replaced, so the caret and scroll stay. */
   const take = useCallback((disk: string, chosen?: boolean) => {
+    const before = nowSaved.current;
     nowText.current = disk;
     nowSaved.current = disk;
     declined.current = false;
@@ -440,9 +443,12 @@ function FileStage({
     // the lines that differ, then how the lines end: neither is a step of Ctrl Z, which takes back what was typed here.
     // A person who chose the file's text has nothing typed to take back
     const view = viewNow.current;
+    const wrote = wroteNow.current(nowFile.current ?? "");
     if (!view) return;
-    if (chosen) forgetAllSteps(view);
-    takeIn(view, disk);
+    if (chosen) {
+      forgetAllSteps(view);
+      takeIn(view, disk);
+    } else bring(view, before, disk, wrote);
     reloadText(view, disk);
   }, []);
   /** What the file says by now goes in with what is typed here: a guest of a shared hub, or another program, wrote it
@@ -453,7 +459,8 @@ function FileStage({
     const typed = view ? fileText(view.state) : (nowText.current ?? "");
     const { text, clashes } = merge3(nowSaved.current, typed, disk);
     if (!mine && (clashes || ending(disk) !== ending(nowSaved.current))) return false;
-    if (view) takeIn(view, text);
+    const wrote = wroteNow.current(nowFile.current ?? "");
+    if (view) bring(view, nowSaved.current, disk, wrote);
     nowText.current = view ? fileText(view.state) : text;
     nowSaved.current = disk;
     declined.current = false;
@@ -480,7 +487,11 @@ function FileStage({
         if (nowFile.current !== file || nowText.current === null) return;
         const back = missed.current > 1;
         missed.current = 0;
-        if (disk === nowSaved.current) return back ? void follow.current() : undefined;
+        // nothing to take in: what saves wrote meanwhile has come to nothing
+        if (disk === nowSaved.current) {
+          wroteNow.current(file ?? "");
+          return back ? void follow.current() : undefined;
+        }
         const typed = lines(nowText.current);
         if (typed === lines(nowSaved.current) || typed === lines(disk)) {
           take(disk);
@@ -523,6 +534,7 @@ function FileStage({
           // look does: given the new text at once, it would make a step of Ctrl Z of it
           const had = model.file ? states?.take(model.file, value) : undefined;
           if (had && !had.same) since.current = value;
+          else if (model.file) wroteNow.current(model.file);
           setText(since.current === null ? value : had!.text);
           setTextOf(model.file);
           setSaved(since.current === null ? value : had!.text);

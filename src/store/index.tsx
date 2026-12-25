@@ -24,6 +24,7 @@ import { drawingAt, drawingId } from "../model/drawings.ts";
 import { type FilesNews, isOtherFile, type KeptRuns, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
 import type { KeptRun, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import type { Curves, Read } from "../simulate/plots.ts";
+import type { Wrote } from "../text/steps.ts";
 import { parseValue } from "../omc/parse.ts";
 import {
   asWritten,
@@ -288,6 +289,9 @@ export type Actions = {
   saveAs(file: string): Promise<void>;
   /** The shown model's file isn't in its place: what was last read stays, and every change is refused. */
   gone: Gone | null;
+  /** What this window's own saves from outside the Text view wrote into `file` since this was last asked: its text
+   *  before and after each. */
+  wrote(file: string): Wrote[];
   /** A save found the file gone before the window had heard of it. */
   lose(): void;
   /** The file is in its place again (written there anew). */
@@ -427,6 +431,7 @@ const LEFT = new Error("another model shows");
 
 /** Two windows with a class of one name in two files take it from each other: how often each is at it again. */
 const TURNS = 5;
+const WRITES_HELD = 50; // of those that the Text view hasn't taken in
 /** `job`, and again after `load` each time omc's class of that name is another file's. */
 async function byTurns<T>(job: () => Promise<T>, load: () => Promise<unknown>): Promise<T> {
   for (let turn = 1; ; turn++) {
@@ -462,6 +467,7 @@ export function useStudioStore(
   const baseline = useRef<string | null>(null);
   /** What was changed since then, in order: made again on the file when omc's class is lost (`reload`). */
   const journal = useRef<Journal>({ steps: [] });
+  const ownWrites = useRef<(Wrote & { file: string })[]>([]); // what saves here wrote that Text hasn't taken in
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
   const setDirty = useCallback((d: boolean) => {
@@ -1197,8 +1203,8 @@ export function useStudioStore(
       const d = drawn.current?.model === m.name ? drawn.current : null;
       if (d) await putIcon(m, d);
       if (live) return; // a shared hub's text has every other edit already
-      const { others, was, now } = await own(() =>
-        omc.op<{ others?: boolean; was?: string; now?: string }>("save", {
+      const { others, was, now, wrote } = await own(() =>
+        omc.op<{ others?: boolean; was?: string; now?: string; wrote?: Wrote }>("save", {
           ...{ model: m.name, from: m.file },
           ...(asked ? {} : { unasked: true }),
           ...(base === undefined ? {} : { base }),
@@ -1215,6 +1221,7 @@ export function useStudioStore(
       forgetOwn();
       const into = file ?? m.file;
       if (into) keep(into);
+      if (into && wrote) ownWrites.current = [...ownWrites.current, { file: into, ...wrote }].slice(-WRITES_HELD);
       const { saves } = ledger.current;
       ledger.current.saves = was && now ? withSave(journal.current, saves, was, now) : [];
       setDirty(false);
@@ -1924,6 +1931,11 @@ export function useStudioStore(
         return omc
           .op<{ messages: Message[] }>("parse_text", { text, file: m?.file ?? `${m?.name ?? "model"}.mo` })
           .then((r) => r.messages);
+      },
+      wrote(file) {
+        const its = ownWrites.current.filter((w) => w.file === file);
+        ownWrites.current = ownWrites.current.filter((w) => w.file !== file);
+        return its;
       },
       saveText(text, base, as) {
         const m = current.current;

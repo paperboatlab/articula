@@ -84,6 +84,7 @@ function ownFlags(v: SolverChoice): [string, string][] {
   if (v.protected) flags.push(["emit_protected", "()"]);
   if (v.equidistant === false) flags.push(["noEquidistantTimeGrid", "()"]);
   if (v.events === false) flags.push(["noEventEmit", "()"]);
+  if (v.filter) flags.push(["variableFilter", v.filter]);
   return flags;
 }
 
@@ -150,10 +151,11 @@ export async function readSetup(call: (expr: string) => Promise<string>, model: 
     };
   }
   const annotation = "__OpenModelica_simulationFlags";
-  for (const f of await names(annotation))
-    (out.flags ??= {})[f] = atom(
-      parseValue(await call(`getAnnotationModifierValue(${model}, "${annotation}", "${f}")`)),
-    );
+  for (const f of await names(annotation)) {
+    const said = atom(parseValue(await call(`getAnnotationModifierValue(${model}, "${annotation}", "${f}")`)));
+    // omc answers a string as its source writes it, escapes and all: a filter's `\\(` is one backslash
+    (out.flags ??= {})[f] = said.replace(/\\(.)/g, "$1");
+  }
   return out;
 }
 
@@ -183,6 +185,8 @@ export function fromAnnotations(base: SolverChoice, read: ModelSetup): { solver:
     else if (k === "emit_protected") v.protected = true;
     else if (k === "noEquidistantTimeGrid") v.equidistant = false;
     else if (k === "noEventEmit") v.events = false;
+    // ".*" is everything, so no filter: a filtered run has no 3D shapes
+    else if (k === "variableFilter") v.filter = x === ".*" ? undefined : x;
     else more.push(x === "()" ? `-${k}` : `-${k}=${x}`);
   }
   if (read.flags) v.flags = more.join(" ") || undefined;

@@ -5,6 +5,7 @@ import {
   fromAnnotations,
   loadSolver,
   overridesOf,
+  readSetup,
   refusedFlag,
   saveSolver,
   setupAnnotations,
@@ -149,6 +150,33 @@ test("a model's experiment sets what it names and no more, and a choice that is 
   const fine = { experiment: { intervals: 200_000 } };
   assert.equal(fromAnnotations(mine, fine)?.solver.intervals, 10_000);
   assert.equal(fromAnnotations(mine, { ...fine, flags: { s: "euler" } })?.solver.intervals, 200_000);
+});
+
+test("a model's variable filter goes to the Variable filter field, not to the flags, which a run refuses (#815)", () => {
+  const read = (variableFilter: string, base: SolverChoice = { method: "dassl" }) =>
+    fromAnnotations(base, { flags: { s: "dassl", variableFilter } })!.solver;
+  const some = read("x.*");
+  assert.deepEqual(some, { method: "dassl", filter: "x.*", flags: undefined });
+  assert.equal(refusedFlag(some), undefined);
+  // Keep in the model writes it back; typed under More flags too, it would be there twice
+  assert.equal(setupAnnotations(some, 1).flags, '__OpenModelica_simulationFlags(s="dassl", variableFilter="x.*")');
+  assert.equal(
+    refusedFlag({ ...some, flags: "-variableFilter=y" }),
+    "-variableFilter=y is the setup's own: set it there",
+  );
+  // ".*" keeps everything: no filter, as a filtered run has no 3D shapes; and it goes before one of this browser
+  assert.deepEqual(read(".*", some), { method: "dassl", filter: undefined, flags: undefined });
+});
+
+test("a filter's backslashes are read as the model's string holds them, not as its source writes them (#815)", async () => {
+  // omc 1.27's answer for `variableFilter = "der\\(x\\)"`: the source's text, escaped once more
+  const answers: Record<string, string> = {
+    'getAnnotationNamedModifiers(M, "experiment")': "{}",
+    'getAnnotationNamedModifiers(M, "__OpenModelica_simulationFlags")': '{"variableFilter"}',
+    'getAnnotationModifierValue(M, "__OpenModelica_simulationFlags", "variableFilter")': String.raw`"der\\\\(x\\\\)"`,
+  };
+  const read = await readSetup(async (expr) => answers[expr]!, "M");
+  assert.equal(read.flags?.variableFilter, String.raw`der\(x\)`);
 });
 
 test("a flag that a run refuses is told, so that the model isn't given it: none of omc's, or one of the setup's own", () => {

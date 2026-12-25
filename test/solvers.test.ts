@@ -46,6 +46,8 @@ test("every solver of the list runs, as itself, and a model's own setup is read"
     Fine: decay("Fine", "experiment(StopTime = 20, Interval = 1e-4)"),
     Both: decay("Both", `${experiment}, ${flags('s = "heun", lv = "LOG_STATS"')}`),
     Flags: decay("Flags", flags('s = "gbode", gbm = "impl_euler", gbctrl = "const"')),
+    Filtered: decay("Filtered", flags('s = "dassl", variableFilter = ".*"')),
+    OnlyX: decay("OnlyX", flags('s = "dassl", variableFilter = "x|der\\\\(x\\\\)"')),
   };
   for (const [name, text] of Object.entries(texts)) fs.writeFileSync(path.join(work, `${name}.mo`), text);
   const { page, port, close } = await startApp(path.join(work, "Plain.mo"), tmp);
@@ -97,6 +99,14 @@ test("every solver of the list runs, as itself, and a model's own setup is read"
       assert.deepEqual(both, { solver: { method: "heun", ...given, lv: ["LOG_STATS"], flags: undefined }, stop: 1 });
       assert.deepEqual(await read("Flags"), { solver: { method: "impeuler", flags: undefined }, stop: undefined });
       assert.equal(await read("Plain"), null);
+    });
+
+    await t.test("a model with a variable filter in its own setup runs (#815)", async () => {
+      for (const [name, filter] of [["Filtered"], ["OnlyX", "x|der\\(x\\)"]]) {
+        const { solver } = fromAnnotations({ method: "dassl" }, await readSetup(omc, name!))!;
+        assert.equal(solver.filter, filter, name);
+        ends("dassl", (await run(name!, solver)).x, name!);
+      }
     });
   } finally {
     await close();

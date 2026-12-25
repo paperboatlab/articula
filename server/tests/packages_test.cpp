@@ -473,7 +473,9 @@ TEST_CASE("an engine event: what the page says in words, and a lease's why_nativ
   CHECK_FALSE(articula::engine_event({{"event", 3}}));
 }
 
-TEST_CASE("the server follows a running paperboatd: subscribes, and passes each library change on", "[packages]") {
+TEST_CASE(
+    "the server follows a running paperboatd: subscribes, passes each library change on, and says when it missed some",
+    "[packages]") {
   using nlohmann::json;
   namespace fs = std::filesystem;
   const char* was = std::getenv("PAPERBOAT_RUNTIME_DIR");
@@ -490,12 +492,17 @@ TEST_CASE("the server follows a running paperboatd: subscribes, and passes each 
   REQUIRE(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
   REQUIRE(::listen(listener, 1) == 0);
   std::mutex m;
-  std::vector<json> got;
+  std::vector<json> got, told;
   {
-    articula::PackageWatch watch([&](const json& c) {
-      std::lock_guard l(m);
-      got.push_back(c);
-    });
+    articula::PackageWatch watch(
+        [&](const json& c) {
+          std::lock_guard l(m);
+          got.push_back(c);
+        },
+        [&](const json& e) {
+          std::lock_guard l(m);
+          told.push_back(e);
+        });
     const int fd = ::accept(listener, nullptr, nullptr);
     REQUIRE(fd >= 0);
     char buf[256] = {};
@@ -520,12 +527,29 @@ TEST_CASE("the server follows a running paperboatd: subscribes, and passes each 
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    {
+      std::lock_guard l(m);
+      CHECK(told.empty());  // it heard all there was
+    }
     ::close(fd);
+    // it went, and one runs again: the list may have changed meanwhile, so the page is told to ask
+    const int again = ::accept(listener, nullptr, nullptr);
+    REQUIRE(again >= 0);
+    ::send(again, ok.data(), ok.size(), 0);
+    for (int i = 0; i < 50; ++i) {
+      {
+        std::lock_guard l(m);
+        if (!told.empty()) break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ::close(again);
   }  // the watch stops with its owner
   ::close(listener);
   if (before.empty()) ::unsetenv("PAPERBOAT_RUNTIME_DIR");
   else ::setenv("PAPERBOAT_RUNTIME_DIR", before.c_str(), 1);
   std::lock_guard l(m);
+  CHECK(told == std::vector<json>{json::object({{"event", "list.changed"}})});
   REQUIRE(got.size() == 1);
   CHECK(got[0]["added"] == json{{{"name", "Buildings"}, {"version", "10.0.0"}}});
   CHECK(got[0]["from"] == "terminal");

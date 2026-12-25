@@ -1716,12 +1716,14 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
           link->changed.wait_for(lock, std::chrono::seconds(3), [&] { return link->stopped || link->wanted; });
           link->wanted = false;
         };
+        bool missed = false;  // there was none for a while: its list may have changed unheard
         while (!stop.stop_requested()) {
           int fd = -1;
           try {
             fd = connect_unix(control_socket());  // a running paperboatd only
           } catch (const std::exception&) {}
           if (fd < 0) {
+            missed = true;
             rest();
             continue;
           }
@@ -1738,9 +1740,13 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
               if (n <= 0) break;  // paperboatd went away: look for the next one
               buf.append(chunk, static_cast<std::size_t>(n));
               for (std::size_t at; (at = buf.find('\n')) != std::string::npos;) {
-                const json e = json::parse(buf.substr(0, at), nullptr, false);
+                json e = json::parse(buf.substr(0, at), nullptr, false);
                 buf.erase(0, at + 1);
                 if (e.is_object() && e.contains("id") && e["id"] == 1) link->set(&Link::subscribed, true);
+                if (missed && e.is_object() && e.contains("id")) {  // subscribed again: the page asks again
+                  missed = false;
+                  e = json::object({{"event", "list.changed"}});
+                }
                 if (auto change = package_change(e, kinds)) try {
                     on_change(*change);
                   } catch (const std::exception& ex) {
@@ -1756,6 +1762,7 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
             }
           ::close(fd);
           link->set(&Link::subscribed, false);
+          missed = true;
           if (on_gone && !stop.stop_requested()) on_gone();
           rest();
         }

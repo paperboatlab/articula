@@ -9,9 +9,9 @@ set(PIN_TOML_SHA256 8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d2
 set(PIN_IXWEBSOCKET_URL https://github.com/machinezone/IXWebSocket/archive/refs/tags/v12.1.0.tar.gz)
 set(PIN_IXWEBSOCKET_SHA256 55f3a5d3a1a2c5f19d737c24e6aced28d1200f8f5deb45ecd8e5d46f765b5288)
 # paperboat at the commit the server builds paperboat::pbr and paperboat::files from (its src/pbr and src/files)
-set(PAPERBOAT_COMMIT 8f73f92cef8938c47d2c259c9149f54616ab73f1)
+set(PAPERBOAT_COMMIT fc7b2a70abebb802407ff0ecbde76d09c4c7d2c6)
 set(PIN_PAPERBOAT_URL https://github.com/paperboatlab/paperboat/archive/${PAPERBOAT_COMMIT}.tar.gz)
-set(PIN_PAPERBOAT_SHA256 4fceae413b45739bd4df1cd33cb0eba26de15de4fe4f6f5da1e8fc49b9257e98)
+set(PIN_PAPERBOAT_SHA256 2749af4883ec02e852a9b4bbc7a360b17eb4fbd66b40b0ea7988bbe9648bb143)
 # miniz, as that commit's src/pbr pins it
 set(PIN_MINIZ_URL https://github.com/richgel999/miniz/releases/download/3.1.1/miniz-3.1.1.zip)
 set(PIN_MINIZ_SHA256 cb28402bb2af93bdc331b60d16807e89727d1712a2d0a7ba0cac79a3e406fe40)

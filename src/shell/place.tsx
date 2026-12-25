@@ -218,7 +218,7 @@ export function usePlace(o: PlaceOf) {
     const letGo = async () => {
       if (!last() || !(await autosaved()) || !last()) return false;
       const left = actions.shown();
-      if (left?.file) modelCache.current.set(left.file, left);
+      if (left?.file && !left.unread) modelCache.current.set(left.file, left);
       return true;
     };
     if (!cached) setFileOpen({ file }); // before the autosave: it waits on omc too

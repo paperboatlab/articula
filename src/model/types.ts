@@ -92,6 +92,9 @@ export type Undrawn = { hidden: number; inherited?: number };
 export type StudioModel = {
   name: string; // qualified class name being edited
   file?: string; // the .mo on disk
+  /** omc can't read the file, for a typing mistake or as it has no class: nothing here but its text, whose first mistake
+   *  is on this line (0: omc names none). */
+  unread?: { line: number };
   components: ComponentInst[];
   connections: Connection[];
   params: Param[]; // top-level parameters: the public ones are the generated object's Station props

@@ -110,7 +110,16 @@ type Drawing = { icon: IconDef; theirs: number; of: number };
  *  has it. `saves`: a shared hub's text has a saved icon as a step of its own, so the history begins again there. */
 type Pen = { mine: Drawing; theirs: IconTheirs[]; base: IconDef; saves: number };
 /** The history a model has: its file's and its class's, as a file can have several classes and two files one of a name. */
-const historyOf = (m?: StudioModel | null) => (m ? `${m.file ?? ""}#${m.name}` : undefined);
+const historyOf = (m?: StudioModel | null) => (m ? `${m.file ?? ""}#${m.name}${m.unread ? " unread" : ""}` : undefined);
+/** Why nothing but Text works on a file that omc can't read. */
+const UNREAD = "The text has a mistake: correct it in Text first";
+/** The server's answer to `open`; `unread`: what omc says of a text that it can't read. */
+type Opened = { file: string; model: string; unread?: Message[] };
+/** What shows of a file that omc can't read: its text, to be corrected. */
+const unreadModel = ({ file, model, unread = [] }: Opened): StudioModel => ({
+  ...{ name: model, file, components: [], connections: [], params: [], entries: [], connectors: {} },
+  unread: { line: unread.find((one) => one.level === "error" && one.line)?.line ?? 0 },
+});
 type OwnNode = Node<Own>;
 type PenNode = Node<Drawing>;
 const NO_EDGES: Edge[] = [];
@@ -573,7 +582,10 @@ export function useStudioStore(
     setGoneState(next);
   }, []);
   const away = gone && model?.file === gone.file ? gone : null;
-  const why = readOnly ?? (away ? goneRefused(away) : undefined);
+  const sealed = readOnly ?? (away ? goneRefused(away) : undefined);
+  const textLocked = useRef(sealed);
+  textLocked.current = sealed;
+  const why = sealed ?? (model?.unread ? UNREAD : undefined);
   const locked = useRef(why);
   locked.current = why;
   /** The shown model's file as it was last read or written here: what is kept of it once it is gone. */
@@ -585,9 +597,10 @@ export function useStudioStore(
       })().catch(() => {}),
     [omc],
   );
-  /** Rejects (and says why) when the model is an example's or its file is gone; nothing is sent. */
-  const writable = useCallback(() => {
-    const why = locked.current;
+  /** Rejects (and says why) when the model is an example's or its file is gone; nothing is sent. One whose file omc can't
+   *  read takes nothing but a corrected `text`. */
+  const writable = useCallback((text = false) => {
+    const why = text ? textLocked.current : locked.current;
     if (!why) return Promise.resolve();
     setNotice({ text: why, failed: true });
     return Promise.reject(new Error(why));
@@ -737,7 +750,10 @@ export function useStudioStore(
     async (mine?: true | Graph, before?: () => Promise<void>) => {
       const m = current.current;
       if (!m) return null;
-      const next = await read(omc, m.name, m.file, undefined, reload);
+      const again = m.unread && (await omc.op<Opened>("open", { file: m.file, unread: true }));
+      const next = again?.unread
+        ? unreadModel(again)
+        : await read(omc, again?.model ?? m.name, m.file, undefined, reload);
       await before?.();
       // another model shown while this one was read stays
       if (current.current === m) setModel(next, mine);
@@ -850,6 +866,10 @@ export function useStudioStore(
           }
           behind.current = !!m && (dirtyNow.current || drawn.current?.model === m.name);
           if (!m?.file) return none;
+          if (m.unread && !(await missing(m.file))) {
+            await refresh();
+            return none;
+          }
           if (behind.current) {
             // gone with something unsaved here: noticed all the same
             if (await missing(m.file)) {
@@ -1168,25 +1188,26 @@ export function useStudioStore(
   useEffect(() => {
     let live = true;
     const first = async () => {
+      const before = current.current;
       let left = () => false; // until `open` says which folder or hub it answered for
       try {
-        const opened = await omc.op<{ file: string | null; model: string | null }>(
+        const opened = await omc.op<Opened | { file: null; model: null }>(
           "open",
-          {},
+          { unread: true },
           (step) => live && (step === "omc" || step === "library" || step === "file") && setStage({ step }),
         );
         const here = omc.here();
         left = here.left;
         if (opened.file && opened.model) {
-          setStage({ step: "read", model: opened.model, file: opened.file });
-          const m = await read(
-            here.calls,
-            opened.model,
-            opened.file,
-            (done, of) =>
-              live && setStage({ step: "read", model: opened.model!, file: opened.file!, part: [done, of] }),
-          );
-          if (live && !left()) {
+          const { model, file } = opened;
+          setStage({ step: "read", model, file });
+          const m = opened.unread
+            ? unreadModel(opened)
+            : await read(here.calls, model, file, (done, of) => {
+                if (live) setStage({ step: "read", model, file, part: [done, of] });
+              });
+          // not in place of one that was asked for meanwhile: a link's file may be read before the server's own
+          if (live && !left() && current.current === before) {
             setModel(m);
             setDirty(false);
           }
@@ -1571,6 +1592,7 @@ export function useStudioStore(
       preview() {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
+        if (m.unread) return Promise.reject(new Error(UNREAD));
         // queued behind edits: generating reloads the file, so a half-saved edit must not be in flight
         return ask(() =>
           omc.op<{ path: "ode"; reason: string; files?: Record<string, string>; notices?: string[] }>("generate", {
@@ -1584,6 +1606,7 @@ export function useStudioStore(
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
         if (goneRef.current?.file === m.file) return Promise.reject(new Error(locked.current));
+        if (m.unread) return Promise.reject(new Error(UNREAD));
         return ask(() =>
           own(() =>
             omc.op<{ reply: string; equations: number; unknowns: number; messages: Message[] }>("check_model", {
@@ -1603,6 +1626,7 @@ export function useStudioStore(
       flatModel() {
         const m = current.current;
         if (!m) return Promise.reject(new Error("no model"));
+        if (m.unread) return Promise.reject(new Error(UNREAD));
         const of = { model: m.name, from: m.file };
         return ask(() => own(() => omc.op<{ text: string; messages?: Message[] }>("instantiate_model", of))).then(
           (r) => {
@@ -1615,6 +1639,7 @@ export function useStudioStore(
         if (!of) return Promise.reject(new Error("no model"));
         if (goneRef.current && goneRef.current.file === current.current?.file)
           return Promise.reject(new Error(locked.current));
+        if (current.current?.unread && current.current.file === of.from) return Promise.reject(new Error(UNREAD));
         const { overrides = {}, rerun = false } = more;
         const before = stops.current;
         const run = onFile(of, async () => {
@@ -1803,7 +1828,7 @@ export function useStudioStore(
       saveText(text, base, as) {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
-        return writable().then(() =>
+        return writable(true).then(() =>
           enqueue(async () => {
             // another view's edit that isn't in the file yet goes there first: the text is then made from an older
             // file and is asked about, where writing it now would drop the edit (#418)
@@ -1817,7 +1842,7 @@ export function useStudioStore(
                 throw Object.assign(e, { notWritten: true });
               });
             }
-            const was = as ? null : await catchUp({ model: m.name, from: m.file });
+            const was = as || m.unread ? null : await catchUp({ model: m.name, from: m.file });
             const into = as ? { file: as, save_as: true } : { file: m.file, base };
             await omc.op("save", { model: m.name, ...into, content: text }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
@@ -1860,18 +1885,20 @@ export function useStudioStore(
           setDirty(false);
           setDrawn(null);
           setSelection([]);
-          say(`Opened ${m.name}`);
+          say(m.unread ? "" : `Opened ${m.name}`);
         };
         const next = await enqueue(async () => {
-          const opened = await omc.op<{ file: string; model: string }>(
+          const opened = await omc.op<Opened>(
             "open",
-            { file: target, ...(content ? { content } : {}) },
+            { file: target, unread: true, ...(content ? { content } : {}) },
             (step) => (step === "omc" || step === "library" || step === "file") && onStep?.({ step }),
           );
           const reading = (part?: [number, number]) =>
             onStep?.({ step: "read", model: opened.model, file: opened.file, ...(part ? { part } : {}) });
           reading();
-          const m = await read(omc, opened.model, opened.file, (done, of) => reading([done, of]));
+          const m = opened.unread
+            ? unreadModel(opened)
+            : await read(omc, opened.model, opened.file, (done, of) => reading([done, of]));
           if (!letGo) show(m);
           return m;
         });

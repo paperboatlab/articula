@@ -22,10 +22,10 @@ export function useClassViews(o: ClassViewsOf) {
   const { model, omc, setStageView, shapeRun, stageView, workspace } = o;
   // each opened class's own kind, from omc: a model the Files tree doesn't list (a hub's pedal/ToneFilter.mo) exports too
   const [own, setOwn] = useState<Record<string, string>>({});
-  const { name, file } = model ?? {};
+  const { name, file, unread } = model ?? {};
   useEffect(() => {
     let live = true;
-    if (name)
+    if (name && !unread)
       void omc.call(`getClassRestriction(${name})`, { model: name, from: file }).then(
         (a) => live && setOwn((was) => ({ ...was, [file ?? name]: atom(parseValue(a)) })),
         () => undefined,
@@ -33,7 +33,7 @@ export function useClassViews(o: ClassViewsOf) {
     return () => {
       live = false;
     };
-  }, [omc, name, file]);
+  }, [omc, name, file, !unread]);
   // by its file: another one may have a class of its name
   const kindOf = (file: string | undefined, cls = "") =>
     openClassKind(
@@ -62,9 +62,10 @@ export function useClassViews(o: ClassViewsOf) {
   const hasMultiBody =
     Boolean(shapeRun?.shapes?.length) || Boolean(model?.components.some((c) => /MultiBody/i.test(c.class)));
   const stageOptions = useMemo(() => {
-    const kind = classKind ?? "model";
+    // a file that omc can't read: the diagram says so
+    const kind = unread ? "unread" : (classKind ?? "model");
     const out: { value: Stage; label: string; hint: string }[] = [];
-    if (kind === "model" || kind === "block")
+    if (kind === "model" || kind === "block" || unread)
       out.push({ value: "diagram", label: "Diagram", hint: "The model's parts and wires" });
     if (kind === "model" || kind === "block" || kind === "connector")
       out.push({ value: "icon", label: "Icon", hint: "Draw the icon and place connectors" });
@@ -72,7 +73,7 @@ export function useClassViews(o: ClassViewsOf) {
       out.push({ value: "3d", label: "3D", hint: "The last MultiBody run in 3D" });
     out.push({ value: "text", label: "Text", hint: "The model's .mo" });
     return out;
-  }, [classKind, hasMultiBody]);
+  }, [classKind, hasMultiBody, !unread]);
 
   useEffect(() => {
     if (!stageOptions.some((o) => o.value === stageView)) setStageView(stageOptions[0]?.value ?? "text");

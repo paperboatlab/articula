@@ -48,6 +48,7 @@ import {
   duplicateExprs,
   entryExprs,
   freeSpot,
+  type Grow,
   connectExprs,
   iconPortExprs,
   newNames,
@@ -140,8 +141,8 @@ export type Actions = {
     each?: string[],
     items?: { head: string; code: string }[],
   ): Promise<void>;
-  /** A wire to an array port's element (sum.u[2]); `grow` sets its size in the same edit (+ u[3]: nu = 3). */
-  wire(a: string, b: string, grow?: { part: string; param: string; n: number }): Promise<void>;
+  /** A wire to an array port's element (sum.u[2]); `grow` sets the sizes of its ends in the same edit (+ u[3]: nu = 3). */
+  wire(a: string, b: string, grow?: Grow[]): Promise<void>;
   /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. */
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */

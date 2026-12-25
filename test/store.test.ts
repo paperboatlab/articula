@@ -26,6 +26,7 @@ import {
   renameVariableExprs,
   usesOf,
   connectExprs,
+  wholeVectors,
   entryExprs,
   freeSpot,
   iconPortExprs,
@@ -172,7 +173,7 @@ test("a wire to an array port picks its element, or a new one with its size in t
   sum.params.nu = "nOther";
   assert.equal(arrayEnd(m, "sum.u")!.n, 1, "unknown: the highest wired");
   sum.params.nu = "2";
-  assert.deepEqual(connectExprs(m, "S1.y", "sum.u[3]", { part: "sum", param: "nu", n: 3 }), {
+  assert.deepEqual(connectExprs(m, "S1.y", "sum.u[3]", [{ part: "sum", param: "nu", n: 3 }]), {
     exprs: ["setComponentModifierValue(Circuit, sum.nu, $Code(=3))", "addConnection(S1.y, sum.u[3], Circuit)"],
   });
 });
@@ -193,6 +194,53 @@ test("an array port whose size is final offers what is there; a wire to the whol
   m.connections.push({ a: "table.y", b: "plant.u" });
   const taken = { 1: "table.y", 2: "table.y" };
   assert.deepEqual(arrayEnd(m, "plant.u"), { part: "plant", param: "nin", n: 2, taken, held: true, whole: true });
+});
+
+/** A fluid part with `n` of its array ports `ports`, or `y` outputs. */
+const withArray = (name: string, id: string, cls: string, param: string, n: number) => {
+  const port = { id, class: cls, side: "left" as const, at: 50, array: param };
+  return {
+    name,
+    class: `Modelica.Fluid.${name}`,
+    params: { [param]: String(n) },
+    placement: { x: 0, y: 0, rotation: 0 as const },
+    icon: { g: [], ports: [port] },
+    ports: [port],
+  };
+};
+
+test("two arrays with no element are not wired whole, and each may be grown in the one edit (#683)", () => {
+  const m = model();
+  m.connectors.VesselFluidPorts_b = { kind: "acausal", handle: "circle", size: 8, weight: 1.2 };
+  const vessel = (name: string, n: number) => withArray(name, "ports", "VesselFluidPorts_b", "nPorts", n);
+  m.components.push(vessel("source", 0), vessel("tank", 0), vessel("two", 2), vessel("other", 2));
+  const end = (name: string) => arrayEnd(m, `${name}.ports`);
+  assert.equal(wholeVectors(end("source"), end("tank")), false);
+  assert.equal(wholeVectors(end("two"), end("other")), true);
+  const grow = (part: string) => ({ part, param: "nPorts", n: 1 });
+  assert.deepEqual(connectExprs(m, "source.ports[1]", "tank.ports[1]", [grow("source"), grow("tank")]), {
+    exprs: [
+      "setComponentModifierValue(Circuit, source.nPorts, $Code(=1))",
+      "setComponentModifierValue(Circuit, tank.nPorts, $Code(=1))",
+      "addConnection(source.ports[1], tank.ports[1], Circuit)",
+    ],
+  });
+});
+
+test("an output's element says what it feeds and takes another wire; an input's does not (#683)", () => {
+  const m = model();
+  m.components.push(
+    withArray("table", "y", "RealOutput", "nout", 2),
+    withArray("sum", "u", "RealInput", "nu", 2),
+    withArray("tank", "ports", "VesselFluidPorts_b", "nPorts", 1),
+  );
+  m.connections.push({ a: "table.y[1]", b: "G1.u" }, { a: "table.y[1]", b: "sum.u[1]" });
+  const table = arrayEnd(m, "table.y")!;
+  assert.equal(table.feeds, true);
+  assert.equal(table.taken[1], "G1.u, sum.u[1]");
+  assert.equal(arrayEnd(m, "sum.u")!.feeds, undefined);
+  m.connectors.VesselFluidPorts_b = { kind: "acausal", handle: "circle", size: 8, weight: 1.2 };
+  assert.equal(arrayEnd(m, "tank.ports")!.feeds, undefined);
 });
 
 test("connect: the §4 rules answer in words, a good wire is one addConnection", () => {

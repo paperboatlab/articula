@@ -63,7 +63,7 @@ import type { ClassIndex } from "../library/classIndex.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
 import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
-import { arrayEnd } from "../store/plans.ts";
+import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
 import { endOf, isConnector, pathOf, split, wireError } from "../store/wires.ts";
@@ -209,7 +209,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
         b: string;
         end: "a" | "b";
         at: ActionPoint;
-        grow?: Parameters<Actions["wire"]>[2];
+        grow?: Grow[];
       })
     | null
   >(null);
@@ -221,7 +221,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const [anchor, setAnchor] = useState<string | null>(null);
 
   /** Element `i` of this end is picked. When the other end is an array too, its element is asked next. */
-  const picked = (i: number, grow = pick?.grow) => {
+  const picked = (i: number, grow = pick?.grow ?? []) => {
     if (!pick) return;
     const a = pick.end === "a" ? `${pick.a}[${i}]` : pick.a,
       b = pick.end === "b" ? `${pick.b}[${i}]` : pick.b;
@@ -478,9 +478,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   // an array port (MultiSum's u[nu]): which element, or a new one (gap 05)
                   const ea = arrayEnd(model, a),
                     eb = arrayEnd(model, b);
-                  // two arrays of one size, neither wired yet: the whole vectors, as Modelica joins them
-                  const vectors = ea && eb && ea.n === eb.n && ![ea, eb].some((e) => Object.keys(e.taken).length);
-                  if ((ea || eb) && !vectors) {
+                  if ((ea || eb) && !wholeVectors(ea, eb)) {
                     const [node, handle] = eb ? [c.target, c.targetHandle] : [c.source, c.sourceHandle];
                     const r = document
                       .querySelector(
@@ -598,18 +596,21 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
             ...Array.from({ length: pick.n }, (_, k): MenuEntry => {
               const i = k + 1,
                 other = pick.taken[i];
+              // an input takes one wire; what goes out of an output's element may go to more than one
+              const closed = !!other && !pick.feeds;
               return {
                 id: `e${i}`,
                 label: `${split(pick[pick.end]).port}[${i}]`,
-                disabled: !!other,
-                why: other,
-                meta: other ? undefined : "free",
+                disabled: closed,
+                why: closed ? other : undefined,
+                meta: closed ? undefined : (other ?? "free"),
                 run: () => picked(i),
               };
             }),
             // a size that is `final` can't be given: the elements there are, and no more. One that is an expression
-            // (nu = nIn) is the model's, and a wire to the whole array holds it too: no grow over either
-            ...(pick.held || pick.grow
+            // (nu = nIn) is the model's, and a wire to the whole array holds it too: no grow over either. A first question
+            // answered "+" leaves the second its own
+            ...(pick.held
               ? []
               : [
                   {
@@ -620,7 +621,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                     why: pick.whole
                       ? `${split(pick[pick.end]).port} is wired whole`
                       : pick.sizedBy && `${pick.param} = ${pick.sizedBy}: change ${pick.sizedBy}`,
-                    run: () => picked(pick.n + 1, { part: pick.part, param: pick.param, n: pick.n + 1 }),
+                    run: () =>
+                      picked(pick.n + 1, [...(pick.grow ?? []), { part: pick.part, param: pick.param, n: pick.n + 1 }]),
                   },
                 ]),
           ]}

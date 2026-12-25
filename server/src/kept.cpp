@@ -257,8 +257,8 @@ json Kept::add(int folder, const About& about, const json& result) {
 
 json Kept::row(const Run& run, const Person& person) {
   const About& a = run.about;
-  json out{{"run", run.n},      {"at", a.at},     {"ms", a.ms},    {"start", a.start},
-           {"stop", a.stop},    {"rows", run.rows}, {"over", run.over}};
+  json out{{"run", run.n},   {"at", a.at},       {"ms", a.ms},      {"start", a.start},
+           {"stop", a.stop}, {"rows", run.rows}, {"over", run.over}};
   if (!run.failure.is_null()) out["failure"] = run.failure;
   if (!a.who.id.empty()) {
     out["who"] = {{"name", a.who.name}, {"color", a.who.color}};

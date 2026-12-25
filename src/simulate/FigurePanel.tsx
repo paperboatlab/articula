@@ -28,6 +28,7 @@ import {
   likely,
   missing,
   type Plot,
+  nameIn,
   otherUnits,
   plotCsv,
   unitOf,
@@ -241,6 +242,9 @@ export function FigurePanel({
   const made = drawn(plot, runs, figure, seriesColor);
   const empty = made.every((d) => !d.series.length);
   const xy = plot.kind === "xy";
+  // the plot's variables as the newest of the chosen runs calls them, where one has taken another's place
+  const newest = runs.find((r) => r.id === row?.run);
+  const called = plot.picks.map((n) => (n && newest && nameIn(newest, plot, n)) || n);
   const lost = missing(
     plot,
     runs.filter((r) => figure.picked.includes(r.id) && rows.some((x) => x.run === r.id && x.rows)),
@@ -268,8 +272,8 @@ export function FigurePanel({
   const axes: PlotAxes = xy
     ? {
         ...PLOT_AXES,
-        xlabel: { text: plot.picks[0] ?? "x" },
-        ylabel: { text: plot.picks[1] ?? "y" },
+        xlabel: { text: called[0] ?? "x" },
+        ylabel: { text: called[1] ?? "y" },
         legend: { show: !several },
       }
     : PLOT_AXES;
@@ -287,7 +291,7 @@ export function FigurePanel({
       : lost.length
         ? ""
         : xy
-          ? `Check two variables at the right: x, then y.${plot.picks[0] ? ` x is ${plot.picks[0]}.` : ""}`
+          ? `Check two variables at the right: x, then y.${plot.picks[0] ? ` x is ${called[0]}.` : ""}`
           : "Check a variable at the right to plot it.";
   return (
     <Panel
@@ -389,7 +393,7 @@ export function FigurePanel({
                   <Select<string>
                     label={axis}
                     size="sm"
-                    value={plot.picks[i] ?? ""}
+                    value={called[i] ?? ""}
                     onChange={(v) => setPlot(setAxis(plot, axis, v))}
                     options={[
                       ...(plot.picks[i] ? [] : [{ value: "", label: "pick one" }]),

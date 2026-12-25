@@ -559,6 +559,13 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     await gone.getByRole("button", { name: "Use rotor.w" }).click();
     await page.locator(".sim-plot").first().getByText("rotor.w").waitFor();
     assert.deepEqual(await said(), ["load.phi is not in Run 5 Choose…"]);
+    // against one another too they are called what the open run calls them: the axes and their pickers
+    const kind = (name: string) => page.getByRole("radiogroup", { name: "Plot kind" }).getByRole("radio", { name });
+    await kind("x–y").click();
+    const axes = page.getByRole("group", { name: "x and y" });
+    assert.match(await axes.innerText(), /rotor\.w/);
+    assert.doesNotMatch(await axes.innerText(), /load\.w/);
+    await kind("time").click();
     await page.getByRole("button", { name: /^rotor/ }).click();
     assert.equal(
       await list

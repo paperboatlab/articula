@@ -735,6 +735,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   Omc omc(std::move(options));
   if (shared) {
     stop_with_stdin();
+    files::no_links_in(shared->root);          // others work in it too: a file in it is opened beneath it
     work_in(omc, shared_place(shared->root));  // the hub, for as long as the server runs
   } else {
     if (!given.empty()) note_launched_example(workspace_of(file.empty() ? user_path(given.string()) : file));

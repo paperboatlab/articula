@@ -1,4 +1,5 @@
 #include "articula/import.hpp"
+#include "articula/write.hpp"
 #include "text.hpp"
 
 #include <algorithm>
@@ -852,7 +853,7 @@ ImportedModel import_model(Omc& omc, const fs::path& source, std::string_view cl
   if (source.empty()) return import_class(omc, class_name);
   if (!fs::is_regular_file(source)) throw OmcError("no such file: " + source.string());
 
-  std::ifstream in(source, std::ios::binary);
+  std::ifstream in = open_file(source);
   std::ostringstream buf;
   buf << in.rdbuf();
   const std::string mo_text = buf.str();

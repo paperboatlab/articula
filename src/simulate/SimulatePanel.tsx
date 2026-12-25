@@ -116,7 +116,8 @@ export function SimulatePanel(o: SimulatePanelProps) {
               unbalanced={unbalanced}
               onOpenLine={openStop}
               onKeep={(name, value) => api!.setParam(name, String(value))}
-              onRun={(r) => (setShapeRun(r?.shapes?.length ? r : null), setLastRun(r))}
+              onRun={(r) => setShapeRun(r?.shapes?.length ? r : null)}
+              onExportRun={setLastRun}
               onSaid={(messages) => dispatch({ type: "messages/ran", messages })}
             />
           ),

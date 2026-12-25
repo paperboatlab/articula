@@ -661,6 +661,7 @@ export function Simulate({
   onRunningChange,
   onWatch,
   onRun,
+  onExportRun,
   onSaid,
   onToast,
   onChanged,
@@ -721,6 +722,8 @@ export function Simulate({
   onWatch?: (owner: NotchOwner | null) => void;
   /** The shown model's last run, or null for none: as a run ends, and again on a tab switch (articula#146). */
   onRun?: (run: Run | null) => void;
+  /** The run that Export writes: the shown model's open one, or its newest while none is open. */
+  onExportRun?: (run: Run | null) => void;
   /** What the shown model's last run says, for the Messages list: as it says it, and again on a tab switch. */
   onSaid?: (messages: Message[]) => void;
 }) {
@@ -888,6 +891,31 @@ export function Simulate({
     onStop?.(failureOf(run) ?? null);
     onRun?.(run);
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a run's results: asked for once, however many wait for one that is on its way
+  const reading = useRef(new Map<string, Promise<Run>>());
+  const resultOf = (m: string, n: number) => {
+    const id = `${m} ${n}`;
+    const asked = reading.current.get(id) ?? acts.current.runResult(m, n).finally(() => reading.current.delete(id));
+    reading.current.set(id, asked);
+    return asked;
+  };
+  // Export writes the open run, or the newest while none is open, whichever card was opened last
+  const ofShown = sessions[target] ?? NO_SESSION;
+  const onCard = figureShown && view === target;
+  const exported = onCard ? ofShown.open : ofShown.list.at(-1)?.run;
+  useEffect(() => {
+    const loaded = ofShown.run;
+    // a result that couldn't be kept has no number, and is the newest there is
+    if (!exported || (loaded && (!loaded.kept || loaded.kept.run === exported))) return onExportRun?.(loaded);
+    // an open card asked for its own, and this window's run brings its result
+    if (!onExportRun || onCard || asking.current.some((at) => idOf(at) === target)) return;
+    let live = true;
+    void resultOf(target, exported).then(
+      (result) => live && onExportRun(result),
+      () => undefined, // gone meanwhile: the list that says so comes
+    );
+    return () => void (live = false);
+  }, [target, exported, onCard, ofShown.run]); // eslint-disable-line react-hooks/exhaustive-deps
   // a run that goes, or came to nothing, leaves no warnings of the one before it
   useEffect(() => onSaid?.(said ?? [...runSaid(run), ...(run?.said ?? [])]), [target, run, said]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
@@ -1028,8 +1056,7 @@ export function Simulate({
     const was = known.current[m];
     known.current[m] = last.run;
     const at = onItsWay(modelAt(m));
-    void acts.current
-      .runResult(m, last.run)
+    void resultOf(m, last.run)
       .then(
         (result) => latest.current.landed(idOf(at), result, null),
         (e: Error) => {
@@ -1115,7 +1142,7 @@ export function Simulate({
       said: null,
     }));
     if (same) return;
-    void acts.current.runResult(m, n).then(
+    void resultOf(m, n).then(
       (result) => latest.current.arrived(m, n, result),
       (e: Error) => patch(m, { error: e.message }),
     );

@@ -723,6 +723,41 @@ test("another model's run leaves the variables with its figure", { skip: skipPag
   }
 });
 
+test("Export gets the open run, and the newest when none is open", { skip: skipPage, timeout: 60_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runexport-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const face = (name: string) =>
+      page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
+    const gets = (run: number, when: string) =>
+      page
+        .waitForFunction((n) => (window as unknown as { exported?: number }).exported === n, run, { timeout: 5000 })
+        .catch(async () => {
+          const got = await page.evaluate(() => (window as unknown as { exported?: number }).exported);
+          assert.fail(`${when}: Run ${got}, not Run ${run}`);
+        });
+    await gets(4, "as it opens");
+    await face("Run 1").click();
+    await gets(1, "Run 1 open");
+    await face("Run 1").click();
+    await gets(4, "Run 1 closed again");
+    await face("Run 2").click();
+    await gets(2, "Run 2 open");
+    // another model's run is open: Export is the shown model's, its newest
+    const rig = page.getByRole("group", { name: "Runs" }).getByRole("group", { name: "Rig" });
+    await rig.getByRole("button", { name: "Rig", exact: true }).click();
+    await rig.locator(".pb-picture-card-face").click();
+    await page.locator(".figure .panel-head").getByText("Rig", { exact: true }).waitFor();
+    await gets(4, "Rig's run open");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a pinned run stands on top, stays in the figure when the model runs again, and is not cleared", {
   skip: skipPage,
   timeout: 120_000,

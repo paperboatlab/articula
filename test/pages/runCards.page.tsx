@@ -30,6 +30,8 @@ const w = window as unknown as {
   unbuild: () => void;
   asked: { over: Record<string, number>; hand: string[]; results: string[]; pictures: string[] };
   toast: Omit<Toast, "id">;
+  /** The number of the run that Export would write. */
+  exported?: number;
   /** What keys did to the diagram. */
   canvas: string[];
 };
@@ -199,6 +201,7 @@ createRoot(document.getElementById("root")!).render(
       models={[{ name: "Drive" }]}
       mayPin={!location.search.includes("example")}
       onToast={(t) => ((w.toast = t), 1)}
+      onExportRun={(r) => void (w.exported = r?.kept?.run)}
     />
   </GuestContext.Provider>,
 );

@@ -25,7 +25,7 @@ import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo,
 import type { ClassIndex } from "../library/classIndex.ts";
 import type { Offer } from "../library/examples.ts";
 import { MAKE_WHY } from "../library/make.ts";
-import { partItems } from "../library/partItems.ts";
+import { partItems } from "@paperboatlab/ui/modelica";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";

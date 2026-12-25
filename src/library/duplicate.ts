@@ -3,7 +3,7 @@
 // (Frames.Orientation, SI.Angle, Interfaces.Frame_a). Each such name is made full, as Modelica would find it from
 // the class's place: its enclosing packages' classes and their imports.
 import type { OmcCalls } from "../omc/omc.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue } from "@paperboatlab/ui/modelica";
 
 /** Where a name starts in Modelica text (outside strings, quoted names and comments, not after a dot): [index, name]. */
 export function nameStarts(text: string): [number, string][] {

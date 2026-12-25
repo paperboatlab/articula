@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { NumberField, Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
-import { arraysOf, arrayValued } from "../store/plans.ts";
+import { atom, list, parseValue, arrayValued, shownUnit } from "@paperboatlab/ui/modelica";
+import { arraysOf } from "../store/plans.ts";
 import {
   bindParamToTopLevel,
   commitParamValue,
@@ -15,7 +15,7 @@ import {
   siNumber,
   VAR_DRAG,
 } from "./popover.ts";
-import { classRows, shownUnit } from "./dialog.ts";
+import { classRows } from "./dialog.ts";
 import "./popover.css";
 
 export type ComponentPopoverProps = { component: string; onClose: () => void };

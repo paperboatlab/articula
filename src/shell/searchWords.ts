@@ -1,7 +1,7 @@
-// What people search Articula's commands and the library's parts by: other words for each (4 to 8, of at most 24
-// letters) and, for a command, one sentence that says what it does. The commands the kit makes (File, Editor keys, Focus
-// mode, screenshots) have the kit's words; a part's sentence is its library's. test/searchWords.test.ts holds the words
-// people typed in a study, each with the row it must find.
+// What people search Articula's commands by: other words for each (4 to 8, of at most 24 letters) and one sentence that
+// says what it does. The commands the kit makes (File, Editor keys, Focus mode, screenshots) have the kit's words, and
+// so have the library's parts (@paperboatlab/ui/modelica). test/searchWords.test.ts holds the words people typed in a
+// study, each with the row it must find.
 import type { Command } from "@paperboatlab/ui";
 
 type Words = { description: string; alias: string[] };
@@ -146,58 +146,3 @@ export const withWords = (commands: Command[]): Command[] =>
     const w = COMMAND_WORDS[c.id];
     return w ? { ...c, alias: [...w.alias, ...(c.alias ?? [])], description: w.description } : c;
   });
-
-/** By a part's name after "Modelica." (Electrical.Analog.Basic.Resistor). */
-const PARTS: Readonly<Record<string, readonly string[]>> = {
-  "Electrical.Analog.Basic.Resistor": ["resistance", "electric resistor", "ohm", "R", "load"],
-  "Electrical.Analog.Basic.VariableResistor": ["potentiometer", "rheostat", "adjustable resistor", "pot"],
-  "Electrical.Analog.Basic.Capacitor": ["capacitance", "farad", "condenser", "C"],
-  "Electrical.Analog.Basic.Inductor": ["inductance", "coil", "henry", "choke", "L"],
-  "Electrical.Analog.Basic.Ground": ["earth", "zero volt", "gnd", "reference"],
-  "Electrical.Analog.Ideal.IdealDiode": ["rectifier", "one way", "valve", "diode"],
-  "Electrical.Analog.Ideal.IdealClosingSwitch": ["switch", "contact", "relay", "button"],
-  "Electrical.Analog.Sources.ConstantVoltage": ["battery", "dc source", "voltage source", "power supply"],
-  "Electrical.Analog.Sources.SineVoltage": ["ac source", "alternating", "mains", "voltage source"],
-  "Electrical.Analog.Sources.StepVoltage": ["voltage step", "switch on", "jump", "voltage source"],
-  "Electrical.Analog.Sources.SignalVoltage": ["controlled voltage", "amplifier", "voltage source", "driver"],
-  "Electrical.Analog.Sensors.VoltageSensor": ["voltmeter", "measure voltage", "probe", "volt meter"],
-  "Electrical.Analog.Sensors.CurrentSensor": ["ammeter", "measure current", "probe", "ampere meter"],
-  "Mechanics.Rotational.Components.Inertia": ["rotor", "flywheel", "turning mass", "moment of inertia"],
-  "Mechanics.Rotational.Components.Spring": ["torsion spring", "stiffness", "elastic", "shaft"],
-  "Mechanics.Rotational.Components.Damper": ["friction", "shock absorber", "dashpot", "viscous"],
-  "Mechanics.Rotational.Components.Fixed": ["wall", "housing", "clamp", "ground"],
-  "Mechanics.Rotational.Components.IdealGear": ["gearbox", "gear ratio", "transmission", "reducer"],
-  "Mechanics.Rotational.Sources.Torque": ["motor", "drive", "actuator", "moment"],
-  "Mechanics.Translational.Components.Mass": ["body", "weight", "slider", "block"],
-  "Mechanics.Translational.Components.Spring": ["stiffness", "elastic", "coil spring", "suspension"],
-  "Mechanics.Translational.Components.Damper": ["friction", "shock absorber", "dashpot", "viscous"],
-  "Mechanics.Translational.Components.Fixed": ["wall", "ground", "clamp", "anchor"],
-  "Mechanics.Translational.Sources.Force": ["push", "pull", "actuator", "load"],
-  "Mechanics.MultiBody.World": ["gravity", "coordinate system", "3d world", "ground"],
-  "Mechanics.MultiBody.Joints.Revolute": ["hinge", "pivot", "rotary joint", "pin"],
-  "Mechanics.MultiBody.Joints.Prismatic": ["slider", "rail", "linear joint", "cart"],
-  "Mechanics.MultiBody.Parts.Body": ["mass", "rigid body", "weight", "link"],
-  "Thermal.HeatTransfer.Components.HeatCapacitor": ["thermal mass", "heat storage", "warm body", "heat capacity"],
-  "Thermal.HeatTransfer.Components.ThermalConductor": ["conduction", "insulation", "wall", "heat flow"],
-  "Fluid.Pipes.StaticPipe": ["tube", "duct", "hose", "pressure loss"],
-  "Fluid.Valves.ValveLinear": ["tap", "throttle", "flow control", "restriction"],
-  "Fluid.Sources.MassFlowSource_T": ["pump", "inflow", "supply", "flow source"],
-  "Blocks.Continuous.Integrator": ["integral", "1/s", "accumulate", "sum over time"],
-  "Blocks.Continuous.Derivative": ["differentiate", "rate of change", "slope", "d/dt"],
-  "Blocks.Continuous.FirstOrder": ["low pass", "lag", "filter", "pt1"],
-  "Blocks.Continuous.PID": ["controller", "regulator", "feedback control", "tuning"],
-  "Blocks.Continuous.LimPID": ["pid controller", "anti windup", "regulator", "limited pid"],
-  "Blocks.Continuous.TransferFunction": ["tf", "laplace", "num den", "filter"],
-  "Blocks.Continuous.StateSpace": ["matrices", "linear system", "abcd", "plant"],
-  "Blocks.Math.Add": ["sum", "plus", "adder", "combine signals"],
-  "Blocks.Math.Feedback": ["error", "minus", "subtract", "difference"],
-  "Blocks.Math.Gain": ["multiply", "scale", "amplify", "factor"],
-  "Blocks.Math.Product": ["multiply", "times", "multiplication", "mixer"],
-  "Blocks.Nonlinear.Limiter": ["saturation", "clamp", "min max", "limit"],
-  "Blocks.Nonlinear.FixedDelay": ["delay", "dead time", "transport delay", "shift"],
-  "Blocks.Sources.Constant": ["number", "value", "setpoint", "fixed"],
-  "Blocks.Sources.Step": ["jump", "step input", "switch on", "setpoint"],
-  "Blocks.Sources.Sine": ["sine wave", "oscillator", "signal generator", "wave"],
-  "Blocks.Sources.Ramp": ["slope", "linear rise", "increase", "sweep"],
-};
-export const PART_WORDS = new Map(Object.entries(PARTS).map(([name, alias]) => [`Modelica.${name}`, alias]));

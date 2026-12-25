@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  classRows,
   dialogRows,
   elementNames,
   elementTree,
@@ -14,8 +13,10 @@ import {
   shownUnit,
   type Inst,
   unitsOf,
-} from "../src/component/dialog.ts";
-import { arrayValued, modifierExprs, setParamExprs } from "../src/store/plans.ts";
+  arrayValued,
+} from "@paperboatlab/ui/modelica";
+import { classRows } from "../src/component/dialog.ts";
+import { modifierExprs, setParamExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
 const SI = (name: string, unit: string) => ({

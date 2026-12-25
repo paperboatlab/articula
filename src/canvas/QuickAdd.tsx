@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Search, pageZoom, type SearchItem } from "@paperboatlab/ui";
 import { type ClassIndex, indexRow, indexWords } from "../library/classIndex.ts";
-import { partItems } from "../library/partItems.ts";
+import { partItems } from "@paperboatlab/ui/modelica";
 
 export type SplicePlan = { line: string; apply(): Promise<void> } | { why: string };
 

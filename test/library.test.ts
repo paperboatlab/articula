@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { duplicateText } from "../src/library/duplicate.ts";
-import { atom, list, parseValue } from "../src/omc/parse.ts";
+import { atom, list, parseValue } from "@paperboatlab/ui/modelica";
 import { omcFrom, opFrom, shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("library.test.ts", { omc: true });

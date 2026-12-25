@@ -5,7 +5,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Icon, NumberField, RemoveKey } from "@paperboatlab/ui";
 import type { OmcClient } from "../omc/omc.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue } from "@paperboatlab/ui/modelica";
 import type { ComponentInst, ModelVar, Param, StudioModel } from "../model/types.ts";
 import { useStudio } from "../model/types.ts";
 

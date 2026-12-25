@@ -4,7 +4,7 @@
 
 import { say } from "../messages.ts";
 import { isOtherFile } from "../omc/omc.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue } from "@paperboatlab/ui/modelica";
 import type { SolverInfo, SolverOptionInfo } from "./SolverSettings.tsx";
 
 export type SolverChoice = {
@@ -63,7 +63,7 @@ const n = (v: number) =>
 export function overridesOf(text = ""): Record<string, number> {
   const out: Record<string, number> = {};
   for (const part of text.split(",")) {
-    const m = /^\s*([A-Za-z_][\w.\[\]]*)\s*=\s*(\S+)\s*$/.exec(part);
+    const m = /^\s*([A-Za-z_][\w.[\]]*)\s*=\s*(\S+)\s*$/.exec(part);
     if (m && Number.isFinite(Number(m[2]))) out[m[1]] = Number(m[2]);
   }
   return out;

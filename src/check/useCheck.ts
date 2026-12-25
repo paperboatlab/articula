@@ -6,7 +6,7 @@ import { classOfLibraryFile } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { isPart } from "../notch/notch.ts";
 import { isHeld, type OmcClient } from "../omc/omc.ts";
-import { atom, parseValue } from "../omc/parse.ts";
+import { atom, parseValue } from "@paperboatlab/ui/modelica";
 import type { Stage } from "../shell/commands.ts";
 import type { Nested } from "../shell/Rail.tsx";
 import type { LibTab } from "../shell/strip.ts";

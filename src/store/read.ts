@@ -12,9 +12,8 @@ import type {
   StudioModel,
   Undrawn,
 } from "../model/types.ts";
-import { words } from "../component/dialog.ts";
+import { words, atom, list, parseCall, parseValue, type Val } from "@paperboatlab/ui/modelica";
 import type { OmcCalls } from "../omc/omc.ts";
-import { atom, list, parseCall, parseValue, type Val } from "../omc/parse.ts";
 import { signalOf } from "./bus.ts";
 import { asWritten } from "./diff.ts";
 import { COMMENT, GRID, placeIn, placementAnnotation, placementText, recordIn, snap, toPx, toUnits } from "./exprs.ts";

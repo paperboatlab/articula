@@ -23,7 +23,7 @@ import type {
 import { drawingAt, drawingId } from "../model/drawings.ts";
 import { type FilesNews, isOtherFile, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
 import type { OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
-import { parseValue } from "../omc/parse.ts";
+import { parseValue } from "@paperboatlab/ui/modelica";
 import {
   asWritten,
   goBack,

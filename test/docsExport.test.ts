@@ -86,13 +86,12 @@ test("no inline words left where the messages come from: toasts, failures, the s
   for (const { file, text } of page) {
     // a toast is a catalogue message (toast(id, …), failed(id, e)), or one said with its id (news(said))
     assert.doesNotMatch(text, /(show|onToast\??\.?)\(\{[^)]*\btitle:\s*[`"']/, `${file}: a toast with its own words`);
-    // the page's fail(e, id): a failure's toast is a catalogue message too (component/dialog.ts's fail is its parser's)
-    if (file !== "src/component/dialog.ts")
-      assert.doesNotMatch(
-        text,
-        /\bfail\([^)]*,\s*[`"'](?!articula\.msg\.)/,
-        `${file}: a failure titled in its own words`,
-      );
+    // the page's fail(e, id): a failure's toast is a catalogue message too
+    assert.doesNotMatch(
+      text,
+      /\bfail\([^)]*,\s*[`"'](?!articula\.msg\.)/,
+      `${file}: a failure titled in its own words`,
+    );
   }
   // the ops: server.cpp and the files it routes to (each includes ops.hpp)
   const ops = server.filter((f) => f.file === "server/src/server.cpp" || f.text.includes('#include "ops.hpp"'));

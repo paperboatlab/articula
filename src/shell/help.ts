@@ -11,7 +11,7 @@ import {
   type HelpPage,
   type HelpProvider,
 } from "@paperboatlab/ui";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue } from "@paperboatlab/ui/modelica";
 import type { OmcCalls } from "../omc/omc.ts";
 import { flat, search } from "../library/classes.ts";
 import { GESTURES } from "../canvas/gestures.ts";

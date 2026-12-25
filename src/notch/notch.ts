@@ -1,8 +1,8 @@
 import type { NotchPeek } from "@paperboatlab/ui";
 import { isHeld, type Of, type OmcCalls } from "../omc/omc.ts";
-import { atom, parseValue } from "../omc/parse.ts";
-import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
-import { classRows, enabled } from "../component/dialog.ts";
+import { atom, parseValue, enabled } from "@paperboatlab/ui/modelica";
+import type { ConnectorDef, IconPort } from "@paperboatlab/ui/canvas";
+import { classRows } from "../component/dialog.ts";
 import { freeSpot } from "../store/plans.ts";
 import type {
   ComponentInst,

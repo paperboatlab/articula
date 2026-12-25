@@ -2,6 +2,7 @@
 // The hook in index.tsx only runs them; a test can read them here.
 
 import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
+import { arrayValued } from "@paperboatlab/ui/modelica";
 import { syncPortsWithEntries } from "../icon/look.ts";
 import type { Connection, StudioModel } from "../model/types.ts";
 import { intoBus } from "./bus.ts";
@@ -14,15 +15,6 @@ import { endOf, hasWire, portOf, split, wireError } from "./wires.ts";
 /** The names of the model's arrays: `gains` of `parameter Real gains[3]`. */
 export const arraysOf = (model: Pick<StudioModel, "vars">): ReadonlySet<string> =>
   new Set(model.vars?.flatMap((v) => (v.array ? [v.name] : [])));
-
-/** Whether a value as written is an array itself, before which `each` may not stand: `{…}`, `[…]`, what builds one, or
- *  the name of one of the model's arrays (`arrays`). */
-export const arrayValued = (v: string, arrays: ReadonlySet<string>) =>
-  /^([{[]|(fill|zeros|ones|linspace|identity|diagonal|cat|array|vector|matrix)\()/.test(v) ||
-  // a name that stands for the whole array: not `gains[2]`, not `sum(gains)`, not a member `a.gains`
-  [
-    ...v.replace(/\b(sum|product|min|max|size|scalar)\([^()]*\)/g, "").matchAll(/(?<![\w.])[A-Za-z_]\w*(?![\w[(.])/g),
-  ].some(([name]) => arrays.has(name));
 
 /** "R1.R" sets a part's modifier; "J" a top-level parameter's default, made (public) first when it isn't there. */
 export function setParamExprs(model: StudioModel, path: string, value: string): string[] {

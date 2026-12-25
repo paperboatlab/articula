@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import {
-  classRows,
   enabled,
   layout,
   modifierExample,
@@ -14,7 +13,8 @@ import {
   rgb,
   type ClassDialog,
   type Row,
-} from "./dialog.ts";
+} from "@paperboatlab/ui/modelica";
+import { classRows } from "./dialog.ts";
 import { arraysOf } from "../store/plans.ts";
 import "./popover.css";
 import { HELP } from "../shell/docs.ts";

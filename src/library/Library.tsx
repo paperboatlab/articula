@@ -10,7 +10,7 @@ import { IconArt } from "../icon/art.tsx";
 import { type ClassIndex, indexWords } from "./classIndex.ts";
 import { libRange, MSL, versionFor } from "./needs.ts";
 import type { ArtLayer } from "../model/types.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue, type ComponentPortSummary } from "@paperboatlab/ui/modelica";
 import {
   children,
   flat,
@@ -18,7 +18,6 @@ import {
   packageCounts,
   searchComponents,
   type ComponentCardItem,
-  type ComponentPortSummary,
 } from "./classes.ts";
 
 /** A library class dragged onto the canvas. */

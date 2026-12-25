@@ -7,7 +7,7 @@ import { Ground, Resistor, connectors } from "./fixtures/icons.ts";
 import type { ComponentInst, Placement, StudioModel } from "../src/model/types.ts";
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
-import { parseValue } from "../src/omc/parse.ts";
+import { parseValue } from "@paperboatlab/ui/modelica";
 import {
   asWritten,
   goBack,

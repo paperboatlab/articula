@@ -925,6 +925,65 @@ test("a folded figure comes out for a press on a card, a tick and a run of your 
   }
 });
 
+test("where Simulate and the figure don't both fit, what is ticked or typed there keeps Simulate", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runlaid-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await page.goto(`${url}?layout`);
+    const face = (name: string) => faceOf(page, name);
+    type Laid = { folded: () => { simulate: boolean; figure: boolean }; simulate: () => void };
+    const laid = async (simulate: boolean, figure: boolean, when: string) => {
+      await page.waitForTimeout(300);
+      const got = await page.evaluate(() => (window as unknown as Laid).folded());
+      assert.deepEqual(got, { simulate, figure }, when);
+    };
+    const back = () => page.evaluate(() => (window as unknown as Laid).simulate());
+    const tick = (run: number) => page.getByRole("checkbox", { name: `Compare Run ${run}` }).click();
+    // a tick with no figure yet
+    await face("Run 1").waitFor();
+    await face("Run 1").hover();
+    await tick(1);
+    await laid(false, true, "a first tick");
+    // a card pressed alone opens its run
+    await face("Run 2").click();
+    await laid(true, false, "a press on a card");
+    await back();
+    await laid(false, true, "Simulate opened again");
+    await face("Run 3").hover();
+    await tick(3);
+    await laid(false, true, "a run added by its tick");
+    await face("Run 1").click({ modifiers: ["ControlOrMeta"] });
+    await laid(false, true, "a run added with Ctrl");
+    await page.getByRole("button", { name: /^motor/ }).click();
+    await page.getByRole("checkbox", { name: "i" }).click();
+    await page.getByRole("checkbox", { name: "i" }).click();
+    await laid(false, true, "a variable ticked");
+    // one's own run ends while the caret stands in a field of the pane: it stays; else the figure comes out
+    const filter = page.getByRole("textbox", { name: "Filter variables" });
+    const run = async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event("articula:simulate")));
+      await page.waitForTimeout(100);
+      await page.evaluate(() => (window as unknown as Win).end());
+    };
+    await filter.click();
+    await run();
+    await face("Run 5").waitFor();
+    await laid(false, true, "a run that ended while one types");
+    assert.equal(await filter.evaluate((e) => e === document.activeElement), true, "the caret stays");
+    await filter.evaluate((e) => (e as HTMLElement).blur());
+    await run();
+    await laid(true, false, "a run that ended");
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a pinned run stands on top, stays in the figure when the model runs again, and is not cleared", {
   skip: skipPage,
   timeout: 120_000,

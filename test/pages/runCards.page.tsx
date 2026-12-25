@@ -6,17 +6,21 @@
 // ?byhand one whose J was set by hand to what the model has;
 // ?older one that ran the model while its J was 5; with ?units, Run 1 has load.w and J in other units than the rest; with window.building, a run asked for is still being built, and Stop
 // leaves nothing of it; Rig has one of another day. window.icon() shows the Icon tab in the figure's place; with ?tabs,
-// Rig is open too, window.tab() shows one of the two, and a result of Rig comes only at window.release().
+// Rig is open too, window.tab() shows one of the two, and a result of Rig comes only at window.release(). With ?layout,
+// Simulate and the figure are laid out as in the window (shell/layout.ts), which window.folded() and window.simulate()
+// (its bar pressed) tell of.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
-import type { Message, Toast } from "@paperboatlab/ui";
+import { type Message, Panel, type Toast } from "@paperboatlab/ui";
 import { useCanvasHotkeys } from "@paperboatlab/ui/canvas";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
 import type { KeptRun, KeptRuns, Of } from "../../src/omc/omc.ts";
 import { GuestContext } from "../../src/shell/guest.ts";
+import { useLayout } from "../../src/shell/layout.ts";
+import { Simulate } from "../../src/simulate/Simulate.tsx";
 import type { Actions } from "../../src/store/index.tsx";
 import { WithFigure } from "./withFigure.tsx";
 
@@ -43,6 +47,8 @@ const w = window as unknown as {
   icon: (shown: boolean) => void;
   tab: (model: string) => void;
   release: () => void;
+  folded: () => { simulate: boolean; figure: boolean };
+  simulate: () => void;
   /** What keys did to the diagram. */
   canvas: string[];
 };
@@ -241,4 +247,20 @@ function App() {
     </GuestContext.Provider>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+function Laid() {
+  const l = useLayout();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  w.folded = () => ({ simulate: !!l.laid.r, figure: !!l.laid.f });
+  w.simulate = () => l.fit.set("r", false);
+  const figure = { slot, panel: l.fit.panel("f"), width: l.figureW, onShown: l.setFigure, bring: l.bringFigure };
+  return (
+    <main className="ws" style={{ height: "100vh" }}>
+      <div className="mid" />
+      <div className="figure-slot" ref={setSlot} data-own-keys />
+      <Panel name="Simulate" side="right" icon="play" {...l.fit.panel("r")}>
+        <Simulate actions={actions} model={model} models={[{ name: "Drive" }]} onToast={() => 1} figure={figure} />
+      </Panel>
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(location.search.includes("layout") ? <Laid /> : <App />);

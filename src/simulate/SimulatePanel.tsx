@@ -23,6 +23,7 @@ export type SimulatePanelProps = {
   figureSlot: HTMLElement | null;
   figureW: number;
   setFigure: Dispatch<SetStateAction<boolean>>;
+  bringFigure: (inList: boolean) => void;
   fit: ReturnType<typeof usePanelFit>;
   /** Whose runs these are: models of one name in two folders have nothing in common, and the runs count from 1 in each. */
   folder: string;
@@ -66,6 +67,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     readOnly,
     mayPin,
     setChanged,
+    bringFigure,
     setFigure,
     setLastRun,
     setShapeRun,
@@ -97,7 +99,13 @@ export function SimulatePanel(o: SimulatePanelProps) {
             <Simulate
               key={folder}
               slot={simSlot}
-              figure={{ slot: figureSlot, panel: fit.panel("f"), width: figureW, onShown: setFigure }}
+              figure={{
+                slot: figureSlot,
+                panel: fit.panel("f"),
+                width: figureW,
+                onShown: setFigure,
+                bring: bringFigure,
+              }}
               icon={icon}
               inView={!icon && (!side.hidden || !!side.overlay)}
               actions={actions}

@@ -140,6 +140,7 @@ export type WorkbenchProps = {
   setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
   setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
   setFigure: Dispatch<SetStateAction<boolean>>;
+  bringFigure: (inList: boolean) => void;
   setFigureW: (width: number) => void;
   setFilesW: (width: number) => void;
   setPopover: Dispatch<SetStateAction<string | null>>;
@@ -263,6 +264,7 @@ export function Workbench(o: WorkbenchProps) {
     saveAs,
     saveCurrent,
     say,
+    bringFigure,
     setChanged,
     setChosenFiles,
     setEditing,
@@ -502,6 +504,7 @@ export function Workbench(o: WorkbenchProps) {
                   place,
                   readOnly,
                   mayPin: !!place && !readOnly,
+                  bringFigure,
                   setChanged,
                   setFigure,
                   setLastRun,

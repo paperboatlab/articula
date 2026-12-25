@@ -699,6 +699,8 @@ export function Simulate({
     panel: ReturnType<ReturnType<typeof usePanelFit>["panel"]>;
     width: number;
     onShown: (shown: boolean) => void;
+    /** It comes out (layout.ts `bringFigure`). */
+    bring: (inList: boolean) => void;
   };
   /** The Icon tab shows: the figure waits. */
   icon?: boolean;
@@ -869,8 +871,13 @@ export function Simulate({
   const runs = useMemo(() => forFigure(seen), [seen.run, seen.list, seen.read]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = seen.list.filter((r) => seen.figure.picked.includes(r.run));
   const figureShown = figureOpen && !icon && rows.length > 0;
-  /** A figure that a narrow window has folded comes out. */
-  const bringOut = () => figure?.panel.onHidden(false);
+  /** A figure that a narrow window has folded comes out. `inList`: without taking the pane's place. */
+  const bringOut = (inList: boolean) => figure?.bring(inList);
+  const pane = useRef<HTMLElement>(null);
+  /** The caret stands in a field of the pane. */
+  const typing = () =>
+    !!pane.current?.contains(document.activeElement) &&
+    !!document.activeElement?.matches("input:not([type=checkbox], [type=radio]), textarea");
   const onFigure = figure?.onShown;
   useLayoutEffect(() => onFigure?.(figureShown), [figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onFigure?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1138,7 +1145,7 @@ export function Simulate({
       onRun?.(withBuildSaid(sessions[m]?.run, result));
       const failure = failureOf(result);
       if (failure) onStop?.(failure);
-      if (using) setOther(null), setFigureOpen(true), bringOut();
+      if (using) setOther(null), setFigureOpen(true), bringOut(typing());
     }
     plotSome(m, result.names);
     return isNew;
@@ -1584,7 +1591,7 @@ export function Simulate({
     </>
   );
   return (
-    <section className="simulate" aria-label="Simulate">
+    <section className="simulate" aria-label="Simulate" ref={pane}>
       {slot
         ? createPortal(setup, slot)
         : slot === undefined && (
@@ -1706,11 +1713,12 @@ export function Simulate({
           shown={target}
           open={figureShown ? { model: view, figure: seen.figure } : null}
           read={(m, n, name) => acts.current.runPicture(m, n, name)}
-          onPick={(m, runs) => {
-            // a folded figure comes out for the press, and stays open for one on the card that is open already
+          onPick={(m, runs, how) => {
+            // a folded figure comes out for a press on a card alone, and stays open for one on the card that is open
+            // already; a tick or a run added goes on in the list
             const folded = figureShown && !!figure?.panel.hidden;
-            bringOut();
-            if (!folded || runs.length) pickRuns(m, runs);
+            bringOut(how !== "one");
+            if (!folded || runs.length || how !== "one") pickRuns(m, runs);
           }}
           onPin={mayRun && mayPin ? pin : undefined}
           onRemove={mayRun ? remove : undefined}
@@ -1723,7 +1731,7 @@ export function Simulate({
         swap={swapFor ? { name: swapFor, of: without, onCancel: () => setSwapFor(null) } : undefined}
         coloured={rows.length < 2}
         onPick={(n) => {
-          if (swapFor || !picks.includes(n)) bringOut(); // a tick: there is to be something to see
+          if (swapFor || !picks.includes(n)) bringOut(true); // a tick: there is to be something to see
           if (swapFor) return swap(swapFor, n);
           setPlot(pick(plot, plot.picks[picks.indexOf(n)] ?? n));
           // there is somewhere to see it

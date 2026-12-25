@@ -1,7 +1,7 @@
 // The cards' layout: which are hidden (the Panels key, Ctrl B / Ctrl Alt B) and Simulate's width, kept between
 // visits; the row as the window has room for it (the kit's usePanelFit), and Focus mode.
 import { readStored, SLIM_WIDTH, useFocusMode, usePanelFit, usePanelWidth, writeStored } from "@paperboatlab/ui";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SHEET_W, sheetOver } from "../variables/index.tsx";
 import type { Side } from "./commands.ts";
 import { FILES_W } from "./Rail.tsx";
@@ -51,6 +51,9 @@ export function useLayout() {
   // it is there while a run is open (Simulate says so), and folds to its slim bar as the cards do; not kept
   const [figure, setFigure] = useState(false);
   const [figureFolded, setFigureFolded] = useState(false);
+  // what brought it out last was done in Simulate's list (`bringFigure`): Simulate then counts as opened after it
+  const beside = useRef(false);
+  const [asked, setAsked] = useState(0);
   // the cards as laid out: those the window has no room for folded, one opened again lying over the stage
   const cards = useMemo(() => ({ ...hidden, v: !sheet, f: figureFolded }), [hidden, sheet, figureFolded]);
   const fit = usePanelFit({
@@ -73,8 +76,23 @@ export function useLayout() {
   const laid = fit.hidden as Record<Side | "v" | "f", boolean>;
   // opened as any card is: where there isn't room for all, the others make room for it
   useLayoutEffect(() => {
-    if (figure) fit.set("f", false);
+    if (!figure) return;
+    fit.set(beside.current ? "r" : "f", false);
+    beside.current = false;
   }, [figure]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The figure comes out. `inList`: for a tick or a run added in Simulate's list, or a run that ends while somebody
+   *  types there; Simulate then stays where it is, and the figure stays folded where both don't fit. */
+  const bringFigure = (inList: boolean) => {
+    beside.current = inList;
+    if (!inList) return fit.set("f", false);
+    setFigureFolded(false);
+    setAsked((n) => n + 1);
+  };
+  useLayoutEffect(() => {
+    if (!asked) return;
+    fit.set("r", false);
+    if (figure) beside.current = false; // it is there already
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   // the sheet, over a docked Simulate, takes no room of its own: it may reach as far as Simulate could
   const simRoom = fit.panel("r").roomWidth;
   const sheetRoom = fit.panel("v").roomWidth ?? (simRoom === undefined ? undefined : simRoom - sheetOver(0));
@@ -95,6 +113,7 @@ export function useLayout() {
   const side = fit.shown("r");
   const setSide = (f: (shown: boolean) => boolean) => toggle("r", !f(side));
   return {
+    bringFigure,
     figure,
     figureW,
     figureWidth,

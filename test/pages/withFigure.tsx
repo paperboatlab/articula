@@ -17,7 +17,10 @@ export function WithFigure(props: Omit<ComponentProps<typeof Simulate>, "figure"
       <div className="figure-slot" ref={setSlot} data-own-keys />
       <section className="panel side simside" style={{ width: 380 }}>
         <div className="panel-body">
-          <Simulate {...props} figure={{ slot, panel, width: shown ? 420 : 0, onShown: setShown }} />
+          <Simulate
+            {...props}
+            figure={{ slot, panel, width: shown ? 420 : 0, onShown: setShown, bring: () => setFolded(false) }}
+          />
         </div>
       </section>
     </main>

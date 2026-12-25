@@ -94,7 +94,7 @@ async function twoOnRig() {
   try {
     const people = [await signIn(browser, front, "Ada"), await signIn(browser, front, "Ben")];
     for (const { page } of people) {
-      await page.locator('.file-row[data-path$="/Lab"]').click();
+      // Lab is open already: the page shows a model of it at once
       await page.locator('.file-row[data-path$="/Rig.mo"]').click();
       await page.getByRole("radio", { name: "Diagram" }).click();
       await page.locator('.react-flow__node[data-id="c"]').waitFor();

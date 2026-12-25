@@ -113,6 +113,25 @@ export function treeRows({ entries, others = [] }: Workspace, modelicaOnly = fal
   return [...entries.flatMap((entry, i) => [...before(i), entry]), ...before(entries.length)];
 }
 
+/** The file a folder or hub opened with nothing named shows at once: the class its example's check writes results for
+ *  (`file = "build/<class>_res.csv"` in `manifest`, its example.toml), else the first .mo the tree lists; with no other
+ *  one, a package's package.mo. */
+export function openingFile(tree: Workspace, manifest = ""): string | undefined {
+  const plain = new Set(plainModels(tree).map((one) => one.path));
+  const files = treeRows(tree)
+    .filter((row) => row.kind === "class" || plain.has(row.path))
+    .map((row) => row.path);
+  const named = /^file\s*=\s*"build\/([\w.]+)_res\.(?:csv|mat)"/m.exec(manifest)?.[1].split(".") ?? [];
+  // the class's own file, else the one-file package that holds it
+  for (let n = named.length; n > 0; n--) {
+    const at = `${named.slice(0, n).join("/")}.mo`;
+    const file = files.find((one) => inWorkspace(one, tree.root) === at);
+    if (file) return file;
+  }
+  const packaged = tree.entries.find((one) => one.kind === "package");
+  return files[0] ?? (packaged && `${packaged.path}/package.mo`);
+}
+
 /** Opens a document, or updates its name, keeping the order the user opened it in. */
 export function openDoc(docs: Doc[], doc: Doc): Doc[] {
   return docs.some((d) => d.file === doc.file) ? docs.map((d) => (d.file === doc.file ? doc : d)) : [...docs, doc];

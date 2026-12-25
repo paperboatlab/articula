@@ -74,6 +74,7 @@ import type { ConsoleTab } from "./state/console.ts";
 import type { Dialog } from "./state/dialogs.ts";
 import { listed, parseWaits } from "./state/messages.ts";
 import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
+import { goneTitle } from "./store/gone.ts";
 import { exampleWords, useStudioStore } from "./store/index.tsx";
 import type { TextEditorHandle } from "./text/TextStage.tsx";
 import { useTransfer } from "./transfer/useTransfer.ts";
@@ -235,7 +236,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // What the model shown needs (paperboat#259, articula#204): its uses() checked with `paperboat package check` as its
   // file opens, what isn't met in the kit's NeedsNotice at the top of the bay; an install loads the library at once
   const needsIO = useMemo(
-    () => omcNeeds(omc, (lib) => loadLibrary.current(lib).then(() => setLibraries((n) => n + 1))),
+    () => omcNeeds(omc, (lib, version) => loadLibrary.current(lib, version).then(() => setLibraries((n) => n + 1))),
     [omc],
   );
   const needs = useModelNeeds(
@@ -388,6 +389,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   }, [workingFile, fileDirty]);
   const {
     banner,
+    downloadCopy,
     closeDocuments,
     closeOffer,
     closePlace,
@@ -398,6 +400,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     leave,
     offerAdapter,
     offer,
+    asked,
     offerExample,
     openDocument,
     openExample,
@@ -472,11 +475,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     showFiles,
     switchFile,
   } = useSwitcher({
+    asked,
     fail,
+    listing,
     malachite,
     omc,
     openDocument,
     place,
+    ready: actions.ready,
+    shown: !!model,
     recent: guestRecent(recent, guest),
     setRail,
     setRecent,
@@ -641,6 +648,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     current,
     editor,
     examples,
+    canExport,
     exportWhy,
     fail,
     fileSteps,
@@ -791,6 +799,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     onConnect={hubsWindow()}
                     onRecent={openRecent}
                     onDrop={onDrop}
+                    drops="a .mo file"
                   />
                 </div>
               </div>
@@ -801,13 +810,35 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 actions,
                 added,
                 api,
-                banner: held ? (
+                banner: (
                   <>
+                    {actions.gone && (
+                      <Banner
+                        keys={
+                          <>
+                            {actions.gone.entry && (
+                              <Key
+                                size="sm"
+                                onClick={() => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))}
+                              >
+                                Restore
+                              </Key>
+                            )}
+                            <Key size="sm" onClick={saveAs}>
+                              Save as…
+                            </Key>
+                            <Key size="sm" onClick={downloadCopy}>
+                              Download copy
+                            </Key>
+                          </>
+                        }
+                      >
+                        {goneTitle(actions.gone)}
+                      </Banner>
+                    )}
                     {banner}
                     {held}
                   </>
-                ) : (
-                  banner
                 ),
                 canExport,
                 changed,
@@ -878,6 +909,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 running: simulating,
                 watched,
                 setWatched,
+                saveAs,
                 saveCurrent,
                 say,
                 setChanged,
@@ -933,6 +965,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               describeFile,
               dialogs,
               example,
+              canExport,
               exportWhy,
               fail,
               home,

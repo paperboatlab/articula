@@ -33,10 +33,10 @@ void write_file(const std::filesystem::path& file, std::string_view bytes);
 bool write_over(const std::filesystem::path& file, const std::optional<std::string>& was, std::string_view bytes);
 
 // Holds a file for its one writer: what is read of it and written back within one hold takes nothing back that somebody
-// else wrote. Every write above takes one, and so does the program that shares a hub (share/held.ts), which writes what
-// the guests type. While it lasts there is a file beside it, `.<name>.writing`, which only one can make and whose words
-// only its maker knows. No list has that file: every tree of files, a hub's history and the guests' paths leave out
-// names with a dot in front, and it is no model, nor code to be allowed (allow.cpp).
+// else wrote. Every write above takes one, and so does the program that shares a hub, which writes what the guests type
+// (held in @paperboatlab/collab/hold). While it lasts there is a file beside it, `.<name>.writing`, which only one can
+// make and whose words only its maker knows. No list has that file: every tree of files, a hub's history and the guests'
+// paths leave out names with a dot in front, and it is no model, nor code to be allowed (allow.cpp).
 //
 // Whoever wants a file that is held waits. A hold whose words stay the same for kLeft is taken away: its maker crashed.
 // That time is counted by the one who waits, on its own clock and from when it first saw the hold, never by the age of

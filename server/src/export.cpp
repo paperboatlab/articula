@@ -154,6 +154,8 @@ json make_station(Omc& omc, const json& in, const Session& session, const fs::pa
   json g = in;
   g["out"] = dir.string();
   g["dry"] = false;
+  std::error_code ec;
+  fs::remove_all(dir / "meshes", ec);  // an earlier export's: one the model no longer draws isn't packed
   json out = op_generate(omc, g, session);
   if (session.push)
     session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", "build"}, {"fraction", 0.8}}));

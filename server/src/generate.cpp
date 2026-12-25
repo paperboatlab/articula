@@ -3,6 +3,7 @@
 #include "articula/import.hpp"
 #include "articula/server.hpp"
 #include "articula/write.hpp"
+#include "shape_files.hpp"
 #include "text.hpp"
 
 #include <algorithm>
@@ -1532,10 +1533,11 @@ std::string shape_color(const nlohmann::json& sh) {
   return color;
 }
 
-// 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too); ponytail: CAD parts draw as their box
+// 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too), 3 a mesh (take_meshes gave it a `src`)
 int shape_kind(const nlohmann::json& sh) {
   const std::string type = sh["type"];
-  return type == "sphere" ? 1
+  return sh.contains("src") ? 3
+         : type == "sphere" ? 1
          : (type == "cylinder" || type == "pipecylinder" || type == "pipe" || type == "gearwheel" || type == "spring" ||
             type == "cone")
              ? 2
@@ -1548,8 +1550,9 @@ constexpr const char* kShapeEntity = R"(
 // lengthDir, widthDir, length, width, height.
 struct Look {
   const char* id;
-  int kind;  // 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too); ponytail: CAD parts draw as their box
-  const char* color;
+  int kind;  // 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too), 3 a mesh
+  const char* color;      // "" for a mesh that has its own
+  const char* src = "";  // a mesh's file, from the station's folder
 };
 
 paperboat::Entity shape_entity(const std::string& id, const Look& look, const std::array<double, 24>& v) {
@@ -1592,6 +1595,13 @@ paperboat::Entity shape_entity(const std::string& id, const Look& look, const st
     e.size = {W / 2, L, W / 2};
     const V nz = u(Z);
     e.rot = euler(u(Y), u(X), V{-nz[0], -nz[1], -nz[2]});
+  } else if (look.kind == 3) {
+    // a mesh is where its file's own origin and axes put it, its numbers times the three
+    e.shape = "mesh";
+    e.src = look.src;
+    e.pos = {r[0] + p[0], r[1] + p[1], r[2] + p[2]};
+    e.scale = {L, W, H};
+    e.rot = euler(u(X), u(Y), u(Z));
   } else {
     e.size = {L, W, H};
     e.rot = euler(u(X), u(Y), u(Z));
@@ -1666,6 +1676,7 @@ struct Spec {
     std::string ident, color;
     int kind = 0;
     std::vector<std::string> values;
+    std::string src = {};  // a mesh's file in the station
   };
   std::vector<Shape> shapes;
   // The model's asserts, each whether it holds and its message, a std::string (C++ through eval()'s v, x and Params):
@@ -3293,6 +3304,10 @@ class SpecBuilder {
       if (of_world(sh)) continue;
       Spec::Shape shape{
           .ident = sh["ident"].get<std::string>(), .color = shape_color(sh), .kind = shape_kind(sh), .values = {}};
+      if (sh.contains("src")) {
+        shape.src = sh["src"].get<std::string>();
+        if (sh.value("coloured", false)) shape.color = "";
+      }
       for_each_shape_value(sh, [&](const nlohmann::json& v) {
         std::string value = "0.0";
         if (v.is_number()) value = num(v.get<double>());
@@ -4025,7 +4040,7 @@ std::string ode_cpp(const Spec& s) {
     std::string rows;
     for (const auto& sh : s.shapes) {
       looks.push_back("Look{" + cpp_string(sh.ident) + ", " + std::to_string(sh.kind) + ", " + cpp_string(sh.color) +
-                      "}");
+                      (sh.src.empty() ? "" : ", " + cpp_string(sh.src)) + "}");
       std::string values;
       for (const auto& v : sh.values) values += (values.empty() ? "" : ", ") + v;
       rows += "      {" + values + "},  // " + sh.ident + "\n";
@@ -4450,6 +4465,7 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
         hi[i] = std::max(hi[i], p + pad);
       }
   }
+  for (std::size_t i = 0; i < start.size(); ++i) m.shapes[i]["extra"] = start[i]["extra"];  // a mesh's rule: a number
   if (lo[0] > hi[0]) return m;
   const std::array<double, 3> c{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
   // ponytail: the reach is the start's box diagonal, from its centre; a model that travels further leaves it
@@ -4459,6 +4475,65 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
       {"floor", c[1] - reach},
       {"camera", {{"target", c}, {"eye", {c[0] + 0.6 * reach * 1.6, c[1] + 0.5 * reach * 1.6, c[2] + reach * 1.6}}}}};
   return m;
+}
+
+// The meshes among a model's shapes, for the station to have in its own folder: each shape gets its `src` there, whether
+// the file has colours (`coloured`), and sizes of 1 when its `extra` leaves the file's numbers as they are. Answers the
+// files by their place in the station. Throws when a mesh isn't there: a station without it would look finished.
+struct MeshFile {
+  fs::path mesh;     // the one that needs it
+  std::string file;  // its name from that one's folder
+};
+std::map<std::string, MeshFile> take_meshes(Omc& omc, nlohmann::json& shapes, std::vector<std::string>& notices) {
+  std::map<std::string, MeshFile> taken;
+  std::map<std::string, nlohmann::json> seen;  // an address's `src` and `coloured`: many shapes may be one file
+  for (auto& sh : shapes) {
+    const std::string shape = sh["ident"], address = sh["type"];
+    if (shape.starts_with("world.")) continue;
+    const ShapeIn in = shape_in(address);
+    if (in == ShapeIn::other_file)
+      notices.push_back(
+          words("articula.msg.shape-as-box", {{"shape", shape}, {"address", address}, {"why", kOtherFile}}));
+    if (in != ShapeIn::mesh) continue;
+    nlohmann::json& found = seen[address];
+    if (found.empty()) try {
+        const fs::path mesh = shape_file(omc, address);
+        if (mesh_bytes(mesh, mesh.filename().string()).size() >= kMeshMost)
+          throw NotDrawn("it is over 200 MB, the most a view shows");
+        std::vector<std::string> files = {mesh.filename().string()};
+        std::string lost;
+        for (const auto& file : files_beside(mesh)) {
+          std::error_code ec;
+          if (fs::is_regular_file(mesh.parent_path() / file, ec)) files.push_back(file);
+          else lost += (lost.empty() ? "" : ", ") + file;
+        }
+        // meshes/, or meshes/2/ and so on when another folder's file has a name there already; Arm.stl is arm.stl on a
+        // Mac and on Windows, where the station may be unpacked
+        const auto same = [](std::string_view a, std::string_view b) {
+          const auto small = [](unsigned char c) { return std::tolower(c); };
+          return std::ranges::equal(a, b, {}, small, small);
+        };
+        std::string at;
+        for (int n = 1; at.empty(); ++n) {
+          const std::string folder = n == 1 ? "meshes/" : "meshes/" + std::to_string(n) + "/";
+          const bool free = std::ranges::none_of(taken, [&](const auto& other) {
+            return other.second.mesh.parent_path() != mesh.parent_path() &&
+                   std::ranges::any_of(files, [&](const auto& file) { return same(other.first, folder + file); });
+          });
+          if (free) at = folder;
+        }
+        for (const auto& file : files) taken.try_emplace(at + file, MeshFile{mesh, file});
+        if (!lost.empty())
+          notices.push_back(
+              words("articula.msg.shape-drawn-without", {{"shape", shape}, {"address", address}, {"why", lost}}));
+        found = {{"src", at + files.front()}, {"coloured", mesh_has_colours(mesh)}};
+      } catch (const std::runtime_error& e) {
+        throw say("articula.msg.shape-not-drawn", {{"shape", shape}, {"address", address}, {"why", e.what()}});
+      }
+    sh.update(found);
+    if (!sh["extra"].is_number() || sh["extra"] == 0.0) sh["length"] = sh["width"] = sh["height"] = 1.0;
+  }
+  return taken;
 }
 
 std::string ok_call(Omc& omc, const std::string& expr, std::optional<std::chrono::milliseconds> timeout = {}) {
@@ -5086,7 +5161,9 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   // The equations of `model`, r.model or its unfolded copy: the same names either way.
   // A MultiBody model's shapes, for either path (F5, articula#185): a build of its own with -d=visxml, turned off again
   // so the equations below are the model's own.
-  const Multibody mb = multibody_shapes(omc, r.model, short_name(r.model));
+  Multibody mb = multibody_shapes(omc, r.model, short_name(r.model));
+  std::vector<std::string> mesh_notices;
+  const auto meshes = take_meshes(omc, mb.shapes, mesh_notices);
   const auto equations = [&](const std::string& model, const std::set<std::string>& fixed) {
     const OmValue dump =
         parse_value(ok_call(omc, "dumpXMLDAE(" + model +
@@ -5178,6 +5255,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   r.name = spec.name;
   r.out = o.out.empty() ? fs::path(spec.name + "-cpp") : o.out;
   r.notices = spec.notices;
+  r.notices.insert(r.notices.end(), mesh_notices.begin(), mesh_notices.end());
   // One path, the equations' (F6, articula#186): a station runs as WebAssembly, so a model it can't take yet can't be a
   // station yet, and the export says why.
   if (spec.ode_blocker) throw GenerateError("can't be a station yet: " + *spec.ode_blocker);
@@ -5226,6 +5304,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     for (const auto& n : spec.calls) names += (names.empty() ? "" : ", ") + n;
     r.notices.push_back("external functions " + names + ": their C, copied into domain/externals/, compiled as C");
   }
+  if (!o.dry)
+    for (const auto& [at, from] : meshes) write(r, at, mesh_bytes(from.mesh, from.file));
   const bool scene = !spec.shapes.empty();
   const nlohmann::json view = scene ? mb.view : nlohmann::json(nullptr);
   // the FMU an FMU-path export carried (Articula 0.1 to 0.3), its station exported again (export --from-pst)

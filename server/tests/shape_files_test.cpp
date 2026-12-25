@@ -147,3 +147,88 @@ end Lab;
   REQUIRE(by.contains("lost.shape"));
   CHECK(by["lost.shape"]["why"] == "no file is there");
 }
+
+TEST_CASE("a mesh's own colours are told from a file that has none", "[shapes]") {
+  const Lab lab;
+  const auto coloured = [&](const std::string& name, const std::string& text) {
+    lab.put(name, text);
+    return mo::mesh_has_colours(lab.dir / name);
+  };
+  CHECK_FALSE(coloured("a.stl", "solid a\nendsolid a\n"));
+  CHECK(coloured("b.stl", "COLOR=abcd" + std::string(74, ' ')));
+  CHECK_FALSE(coloured("a.ply", "ply\nformat ascii 1.0\nproperty float x\nend_header\n1 red\n"));
+  CHECK(coloured("b.ply", "ply\nformat ascii 1.0\nproperty uchar red\nend_header\n"));
+  CHECK_FALSE(coloured("a.obj", "v 0 0 0\nf 1 1 1\n"));
+  CHECK(coloured("b.obj", "v 0 0 0 1 0.5 0\nf 1 1 1\n"));
+  CHECK_FALSE(coloured("c.obj", "mtllib lost.mtl\nusemtl skin\nv 0 0 0\n"));  // its colours aren't there
+  lab.put("d.mtl", "newmtl skin\nKd 1 0 0\n");
+  CHECK(coloured("d.obj", "mtllib d.mtl\nusemtl skin\nv 0 0 0\n"));
+  CHECK_FALSE(coloured("a.gltf", R"({"asset": {"version": "2.0"}, "meshes": [{"primitives": [{"attributes": {}}]}]})"));
+  CHECK(coloured("b.gltf", R"({"asset": {"version": "2.0"}, "materials": [{}]})"));
+  CHECK(coloured("c.gltf", R"({"meshes": [{"primitives": [{"attributes": {"COLOR_0": 1}}]}]})"));
+}
+
+// The station of a model with meshes has them in its own folder: with what they name, a name that is taken in a folder
+// of its own; what isn't there stops the export, and a kind the page doesn't draw stays a box.
+TEST_CASE("an exported station has its meshes with it, and one that isn't there stops the export", "[shapes][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  const Lab lab;
+  fs::create_directories(lab.dir / "Resources" / "left");
+  lab.put("Resources/left/Arm.stl", "solid left");
+  const auto model = [&](const std::string& name, const std::string& shapes) {
+    lab.put(name + ".mo", "model " + name + R"(
+  Real x(start = 1, fixed = true);
+  Modelica.Blocks.Interfaces.RealOutput y;
+)" + shapes + R"(
+equation
+  der(x) = -x;
+  y = x;
+end )" + name + ";\n");
+    return lab.dir / (name + ".mo");
+  };
+  const auto shape = [&](const std::string& name, const std::string& address, const std::string& more = "") {
+    return "  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape " + name + "(shapeType = \"" + address +
+           "\", r = {x, 0, 0}, length = 0.002, width = 0.003, height = 0.004" + more + ");\n";
+  };
+  mo::Omc omc({.project = lab.dir});
+  const fs::path out = lab.base / "station";
+  const auto r =
+      mo::generate(omc, {.source = model("Rig", shape("arm", lab.address("Resources/arm.stl"), ", extra = 1") +
+                                                    shape("again", lab.address("Resources/arm.stl")) +
+                                                    shape("left", lab.address("Resources/left/Arm.stl")) +
+                                                    shape("cap", lab.address("Resources/cap.obj")) +
+                                                    shape("part", lab.address("drawing.dxf"))),
+                         .model = "Rig",
+                         .out = out});
+  CHECK(read_text(out / "meshes" / "arm.stl") == "solid arm");
+  CHECK(read_text(out / "meshes" / "2" / "Arm.stl") == "solid left");
+  CHECK(read_text(out / "meshes" / "cap.obj").starts_with("mtllib"));
+  CHECK(read_text(out / "meshes" / "cap.mtl").starts_with("newmtl"));
+  CHECK(read_text(out / "meshes" / "skins" / "skin.png") == "a picture");
+  CHECK_FALSE(fs::exists(out / "secret.mtl"));  // beside the mesh's folder: not its own
+  CHECK_FALSE(fs::exists(out / "meshes" / "other.png"));
+
+  const std::string code = read_text(out / "domain" / "rig.cpp");
+  INFO(code);
+  CHECK(code.find("Look{\"arm\", 3, \"#ff0000\", \"meshes/arm.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"again\", 3, \"#ff0000\", \"meshes/arm.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"left\", 3, \"#ff0000\", \"meshes/2/Arm.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"part\", 0, \"#ff0000\"}") != std::string::npos);
+  // the three sizes scale a mesh whose `extra` says so; another's numbers are metres as they are
+  const auto row = [&](const std::string& name) {
+    const auto end = code.find("},  // " + name + "\n");
+    REQUIRE(end != std::string::npos);
+    return code.substr(code.rfind('{', end), end - code.rfind('{', end));
+  };
+  CHECK(row("arm").ends_with("0.002, 0.003, 0.004"));
+  CHECK(row("again").ends_with("1.0, 1.0, 1.0"));
+  CHECK(row("part").ends_with("0.002, 0.003, 0.004"));
+  CHECK(std::ranges::any_of(r.notices, [](const std::string& n) { return n.starts_with("part is drawn as a box"); }));
+
+  const std::string lost = lab.address("Resources/lost.stl");
+  const fs::path nowhere = lab.base / "nowhere";
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = model("Bare", shape("gone", lost)), .model = "Bare", .out = nowhere}),
+                    "gone isn't drawn from " + lost + ": no file is there");
+  CHECK_FALSE(fs::exists(nowhere));
+}

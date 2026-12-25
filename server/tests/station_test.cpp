@@ -355,6 +355,34 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
                                     {"height", 0.5},
                                     {"extra", 0},
                                     {"color", {0, 0, 255}}},
+                                   {{"ident", "arm.vis"},
+                                    {"type", "modelica://Lab/Resources/arm.stl"},
+                                    {"src", "meshes/arm.stl"},
+                                    {"coloured", true},
+                                    {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
+                                    {"r", {0, 0, 0}},
+                                    {"r_shape", {0, 0, 0}},
+                                    {"lengthDir", {1, 0, 0}},
+                                    {"widthDir", {0, 1, 0}},
+                                    {"length", 0.001},
+                                    {"width", 0.001},
+                                    {"height", 0.001},
+                                    {"extra", 1},
+                                    {"color", {0, 255, 0}}},
+                                   {{"ident", "cap.vis"},
+                                    {"type", "modelica://Lab/Resources/cap.stl"},
+                                    {"src", "meshes/cap.stl"},
+                                    {"coloured", false},
+                                    {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
+                                    {"r", {0, 0, 0}},
+                                    {"r_shape", {0, 0, 0}},
+                                    {"lengthDir", {1, 0, 0}},
+                                    {"widthDir", {0, 1, 0}},
+                                    {"length", 0.001},
+                                    {"width", 0.001},
+                                    {"height", 0.001},
+                                    {"extra", 1},
+                                    {"color", {0, 255, 0}}},
                                    {{"ident", "world.x_arrowLine"},
                                     {"type", "cylinder"},
                                     {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
@@ -369,15 +397,18 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
                                     {"color", {0, 0, 0}}}});
   const std::string code = mo::ode_from_dae_with_shapes(xml, "Init", shapes.dump());
   INFO(code);
-  CHECK(code.find("const std::array<Look, 2> kShapes = {{") != std::string::npos);
+  CHECK(code.find("const std::array<Look, 4> kShapes = {{") != std::string::npos);
   CHECK(code.find("Look{\"bar.vis\", 0, \"#ff0010\"}") != std::string::npos);
   CHECK(code.find("Look{\"ball.vis\", 1, \"#0000ff\"}") != std::string::npos);
+  // a mesh is a file of the station; one with colours of its own keeps them
+  CHECK(code.find("Look{\"arm.vis\", 3, \"\", \"meshes/arm.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"cap.vis\", 3, \"#00ff00\", \"meshes/cap.stl\"}") != std::string::npos);
   CHECK(code.find("world.") == std::string::npos);
   // r = {x, z, k}: the state x (x[1]), z an alias of o, the parameter k; length o; height not in the DAE: 0
   CHECK(code.find("x[1], (v.o), p_.k,") != std::string::npos);
   CHECK(code.find("v.o, 0.125, 0.0}") != std::string::npos);
   CHECK(code.find("  double k = 0.0;\n") != std::string::npos);
-  CHECK(code.find("std::array<std::array<double, 24>, 2> shape_values(double t, const State& x, const Values& in, "
+  CHECK(code.find("std::array<std::array<double, 24>, 4> shape_values(double t, const State& x, const Values& in, "
                   "const Params& p_)") != std::string::npos);
   // drawn at the latest time derivatives() or outputs() was given, with that call's inputs (#240)
   CHECK(code.find("const auto values = shape_values(t_, x(), in_, p_);") != std::string::npos);

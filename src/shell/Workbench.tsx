@@ -82,6 +82,8 @@ export type WorkbenchProps = {
   /** Files' width and the sheet's, dragged on their inner edge (shell/layout.ts). */
   filesW: number;
   focus: Focus;
+  /** The open folder's or hub's path, while it is this window's; none while another window has another one open. */
+  folder: string;
   git: GitState | null;
   keep: (id: string | null) => void;
   laid: Record<Side | "v", boolean>;
@@ -205,6 +207,7 @@ export function Workbench(o: WorkbenchProps) {
     filesW,
     fit,
     focus,
+    folder,
     git,
     keep,
     laid,
@@ -457,6 +460,7 @@ export function Workbench(o: WorkbenchProps) {
                   editor,
                   fit,
                   focus,
+                  folder,
                   icon: iconShown,
                   balanced,
                   lastCheck,

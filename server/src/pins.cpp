@@ -275,7 +275,7 @@ std::vector<Pins::Pin> Pins::list() const {
   } catch (const std::exception&) {  // a link is on the way there: none of it is this folder's
   }
   std::ranges::sort(out, {}, [](const Pin& p) {
-    return std::tuple(p.about["at"].get<std::int64_t>(), p.about["run"].get<int>(), p.file);
+    return std::tuple(p.about["at"].get<std::int64_t>(), p.about["run"].get<int>(), p.file.stem());  // -2 comes second
   });
   return out;
 }

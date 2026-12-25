@@ -144,6 +144,14 @@ json failure_row(const json& failure) {
   return out;
 }
 
+// What the file of a pinned run has beside the curves, out of what the folder says of it.
+json more_of(json& about) {
+  json more = json::object();
+  for (const char* key : {"over", "parameters", "failure", "messages", "version"})
+    if (about.contains(key)) more[key] = std::move(about[key]);
+  return more;
+}
+
 // The rows that a picture `points` across shows of `v`: in each stretch the least and the greatest.
 void add_turns(std::set<std::size_t>& rows, const Column& v, std::size_t points) {
   const auto less = [](double a, double b) { return std::isnan(b) ? !std::isnan(a) : a < b; };  // no number: last
@@ -411,6 +419,7 @@ void Kept::set_pin(const std::string& model, int n, bool on, bool deleting) {
     about["model"] = model;
   }
   fs::path pin;
+  json more;
   bool lost = false;
   std::exception_ptr wrong;
   try {
@@ -424,7 +433,7 @@ void Kept::set_pin(const std::string& model, int n, bool on, bool deleting) {
     if (on) {
       for (const char* key : {"over", "parameters", "failure", "messages"})
         if (whole.contains(key)) about[key] = std::move(whole[key]);
-      pin = pins->put(about, whole, scratch).file;
+      pin = pins->put(about, whole, scratch).file, more = more_of(about);
     } else {
       pins->remove(from);
     }
@@ -435,7 +444,7 @@ void Kept::set_pin(const std::string& model, int n, bool on, bool deleting) {
     std::lock_guard lock(mutex_);
     Run* run = folder == folder_ ? find(model, n) : nullptr;
     if (run) run->busy = false;
-    if (run && !wrong) run->pin = pin;
+    if (run && !wrong) run->pin = pin, run->more = std::move(more);
     if (run && !wrong && lost) std::erase_if(runs_[model], [&](const Run& r) { return r.n == n; });
   }
   if (wrong) std::rethrow_exception(wrong);
@@ -510,8 +519,7 @@ void Kept::open(const Pins& pins) {
     } catch (const json::exception&) {
       continue;  // somebody wrote something else there
     }
-    for (const char* key : {"over", "parameters", "failure", "messages", "version"})
-      if (about.contains(key)) run.more[key] = std::move(about[key]);
+    run.more = more_of(about);
     run.order = ++made_;
     run.pin = file;
     // a number that two computers gave is the older run's, and the other gets the next

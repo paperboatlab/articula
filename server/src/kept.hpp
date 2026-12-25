@@ -85,7 +85,7 @@ class Kept {
     std::uint64_t order = 0;         // among all models' runs
     bool gone = false;               // deleted, and still here to bring back
     std::filesystem::path pin = {};  // where the folder has it, when pinned: `file` can then be empty until it is read
-    nlohmann::json more = {};        // of a pinned one of another day, what its file here has beside the curves
+    nlohmann::json more = {};        // of a pinned one, what its file here has beside the curves
     bool was_pinned = false;         // when it was deleted
     bool busy = false;               // being pinned or unpinned: it makes no room meanwhile
     // whether it makes room before `other`

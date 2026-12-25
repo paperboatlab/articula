@@ -147,7 +147,9 @@ TEST_CASE("pinned runs never make room, and don't count among the newest 20", "[
   for (int i = 0; i < 8; ++i) kept.add(kept.folder(), {.model = "Tank", .at = kNoon}, a_run(i, rows));
   CHECK(numbers(kept, "Drive").front() == 1);
   lab.says("false", "echo x >> '" + (lab.at / "reads").string() + "'; cp \"$3\" \"$7\"");
-  CHECK(kept.result("Drive", 1, {})["series"]["w"][0] == 1.0);
+  const json back = kept.result("Drive", 1, {});
+  CHECK(back["series"]["w"][0] == 1.0);
+  CHECK(back["over"] == json{{"k", 1.0}});
   CHECK(kept.result("Drive", 1, {}, {"w"})["series"]["w"].size() == rows);
   CHECK(mo::read_whole(lab.at / "reads") == "x\n");  // once
 }
@@ -263,9 +265,9 @@ TEST_CASE("pinned runs are read and written through no link, and stay in their m
 
 TEST_CASE("a model's name is one folder's name, on every disk", "[kept][pins]") {
   CHECK(mo::folder_of("Furuta.Rig_2") == "Furuta.Rig_2");
-  CHECK(mo::folder_of("Furuta.'a/../b'") == "Furuta.-27a-2F..-2Fb-27");
+  CHECK(mo::folder_of("Furuta.'a/../b'") == "Furuta.-27a-2F.-2E-2Fb-27");
   CHECK(mo::folder_of("..") == "-2E-2E");
-  CHECK(mo::folder_of("../../x") == "-2E.-2F..-2Fx");
+  CHECK(mo::folder_of("../../x") == "-2E-2E-2F.-2E-2Fx");
   CHECK(mo::folder_of(".git") == "-2Egit");
   CHECK(mo::folder_of("Con") == "-43on");  // Windows keeps con, and con.x
   CHECK(mo::folder_of("Con.Rig") == "-43on.Rig");

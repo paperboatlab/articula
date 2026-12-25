@@ -2,37 +2,6 @@ import { parseNumber } from "@paperboatlab/ui";
 import { type Connectors, type IconPort } from "@paperboatlab/ui/canvas";
 import type { ComponentInst, StudioApi, StudioModel } from "../model/types.ts";
 
-const PARAM_UNITS: Record<string, string> = {
-  R: "Ohm",
-  L: "H",
-  C: "F",
-  G: "S",
-  J: "kg.m2",
-  m: "kg",
-  c: "N/m",
-  d: "N.s/m",
-  phi0: "rad",
-  w0: "rad/s",
-  s0: "m",
-  v0: "m/s",
-  T: "K",
-  T_ref: "K",
-  alpha: "1/K",
-  V: "V",
-  k: "N.m/A",
-  f: "Hz",
-};
-
-export function paramUnit(paramId: string, model: StudioModel, boundTo?: string | null): string | undefined {
-  if (boundTo) {
-    const top = model.params.find((p) => p.id === boundTo);
-    if (top && top.type === "number" && top.unit) return top.unit;
-  }
-  const same = model.params.find((p) => p.id === paramId);
-  if (same && same.type === "number" && same.unit) return same.unit;
-  return PARAM_UNITS[paramId];
-}
-
 export type ParsedParam = {
   bound: string | null;
   numeric: number | null;

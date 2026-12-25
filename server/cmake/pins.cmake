@@ -1,6 +1,6 @@
 # Every archive the server's build downloads, each pinned by its SHA256: CMakeLists.txt declares them from here, and CI
 # fetches all of them into a cache before it configures (cmake/download.cmake, .github/actions/cmake-downloads).
-set(PIN_ARCHIVES JSON TOML IXWEBSOCKET MINIZ CATCH2)
+set(PIN_ARCHIVES JSON TOML IXWEBSOCKET MINIZ PAPERBOAT CATCH2)
 
 set(PIN_JSON_URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz)
 set(PIN_JSON_SHA256 42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa)
@@ -10,6 +10,10 @@ set(PIN_IXWEBSOCKET_URL https://github.com/machinezone/IXWebSocket/archive/refs/
 set(PIN_IXWEBSOCKET_SHA256 55f3a5d3a1a2c5f19d737c24e6aced28d1200f8f5deb45ecd8e5d46f765b5288)
 set(PIN_MINIZ_URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip)
 set(PIN_MINIZ_SHA256 ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5)
+# paperboat at the commit the server builds paperboat::files from (its src/files)
+set(PAPERBOAT_FILES_COMMIT 5cec4fea6bf82e7cba653362a7430ec1d2782370)
+set(PIN_PAPERBOAT_URL https://github.com/paperboatlab/paperboat/archive/${PAPERBOAT_FILES_COMMIT}.tar.gz)
+set(PIN_PAPERBOAT_SHA256 2feef327fb857ca8bed80508533c3388b0207a5ab06f2984002b2e01234b754c)
 set(PIN_CATCH2_URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz)
 set(PIN_CATCH2_SHA256 d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d)
 

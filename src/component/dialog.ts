@@ -44,6 +44,15 @@ export type Inst = { name: string; restriction?: string; elements?: Elem[] };
 const binding = (m: Mods | undefined) => (typeof m === "string" ? m : typeof m?.$value === "string" ? m.$value : "");
 const unquote = (s: string) => s.replace(/^"|"$/g, "");
 
+/** A declaration's unit, what it says itself before its type: "" when neither says one. */
+function unitHere(e: Elem): string {
+  const own = typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "";
+  return unquote(own) || unitOf(typeof e.type === "object" ? e.type : undefined);
+}
+
+/** The unit as a field shows it: Modelica's "1" is no unit. */
+export const shownUnit = (unit: string | undefined) => (unit === "1" ? "" : (unit ?? ""));
+
 /** The unit an element's type declares, through its extends (SI.Inertia → MomentOfInertia → kg.m2). */
 function unitOf(t: string | Inst | undefined): string {
   if (!t || typeof t === "string") return "";
@@ -117,7 +126,7 @@ export function dialogRows(inst: Inst): Row[] {
         kind: start ? "start" : tn === "Boolean" ? "bool" : enumOf ? "enum" : dlg?.colorSelector ? "color" : "expr",
         tab: dlg?.tab || "General",
         group: dlg?.group || "Parameters",
-        unit: unquote(typeof e.modifiers === "object" ? binding(e.modifiers.unit as Mods) : "") || unitOf(type),
+        unit: unitHere(e),
         dflt: start
           ? typeof e.modifiers === "object"
             ? binding(e.modifiers.start as Mods)
@@ -133,6 +142,17 @@ export function dialogRows(inst: Inst): Row[] {
   walk(inst);
   // a name declared again in a subclass keeps its first place and its last word (a Map keeps the first key's place)
   return [...new Map(rows.map((r) => [r.name, r])).values()];
+}
+
+/** The unit of each element of a class, inherited ones too: what the popover shows beside a parameter. */
+export function unitsOf(inst: Inst): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of inst.elements ?? []) {
+    if (e.$kind === "extends") {
+      if (typeof e.baseClass === "object") Object.assign(out, unitsOf(e.baseClass));
+    } else if (e.name) out[e.name] = unitHere(e);
+  }
+  return out;
 }
 
 /** The public, non-final elements a part's modifier may name, inherited ones too: parameters and variables, then connectors. */
@@ -306,7 +326,7 @@ export function parseModifiers(
 }
 
 /** The Modifiers field's example: a variable on no tab, else one with a start row, else any; never a connector (#155). */
-export function modifierExample(d: ClassDialog): string {
+export function modifierExample(d: Pick<ClassDialog, "rows" | "names" | "tree">): string {
   const onTab = (n: string) => d.rows.some((r) => r.name === n);
   const scalars = Object.keys(d.tree).filter((n) => d.tree[n].scalar);
   return `${scalars.find((n) => !onTab(n)) ?? d.rows.find((r) => r.kind === "start")?.name ?? scalars[0] ?? "x"}(nominal = 0.1)`;
@@ -370,7 +390,7 @@ export function rgb(v: string | undefined): string | undefined {
 const instances = new Map<string, Promise<ClassDialog>>();
 
 /** A class's rows, and the names of all its public elements (what the Modifiers field may name). */
-export type ClassDialog = { rows: Row[]; names: string[]; tree: Tree };
+export type ClassDialog = { rows: Row[]; names: string[]; tree: Tree; units: Record<string, string> };
 
 export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
   let got = instances.get(cls);
@@ -389,7 +409,7 @@ export function classRows(omc: OmcCalls, cls: string): Promise<ClassDialog> {
         );
         if (rgb(v)) r.value = v;
       }
-      return { rows, names: elementNames(inst), tree: elementTree(inst) };
+      return { rows, names: elementNames(inst), tree: elementTree(inst), units: unitsOf(inst) };
     });
     if (cls.startsWith("Modelica.")) {
       got.catch(() => instances.delete(cls));

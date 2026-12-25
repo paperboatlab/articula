@@ -75,7 +75,7 @@ export type PlaceOf = {
   say: (text: string, level?: Log["level"]) => void;
   setDocs: Dispatch<SetStateAction<Doc[]>>;
   setExample: Dispatch<SetStateAction<PlaceExample | null>>;
-  setFileOpen: Dispatch<SetStateAction<{ file: string; step?: OpenStep } | null>>;
+  setFileOpen: Dispatch<SetStateAction<{ file: string; step?: OpenStep; cached?: boolean } | null>>;
   setLibs: Dispatch<SetStateAction<LibTab[]>>;
   setPinned: Dispatch<SetStateAction<ReadonlySet<string>>>;
   setPlace: Dispatch<SetStateAction<Place | null | undefined>>;
@@ -230,7 +230,8 @@ export function usePlace(o: PlaceOf) {
       if (left?.file && !left.unread) modelCache.current.set(left.file, left);
       return true;
     };
-    if (!cached) setFileOpen({ file }); // before the autosave: it waits on omc too
+    // before the autosave, which waits on omc too: from here the text on its way out takes no letters (they would be lost)
+    setFileOpen({ file, cached: !!cached });
     try {
       if (autosave && !(await letGo())) return false;
       if (cached) actions.restore(cached);

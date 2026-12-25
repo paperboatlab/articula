@@ -38,8 +38,8 @@ export function ChangedOnDisk({
     >
       <p>
         It was changed since {since}. Load from disk drops yours. Keep mine{" "}
-        {joins ? "keeps yours in the lines both changed, and their other changes stay" : "saves yours over it"}. Not now
-        saves neither: Articula asks again when you save.
+        {joins ? "keeps yours where both changed, and their other changes stay" : "saves yours over it"}. Not now saves
+        neither: Articula asks again when you save.
       </p>
     </Dialog>
   );

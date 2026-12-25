@@ -8,6 +8,7 @@ import { serverBin, skipServer, tempDir } from "./browser.ts";
 import {
   relPath,
   defaultOut,
+  resultsSay,
   exportKinds,
   importKinds,
   linearBlock,
@@ -232,4 +233,10 @@ test("an FMU gets the file name that a person gives it, whatever is in it (#655)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Export names the run whose results it writes", () => {
+  const run = { t: [0], series: {} };
+  assert.equal(resultsSay({ ...run, kept: { run: 3 } }), "From Run 3; nothing runs again");
+  assert.equal(resultsSay(run), "From the last run; nothing runs again", "one that couldn't be kept has no number");
 });

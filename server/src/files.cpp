@@ -842,10 +842,13 @@ std::pair<std::string_view, std::string_view> replaced(std::string_view was, std
   return {out(was), out(now)};
 }
 
+// What a save wrote over what: the Text view's Ctrl Z takes this change back, and nothing that the file had by then.
+json wrote(const std::string& was, const std::string& now) { return {{"was", as_utf8(was)}, {"now", as_utf8(now)}}; }
+
 // The edits of the classes in `file` that nobody saved, made in the text it holds by now: another program, or a guest of
-// a hub that is shared, wrote it since omc read it, and neither's work is lost (#517). False: they can't be made there,
-// or what one changes was changed there, too.
-bool saved_into(Omc& omc, const fs::path& file) {
+// a hub that is shared, wrote it since omc read it, and neither's work is lost (#517). It answers what it wrote over
+// what; null: they can't be made there, or what one changes was changed there, too.
+json saved_into(Omc& omc, const fs::path& file) {
   const Omc::Edits edits = omc.edits(file);
   std::error_code ec;
   for (int turn = 0; !edits.text.empty() && !edits.made.empty() && turn < 5 && fs::exists(file, ec); ++turn) {
@@ -853,14 +856,14 @@ bool saved_into(Omc& omc, const fs::path& file) {
     std::string mine = edits.text, text = was;
     for (const auto& [cls, call] : edits.made) {
       auto here = text_with(mine, cls, json::array({call})), there = text_with(text, cls, json::array({call}));
-      if (!here || !there || (*there != text && replaced(mine, *here) != replaced(text, *there))) return false;
+      if (!here || !there || (*there != text && replaced(mine, *here) != replaced(text, *there))) return nullptr;
       mine = std::move(*here), text = std::move(*there);
     }
     if (!omc.saves(file, true, [&] { return write_over(file, was, text); })) continue;  // written again meanwhile
     omc.read_again();
-    return true;
+    return wrote(was, text);
   }
-  return false;
+  return nullptr;
 }
 
 }  // namespace
@@ -923,8 +926,9 @@ json op_save(Omc& omc, const json& in) {
   const fs::path of = source.empty() ? file : source;
   // `base`: the file's text the new one was made from, or that a person was asked about and chose to write over
   const bool based = in.contains("base") && in["base"].is_string();
-  if (in_place && !content && !based && omc.changed_outside(of) && saved_into(omc, of))
-    return {{"file", file}, {"others", true}};
+  if (in_place && !content && !based && omc.changed_outside(of))
+    if (json into = saved_into(omc, of); !into.is_null())
+      return {{"file", file}, {"others", true}, {"wrote", std::move(into)}};
   // a save nobody asked for, as a view or another file opens: never over what changed the file since omc read it
   if (in.value("unasked", false) && in_place && !content && omc.changed_outside(of))
     throw say("articula.msg.changed-outside", {{"path", file}});
@@ -963,12 +967,14 @@ json op_save(Omc& omc, const json& in) {
       const bool asked = !was || (based && as_utf8(*was) == in["base"].get<std::string>());
       // somebody else wrote it, maybe while omc laid out the text: it goes into what the file says by now, as above
       if ((over && !asked) || !omc.saves(of, true, [&] { return write_over(file, was, text); })) {
-        if (!based && saved_into(omc, of)) return {{"file", file}, {"others", true}};
+        if (json into = based ? json() : saved_into(omc, of); !into.is_null())
+          return {{"file", file}, {"others", true}, {"wrote", std::move(into)}};
         // never over a change from outside before the person is asked (#420)
         if (over || turn == 5) throw say("articula.msg.changed-on-disk", {{"path", file}});
         continue;
       }
       if (over) omc.read_again();  // what was written over the change is what omc has read from here on
+      out["wrote"] = wrote(was.value_or(""), text);
       out["was"] = kept_text(was.value_or(""));
       out["now"] = kept_text(std::move(text));
       break;

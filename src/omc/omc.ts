@@ -76,7 +76,7 @@ export type SharedRun = {
   /** The model's file: another one may have a model of its name. */
   file?: string;
   stop: number;
-  stage: "starting" | "compiling" | "simulating" | "done" | "failed" | "cancelled";
+  stage: "starting" | "compiling" | "simulating" | "reading" | "done" | "failed" | "cancelled";
   who: { name: string; color: number };
   mine: boolean;
   seconds?: number;
@@ -100,6 +100,10 @@ export type KeptRun = {
   rows: number;
   /** The parameters it had otherwise than the model. */
   over: Record<string, number | boolean>;
+  /** What the model's own parameters had in it, by name. */
+  values?: Record<string, number | boolean | string>;
+  /** Of `over`, those that a person set for this run alone: the others came from its setup. */
+  hand?: string[];
   pinned?: boolean;
   /** Which version of the model it ran: another one after an edit, but not after a block was only moved. */
   version?: string;
@@ -457,10 +461,11 @@ export class OmcClient {
 
   /**
    * Stop a running simulation (its compile or its executable), aside: this connection waits for the run's reply.
-   * In a shared hub it stops this person's own run, or the run `run`, somebody else's, once they said so.
+   * `job`: the name of the one that this window asked for, which may still wait behind another. Without it, the run that
+   * goes: in a shared hub this person's own, or the run `run`, somebody else's, once they said so.
    */
-  async cancel(run?: number): Promise<void> {
-    await this.aside({ op: "cancel", run });
+  async cancel(run?: number, job?: string): Promise<void> {
+    await this.aside({ op: "cancel", run, job });
   }
 
   /**

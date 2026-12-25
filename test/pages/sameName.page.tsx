@@ -15,6 +15,8 @@ import { WithFigure } from "./withFigure.tsx";
 const LEVELS: Record<string, number> = { "/lab/one/Tank.mo": 0.5625, "/lab/two/Tank.mo": 0.81, "/lab/Drum.mo": 4 };
 const FILES = Object.keys(LEVELS);
 const nameOf = (file: string) => file.split("/").at(-1)!.replace(".mo", "");
+/** The model's own parameter: the first file's keeps it when that file is renamed. */
+const own = (file: string) => (file === FILES[0] || file.includes("/three/") ? 2 : 5);
 const kept: Record<string, { row: KeptRun; level: number }[]> = {};
 let tell: (of: string, runs: KeptRuns) => void = () => undefined;
 const rows = (file: string): KeptRuns => {
@@ -22,7 +24,9 @@ const rows = (file: string): KeptRuns => {
   return { model: nameOf(file), runs, next: runs.length + 1 };
 };
 const ended = (file: string, level: number, who?: KeptRun["who"]) => {
-  const row = { run: rows(file).next, at: 0, ms: 40, start: 0, stop: 1, rows: 2, over: {}, who, mine: !who };
+  // as the server: with each run, what the model's own parameters had in it
+  const values = { A: own(file) };
+  const row = { run: rows(file).next, at: 0, ms: 40, start: 0, stop: 1, rows: 2, over: {}, values, who, mine: !who };
   kept[file] = [...(kept[file] ?? []), { row, level }];
   tell(file, rows(file));
   return result(file, row.run);
@@ -79,7 +83,7 @@ w.show = (file, stopTime) =>
       model={
         {
           ...{ name: nameOf(file), file, stopTime, entries: [], components: [], connections: [] },
-          params: [{ id: "A", type: "number", default: file === FILES[0] ? 2 : 5 }],
+          params: [{ id: "A", type: "number", default: own(file) }],
         } as unknown as StudioModel
       }
       models={[...new Set([...FILES, file])].map((one) => ({ file: one, name: nameOf(one) }))}

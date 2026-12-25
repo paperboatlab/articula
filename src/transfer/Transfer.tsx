@@ -33,7 +33,10 @@ import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
 export type Exporting = { job: string; said: string; stopping?: boolean };
 /** The chosen file: its whole text once it is read, else why it isn't. */
 type Data = { file: string; text?: string; error?: string };
-export type Run = { t: number[]; series: Record<string, (number | null)[]> };
+export type Run = { t: number[]; series: Record<string, (number | null)[]>; kept?: { run: number } };
+/** What Export says of the results it writes. */
+export const resultsSay = (run: Run | null) =>
+  `From ${run?.kept ? `Run ${run.kept.run}` : "the last run"}; nothing runs again`;
 type TomlValue = unknown;
 
 const kebab = (s: string) =>
@@ -893,7 +896,7 @@ export function ArticulaTransfer({
     fmu: "FMI 2.0, omc's buildModelFMU",
     flat: "omc's instantiateModel",
     equations: "omc's dumpXMLDAE",
-    results: "From the last run; nothing runs again",
+    results: resultsSay(run),
   };
   const go = (m: TransferMode, k: string, replace?: boolean) => {
     const job = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;

@@ -73,12 +73,15 @@ export function ofOtherVersions(runs: Kept[], than: number[]): number[] {
   return [...runs].reverse().flatMap((r) => (seen.has(r.version) ? [] : (seen.add(r.version), [r.id])));
 }
 
-/** `plot` with `by` in the place of `name`, for the runs that lack it. */
-export const putFor = (plot: Plot, name: string, by: string): Plot => ({
-  ...plot,
-  picks: plot.picks.filter((n) => n !== by),
-  also: { ...plot.also, [name]: [...(plot.also?.[name] ?? []).filter((n) => n !== by), by] },
-});
+/** `plot` with `by` in the place of `name`, for the runs that lack it; a variable in its own place changes nothing. */
+export const putFor = (plot: Plot, name: string, by: string): Plot =>
+  by === name
+    ? plot
+    : {
+        ...plot,
+        picks: plot.picks.filter((n) => n !== by),
+        also: { ...plot.also, [name]: [...(plot.also?.[name] ?? []).filter((n) => n !== by), by] },
+      };
 
 /** All the names a plot goes by. */
 export const allNames = (plot: Plot): string[] => plot.picks.flatMap((n) => [n, ...(plot.also?.[n] ?? [])]);
@@ -194,11 +197,47 @@ const DASHED = { lineStyle: "dashed", lineWidth: 1 } as const;
 /** One plot of a figure; when each variable has its own, which it is, and the runs that have it under another name. */
 export type Drawn = { name?: string; series: PlotSeries[]; also?: { name: string; runs: number[] }[] };
 
+/** The unit that a run has a variable of a plot in: "" for none, undefined where it lacks it or isn't read. */
+const unitIn = (r: Kept, plot: Plot, name: string): string | undefined => {
+  const own = nameIn(r, plot, name);
+  return own && r.units ? (r.units[own] ?? "") : undefined;
+};
+
+/** The unit of a variable's plot: that of the newest run in the figure that has it. */
+export const unitOf = (plot: Plot, runs: Kept[], figure: InFigure, name: string): string | undefined =>
+  runs
+    .filter((r) => isIn(figure, r))
+    .map((r) => unitIn(r, plot, name))
+    .filter((u) => u !== undefined)
+    .at(-1);
+
+/** A run that has it in another unit stays out of its plot: one axis is in one unit. */
+const apart = (plot: Plot, runs: Kept[], figure: InFigure, r: Kept, name: string) => {
+  const unit = unitIn(r, plot, name);
+  return unit !== undefined && unit !== unitOf(plot, runs, figure, name);
+};
+
+/** The variables of a plot that some runs have in another unit than the plot's, and which runs; `called`: what those
+ *  runs call the variable. */
+export function otherUnits(plot: Plot, runs: Kept[], figure: InFigure) {
+  return plot.picks.filter(Boolean).flatMap((name) => {
+    const by = new Map<string, { name: string; called: string; unit: string; runs: number[] }>();
+    for (const r of runs.filter((r) => isIn(figure, r) && apart(plot, runs, figure, r, name))) {
+      const called = nameIn(r, plot, name) ?? name,
+        unit = unitIn(r, plot, name) ?? "";
+      const one = by.get(`${called} ${unit}`) ?? { name, called, unit, runs: [] };
+      by.set(`${called} ${unit}`, { ...one, runs: [...one.runs, r.id] });
+    }
+    return [...by.values()];
+  });
+}
+
 /** What a figure draws. One run: a colour for each variable. Several: a colour for each run, and over time a plot for
  *  each variable. `color(k)`: the k-th colour. */
 export function drawn(plot: Plot, runs: Kept[], figure: InFigure, color: (k: number) => string | undefined): Drawn[] {
   const visible = runs.filter((r) => isIn(figure, r));
-  const curve = (r: Kept, name: string | undefined) => (name ? r.series[nameIn(r, plot, name) ?? ""] : undefined);
+  const curve = (r: Kept, name: string | undefined) =>
+    name && !apart(plot, runs, figure, r, name) ? r.series[nameIn(r, plot, name) ?? ""] : undefined;
   const several = figure.picked.length > 1;
   const dashed = (r: Kept) => (several && figure.places[r.id] >= COLOURS ? DASHED : {});
   if (plot.kind === "xy") {
@@ -246,24 +285,36 @@ export function timeOf(plots: Drawn[]): [number, number] | undefined {
   return times.length ? [Math.min(...times), Math.max(...times)] : undefined;
 }
 
-/** A row of the table over the runs compared: a parameter, and its value in each run, `other` than the model had. */
+/** A row of the table over the runs compared: a parameter, and its value in each run, `other` than the model had; where
+ *  the runs have it in different units, each value says its own. */
 export type Difference = {
   name: string;
   unit?: string;
-  values: { value: number | boolean | string | undefined; other: boolean }[];
+  values: { value: number | boolean | string | undefined; other: boolean; unit?: string }[];
 };
 
-/** The parameters that the runs have different values of. A run that isn't read yet has none and makes no difference. */
+/** The parameters that the runs have different values or units of. A run that isn't read yet has none and makes no
+ *  difference. */
 export function differing(runs: Kept[]): Difference[] {
   const valueIn = (r: Kept, name: string) => r.parameters?.[name]?.value ?? r.over[name];
   const names = new Set(runs.flatMap((r) => [...Object.keys(r.parameters ?? {}), ...Object.keys(r.over)]));
+  const read = runs.filter((r) => r.parameters);
+  const mixed = (name: string) =>
+    new Set(read.flatMap((r) => (r.parameters?.[name] ? [r.parameters[name].unit ?? ""] : []))).size > 1;
   return [...names]
-    .filter((name) => new Set(runs.filter((r) => r.parameters).map((r) => valueIn(r, name))).size > 1)
-    .map((name) => ({
-      name,
-      unit: runs.map((r) => r.parameters?.[name]?.unit).find(Boolean),
-      values: runs.map((r) => ({ value: valueIn(r, name), other: name in r.over })),
-    }));
+    .filter((name) => mixed(name) || new Set(read.map((r) => valueIn(r, name))).size > 1)
+    .map((name) => {
+      const each = mixed(name);
+      return {
+        name,
+        unit: each ? undefined : runs.map((r) => r.parameters?.[name]?.unit).find(Boolean),
+        values: runs.map((r) => ({
+          value: valueIn(r, name),
+          other: name in r.over,
+          ...(each && r.parameters?.[name]?.unit ? { unit: r.parameters[name].unit } : {}),
+        })),
+      };
+    });
 }
 
 /** A name as a CSV cell: quoted when it holds a comma (`x[1,2]`) or a quote. */
@@ -275,7 +326,7 @@ export function plotCsv(plot: Plot, runs: Kept[], figure: InFigure): string {
   for (const r of runs.filter((x) => isIn(figure, x))) {
     const tag = runLabel(r);
     const names = plot.picks.flatMap((n) => {
-      const own = n && nameIn(r, plot, n);
+      const own = n && !apart(plot, runs, figure, r, n) && nameIn(r, plot, n);
       return own && r.series[own] ? [own] : [];
     });
     const all = names.map((n) => ({ head: `${n} (${tag})`, v: r.series[n] }));

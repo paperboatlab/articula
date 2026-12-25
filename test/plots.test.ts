@@ -17,6 +17,7 @@ import {
   NO_FIGURE,
   ofOtherVersions,
   only,
+  otherUnits,
   pick,
   putFor,
   setAxis,
@@ -24,6 +25,7 @@ import {
   plotCsv,
   runLabel,
   timeOf,
+  unitOf,
   type Drawn,
   type Kept,
   type Plot,
@@ -87,6 +89,53 @@ test("several runs: a plot for each variable, and one colour for each run in all
   const longer = [runs[0], { ...run(2), t: [0.5, 5], series: { x: [1, 2] } }];
   assert.deepEqual(timeOf(drawn(time, longer, choose(NO_FIGURE, [1, 2]), color)), [0, 5]);
   assert.equal(timeOf([{ name: "x", series: [] }]), undefined);
+});
+
+test("a run that has a variable in another unit stays out of its plot, and is said", () => {
+  const having = (id: number, x: string, J: string): Kept => ({
+    ...run(id, {}, id),
+    units: { x },
+    parameters: { J: { value: 2, ...(J ? { unit: J } : {}) } },
+  });
+  // the newest run says what the plot is in
+  const runs = [having(1, "rpm", "g.m2"), having(2, "rad/s", "kg.m2"), having(3, "rad/s", "kg.m2")];
+  const figure = choose(NO_FIGURE, [1, 2, 3]);
+  const time: Plot = { name: "Plot 1", kind: "time", picks: ["x", "v"] };
+  assert.equal(unitOf(time, runs, figure, "x"), "rad/s");
+  assert.equal(unitOf(time, runs, figure, "v"), "", "none");
+  assert.deepEqual(
+    drawn(time, runs, figure, color).map((d) => [d.name, ...d.series.map((c) => c.label)]),
+    [
+      ["x", "Run 2", "Run 3"],
+      ["v", "Run 1", "Run 2", "Run 3"],
+    ],
+  );
+  assert.deepEqual(otherUnits(time, runs, figure), [{ name: "x", called: "x", unit: "rpm", runs: [1] }]);
+  // where a variable took another's place in the plot, each run's line names what that run has
+  const renamed = [{ ...runs[0], series: {}, names: ["y"], units: { y: "rpm" } }, runs[1]];
+  assert.deepEqual(otherUnits({ ...time, also: { x: ["y"] } }, renamed, choose(NO_FIGURE, [1, 2])), [
+    { name: "x", called: "y", unit: "rpm", runs: [1] },
+  ]);
+  assert.deepEqual(
+    drawn({ ...time, kind: "xy", picks: ["x", "v"] }, runs, figure, color)[0].series.map((c) => c.label),
+    ["Run 2", "Run 3"],
+  );
+  assert.match(plotCsv(time, runs, figure), /^time \(run 1\),v \(run 1\),time \(run 2\),x \(run 2\),v \(run 2\),/);
+  // one run alone is all in its own units
+  assert.deepEqual(otherUnits(time, runs, choose(NO_FIGURE, [1])), []);
+  assert.equal(drawn(time, runs, choose(NO_FIGURE, [1]), color)[0].series.length, 2);
+  // the same number in another unit is another value
+  assert.deepEqual(differing(runs.slice(0, 2)), [
+    {
+      name: "J",
+      unit: undefined,
+      values: [
+        { value: 2, other: false, unit: "g.m2" },
+        { value: 2, other: false, unit: "kg.m2" },
+      ],
+    },
+  ]);
+  assert.deepEqual(differing(runs.slice(1)), []);
 });
 
 test("a run keeps its colour while it is chosen, and a new one gets the first that is free", () => {
@@ -211,6 +260,11 @@ test("another in the place of a variable: the runs that lack it have that one in
   assert.deepEqual(pick(plot, "load.w"), { ...W, picks: ["i"] });
   assert.deepEqual(pick(plot, "i").also, plot.also);
   assert.ok(isPlots([plot]) && !isPlots([{ ...W, also: { "load.w": 1 } }]));
+});
+
+test("a variable ticked in its own place stays in the plot", () => {
+  const plot: Plot = { name: "Plot 1", kind: "time", picks: ["x", "v"] };
+  assert.deepEqual(putFor(plot, "x", "x"), plot);
 });
 
 test("a figure's CSV: per run its time and variables, side by side", () => {

@@ -587,7 +587,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     };
     const bool may = an_export ? work.has_value() : the_run();
     out["ok"] = true;
-    out["result"] = may ? op_cancel(omc, work) : json{{"stopped", 0}};
+    out["result"] = may && (!work || stops.stop(*work)) ? op_cancel(omc, work) : json{{"stopped", 0}};
     return wire(out);
   }
   const auto known = ops().find(op);

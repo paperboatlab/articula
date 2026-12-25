@@ -2,15 +2,25 @@
 // place for a figure beside it. window.end(time) ends the run asked for, stopped at a time or not; window.theirs() is one
 // that Ada ran; with window.slow, what a stopped run had calculated comes with window.come(); window.rename() gives a
 // part of Drive another name, for the runs from then on, and ?renamed has one that ran since; ?look is a guest who may
-// only look; ?example has no place for a pinned run; Rig has one of another day.
+// only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand;
+// ?byhand one whose J was set by hand to what the model has;
+// ?older one that ran the model while its J was 5; with ?units, Run 1 has load.w and J in other units than the rest; with window.building, a run asked for is still being built, and Stop
+// leaves nothing of it; Rig has one of another day. window.icon() shows the Icon tab in the figure's place; with ?tabs,
+// Rig is open too, window.tab() shows one of the two, and a result of Rig comes only at window.release(). With ?layout,
+// Simulate and the figure are laid out as in the window (shell/layout.ts), which window.folded() and window.simulate()
+// (its bar pressed) tell of.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
-import type { Message, Toast } from "@paperboatlab/ui";
+import { type Message, Panel, type Toast } from "@paperboatlab/ui";
+import { useCanvasHotkeys } from "@paperboatlab/ui/canvas";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
 import type { KeptRun, KeptRuns, Of } from "../../src/omc/omc.ts";
 import { GuestContext } from "../../src/shell/guest.ts";
+import { useLayout } from "../../src/shell/layout.ts";
+import { Simulate } from "../../src/simulate/Simulate.tsx";
 import type { Actions } from "../../src/store/index.tsx";
 import { WithFigure } from "./withFigure.tsx";
 
@@ -23,10 +33,35 @@ const w = window as unknown as {
   full?: boolean;
   slow?: boolean;
   come: () => void;
-  asked: { over: Record<string, number>; results: string[]; pictures: string[] };
+  building?: boolean;
+  unbuild: () => void;
+  asked: { over: Record<string, number>; hand: string[]; results: string[]; pictures: string[] };
   toast: Omit<Toast, "id">;
+  /** The number of the run that Export would write. */
+  exported?: number;
+  /** How often a run was asked for, and how often Stop reached the server. */
+  calls: number;
+  cancels: number;
+  /** A Stop that the server gets after the run's end: it changes nothing. */
+  late?: boolean;
+  icon: (shown: boolean) => void;
+  tab: (model: string) => void;
+  release: () => void;
+  folded: () => { simulate: boolean; figure: boolean };
+  simulate: () => void;
+  /** What keys did to the diagram. */
+  canvas: string[];
 };
-w.asked = { over: {}, results: [], pictures: [] };
+w.asked = { over: {}, hand: [], results: [], pictures: [] };
+w.canvas = [];
+w.calls = 0;
+w.cancels = 0;
+/** The diagram behind the pane, with a part picked: the keys it listens for on the whole window (canvas/Canvas.tsx). */
+function Diagram() {
+  const does = (what: string) => () => void w.canvas.push(what);
+  useCanvasHotkeys({ hasSelection: true, onDelete: does("delete"), onRotateCW: does("turn"), onFlipH: does("flip") });
+  return null;
+}
 
 const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
   run,
@@ -36,6 +71,9 @@ const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
   stop: 2,
   rows: 101,
   over,
+  // set by hand, but for what a run says otherwise
+  hand: Object.keys(over),
+  values: { R: 1, J: 2, d: 0.1, ...over },
   version: "a",
   ...more,
 });
@@ -66,6 +104,7 @@ let version = "a";
 w.rename = () => (version = "b");
 const namesOf = (model: string, n: number) => VARIABLES[all[model].runs.find((r) => r.run === n)?.version ?? "a"];
 const UNITS = { "load.w": "rad/s", "rotor.w": "rad/s", "motor.i": "A" };
+const units = (n: number) => (location.search === "?units" && n === 1 ? { ...UNITS, "load.w": "rpm" } : UNITS);
 const curves = (model: string, n: number, names: string[]) => {
   const t = Array.from({ length: 101 }, (_, i) => i / 50);
   const of = (name: string) =>
@@ -75,7 +114,8 @@ const curves = (model: string, n: number, names: string[]) => {
 /** The parameters a run had: the model's, but for its own. */
 const having = (model: string, n: number) => {
   const { over } = all[model].runs.find((r) => r.run === n)!;
-  const own = { R: { value: 1, unit: "Ω" }, J: { value: 2, unit: "kg.m2" }, d: { value: 0.1, unit: "N.m.s/rad" } };
+  const J = location.search === "?units" && n === 1 ? "g.m2" : "kg.m2";
+  const own = { R: { value: 1, unit: "Ω" }, J: { value: 2, unit: J }, d: { value: 0.1, unit: "N.m.s/rad" } };
   return Object.fromEntries(
     Object.entries(own).map(([k, p]) => [k, { ...p, value: (over[k] as number | undefined) ?? p.value }]),
   );
@@ -83,7 +123,7 @@ const having = (model: string, n: number) => {
 const result = (model: string, n: number) => {
   const kept = all[model].runs.find((r) => r.run === n)!;
   const failure = kept.failure && { ...kept.failure, text: "the shaft turns too fast", log: "assert\nlog" };
-  const about = { names: namesOf(model, n), parameters: having(model, n), units: UNITS };
+  const about = { names: namesOf(model, n), parameters: having(model, n), units: units(n) };
   return { ...curves(model, n, about.names), ...about, kept, ...(failure ? { failure } : {}) };
 };
 
@@ -94,30 +134,40 @@ const actions = {
     _s: unknown,
     onStage: (stage: string, said?: Message[], time?: number) => void,
     { model }: Of,
-    more: { overrides: object },
+    more: { overrides: object; hand?: string[] },
   ) => {
+    w.calls++;
     w.asked.over = more.overrides as Record<string, number>;
+    w.asked.hand = more.hand ?? [];
     w.how = (stage, time) => onStage(stage, undefined, time);
-    return new Promise((done) => {
+    return new Promise((done, failed) => {
+      w.unbuild = () => failed(new Error("cancelled"));
       w.end = (time) => {
         const n = all[model].next;
         const stopped = time === undefined ? {} : { failure: { kind: "stopped", time } };
-        change(model, [...all[model].runs, row(n, more.overrides, { ...stopped, version })], n + 1);
+        change(model, [...all[model].runs, row(n, more.overrides, { ...stopped, version, hand: more.hand })], n + 1);
         done(result(model, n));
       };
     });
   },
   cancelSimulate: async () => {
+    w.cancels++;
+    if (w.late) return;
+    if (w.building) return w.unbuild();
     const { end } = w;
     if (w.slow) w.come = () => end(0.8);
     else end(0.8);
   },
   keptRuns: async () => all,
   onKeptRuns: (fn: typeof tell) => ((tell = fn), () => undefined),
-  runResult: async (model: string, n: number) => (w.asked.results.push(`${model} ${n}`), result(model, n)),
+  runResult: async (model: string, n: number) => {
+    w.asked.results.push(`${model} ${n}`);
+    if (model === "Rig" && location.search.includes("tabs")) await held;
+    return result(model, n);
+  },
   runCurves: async (model: string, n: number, names: string[], about: boolean) => ({
     ...curves(model, n, names),
-    ...(about ? { names: namesOf(model, n), parameters: having(model, n), units: UNITS } : {}),
+    ...(about ? { names: namesOf(model, n), parameters: having(model, n), units: units(n) } : {}),
   }),
   runPicture: async (model: string, n: number, name: string) => (
     w.asked.pictures.push(`${model} ${n} ${name}`), curves(model, n, [name])
@@ -146,11 +196,17 @@ const actions = {
   },
 } as unknown as Actions;
 const gone: KeptRun[] = [];
+const held = new Promise<void>((r) => (w.release = r));
 w.theirs = () => {
   const n = all.Drive.next;
   change("Drive", [...all.Drive.runs, row(n, { L: 0.1 }, { who: { name: "Ada", color: 2 }, mine: false })], n + 1);
 };
 
+if (location.search.includes("setup"))
+  all.Drive = { runs: [...all.Drive.runs, row(5, { J: 3, d: 0.5 }, { hand: ["d"] })], next: 6 };
+if (location.search.includes("byhand")) all.Drive = { runs: [...all.Drive.runs, row(5, {}, { hand: ["J"] })], next: 6 };
+if (location.search.includes("older"))
+  all.Drive = { runs: [...all.Drive.runs, row(5, {}, { values: { R: 1, J: 5, d: 0.1 } })], next: 6 };
 if (location.search.includes("renamed"))
   all.Drive = { runs: [...all.Drive.runs, row(5, {}, { version: "b" })], next: 6 };
 
@@ -163,15 +219,48 @@ const model = {
   connections: [],
   stopTime: 2,
 } as unknown as StudioModel;
+// ?flags: the model has a switch, off now, that Run 1 had on; with &written also a number written as an expression
+if (location.search.includes("flags")) {
+  all.Drive.runs = all.Drive.runs.map((r) => ({ ...r, values: { ...r.values!, on: r.run === 1, k: 2 } }));
+  model.params.push({ id: "on", type: "boolean", default: false });
+  if (location.search.includes("written")) model.params.push({ id: "k", type: "text", default: "2*R" });
+}
 const look = location.search.includes("look");
-createRoot(document.getElementById("root")!).render(
-  <GuestContext.Provider value={look ? { run: false } : undefined}>
-    <WithFigure
-      actions={actions}
-      model={model}
-      models={[{ name: "Drive" }]}
-      mayPin={!location.search.includes("example")}
-      onToast={(t) => ((w.toast = t), 1)}
-    />
-  </GuestContext.Provider>,
-);
+const rig = { ...model, name: "Rig" };
+function App() {
+  const [shown, show] = useState(model);
+  const [icon, setIcon] = useState(false);
+  w.tab = (name) => show(name === "Rig" ? rig : model);
+  w.icon = setIcon;
+  return (
+    <GuestContext.Provider value={look ? { run: false } : undefined}>
+      <Diagram />
+      <WithFigure
+        actions={actions}
+        model={shown}
+        models={location.search.includes("tabs") ? [{ name: "Drive" }, { name: "Rig" }] : [{ name: "Drive" }]}
+        icon={icon}
+        mayPin={!location.search.includes("example")}
+        onToast={(t) => ((w.toast = t), 1)}
+        onExportRun={(r) => void (w.exported = r?.kept?.run)}
+      />
+    </GuestContext.Provider>
+  );
+}
+function Laid() {
+  const l = useLayout();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  w.folded = () => ({ simulate: !!l.laid.r, figure: !!l.laid.f });
+  w.simulate = () => l.fit.set("r", false);
+  const figure = { slot, panel: l.fit.panel("f"), width: l.figureW, onShown: l.setFigure, bring: l.bringFigure };
+  return (
+    <main className="ws" style={{ height: "100vh" }}>
+      <div className="mid" />
+      <div className="figure-slot" ref={setSlot} data-own-keys />
+      <Panel name="Simulate" side="right" icon="play" {...l.fit.panel("r")}>
+        <Simulate actions={actions} model={model} models={[{ name: "Drive" }]} onToast={() => 1} figure={figure} />
+      </Panel>
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(location.search.includes("layout") ? <Laid /> : <App />);

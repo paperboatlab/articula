@@ -145,6 +145,17 @@ json failure_row(const json& failure) {
   return out;
 }
 
+// What the model's own parameters had in a run, by name: a part's and an array's elements are not the model's own. Those
+// that a person set for it (`hand`) too, whatever they are of: the next run is given them.
+json values_of(const json& parameters, const std::vector<std::string>& hand) {
+  json out = json::object();
+  for (const auto& [name, one] : parameters.items())
+    if ((name.find_first_of(".[") == std::string::npos || std::ranges::find(hand, name) != hand.end()) &&
+        one.is_object() && one.contains("value"))
+      out[name] = one["value"];
+  return out;
+}
+
 // What the file of a pinned run has beside the curves, out of what the folder says of it.
 json more_of(json& about) {
   json more = json::object();
@@ -330,12 +341,20 @@ std::set<std::string> Kept::make_room(std::uint64_t order) {
 }
 
 json Kept::add(const Began& began, About about, const json& result) {
-  Run run{.over = result.value("over", json::object()), .version = result.value("version", "")};
+  // what it went without was never its own, whoever set it
+  const json unused = result.value("unused", json::array());
+  std::erase_if(about.hand, [&](const std::string& name) {
+    return std::ranges::any_of(unused, [&](const json& one) { return one.value("name", "") == name; });
+  });
+  Run run{.over = result.value("over", json::object()),
+          .values = values_of(result.value("parameters", json::object()), about.hand),
+          .version = result.value("version", "")};
   {
     std::lock_guard lock(mutex_);
     if (began.folder != folder_) return nullptr;
     if (const auto own = runs_.find(of(about)); about.unchanged && own != runs_.end() && !own->second.empty())
-      if (const Run& last = own->second.back(); !last.gone && last.about.setup == about.setup && last.over == run.over)
+      if (const Run& last = own->second.back();
+          !last.gone && last.about.setup == about.setup && last.over == run.over && last.about.hand == about.hand)
         return row(last, about.who);
     run.order = ++made_;
     run.file = place() / (std::to_string(run.order) + ".run");
@@ -380,6 +399,8 @@ json Kept::row(const Run& run, const Person& person) {
   const About& a = run.about;
   json out{{"run", run.n},   {"at", a.at},       {"ms", a.ms},      {"start", a.start},
            {"stop", a.stop}, {"rows", run.rows}, {"over", run.over}};
+  if (!run.values.empty()) out["values"] = run.values;
+  if (!a.hand.empty()) out["hand"] = a.hand;
   if (!run.pin.empty()) out["pinned"] = true;
   if (!run.version.empty()) out["version"] = run.version;
   if (!run.failure.is_null()) out["failure"] = run.failure;
@@ -466,7 +487,7 @@ void Kept::set_pin(const std::string& of, int n, bool on, bool deleting) {
     pins = pins_, folder = folder_, from = run->pin, run->busy = true;
     scratch = place() / ("pin-" + std::to_string(run->order) + ".csv");
     about = row(*run, run->about.who);
-    for (const char* key : {"mine", "pinned", "failure"}) about.erase(key);
+    for (const char* key : {"mine", "pinned", "failure", "values"}) about.erase(key);
     about["model"] = run->about.model;
     if (const std::string file = in_folder(run->about.file); !file.empty()) about["file"] = file;
   }
@@ -584,6 +605,8 @@ void Kept::open(const Pins& pins, const fs::path& root) {
       run.n = about["run"].get<int>();
       run.rows = about["rows"].get<std::size_t>();
       run.over = about.value("over", json::object());
+      run.about.hand = about.value("hand", std::vector<std::string>{});
+      run.values = values_of(about.value("parameters", json::object()), run.about.hand);
       run.version = about.value("version", "");
       if (about.contains("failure")) run.failure = failure_row(about["failure"]);
     } catch (const json::exception&) {

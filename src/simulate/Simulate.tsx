@@ -69,7 +69,13 @@ import { explainOmcError } from "../notch/notch.ts";
 import { runEnded, type SharedRun } from "../omc/omc.ts";
 import { HELP, toast } from "../shell/docs.ts";
 
-const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
+// a variable's name is plain text: the kit reads TeX otherwise, and a_rel gets a small r
+const PLOT_AXES: PlotAxes = {
+  xlabel: { text: "time (s)" },
+  grid: true,
+  legend: { show: true },
+  interpreter: "none",
+};
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 type Run = Awaited<ReturnType<Actions["simulate"]>>;
@@ -1181,12 +1187,7 @@ export function Simulate({
       : [];
   const axes: PlotAxes =
     plot.kind === "xy"
-      ? {
-          xlabel: { text: plot.picks[0] ?? "x" },
-          ylabel: { text: plot.picks[1] ?? "y" },
-          grid: true,
-          legend: { show: true },
-        }
+      ? { ...PLOT_AXES, xlabel: { text: plot.picks[0] ?? "x" }, ylabel: { text: plot.picks[1] ?? "y" } }
       : PLOT_AXES;
   const exportCsv = () => {
     const a = document.createElement("a");

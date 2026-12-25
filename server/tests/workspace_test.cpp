@@ -574,7 +574,7 @@ TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[ar
     REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
     for (const std::string file : {"Decay.mo", "models/Decay.mo", "models/deeper/Decay.mo"}) {
       INFO(file);
-      const json made = op(omc, {{"op", "open"}, {"file", file}});
+      const json made = op(omc, {{"op", "open"}, {"file", file}, {"new", true}});
       CHECK(made["ok"] == false);
       CHECK_THAT(made.value("error", ""), Catch::Matchers::ContainsSubstring("no backend can run omc"));
       CHECK_FALSE(fs::exists(dir / file));
@@ -582,7 +582,7 @@ TEST_CASE("a new model whose omc can't start leaves no file behind (#382)", "[ar
     }
     // saved into while omc took its time to fail: the user's work now, kept with its folders, as it was saved
     save_into.store(dir / "work" / "Decay.mo");
-    const json changed = op(omc, {{"op", "open"}, {"file", "work/Decay.mo"}});
+    const json changed = op(omc, {{"op", "open"}, {"file", "work/Decay.mo"}, {"new", true}});
     save_into.store({});
     CHECK(changed["ok"] == false);
     REQUIRE(fs::exists(dir / "work" / "Decay.mo"));

@@ -96,7 +96,7 @@ try {
     { op: "rename_class", file, name: model.split(".").pop(), newName: "Ren", within: "" },
     { op: "delete_class", file, name: model.split(".").pop() },
     { op: "move_class", file, targetDir: ex, within: "" },
-    { op: "open", file: "Fresh.mo" },
+    { op: "open", file: "Fresh.mo", new: true },
     { op: "open", file: path.join(ex, "Drop.mo"), content: "model Drop end Drop;" },
     { op: "generate", source: file, model, out: path.join(ex, "build") },
     { op: "transfer", mode: "export", kind: "flat", model, out: path.join(ex, "flat.mo"), replace: true },

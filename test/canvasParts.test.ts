@@ -80,18 +80,16 @@ function tree(): OmcCalls {
     [/^getClassRestriction\(Modelica\.Electrical\.Analog\.Basic\)/, '"package"'],
     [/^getClassRestriction\(Modelica\.Electrical\.Analog\.Partial\)/, '"model"'],
     [/^isPartial\(Modelica\.Electrical\.Analog\.Partial\)/, "true"],
-    [
-      /^getClassNames\(Modelica, recursive=true\)/,
-      "{Modelica, Modelica.Electrical, Modelica.Electrical.Analog.Basic.Resistor, Modelica.Electrical.UsersGuide.Foo, Modelica.Electrical.Examples.Demo, Modelica.Electrical.Analog.Interfaces.OnePort, modelica.lower}",
-    ],
   ];
   return {
     async call(expr: string) {
       const hit = answers.find(([re]) => re.test(expr));
       return hit ? hit[1] : '""';
     },
-    async op() {
-      throw new Error("no ops");
+    async op(name: string, { package: pkg }: { package?: string } = {}) {
+      if (name !== "parts") throw new Error("no ops");
+      const parts = ["Electrical.Analog.Basic.Resistor", "Electrical.UsersGuide.Foo", "Electrical.Examples.Demo"];
+      return { names: [...parts, "Electrical.Analog.Interfaces.OnePort", "Math.sin"].map((n) => `${pkg}.${n}`) };
     },
   } as unknown as OmcCalls;
 }
@@ -111,7 +109,7 @@ test("the tree opens a package at a time: sub-packages only, no demos", async ()
   );
 });
 
-test("the flat index drops packages, guides, demos and interfaces, and lowercase helpers", async () => {
+test("the flat index drops guides, demos and interfaces, and lowercase helpers", async () => {
   assert.deepEqual(await flat(tree(), "Modelica"), ["Modelica.Electrical.Analog.Basic.Resistor"]);
 });
 
@@ -119,10 +117,9 @@ test("the MSL's flat index is read once for the page; an empty one (not loaded y
   const asked: Record<string, number> = {};
   let loaded = false;
   const omc = {
-    async call(expr: string) {
-      const pkg = /^getClassNames\((\w+), recursive=true\)$/.exec(expr)![1];
+    async op(_: string, { package: pkg }: { package: string }) {
       asked[pkg] = (asked[pkg] ?? 0) + 1;
-      return loaded ? `{${pkg}.Part}` : "{}";
+      return { names: loaded ? [`${pkg}.Part`] : [] };
     },
   } as unknown as OmcCalls;
   assert.deepEqual(await flat(omc, "Modelica"), []);

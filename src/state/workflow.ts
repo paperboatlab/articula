@@ -17,8 +17,8 @@ export type TransferOpen = { mode: TransferMode; kind?: string };
 export type ExportPick = { name: string; types: string[]; done: (path: string | null) => void };
 export type FolderPick = { title: string; done: (path: string | null) => void };
 
-/** A save over a file that holds something else by now: which stays (null: neither, not now). */
-export type ChangedAsk = { name: string; done: (which: "load" | "keep" | null) => void };
+/** A save over a file that holds something else by now, or that is `gone`: which stays (null: neither, not now). */
+export type ChangedAsk = { name: string; gone?: boolean; done: (which: "load" | "keep" | null) => void };
 
 export type WorkflowView = {
   ask: AskFor | null;

@@ -3454,9 +3454,8 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   if (parse_value(omc.call("list(" + model + ")")).atom.find("MultiBody") == std::string::npos) return m;
   const std::string prefix = label + "_visual";
   omc.call("setCommandLineOptions(\"-d=visxml\")");
-  const std::string answer =
-      omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")",
-               std::chrono::minutes(5));
+  const std::string answer = omc.call(
+      "simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix + "\")", Omc::kToItsEnd);
   omc.call("setCommandLineOptions(\"-d=-visxml\")");
   const auto at = answer.find("resultFile = \"");
   const std::string mat = at == std::string::npos ? "" : answer.substr(at + 14, answer.find('"', at + 14) - at - 14);

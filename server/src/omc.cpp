@@ -3,6 +3,7 @@
 #include "articula/guard.hpp"
 #include "articula/said.hpp"
 #include "articula/screen.hpp"
+#include "articula/splice.hpp"
 #include "articula/posix.hpp"
 #include "articula/write.hpp"
 #include "shared.hpp"
@@ -104,7 +105,7 @@ bool write_all(int fd, std::string_view data) {
 // Reads exactly n bytes by `deadline`; false on timeout or a closed socket.
 bool read_all(int fd, char* out, std::size_t n, Clock::time_point deadline) {
   while (n > 0) {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
     if (left <= 0) return false;
     pollfd p{fd, POLLIN, 0};
     if (::poll(&p, 1, static_cast<int>(std::min<long long>(left, 1'000'000))) <= 0) continue;
@@ -639,7 +640,10 @@ struct Omc::Impl {
     return s;
   }
 
-  // One round trip; nullopt on timeout or a dead omc. Paths go in as omc sees them and come back as
+  // Why the last exchange had no answer: omc never had the question, its time was over, or omc went away over it.
+  enum class Unanswered { unasked, late, gone } unanswered = Unanswered::unasked;
+
+  // One round trip; nullopt on timeout or a dead omc (`unanswered`). Paths go in as omc sees them and come back as
   // the host has them.
   std::optional<std::string> exchange(std::string_view expr, std::chrono::milliseconds timeout) {
     const int id = next_id++;
@@ -647,10 +651,14 @@ struct Omc::Impl {
     const std::uint32_t n = static_cast<std::uint32_t>(body.size());
     const char len[4] = {static_cast<char>(n), static_cast<char>(n >> 8), static_cast<char>(n >> 16),
                          static_cast<char>(n >> 24)};
+    unanswered = Unanswered::unasked;
     if (!write_all(runtime, std::string_view(len, 4)) || !write_all(runtime, body)) return std::nullopt;
-    for (const auto deadline = Clock::now() + timeout;;) {
+    for (const auto deadline = timeout == kToItsEnd ? Clock::time_point::max() : Clock::now() + timeout;;) {
       json m;
-      if (!read_frame(m, deadline)) return std::nullopt;
+      if (!read_frame(m, deadline)) {
+        unanswered = Clock::now() < deadline ? Unanswered::gone : Unanswered::late;
+        return std::nullopt;
+      }
       if (!m.is_object() || m.value("id", -1) != id || m.contains("type")) continue;  // a notification
       if (!m.value("ok", false)) {
         const json& e = m["error"];
@@ -896,13 +904,23 @@ struct Omc::Impl {
         set_state(OmcState::Ready);
         throw OmcError("cancelled");
       }
+      if (unanswered == Unanswered::gone && timeout == kToItsEnd) {  // a model that ran isn't run again by itself
+        set_state(OmcState::Ready);
+        throw say("articula.msg.omc-gone");
+      }
+      const std::string within =
+          unanswered == Unanswered::late ? " within " + std::to_string(timeout.count() / 1000) + " s" : "";
       if (++restarts > options.max_restarts) {
-        const std::string why = "omc did not answer `" + std::string(expr.substr(0, 60)) + "` within " +
-                                std::to_string(timeout.count() / 1000) + " s; gave up after " +
-                                std::to_string(options.max_restarts) + " restarts";
+        const std::string why = "omc did not answer `" + std::string(expr.substr(0, 60)) + "`" + within +
+                                "; gave up after " + std::to_string(options.max_restarts) + " restarts";
         set_state(OmcState::Failed, why);
         throw OmcError(why);
       }
+      if (unanswered != Unanswered::unasked && log_fn)
+        log_fn({"warning",
+                "omc did not answer `" + std::string(expr.substr(0, 60)) + "`" + within +
+                    ": it is started and asked again",
+                "", 0, 0});
     }
   }
 
@@ -1382,52 +1400,81 @@ const std::vector<std::string>& allowed_calls() {
   return calls;
 }
 
+// `expr` in the pieces omc reads it in: a string, a 'quoted name' and a comment are one piece each, so no quote, bracket
+// or `;` in them counts here. Each bracket is closed by its own kind, and nothing follows the one that closes the call.
 bool allowed(std::string_view expr) {
   const auto& calls = allowed_calls();
-  auto listed = [&](std::string_view n) { return std::find(calls.begin(), calls.end(), n) != calls.end(); };
-  bool first = true,
-       annotation = false;  // addClassAnnotation: only a model's setup inside, never its icon (set_icon's)
-  for (std::size_t i = 0; i < expr.size();) {
+  const auto listed = [&](std::string_view n) { return std::ranges::find(calls, n) != calls.end(); };
+  // the expression is one listed call, unqualified
+  constexpr std::string_view space = " \t\r\n";
+  const std::size_t start = std::min(expr.find_first_not_of(space), expr.size());
+  std::size_t i = start;
+  while (i < expr.size() && word_byte(expr[i])) ++i;
+  const std::string_view call = expr.substr(start, i - start);
+  i = expr.find_first_not_of(space, i);
+  if (!listed(call) || i == std::string_view::npos || expr[i] != '(') return false;
+
+  const bool annotation = call == "addClassAnnotation";  // only a model's setup inside, never its icon (set_icon's)
+  std::string open = "(";                                // the brackets that are open, the innermost last
+  std::string name;       // what stands just before, its parts joined: `a . /* */ b` is a.b, as omc reads it
+  std::string_view last;  // the last of its parts
+  // whether `name(…)` may stand inside the call
+  const auto fits = [&] {
+    // the annotations a model's setup writes: experiment(…) and __OpenModelica_simulationFlags(…) (articula#111)
+    const bool setup = name == "experiment" || name == "__OpenModelica_simulationFlags";
+    if (annotation || setup) return annotation && setup;  // in addClassAnnotation, and only there
+    // a table's file as a modifier: loadResource only resolves a modelica:// URI
+    if (name == "Modelica.Utilities.Files.loadResource") return true;
+    const std::string_view bare = last.starts_with('\'') ? last.substr(1) : last;
+    if (!bare.empty() && std::isupper(static_cast<unsigned char>(bare[0]))) return true;  // a record
+    // unqualified: no OpenModelica.Scripting.x(…)
+    return name == last && (listed(last) || last == "transformation" || last == "iconTransformation");
+  };
+  for (++i; i < expr.size();) {
     const char c = expr[i];
-    if (c == '"') {  // a string: skip it, escapes included
-      for (++i; i < expr.size() && expr[i] != '"'; ++i)
-        if (expr[i] == '\\') ++i;
-      if (i >= expr.size()) return false;
+    const std::string_view two = expr.substr(i, 2);
+    if (std::isspace(static_cast<unsigned char>(c))) {
       ++i;
-      continue;
-    }
-    if (c == ';' || (c == ':' && i + 1 < expr.size() && expr[i + 1] == '=')) return false;
-    if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
-      const std::size_t start = i;
-      while (i < expr.size() && (std::isalnum(static_cast<unsigned char>(expr[i])) || expr[i] == '_' || expr[i] == '.'))
-        ++i;
-      const std::string_view ident = expr.substr(start, i - start);
-      std::size_t j = i;
-      while (j < expr.size() && std::isspace(static_cast<unsigned char>(expr[j]))) ++j;
-      const bool is_call = j < expr.size() && expr[j] == '(';
-      if (first) {  // the expression is one listed call, unqualified
-        if (!is_call || !listed(ident) || start != expr.find_first_not_of(" \t\r\n")) return false;
-        first = false;
-        annotation = ident == "addClassAnnotation";
-      } else if (is_call) {
-        const std::string_view last =
-            ident.substr(ident.rfind('.') == std::string_view::npos ? 0 : ident.rfind('.') + 1);
-        const bool record = !last.empty() && std::isupper(static_cast<unsigned char>(last[0]));
-        // a table's file as a modifier: loadResource only resolves a modelica:// URI (Import ▸ Data table)
-        const bool resource = ident == "Modelica.Utilities.Files.loadResource";
-        // the annotations a model's setup writes: experiment(…) and __OpenModelica_simulationFlags(…) (articula#111)
-        const bool setup = ident == "experiment" || ident == "__OpenModelica_simulationFlags";
-        if (annotation != setup) return false;  // the setup's annotations in addClassAnnotation, and only there
-        if (!resource && !setup && !listed(last) && !record && last != "transformation" && last != "iconTransformation")
-          return false;
-        if (!resource && !record && ident.find('.') != std::string_view::npos)
-          return false;  // OpenModelica.Scripting.x(…)
+    } else if (two == "//") {
+      i = std::min(expr.find_first_of("\r\n", i), expr.size());
+    } else if (two == "/*") {
+      i = expr.find("*/", i + 2);
+      if (i == std::string_view::npos) return false;
+      i += 2;
+    } else if (open.empty()) {
+      return false;
+    } else if (c == '"' || c == '\'' || (word_byte(c) && !std::isdigit(static_cast<unsigned char>(c)))) {
+      const std::size_t from = i++;
+      if (word_byte(c)) {
+        while (i < expr.size() && word_byte(expr[i])) ++i;
+      } else {  // to its other quote, past what is escaped
+        for (; i < expr.size() && expr[i] != c; ++i)
+          if (expr[i] == '\\') ++i;
+        if (i++ >= expr.size()) return false;
       }
-      continue;
+      last = expr.substr(from, i - from);
+      if (!name.ends_with('.')) name.clear();
+      name += last;
+    } else if (c == '.') {
+      name += c;
+      last = {};
+      ++i;
+    } else {
+      if (c == '(' && !name.empty() && !fits()) return false;
+      name.clear();
+      last = {};
+      if (c == '(' || c == '[' || c == '{') {
+        open += c;
+      } else if (c == ')' || c == ']' || c == '}') {
+        if (open.back() != (c == ')' ? '(' : c == ']' ? '[' : '{')) return false;
+        open.pop_back();
+      } else if (two == ":=" || (c == ';' && open.back() != '[')) {  // a `;` only between a matrix's rows
+        return false;
+      }
+      ++i;
     }
-    ++i;
   }
-  return !first;
+  return open.empty();
 }
 
 // --- values ---

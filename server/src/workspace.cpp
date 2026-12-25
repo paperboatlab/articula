@@ -507,8 +507,9 @@ json op_tree() {
 }
 
 // Open a .mo: a relative name lands in the workspace (none: Articula's own folder); one from outside
-// switches the workspace to its hub or folder first, so omc sees it. No file: the model the server was
-// started on, while its workspace is still open; else none. {file, model, workspace}.
+// switches the workspace to its hub or folder first, so omc sees it. One that isn't there is made for `new` alone: a row
+// of a class that somebody else has removed since brings no empty one back (#639). No file: the model the server was
+// started on, while its workspace is still open; else none. {file, model, workspace}, and `made` where a file is new.
 json op_open(Omc& omc, const json& in, const Session& session) {
   Place now = current_place();
   fs::path file;
@@ -523,14 +524,17 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     return {{"file", nullptr}, {"model", nullptr}, {"workspace", place_json(now)}};
   }
   if (file.extension() != ".mo") throw say("articula.msg.not-mo", {{"name", file.filename().string()}});
+  const bool made = !fs::exists(file);
+  if (made && file != session.file && !in.contains("content") && !in.value("new", false))
+    throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   // where it lives, when the open workspace doesn't hold it: a hub's file may go by another path from here on
   std::optional<Place> opens;
   if (now.kind.empty() || !inside(file, now.root)) opens = place_of_file(file);
-  if (in.contains("content") || !fs::exists(file)) refuse_in_example(file);  // a drop or a new model writes it
+  if (in.contains("content") || made) refuse_in_example(file);  // a drop or a new model writes it
   // a new model's file, and the first folder made for it, removed again if the open fails (#382): a new model whose
   // omc can't start leaves nothing behind (a drop's file is the user's, and stays). omc may take minutes to fail, and
   // another window may save into the file meanwhile: then it is the user's work, and stays with its folders.
-  const bool new_model = !in.contains("content") && !fs::exists(file);
+  const bool new_model = made && !in.contains("content");
   fs::path made_folder;
   for (fs::path d = file.parent_path(); new_model && !d.empty() && !fs::exists(d) && d != d.parent_path();
        d = d.parent_path())
@@ -577,7 +581,9 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   }
   if (before) omc.carry(*before);
   if (!now.example && !example_at(file)) remember("file", file, now.hub);
-  return {{"file", file.string()}, {"model", model}, {"workspace", place_json(now)}};
+  json out{{"file", file.string()}, {"model", model}, {"workspace", place_json(now)}};
+  if (made) out["made"] = true;
+  return out;
 }
 
 json op_workspace() { return place_json(current_place()); }

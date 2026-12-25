@@ -131,6 +131,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
       {changed && (
         <ChangedOnDisk
           name={changed.name}
+          gone={changed.gone}
           since="Articula read it, and your changes aren't saved"
           onLoad={() => changed.done("load")}
           onKeep={() => changed.done("keep")}

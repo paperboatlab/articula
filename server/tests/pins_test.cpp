@@ -225,6 +225,26 @@ TEST_CASE("looking at a pinned run costs no run that isn't pinned, and its copy 
   CHECK(numbers(now, "Rig") == std::vector<int>{1, 2, 3});
 }
 
+TEST_CASE("a failed run with a long log is pinned with the log's end", "[kept][pins]") {
+  const Lab lab;
+  mo::Kept kept;
+  kept.open(lab.pins(), lab.folder);
+  // more log than a .toml is read for
+  std::string log;
+  for (int i = 0; i < 9 << 20; ++i) log += "é";
+  json failed = a_run(1);
+  failed["failure"] = {{"kind", "assert"}, {"time", 0.1}, {"text", "too fast"}, {"log", log + "!"}};
+  kept.add(kept.began(), {.model = "Drive", .at = kNoon}, failed);
+  kept.pin("Drive", 1, true);
+  kept.open(lab.pins(), lab.folder);
+  REQUIRE(numbers(kept, "Drive") == std::vector<int>{1});
+  const std::string left = kept.result("Drive", 1, {})["failure"]["log"];
+  CHECK(left.size() <= std::size_t{1} << 20);
+  CHECK(left.size() > (std::size_t{1} << 20) - 3);
+  CHECK(left.starts_with("é"));
+  CHECK(left.ends_with("é!"));
+}
+
 TEST_CASE("a pin that fails leaves nothing in the folder, and the run as it was", "[kept][pins]") {
   const Lab lab;
   lab.says("cp \"$3\" \"$5\"; echo '{\"error\": \"the disk is full\"}'; exit 1", "false");

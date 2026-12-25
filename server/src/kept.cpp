@@ -170,6 +170,35 @@ json more_of(json& about) {
   return more;
 }
 
+constexpr std::size_t kMostSaid = std::size_t{1} << 20;
+
+// The last of `text`, at most `most` bytes of it, from the start of a character.
+void keep_end(json& text, std::size_t most) {
+  if (!text.is_string() || text.get_ref<const std::string&>().size() <= most) return;
+  const std::string& all = text.get_ref<const std::string&>();
+  std::size_t from = all.size() - most;
+  while (from < all.size() && (static_cast<unsigned char>(all[from]) & 0xC0) == 0x80) ++from;
+  text = all.substr(from);
+}
+
+// A .toml is read up to 16 MiB: of a failed run's log, and of its messages, the last megabyte.
+void keep_last(json& about) {
+  if (const auto failure = about.find("failure"); failure != about.end() && failure->contains("log"))
+    keep_end((*failure)["log"], kMostSaid);
+  for (const char* key : {"messages"}) {
+    const auto it = about.find(key);
+    if (it == about.end() || !it->is_array()) continue;
+    std::size_t left = kMostSaid, from = it->size();
+    for (; from && left; --from) {
+      json& one = (*it)[from - 1];
+      if (!one.is_object() || !one.contains("text") || !one["text"].is_string()) continue;
+      keep_end(one["text"], left);
+      left -= one["text"].get_ref<const std::string&>().size();
+    }
+    it->erase(it->begin(), it->begin() + static_cast<std::ptrdiff_t>(from));
+  }
+}
+
 // The rows that a picture `points` across shows of `v`: in each stretch the least and the greatest.
 void add_turns(std::set<std::size_t>& rows, const Column& v, std::size_t points) {
   const auto less = [](double a, double b) { return std::isnan(b) ? !std::isnan(a) : a < b; };  // no number: last
@@ -540,6 +569,7 @@ void Kept::set_pin(const std::string& of, int n, bool on, bool deleting) {
     if (on) {
       for (const char* key : {"over", "parameters", "failure", "messages"})
         if (whole.contains(key)) about[key] = std::move(whole[key]);
+      keep_last(about);
       pin = pins->put(about, whole, scratch).file, more = more_of(about);
     } else {
       pins->remove(from);

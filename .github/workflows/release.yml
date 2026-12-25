@@ -74,11 +74,11 @@ jobs:
     # the Mac of a tag's push is the one MAC_RELEASE_RUNNER names (arm64, macOS 15), where it is set; any other run's is
     # GitHub's. It needs, beyond Xcode, node and brew: cmake 3.25
     runs-on: ${{ github.event_name == 'push' && github.ref_type == 'tag' && vars.MAC_RELEASE_RUNNER || 'macos-15' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with: { node-version: 22 }  # no cache: from a Mac outside GitHub it takes longer to save than npm to download
       - run: npm ci && npm run build
       - run: brew install ninja
       - uses: ./.github/actions/cmake-downloads
@@ -149,8 +149,8 @@ jobs:
     needs: tarball
     if: github.event_name != 'pull_request'
     permissions: { contents: read }
-    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@b6b42bf29d736658d869012b444d5fca562faf0a
-    with: { app: articula, artifacts: release, ref: b6b42bf29d736658d869012b444d5fca562faf0a }  # the same pin: the specs that go with the workflow
+    uses: paperboatlab/paperboat/.github/workflows/journeys.yml@503b133e9f0f65248223e74f93959d786e0faaf9
+    with: { app: articula, artifacts: release, ref: 503b133e9f0f65248223e74f93959d786e0faaf9 }  # the same pin: the specs that go with the workflow
 
   publish:
     needs: [journeys, macos-arm, index-entry]

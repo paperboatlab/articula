@@ -62,6 +62,28 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
     assert.equal(await page.getByLabel("hub.J", { exact: true }).inputValue(), "0.5", "J as it was set after the add");
     await page.keyboard.press("Escape");
 
+    // two more, each with its toast: Remove takes back its own part, not the last one's only (#630)
+    const node = (name: string) => page.locator(`.react-flow__node[data-id="${name}"]`);
+    const second = page.locator(".toast", { hasText: "R2 added to Pendulum" });
+    await page.getByRole("tab", { name: "Library" }).click();
+    await card.dblclick();
+    await node("R1").waitFor();
+    await card.dblclick();
+    await second.waitFor({ timeout: 30_000 });
+    await toast.getByRole("button", { name: "Remove" }).click();
+    await node("R1").waitFor({ state: "detached", timeout: 30_000 });
+    assert.equal(await node("R2").count(), 1, "R2 stays");
+    await second.getByRole("button", { name: "Remove" }).click();
+    await node("R2").waitFor({ state: "detached", timeout: 30_000 });
+    // a part taken back by Ctrl Z takes its toast along: the next part may have its name
+    await card.dblclick();
+    await toast.waitFor({ timeout: 30_000 });
+    await node("R1").waitFor();
+    await page.locator(".canvas").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await node("R1").waitFor({ state: "detached", timeout: 30_000 });
+    await toast.waitFor({ state: "detached", timeout: 3000 });
+
     // the toast is the model's it was made in: another open, it goes (its Remove took Other's own R1 before)
     await page.getByRole("tab", { name: "Library" }).click();
     await card.dblclick();

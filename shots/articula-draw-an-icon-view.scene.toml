@@ -1,0 +1,89 @@
+version = 1
+app = "articula"
+name = "articula-draw-an-icon-view"
+
+[open]
+launch = "articula"
+folder = "water"
+wait = { label = "Folder: water \u00b7 switch or close" }
+
+[[step]]
+click = { text = "Tanks", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 1
+
+[[step]]
+dblclick = { text = "Tank", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 6
+
+[[step]]
+click = { text = "Icon", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+wait = { css = ".icon-section", nth = 1 }
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { text = "70 \u00d7 45, ink" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = "main.panel.stage" }, { css = "section.panel.simside" }]
+pad = 4
+
+[[mark]]
+kind = "number"
+n = 1
+on = { label = "Drawing tools" }
+place = "left"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { text = "Grid" }
+place = "left"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { text = "Rectangle", in = { css = ".icon-section", nth = 1 } }
+place = "right"
+dx = -300
+
+[[mark]]
+kind = "number"
+n = 4
+on = { text = "front to back" }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 5
+on = { text = "Connectors" }
+place = "right"
+dx = -290
+
+[[mark]]
+kind = "number"
+n = 6
+on = { css = ".studio-preview-tile.theme-light" }
+place = "top"

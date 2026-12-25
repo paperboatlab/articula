@@ -171,7 +171,7 @@ home, containers or hubs.
 - One workspace per server, and omc's lease follows it. A file from outside switches the workspace to its folder or
   hub, in the same window.
 - An example opened in place is read-only: every op that writes a file refuses a path in it, and omc's lease is
-  read-only there. See [Getting started](docs/getting_started.md).
+  read-only there. See [Open an example](docs/guides/organise/open-examples.md).
 - The server has a new id each time it starts and sends it first on every WebSocket and in `X-Paperboat-Server`
   on every HTTP reply; a request naming another id is refused (409), so a page never talks to a later server on
   the same port.

@@ -1,0 +1,43 @@
+# corners 14
+version = 1
+app = "articula"
+name = "articula-draw-a-diagram-quick-add"
+
+[open]
+launch = "articula"
+folder = "circuits"
+wait = { label = "Folder: circuits \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "RC", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { css = ".react-flow__pane" }
+
+[[step]]
+eval = "document.querySelector('.react-flow__edge[data-id=\"C1.p|R1.n\"] path').dispatchEvent(new MouseEvent('click', { bubbles: true }))"
+
+[[step]]
+sleep = 1
+
+[[step]]
+press = "/"
+
+[[step]]
+wait = { css = ".search-box" }
+
+[[step]]
+type = "inductor"
+
+[[step]]
+sleep = 4
+
+[shots.crop]
+on = { css = ".search-box" }
+pad = 0

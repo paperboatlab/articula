@@ -39,5 +39,5 @@ hover = { css = ".notch-peek" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = ".cm-content", nth = 1 }, { css = ".notch-full" }]
+on = [{ css = ".cm-gutters", nth = 1 }, { css = ".cm-content", nth = 1 }, { css = ".notch-full" }]
 pad = 8

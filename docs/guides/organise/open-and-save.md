@@ -4,13 +4,9 @@ Articula works in one folder at a time. Open the folder that holds your models, 
 
 A model is a text file with the ending `.mo`. Its equations, its diagram and its icon are all in that one file, so saving, copying or sending a model means one file.
 
-> [!note] Picture: articula-open-and-save-start
-> **Shows:** the Start page with recent folders.
-> **State:** no folder open; recent: the hub `Furuta Lab`, the folders `motor`, `tank-loop` and `pendulum`.
-> **Crop:** whole window.
-> **Place:** Also in `reference/interface.md`, section *Start page*, after its first paragraph.
-> **Alt:** The Start page with keys to open a folder or a file, and a list of recent ones.
-> **Caption:** Without a folder, Articula shows its Start page.
+![The Start page with keys to open a folder or a file, and a list of recent ones.](../../shots/articula-open-and-save-start-light.webp)
+
+*Without a folder, Articula shows its Start page.*
 
 ## Open a folder
 

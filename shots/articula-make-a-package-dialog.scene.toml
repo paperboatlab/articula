@@ -1,0 +1,61 @@
+# corners 16
+version = 1
+app = "articula"
+name = "articula-make-a-package-dialog"
+
+[open]
+launch = "articula"
+folder = "Furuta Lab"
+wait = { label = "Hub: Furuta Lab · close" }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 5
+
+[[step]]
+eval = "(async () => { const s = (n) => new Promise((ok) => setTimeout(ok, n)); const panel = () => document.querySelector('[data-help=\"articula.panel.files\"]'); const el = (n) => [...panel().querySelectorAll('*')].find((e) => !e.childElementCount && e.textContent === n && e.getClientRects().length); if (!el('Port')) { el('Tanks').click(); await s(1500); } const fire = (e, type, more) => e.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...more })); el('Port').click(); await s(800); fire(el('TwoTanks'), 'click', { shiftKey: true }); await s(800); const r = el('Tank').getBoundingClientRect(); fire(el('Tank'), 'contextmenu', { button: 2, clientX: r.x + 5, clientY: r.y + 5 }); })()"
+
+[[step]]
+click = { text = "Make a package from these…" }
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { label = "Name", in = { css = ".dialog" } }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "tanks"
+
+[[step]]
+click = { text = "Add files…", in = { css = ".dialog" } }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "(() => { const row = [...document.querySelectorAll('.dialog label')].find((l) => l.textContent.includes('Tanks/package.mo')); row.querySelector('input').click(); })()"
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".dialog-head h2" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = ".dialog" }
+pad = 0

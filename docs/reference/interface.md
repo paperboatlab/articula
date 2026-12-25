@@ -49,6 +49,10 @@ The bar has the menus (1) and the folder or hub (2) at the left, as [in every ap
 
 What the window shows while no folder is open.
 
+![The Start page with keys to open a folder or a file, and a list of recent ones.](../shots/articula-open-and-save-start-light.webp)
+
+*Without a folder, Articula shows its Start page.*
+
 | Control | What it does |
 | --- | --- |
 | **Open folder…** {kbd}`Ctrl Shift O` | Opens a folder with all its models |
@@ -95,6 +99,10 @@ Task: [[guides/organise/manage-files|Manage files]]. The keys of the tree are [t
 
 The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Every library that is installed has a row. Articula reads a library when you open its row, in the version that the open model names, or else the newest; the row says *reading…* meanwhile. Your own packages have their names there, and single classes are under **Project**, both once you have opened them or a model that uses them.
 
+![The card of an inertia with a menu: add, open, duplicate, extend, documentation, copy name.](../shots/articula-use-a-library-class-card-light.webp)
+
+*The menu of a card opens the class, copies it or extends it.*
+
 | Control | What it does |
 | --- | --- |
 | **Search components, ports, domains…** | Finds a class by its name, its description, a connector or a field, such as `rotational`. With a package chosen it searches there first. It doesn't look into a library that hasn't been read |
@@ -113,6 +121,10 @@ Task: [[guides/organise/open-examples|Open an example]].
 ## The model's libraries
 
 The lines above a model that uses libraries you don't have, one line for each.
+
+![A line above a model names a library that is missing, with its version.](../shots/articula-manage-libraries-notice-light.webp)
+
+*The model opens. The line above it names the library that is missing.*
 
 | Control | What it does |
 | --- | --- |
@@ -409,6 +421,10 @@ Every setting: [[reference/simulation-settings|Simulation settings]]. Task: [[gu
 
 {menu}`Model > Export…` ({kbd}`Ctrl E`), {menu}`Model > Export as` and {menu}`Model > Import` open one dialog. The kinds stand at the left, the options of the chosen one at the right. A grey kind can't be chosen now, and says why when you point at it.
 
+![The export dialog with the station chosen and the file it goes to.](../shots/articula-export-a-station-dialog-light.webp)
+
+*The station goes to the folder `stations`.*
+
 | Control | What it does |
 | --- | --- |
 | **Save to** | The file that is written. In a hub, **Change…** picks another place |
@@ -471,6 +487,10 @@ Asks for the folder in which the files of a new package are put.
 ## Make a package
 
 Makes a package that others can install from the classes you chose in Files.
+
+![The Make a package dialog with a name, the files, what they become and a licence.](../shots/articula-make-a-package-dialog-light.webp)
+
+*The name, the files, and what they become: a Modelica library.*
 
 | Field | What it takes |
 | --- | --- |

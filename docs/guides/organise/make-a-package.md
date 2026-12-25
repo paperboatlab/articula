@@ -15,13 +15,9 @@ The example is the Modelica package `Tanks` from the tutorial [[tutorials/two-ta
 5. Look at **Where**. In a hub, the package goes into the hub. In a folder, press **Choose…** and say where to put it.
 6. Press **Make package**.
 
-> [!note] Picture: articula-make-a-package-dialog
-> **Shows:** the Make a package dialog.
-> **State:** the finished package `Tanks` of the tutorial *Make two tanks and a pipe* in the hub `Furuta Lab`, with no package of that name there yet; its classes chosen in Files with {kbd}`Shift` click; **Make a package from these…** in the row menu; name `tanks`; **Add files…** pressed and `Tanks/package.mo` ticked.
-> **Crop:** the dialog.
-> **Place:** Also in `reference/interface.md`, section *Make a package*, after its first paragraph.
-> **Alt:** The Make a package dialog with a name, the files, what they become and a licence.
-> **Caption:** The name, the files, and what they become: a Modelica library.
+![The Make a package dialog with a name, the files, what they become and a licence.](../../shots/articula-make-a-package-dialog-light.webp)
+
+*The name, the files, and what they become: a Modelica library.*
 
 The dialog shows what comes out before you press the key. **It becomes** says that the files turn into a Modelica library, and what it is called there: here `Tanks`. Your own files stay where they are; the package gets copies.
 

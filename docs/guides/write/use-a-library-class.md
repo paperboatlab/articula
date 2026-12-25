@@ -2,13 +2,9 @@
 
 A library holds finished classes: the Modelica Standard Library has resistors, gears, tanks, controllers and about two thousand more. You can open each one, read its equations, and make a class of your own from it. Extend it to add something, or copy it to change what is inside.
 
-> [!note] Picture: articula-use-a-library-class-card
-> **Shows:** a card of the Library with its menu open.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; **Library** on `Modelica.Mechanics.Rotational.Components`; the menu **⋮** of `Inertia` open.
-> **Crop:** the Library.
-> **Place:** Also in `reference/interface.md`, section *Library*, after its first paragraph.
-> **Alt:** The card of an inertia with a menu: add, open, duplicate, extend, documentation, copy name.
-> **Caption:** The menu of a card opens the class, copies it or extends it.
+![The card of an inertia with a menu: add, open, duplicate, extend, documentation, copy name.](../../shots/articula-use-a-library-class-card-light.webp)
+
+*The menu of a card opens the class, copies it or extends it.*
 
 ## Read a class
 

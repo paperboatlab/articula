@@ -2,7 +2,7 @@
 
 One scene for each picture of the guide. A scene's name is the picture's name; `<name>-light.webp` and `-dark.webp` are in `docs/shots/`.
 
-`take.sh <name> …` takes scenes with Shots, from this folder, in a test copy of Paperboat. It moves the pictures to `docs/shots/` and clears the corners of dialogs (`corners.sh`). Take them with a released Articula, not with a build of main. `articula-manage-libraries-dialog` needs VehicleInterfaces 2.0.2 installed in the copy.
+`take.sh <name> …` takes scenes with Shots, from this folder, in a test copy of Paperboat. It moves the pictures to `docs/shots/` and clears the corners of dialogs (`corners.sh`). Take them with a released Articula, not with a build of main. `articula-manage-libraries-dialog` needs VehicleInterfaces 2.0.2 installed in the copy, `articula-manage-libraries-notice` needs it not installed.
 
 The two `.mjs` files are for pictures that Shots can't take; their head says how to run them.
 
@@ -20,7 +20,7 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-drive-inputs-stimuli.scene.toml` | `tank` | guides/run/drive-inputs.md |
 | `articula-edit-as-text-error.scene.toml` | `models` | guides/write/edit-as-text.md |
 | `articula-export-a-linear-model-dialog.scene.toml` | `linear/pendulum` | guides/share/export-a-linear-model.md |
-| `articula-export-a-station-dialog.scene.toml` | `tank` | guides/share/export-a-station.md |
+| `articula-export-a-station-dialog.scene.toml` | `tank` | guides/share/export-a-station.md, reference/interface.md |
 | `articula-fix-a-stopped-run-card.scene.toml` | `stopped/tank` | guides/run/fix-a-stopped-run.md |
 | `articula-getting-started-result.scene.toml` | `models` | getting-started.md |
 | `articula-getting-started-text.scene.toml` | `models` | getting-started.md |
@@ -30,9 +30,12 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-interface-simulate.scene.toml` | `spring` | reference/interface.md |
 | `articula-interface-top-bar.scene.toml` | `Furuta Lab` | reference/interface.md |
 | `articula-make-a-class-new-class.scene.toml` | `water` | guides/write/make-a-class.md, reference/interface.md |
+| `articula-make-a-package-dialog.scene.toml` | `Furuta Lab` | guides/organise/make-a-package.md, reference/interface.md |
 | `articula-manage-files-trash.scene.toml` | `tank-loop` | guides/organise/manage-files.md, reference/interface.md |
 | `articula-manage-libraries-dialog.scene.toml` | `motor` | guides/organise/manage-libraries.md, reference/interface.md |
+| `articula-manage-libraries-notice.scene.toml` | `truck` | guides/organise/manage-libraries.md, reference/interface.md |
 | `articula-models-and-text-parts.scene.toml` | `parts` | concepts/models-and-text.md |
+| `articula-open-and-save-start.scene.toml` | `start-page/pendulum` | guides/organise/open-and-save.md, reference/interface.md |
 | `articula-open-examples-search.scene.toml` | `motor` | guides/organise/open-examples.md, reference/interface.md |
 | `articula-organise-files.scene.toml` | `tank-loop` | guides/organise/index.md, reference/interface.md |
 | `articula-overview-window.scene.toml` | `pendulum` | index.md, tutorials/index.md |
@@ -56,6 +59,7 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-tutorials-tank-loop.scene.toml` | `tank-loop` | tutorials/index.md |
 | `articula-two-tanks-diagram.scene.toml` | `water` | tutorials/index.md, tutorials/two-tanks.md |
 | `articula-two-tanks-plot.scene.toml` | `water` | tutorials/two-tanks.md |
+| `articula-use-a-library-class-card.scene.toml` | `motor` | guides/write/use-a-library-class.md, reference/interface.md |
 | `articula-view-in-3d-pendulum.scene.toml` | `pendulum` | guides/see-results/view-in-3d.md |
 | `articula-work-in-a-shared-hub-text.mjs` | `Furuta Lab` | guides/share/work-in-a-shared-hub.md |
 | `articula-write-diagram.scene.toml` | `circuits` | guides/write/index.md |

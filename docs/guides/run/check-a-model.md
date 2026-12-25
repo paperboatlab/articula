@@ -22,12 +22,9 @@ The notch says **balanced**: three equations for the three unknowns `h`, `q_in` 
 
 ## A missing equation
 
-> [!note] Picture: articula-check-a-model-notch
-> **Shows:** the open notch of a model with one equation too few.
-> **State:** the model `Tank` of this page without its last equation, saved and checked; the notch open.
-> **Crop:** the notch and the lines of text above it.
-> **Alt:** The notch says under-determined by 1.
-> **Caption:** The notch counts: three unknowns, two equations.
+![The notch says under-determined by 1.](../../shots/articula-check-a-model-notch-light.webp)
+
+*The notch counts: three unknowns, two equations.*
 
 Take the last equation away and save. Nothing is misspelt, but nothing says any longer how fast the water leaves. The notch says so: *under-determined by 1 · 2 / 3 (1 fewer equation than unknowns)*.
 

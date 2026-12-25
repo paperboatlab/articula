@@ -20,13 +20,9 @@ A message says when it is there; a small library takes some seconds. It then sta
 
 A model names the libraries it was written with. When you open one that uses a library you don't have, a line above it says which one, and in which version. The model still opens, with empty tiles for the missing parts; it can be checked once the library is there.
 
-> [!note] Picture: articula-manage-libraries-notice
-> **Shows:** the line above a model that uses a library you don't have.
-> **State:** `VehicleInterfaces` not installed; a model `Truck` with one part of the class `VehicleInterfaces.Drivers.NoDriver`, called `driver`, and `annotation(uses(VehicleInterfaces(version = "2.0.2")))`; just opened in the **Diagram** view.
-> **Crop:** the line and the top of the model.
-> **Place:** Also in `reference/interface.md`, section *The model's libraries*, after its first paragraph.
-> **Alt:** A line above a model names a library that is missing, with its version.
-> **Caption:** The model opens. The line above it names the library that is missing.
+![A line above a model names a library that is missing, with its version.](../../shots/articula-manage-libraries-notice-light.webp)
+
+*The model opens. The line above it names the library that is missing.*
 
 Press the key in the line, here **Install VehicleInterfaces 2.0.2**. Articula gets the library, from a Paperboat package or from the index of OpenModelica, and loads it. The tiles become parts with their icons, the model is checked, and the line goes. When your version is too old, the key says **Update**.
 

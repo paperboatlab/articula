@@ -8,16 +8,10 @@ folder = "tank-loop"
 wait = { label = "Folder: tank-loop \u00b7 switch or close" }
 
 [[step]]
-click = { text = "Basics", in = { help = "articula.panel.files" } }
+wait = { css = ".notch-peek" }
 
 [[step]]
-sleep = 2
-
-[[step]]
-click = { text = "Interfaces", in = { help = "articula.panel.files" } }
-
-[[step]]
-sleep = 2
+sleep = 3
 
 [[step]]
 dblclick = { text = "Loop", in = { help = "articula.panel.files" } }
@@ -26,7 +20,16 @@ dblclick = { text = "Loop", in = { help = "articula.panel.files" } }
 wait = { css = ".notch-peek" }
 
 [[step]]
+click = { text = "Diagram", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
 sleep = 8
+
+[[step]]
+eval = "document.querySelectorAll('.editor-tab:not(.on) button.remove').forEach((b) => b.click())"
+
+[[step]]
+sleep = 2
 
 [[step]]
 eval = "document.activeElement && document.activeElement.blur()"

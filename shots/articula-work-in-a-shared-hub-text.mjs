@@ -32,6 +32,9 @@ async function guest(name, theme) {
     await wait(3);
   }
   await files.getByText("TwoTanks", { exact: true }).dblclick();
+  // the folder opens with a model of its own: its tab goes, so that the one model stands alone
+  await p.locator(".editor-tab.on", { hasText: "TwoTanks" }).waitFor();
+  await p.evaluate(() => document.querySelectorAll(".editor-tab:not(.on) button.remove").forEach((x) => x.click()));
   await wait(6);
   await p.locator('[aria-label="View"].seg').getByText("Text", { exact: true }).click();
   await wait(2);

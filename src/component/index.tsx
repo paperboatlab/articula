@@ -7,7 +7,6 @@ import {
   bindParamToTopLevel,
   commitParamValue,
   exposeComponentPort,
-  paramUnit,
   popoverSpot,
   parseParamBinding,
   portActionFor,
@@ -16,6 +15,7 @@ import {
   unbindParam,
   VAR_DRAG,
 } from "./popover.ts";
+import { classRows, shownUnit } from "./dialog.ts";
 import "./popover.css";
 
 export type ComponentPopoverProps = { component: string; onClose: () => void };
@@ -33,6 +33,23 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
   const [per, setPer] = useState<boolean | null>(null); // an array's: per element, or each (null: as the text has it)
 
   const comp = api.model.components.find((c) => c.name === component);
+  // the units the class declares, read as the dialog reads them; a field has none until they are here
+  const cls = comp?.class;
+  const [read, setRead] = useState<{ cls: string; units: Record<string, string> } | null>(null);
+  useEffect(() => {
+    if (!cls) return;
+    let live = true;
+    classRows(api.omc, cls).then(
+      (c) => live && setRead({ cls, units: c.units }),
+      () => {}, // a class omc can't say: no units
+    );
+    return () => {
+      live = false;
+    };
+  }, [api.omc, cls]);
+  // `phi.start` is in phi's unit
+  const unitOf = (paramId: string) =>
+    shownUnit(read && read.cls === cls ? read.units[paramId.replace(/\.start$/, "")] : "");
 
   // Sit beside the block on screen; follows pan and zoom (the viewport changes re-run this).
   const flow = useReactFlow();
@@ -53,7 +70,17 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
         { w: host.clientWidth, h: host.clientHeight },
       ),
     );
-  }, [flow, component, viewport.x, viewport.y, viewport.zoom, comp?.placement.x, comp?.placement.y, bindingParam]);
+  }, [
+    flow,
+    component,
+    viewport.x,
+    viewport.y,
+    viewport.zoom,
+    comp?.placement.x,
+    comp?.placement.y,
+    bindingParam,
+    read,
+  ]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -182,9 +209,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                       <span className="studio-bound-ref">{v}</span>
                     </span>
                   )}
-                  {paramUnit(paramId, api.model) && (
-                    <span className="studio-unit">{paramUnit(paramId, api.model)}</span>
-                  )}
+                  {unitOf(paramId) && <span className="studio-unit">{unitOf(paramId)}</span>}
                 </div>
               </div>
             ));
@@ -196,7 +221,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
             .map(([paramId, rawVal]) => {
               const parsed = parseParamBinding(paramId, rawVal);
               const numVal = resolveParamNumber(paramId, rawVal, api.model);
-              const unit = paramUnit(paramId, api.model, parsed.bound);
+              const unit = unitOf(paramId);
 
               return (
                 <div key={paramId}>

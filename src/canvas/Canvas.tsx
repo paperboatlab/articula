@@ -20,7 +20,6 @@ import {
   type NodeProps,
   MiniMap,
   Panel,
-  ViewportPortal,
 } from "@xyflow/react";
 import { Key } from "@paperboatlab/ui";
 import {
@@ -54,6 +53,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type CSSProperties,
@@ -61,8 +61,8 @@ import {
 } from "react";
 import type { ClassIndex } from "../library/classIndex.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
-import type { ComponentInst, Connection, Placement, StudioApi } from "../model/types.ts";
-import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
+import type { ComponentInst, Connection, Placement, StudioApi, StudioModel, Xy } from "../model/types.ts";
+import { snap, toUnits } from "../store/exprs.ts";
 import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import type { Actions } from "../store/index.tsx";
@@ -71,10 +71,13 @@ import { domainColor, domainOf } from "./domain.ts";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
-import { DiagramArt, IconArt } from "../icon/art.tsx";
+import { canvasBox, Changing, type DrawingNode, DrawingView, STEP } from "./Drawing.tsx";
+import { IconArt, mainHue, shown } from "../icon/art.tsx";
+import { drawingAt, drawingId } from "../model/drawings.ts";
 
 type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors; wires: Record<string, number> };
 type PartNode = Node<PartData, "part">;
+type CanvasNode = PartNode | DrawingNode;
 /** `points`: the bends in drawn order (source end first); `wire`: the connection as the model has it. */
 type WireData = {
   points?: WirePoint[];
@@ -138,11 +141,13 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
 }
 
 /** Save a wire's dragged bends (in the model's a-to-b order). */
-/** An example's diagram (paperboat#75): looked at, selected, never changed. */
-const Locked = createContext(false);
 /** Every wire's route round the parts (routes.ts), by the wire's id. */
 const Routes = createContext<Map<string, WireRoute>>(new Map());
 const SetBends = createContext<(wire: Connection, bends: WirePoint[]) => Promise<void>>(() => Promise.resolve());
+
+/** The nodes that wires go round: a frame round some parts is no obstacle. */
+const partsOf = <T extends { type?: string }>(all: Map<string, T>) =>
+  new Map([...all].filter(([, n]) => n.type === "part"));
 
 const sideOf = (p: Position) =>
   p === Position.Left ? "left" : p === Position.Top ? "top" : p === Position.Bottom ? "bottom" : "right";
@@ -160,7 +165,7 @@ function WireView({
   targetPosition,
 }: EdgeProps<WireEdge>) {
   const setBends = useContext(SetBends);
-  const locked = useContext(Locked);
+  const { locked } = useContext(Changing);
   // routed round the parts with the others (port centre to port centre); React Flow's ends until it has measured them
   const route = useContext(Routes).get(id)?.points;
   const from: WirePoint = route?.[0] ?? [sourceX, sourceY];
@@ -188,8 +193,33 @@ function WireView({
   );
 }
 
-const nodeTypes = { part: PartView };
+const nodeTypes = { part: PartView, drawing: DrawingView };
 const edgeTypes = { wire: WireView };
+
+/** The model's own graphics, for the canvas: under the parts, and with them for Fit to view. */
+function drawingNodes({ diagram = [], drawn }: StudioModel, selection: string[]): DrawingNode[] {
+  const hue = mainHue(diagram);
+  return diagram
+    .flatMap((layer) => layer.g)
+    .filter((g) => (g.points || g.extent) && shown(g.visible, {}))
+    .map((g, i) => {
+      const free = !!drawn && g.at !== undefined;
+      const id = free ? drawingId(g.at!) : `art:${i}`;
+      const { left: x, top: y, ...size } = canvasBox(g);
+      return {
+        id,
+        type: "drawing",
+        position: { x, y },
+        ...size,
+        measured: size,
+        style: { pointerEvents: "none" }, // what is drawn takes a press, and not the box round it
+        ariaLabel: g.t === "Text" ? `Text "${g.text ?? ""}"` : g.t,
+        selected: selection.includes(id),
+        ...(free ? {} : { draggable: false, selectable: false, focusable: false }),
+        data: { g, hue, free },
+      };
+    });
+}
 
 type Props = {
   api: StudioApi;
@@ -231,15 +261,26 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     if (next) setPick({ ...next, a, b, end: "a", at: pick.at, grow });
     else void actions.wire(a, b, grow);
   };
-  const dropped = (dragged: PartNode[]) =>
-    actions.move(
-      dragged.flatMap((n) => {
-        const part = model.components.find((c) => c.name === n.id);
-        if (!part) return [];
-        const [x, y] = centreFor(part, n.position);
-        return [[part.name, { ...part.placement, x: snap(x), y: snap(y) }]];
-      }),
-    );
+  const dropped = (dragged: CanvasNode[]) => {
+    const moves = dragged.flatMap((n): [string, Placement][] => {
+      const part = model.components.find((c) => c.name === n.id);
+      if (!part) return [];
+      const [x, y] = centreFor(part, n.position);
+      return [[part.name, { ...part.placement, x: snap(x), y: snap(y) }]];
+    });
+    const drawings = dragged.filter((n) => n.type === "drawing");
+    if (!drawings.length) return actions.move(moves);
+    // all of them go as far as the first part does, which goes from point to point of the grid
+    const part = model.components.find((c) => c.name === moves[0]?.[0])?.placement;
+    const { position, data } = drawings[0]!;
+    const { left, top } = canvasBox(data.g);
+    const [dx, dy] = part
+      ? [moves[0]![1].x - part.x, moves[0]![1].y - part.y]
+      : [snap(position.x, STEP) - snap(left, STEP), snap(position.y, STEP) - snap(top, STEP)];
+    const by: Xy = toUnits(dx, dy);
+    if (!dx && !dy) relay(); // back where it was: the model says nothing new
+    return actions.move(moves, dx || dy ? drawings.map((n) => [drawingAt(n.id)!, by]) : []);
+  };
 
   // --- what the model draws ---
   const counts = useMemo(() => {
@@ -252,19 +293,23 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     return out;
   }, [model.connections]);
 
-  // fit the view once, to a model that opens with parts; after that the view is the user's
+  // fit the view once, to a model that opens with something on it; after that the view is the user's
   useEffect(() => {
-    const t = window.setTimeout(() => model.components.length && flow.fitView({ padding: 0.25, maxZoom: 1 }), 200);
+    const some = model.components.length || model.diagram?.length;
+    const t = window.setTimeout(() => some && flow.fitView({ padding: 0.25, maxZoom: 1 }), 200);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.name]);
 
-  const [nodes, setNodes] = useState<PartNode[]>([]);
+  const [nodes, setNodes] = useState<CanvasNode[]>([]);
+  const [laid, relay] = useReducer((n: number) => n + 1, 0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
   useEffect(() => {
     // a node keeps its size: one without `measured` is hidden until measured again, and a double-click's second press
     // (a click selects) would land on the pane
-    setNodes((prev) =>
-      model.components.map((part) => {
+    setNodes((prev) => [
+      ...drawingNodes(model, selection),
+      ...model.components.map((part): PartNode => {
         const [x, y] = topLeft(part);
         // drawn as declared: an array as a stack, a conditional dashed with its condition, faded when it is off
         const as = [
@@ -290,8 +335,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
           },
         };
       }),
-    );
-  }, [model, counts, selection]);
+    ]);
+  }, [model, counts, selection, laid]);
 
   const edges = useMemo<WireEdge[]>(() => {
     const out: WireEdge[] = [];
@@ -333,12 +378,12 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   }, [model, wire]);
 
   // every wire routed round the parts, again whenever a part or a port moves (dragged, turned, flipped)
-  const store = useStoreApi<PartNode, WireEdge>();
-  const geometry = useStore((st) => nodeGeometry(st.nodeLookup));
+  const store = useStoreApi<CanvasNode, WireEdge>();
+  const geometry = useStore((st) => nodeGeometry(partsOf(st.nodeLookup)));
   const routes = useMemo(
     () =>
       routeFromNodeLookup(
-        store.getState().nodeLookup,
+        partsOf(store.getState().nodeLookup),
         edges.map((e) => ({
           id: e.id,
           source: e.source,
@@ -354,7 +399,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
 
   // --- interaction ---
   const onNodesChange = useCallback(
-    (changes: NodeChange<PartNode>[]) => setNodes((n) => applyNodeChanges(changes, n)),
+    (changes: NodeChange<CanvasNode>[]) => setNodes((n) => applyNodeChanges(changes, n)),
     [],
   );
   const centre = () => {
@@ -421,6 +466,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       void actions.remove(
         selection.filter((s) => model.components.some((c) => c.name === s)),
         wire ? [wire] : [],
+        selection.map(drawingAt).filter((at) => at !== null),
       );
       setWire(null);
     }
@@ -442,6 +488,24 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     },
   });
 
+  // the text of the diagram that is reworded, for as long as it is that one, and says that
+  const [held, setHeld] = useState<{ id: string; words?: string } | null>(null);
+  const rewording = held && model.drawn?.[drawingAt(held.id)!] === held.words ? held.id : null;
+  const changing = useMemo(
+    () => ({
+      locked,
+      open: !locked && selection.length === 1 && drawingAt(selection[0]!) !== null ? selection[0]! : null,
+      rewording,
+      reshape: (id: string, points: Xy[]) => actions.redraw(drawingAt(id)!, { points }),
+      // the field stays until the model says the new words, so that the old ones don't show again
+      reword: (id: string, text: string | null) =>
+        void (text === null ? Promise.resolve() : actions.redraw(drawingAt(id)!, { text })).finally(() =>
+          setHeld(null),
+        ),
+    }),
+    [locked, selection, rewording, actions],
+  );
+
   const selectedWire = wire ? `${wire.a} - ${wire.b}` : undefined;
   const latest = useRef(actions);
   latest.current = actions;
@@ -459,11 +523,11 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
       onDrop={onDrop}
       data-testid="canvas"
     >
-      <Locked.Provider value={locked}>
+      <Changing.Provider value={changing}>
         <SetBends.Provider value={actions.bend}>
           <Routes.Provider value={routes}>
             <WireDragContext.Provider value={drag}>
-              <ReactFlow<PartNode, WireEdge>
+              <ReactFlow<CanvasNode, WireEdge>
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={nodeTypes}
@@ -513,9 +577,13 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                         : [...selection, n.id]
                       : [n.id],
                   );
-                  onOpen(n.id);
+                  if (n.type === "part") onOpen(n.id);
                 }}
-                onNodeDoubleClick={(_, n) => onEdit(n.id)}
+                onNodeDoubleClick={(_, n) => {
+                  if (n.type === "part") onEdit(n.id);
+                  else if (!locked && n.data.g.t === "Text")
+                    setHeld({ id: n.id, words: model.drawn?.[drawingAt(n.id)!] });
+                }}
                 onEdgeClick={(_, e) => {
                   const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
                   setWire(c ?? null);
@@ -525,7 +593,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   if (tool) {
                     // T, ▭ or ╱ armed: the press places it
                     const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-                    void actions.draw(tool, ...toUnits(at.x, at.y));
+                    setWire(null);
+                    void actions
+                      .draw(tool, ...toUnits(at.x, at.y))
+                      .then((made) => made !== null && api.select([drawingId(made)]));
                     setTool(null);
                     return;
                   }
@@ -552,8 +623,11 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   pannable
                   zoomable
                   ariaLabel="Overview of the diagram: click or drag to move the view"
-                  nodeColor={(n) => (n.selected ? "var(--text)" : "var(--line-strong)")}
-                  nodeStrokeColor="var(--line-strong)"
+                  // the parts: a frame round them would cover them
+                  nodeColor={(n) =>
+                    n.type === "drawing" ? "transparent" : n.selected ? "var(--text)" : "var(--line-strong)"
+                  }
+                  nodeStrokeColor={(n) => (n.type === "drawing" ? "transparent" : "var(--line-strong)")}
                   nodeStrokeWidth={3}
                   nodeBorderRadius={2}
                   maskColor="var(--surface-float)"
@@ -561,9 +635,6 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   maskStrokeWidth={1}
                 />
                 <CanvasTools gestures={GESTURES} open={gestures} onOpen={setGestures} />
-                <ViewportPortal>
-                  <DiagramArt art={model.diagram} k={PX_PER_UNIT} />
-                </ViewportPortal>
                 <Panel position="bottom-left" className="diagram-tools nodrag nopan">
                   {(
                     [
@@ -589,7 +660,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
             </WireDragContext.Provider>
           </Routes.Provider>
         </SetBends.Provider>
-      </Locked.Provider>
+      </Changing.Provider>
       {!locked && !model.components.length && !model.diagram?.length && <EmptyCanvas add="a part" />}
       {actions.notice.failed && (
         <p className="notice" role="alert">

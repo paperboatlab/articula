@@ -769,6 +769,24 @@ TEST_CASE("a closed chain goes on the same way round when a relation switches wh
   if (const auto run =
           run_events("back", code, kDrivenProps, {times.begin() + 1, times.end()}, 1e-3, R"({"none", 0.0})"))
     check_arm(*run, times, crank);
+  // Two links, 0.5 and 0.3, to a target that goes round a circle of 0.6, slowly and from 1 s faster. Their way to 1 s is
+  // too short for a new last place, and the new drive, read back where the old one was, is far from it
+  const std::string reach = solver_code(
+      omc, dir, "Reach",
+      "model Reach\n  parameter Real a = 0.5, b = 0.3;\n  Real q1(unit = \"rad\", start = -0.4), q2(unit = \"rad\", "
+      "start = 1.1);\n  Real s(start = 0, fixed = true), to;\n  output Real y = q1;\nequation\n"
+      "  to = if time < 1 then 0.9*time else 0.9 + 3*(time - 1);\n  a*cos(q1) + b*cos(q2) = 0.6*cos(to);\n"
+      "  a*sin(q1) + b*sin(q2) = 0.6*sin(to);\n  der(s) = 1;\nend Reach;\n");
+  if (const auto run = run_events("reach", reach, R"({"a", 0.5}, {"b", 0.3}, {"s_start", 0.0})", {0.5, 1.5}, 1e-3,
+                                  R"({"none", 0.0})")) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    const double elbow = std::acos((0.36 - 0.25 - 0.09) / 0.3),
+                 lag = std::atan2(0.3 * std::sin(elbow), 0.5 + 0.3 * std::cos(elbow));
+    for (const auto& [t, to] : {std::pair{0.5, 0.45}, std::pair{1.5, 2.4}})
+      CHECK((run->y.contains(t) &&
+             std::abs(std::remainder(run->y.at(t).at("y") - (to - lag), 2 * std::acos(-1.0))) < 1e-9));
+  }
   fs::remove_all(dir);
 }
 
@@ -780,7 +798,7 @@ TEST_CASE("a closed chain that starts flat, or a hair beside it, says so", "[mod
   mo::Omc omc(in_tmp());
   // a parallelogram, its crank 0.3 and its ground 0.6: flat with the crank at any half turn
   const auto parallelogram = [&](const std::string& crank, const std::string& speed, const std::string& rod,
-                                 const std::string& arm) {
+                                 const std::string& arm, const std::string& also = "") {
     return solver_code(omc, dir, "Flat",
                        "model Flat\n  parameter Real a = 0.3, b = 0.6, c = 0.3, g = 0.6;\n"
                        "  Real phi(unit = \"rad\", start = " +
@@ -789,7 +807,8 @@ TEST_CASE("a closed chain that starts flat, or a hair beside it, says so", "[mod
                            "), th3(unit = \"rad\", start = " + arm +
                            ");\n  output Real y = th3 - phi;\nequation\n  der(phi) = w;\n  der(w) = 0;\n"
                            "  a*cos(phi) + b*cos(th2) - g - c*cos(th3) = 0;\n"
-                           "  a*sin(phi) + b*sin(th2) - c*sin(th3) = 0;\nend Flat;\n");
+                           "  a*sin(phi) + b*sin(th2) - c*sin(th3) = 0;\n" +
+                           also + "end Flat;\n");
   };
   const auto parallel = [](const std::string& crank, const std::string& speed) {
     return R"({"a", 0.3}, {"b", 0.6}, {"c", 0.3}, {"g", 0.6}, {"phi_start", )" + crank + R"(}, {"w_start", )" + speed +
@@ -818,6 +837,16 @@ TEST_CASE("a closed chain that starts flat, or a hair beside it, says so", "[mod
     INFO(run->out);
     CHECK(run->ended.empty());
     CHECK(std::abs(run->y.at(0.4).at("y")) < 1e-9);
+  }
+  // a relation of something else that switches a hair before the flat place (at 0.4405 s): no last place is taken
+  // there, and it turns on
+  const std::string at = "0.498592653589793";
+  if (const auto run = run_events(
+          "flat", parallelogram(at, "6", "0", at, "public\n  Boolean late;\nequation\n  late = time > 0.440167;\n"),
+          parallel(at, "6"), {0.8}, 1e-3, R"({"none", 0.0})")) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    CHECK((run->y.contains(0.8) && std::abs(std::remainder(run->y.at(0.8).at("y"), 2 * std::acos(-1.0))) < 1e-9));
   }
   // a setting that moves the start onto the flat place, or past it: the model's own start says which way round it is,
   // and it stays so

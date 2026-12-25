@@ -1366,11 +1366,11 @@ void keep_near(double t, const State& x, const Values& in, const Params& p_, Sta
   if (way.there && way.steps > (t > 0.0 ? kSteps : 0) && !flat(way, d, kClear)) set_place(d, t, x, in, way);
 }
 
-// d with the chains' last place at t, x and the inputs, unless they are nearer to flat there than `clear`.
-State moved_on(double t, const State& x, const Values& in, const Params& p_, State d, double clear = kClear) {
+// d with the chains' last place at t, x and the inputs, unless they are near flat there.
+State moved_on(double t, const State& x, const Values& in, const Params& p_, State d) {
   Vars v;
   const Way way = go(v, t, x, in, p_, d);
-  if (way.there && !flat(way, d, clear)) set_place(d, t, x, in, way);
+  if (way.there && !flat(way, d, kClear)) set_place(d, t, x, in, way);
   return d;
 }
 
@@ -4030,7 +4030,7 @@ std::string ode_cpp(const Spec& s) {
     std::string on_event_body = "    State& d = discrete();\n";
     // The relations say what drives a chain: its last place is taken before they change, so that the way from it goes
     // by the new ones from where the chain is now.
-    if (chained) on_event_body += "    d = chain_::moved_on(t, x, in, p_, d, chain_::kFlat);\n";
+    if (chained) on_event_body += "    d = chain_::moved_on(t, x, in, p_, d);\n";
     on_event_body +=
         "    const double g = crossings(t, x, in, p_, d)[which];\n"
         "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0) : d[kDiscrete + "

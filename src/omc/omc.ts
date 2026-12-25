@@ -57,6 +57,8 @@ type Reply = {
 type Progress = (stage: string, fraction: number, said?: OmcLog[]) => void;
 type Waiter = {
   op: string;
+  /** What it asks for: the op, or the function of an expression (`checkModel`). */
+  what: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
   progress?: Progress;
@@ -168,6 +170,8 @@ export class OmcClient {
   private logListener: ((message: OmcLog) => void) | undefined;
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private readonly codeListeners = new Set<(refused: boolean) => void>();
+  /** What was refused while the folder's code was held. Once one of them is done, it isn't held any more. */
+  private readonly held = new Set<string>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
@@ -277,7 +281,8 @@ export class OmcClient {
   }
 
   /** `fn` with true when the server won't evaluate the folder's code, and with false when that may have changed: it
-   *  was allowed, run or saved; returns stop. */
+   *  was allowed, run or saved, or the server does again what it refused (a text that didn't parse while somebody typed
+   *  it); returns stop. */
   onCode(fn: (refused: boolean) => void): () => void {
     this.codeListeners.add(fn);
     return () => void this.codeListeners.delete(fn);
@@ -382,7 +387,8 @@ export class OmcClient {
     if (MOVES.has(op)) this.moving++;
     return new Promise((resolve, reject) => {
       const job = typeof message.job === "string" ? message.job : undefined;
-      this.waiting.set(id, { op, resolve, reject, progress, job });
+      const what = op === "omc" ? String(message.expr).split("(")[0]! : op;
+      this.waiting.set(id, { op, what, resolve, reject, progress, job });
       // last: nothing in the message can stand for them
       this.ws!.send(JSON.stringify({ ...message, ...(workspace === undefined ? {} : { workspace }), id }));
     });
@@ -593,7 +599,9 @@ export class OmcClient {
     this.waiting.delete(msg.id);
     this.placed(waiter.op, msg);
     const refused = !msg.ok && SAID_ABOVE.has(msg.msg ?? "");
-    if (refused || (msg.ok && ALLOWS.has(waiter.op))) for (const fn of this.codeListeners) fn(refused);
+    if (refused) this.held.add(waiter.what);
+    if (refused || (msg.ok && (ALLOWS.has(waiter.op) || this.held.has(waiter.what))))
+      for (const fn of this.codeListeners) fn(refused);
     if (msg.ok) waiter.resolve(msg.result ?? "");
     // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its
     // message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn more opens

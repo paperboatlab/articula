@@ -46,6 +46,9 @@ bool write_over(const std::filesystem::path& file, const std::optional<std::stri
 //
 // A thread may hold a file twice. Short: no call of omc in it. Where the file beside it can't be made (a folder nobody
 // may write in, a full disk) it throws `articula.msg.cannot-write` with the reason, at once.
+//
+// A results file (.pbr) has no hold: `.run.pbr.writing` is the folder its writer works in (Paperboat's
+// docs/pbr/container.md), which is neither waited for nor taken away.
 class FileHold {
  public:
   explicit FileHold(const std::filesystem::path& file);
@@ -62,7 +65,7 @@ class FileHold {
 
  private:
   std::filesystem::path file_;
-  std::optional<paperboat::files::Beneath> mark_;  // none: the file's folder isn't there, so nothing is
+  std::optional<paperboat::files::Beneath> mark_;  // none: a results file, or its folder isn't there
   std::string said_;
 };
 

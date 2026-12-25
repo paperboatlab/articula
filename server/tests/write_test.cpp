@@ -1271,6 +1271,22 @@ TEST_CASE("a file is held by one at a time, and a hold that stays behind is take
   CHECK_FALSE(fs::exists(stuck));
 }
 
+TEST_CASE("a results file goes to the trash and back while its writer's folder stays", "[articula]") {
+  const Store store;
+  fs::create_directories(store.base / "ws" / ".run.pbr.writing");
+  const fs::path ws = fs::canonical(store.base / "ws"), folder = ws / ".run.pbr.writing";
+  put(ws / "run.pbr", "a run");
+  put(folder / "manifest.toml", "the next one");
+  mo::trash::Folder bin(ws, ws / ".trash", "Articula");
+  const auto start = std::chrono::steady_clock::now();
+  const json gone = bin.put("run.pbr");
+  CHECK_FALSE(fs::exists(ws / "run.pbr"));
+  CHECK(bin.restore(gone["id"])["path"] == "run.pbr");
+  CHECK(mo::FileHold(ws / "run.pbr").stands());
+  CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+  CHECK(read_text(folder / "manifest.toml") == "the next one");
+}
+
 TEST_CASE("a save that lost its hold in the middle changes nothing", "[articula]") {
   const Store store;
   const fs::path ws = store.base / "ws";

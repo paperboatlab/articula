@@ -1,7 +1,8 @@
 // The hold of a model file that its writers share: the live text of a hub here, and Articula's servers, the guests' own
 // and the one of the host's window (FileHold, server/include/articula/write.hpp). Whoever reads a file and writes it back
 // holds it from the one to the other, so neither writes over what the other wrote in between. The hold is a file beside
-// it, `.<name>.writing`, which only one can make; it stands for a few milliseconds.
+// it, `.<name>.writing`, which only one can make; it stands for a few milliseconds. A results file (.pbr) has none: that
+// name is the folder its writer works in (Paperboat's docs/pbr/container.md).
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -43,6 +44,7 @@ export type Hold = {
 /** Runs `work` while this process holds `file`; it waits for another's hold, without going on with anything else. Where
  *  the hold can't be made (a folder nobody may write in, a full disk) `work` may still read, and `keep` says why. */
 export function held<T>(file: string, work: (hold: Hold) => T): T {
+  if (file.endsWith(".pbr")) return work({ keep: () => undefined, stands: () => true });
   const mark = beside(file),
     mine = randomUUID();
   /** False when there is one. */

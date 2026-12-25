@@ -352,6 +352,17 @@ test("a hold that a crash left behind is taken away after its time, and a slow o
     assert.equal(stands(), true);
   });
   assert.equal(fs.existsSync(mark), false);
+
+  // a results file has none: that name is the folder its writer works in, neither waited for nor taken away
+  const folder = path.join(hub.root, ".run.pbr.writing");
+  fs.mkdirSync(folder);
+  const now = performance.now();
+  held(path.join(hub.root, "run.pbr"), ({ keep, stands }) => {
+    keep();
+    assert.equal(stands(), true);
+  });
+  assert.ok(performance.now() - now < 1000);
+  assert.ok(fs.statSync(folder).isDirectory());
 });
 
 test("a model that can't be held is read, and that nothing was written is said at once", {

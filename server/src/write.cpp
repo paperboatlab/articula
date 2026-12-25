@@ -114,6 +114,7 @@ std::string held_again(const fs::path& at, const std::string& is) {
 std::function<void(const fs::path&)> about_to_replace;
 
 FileHold::FileHold(const fs::path& file) : file_(lands(file)) {
+  if (file_.extension() == ".pbr") return;  // the name of its hold is its writer's folder
   const std::string mine = own_words();
   beneath(file_, [&] {
     const files::Beneath of = files::Beneath::to_write(file_), mark = of.beside(mark_name(of.at()));

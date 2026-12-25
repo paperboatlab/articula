@@ -61,7 +61,7 @@ import {
 } from "react";
 import type { ClassIndex } from "../library/classIndex.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
-import type { ComponentInst, Connection, StudioApi } from "../model/types.ts";
+import type { ComponentInst, Connection, Placement, StudioApi } from "../model/types.ts";
 import { PX_PER_UNIT, snap, toUnits } from "../store/exprs.ts";
 import { arrayEnd } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
@@ -211,6 +211,16 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
   const [wire, setWire] = useState<Connection | null>(null);
   const [quick, setQuick] = useState(false);
   const [anchor, setAnchor] = useState<string | null>(null);
+
+  const dropped = (dragged: PartNode[]) =>
+    actions.move(
+      dragged.flatMap((n) => {
+        const part = model.components.find((c) => c.name === n.id);
+        if (!part) return [];
+        const [x, y] = centreFor(part, n.position);
+        return [[part.name, { ...part.placement, x: snap(x), y: snap(y) }]];
+      }),
+    );
 
   // --- what the model draws ---
   const counts = useMemo(() => {
@@ -365,26 +375,20 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
     [anchor, model],
   );
 
-  const rotateSelected = useCallback(
-    async (cw: boolean) => {
-      if (!selection.length) return;
-      for (const part of model.components.filter((c) => selection.includes(c.name))) {
-        const next = rotatePlacement(part.placement, cw);
-        await actions.move(part.name, { ...part.placement, ...next });
-      }
-    },
+  /** Every chosen part to where `to` puts it, as one step. */
+  const moveSelected = useCallback(
+    (to: (now: Placement) => Partial<Placement>) =>
+      actions.move(
+        model.components
+          .filter((c) => selection.includes(c.name))
+          .map((part) => [part.name, { ...part.placement, ...to(part.placement) }]),
+      ),
     [selection, model.components, actions],
   );
-
+  const rotateSelected = useCallback((cw: boolean) => moveSelected((now) => rotatePlacement(now, cw)), [moveSelected]);
   const flipSelected = useCallback(
-    async (axis: "x" | "y") => {
-      if (!selection.length) return;
-      for (const part of model.components.filter((c) => selection.includes(c.name))) {
-        const next = flipPlacement(part.placement, axis);
-        await actions.move(part.name, { ...part.placement, ...next });
-      }
-    },
-    [selection, model.components, actions],
+    (axis: "x" | "y") => moveSelected((now) => flipPlacement(now, axis)),
+    [moveSelected],
   );
 
   const duplicateSelected = useCallback(async () => {
@@ -509,11 +513,18 @@ export function Canvas({ api, actions, classes, onOpen, onEdit }: Props) {
                   api.select([]);
                   actions.say("");
                 }}
-                onNodeDragStop={(_, n) => {
-                  const part = model.components.find((c) => c.name === n.id);
-                  if (!part) return;
-                  const [x, y] = centreFor(part, n.position);
-                  void actions.move(part.name, { ...part.placement, x: snap(x), y: snap(y) });
+                // a drag of a chosen part takes the other chosen ones along, and so does a drag of the box around them
+                onNodeDragStop={(_, __, dragged) => void dropped(dragged)}
+                onSelectionDragStop={(_, dragged) => void dropped(dragged)}
+                // the box drawn with Shift chooses for real: Delete, R and Ctrl D go by the store's choice
+                onSelectionEnd={() => {
+                  setWire(null);
+                  api.select(
+                    flow
+                      .getNodes()
+                      .filter((n) => n.selected)
+                      .map((n) => n.id),
+                  );
                 }}
               >
                 <Background />

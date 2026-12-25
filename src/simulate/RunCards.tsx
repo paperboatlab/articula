@@ -20,6 +20,8 @@ export type RunGroup = {
   going?: { run: number; words: string; says: string; onStop?: () => void };
   /** What its plot shows: a card's picture is the first of these that its run has. */
   picks: string[];
+  /** The model's own parameters as they are now, which a card says its run by; none for a model that isn't in front. */
+  now?: Record<string, number>;
 };
 
 /** A curve of a run at the size of its picture. */
@@ -96,7 +98,7 @@ export function RunCards({
   );
   return (
     <div className="run-list" role="group" aria-label="Runs" data-own-keys>
-      {groups.map(({ model, name, runs, going, picks }) => {
+      {groups.map(({ model, name, runs, going, picks, now }) => {
         const unfolded = folds[model] ?? model === shown;
         const newest = [...runs].reverse();
         const [pinned, others] = [newest.filter((r) => r.pinned), newest.filter((r) => !r.pinned)];
@@ -118,7 +120,7 @@ export function RunCards({
             }
             paper
             name={`Run ${r.run}`}
-            sub={runWords(r)}
+            sub={runWords(r, now)}
             time={shortWhen(r.at)}
             state={runState(r)}
             on={figure?.picked.includes(r.run)}
@@ -134,7 +136,7 @@ export function RunCards({
                 ? `Unpin Run ${r.run}`
                 : `Pin Run ${r.run}: it is kept, and stays in the figure when you run again`,
             }}
-            title={runWords(r)}
+            title={runWords(r, now)}
           />
         );
         return (

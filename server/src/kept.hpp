@@ -64,9 +64,10 @@ class Kept {
   // is that one over again: its row, and none is added.
   nlohmann::json add(const Began& began, About about, const nlohmann::json& result);
   // The runs of a model, the oldest first, as the page of `person` hears them, and the number that its next one gets:
-  // {file, model?, runs: [{run, at, ms, start, stop, rows, over, hand?, pinned?, version?, failure?: {kind, time?}, who?,
-  // mine?}], next},
-  // with `of` as the `file`; no `model` without a run. Two of one `version` ran the same model.
+  // {file, model?, runs: [{run, at, ms, start, stop, rows, over, values?, hand?, pinned?, version?,
+  // failure?: {kind, time?}, who?, mine?}], next},
+  // with `of` as the `file`; no `model` without a run. `values`: what the model's own parameters had in it, by name.
+  // Two of one `version` ran the same model.
   nlohmann::json list(const std::string& of, const Person& person) const;
   // The same of every model that ran, one after the other.
   nlohmann::json lists(const Person& person) const;
@@ -91,6 +92,7 @@ class Kept {
     About about = {};
     std::size_t rows = 0;
     nlohmann::json over = {};     // the parameters it had otherwise than the model
+    nlohmann::json values = {};   // what the model's own parameters had, by name
     std::string version = {};     // which version of the model it is of
     nlohmann::json failure = {};  // null: it ran to its end
     std::filesystem::path file = {};

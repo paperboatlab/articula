@@ -105,6 +105,7 @@ TEST_CASE("a pinned run stays with the folder, and is there as it was when that 
     row = kept.list("Drive", ada)["runs"][0];
     CHECK(row["pinned"] == true);
     CHECK(row["hand"] == json::array({"J"}));
+    CHECK(row["values"] == json{{"J", 0.3}, {"n", 2}, {"on", true}});
     CHECK(lab.files(lab.folder) == std::set<std::string>{".articula/runs/Drive/run-1-2026-12-25-130000.pbr",
                                                          ".articula/runs/Drive/run-1-2026-12-25-130000.toml"});
     CHECK(mo::read_whole(lab.at / "title") == "Drive, Run 1\n");

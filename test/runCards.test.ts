@@ -255,9 +255,39 @@ test("a card gives the next run what was set by hand for its run, and the setup'
     await page.goto(`${url}?setup`);
     await page.locator(".run-list .pb-picture-card", { hasText: "Run 5" }).locator(".pb-picture-card-face").click();
     await page.getByRole("region", { name: "Run 5" }).waitFor();
+    // the list says what the next run takes, and what the open one had where that was another value
+    const was = (name: string) =>
+      page.locator(".var-row", { has: page.locator("b", { hasText: new RegExp(`^${name}$`) }) }).locator("s.was");
+    assert.equal(await was("J").evaluate((e) => e.parentElement!.textContent), "34");
+    assert.equal((await was("d").count()) + (await was("R").count()), 0);
     await page.getByRole("button", { name: "Simulate", exact: true }).click();
     const asked = () => page.evaluate(() => (window as unknown as { asked: { over: object; hand: string[] } }).asked);
     assert.deepEqual(await asked().then((a) => [a.over, a.hand]), [{ J: 4, d: 0.5 }, ["d"]]);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an older run is told by what was kept with it, and its card by what the model says now", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runolder-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(`${url}?older`);
+    const card = (name: string) => page.locator(".run-list .pb-picture-card", { hasText: name });
+    // the model says J = 2 now; the run had 5, though the model did then too
+    await card("Run 5").getByText("J = 5").waitFor();
+    await card("Run 4").getByText("R = 2").waitFor();
+    await card("Run 1").getByText("as the model").waitFor();
+    await card("Run 5").locator(".pb-picture-card-face").click();
+    await page.getByRole("region", { name: "Run 5" }).getByText("J = 5").waitFor();
+    const was = page.locator(".var-row", { has: page.locator("b", { hasText: /^J$/ }) }).locator("s.was");
+    assert.equal(await was.evaluate((e) => e.parentElement!.textContent), "52");
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

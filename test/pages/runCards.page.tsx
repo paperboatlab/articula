@@ -2,8 +2,8 @@
 // place for a figure beside it. window.end(time) ends the run asked for, stopped at a time or not; window.theirs() is one
 // that Ada ran; with window.slow, what a stopped run had calculated comes with window.come(); window.rename() gives a
 // part of Drive another name, for the runs from then on, and ?renamed has one that ran since; ?look is a guest who may
-// only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand; Rig
-// has one of another day.
+// only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand;
+// ?older one that ran the model while its J was 5; Rig has one of another day.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -49,6 +49,7 @@ const row = (run: number, over = {}, more: Partial<KeptRun> = {}): KeptRun => ({
   over,
   // set by hand, but for what a run says otherwise
   hand: Object.keys(over),
+  values: { R: 1, J: 2, d: 0.1, ...over },
   version: "a",
   ...more,
 });
@@ -167,6 +168,8 @@ w.theirs = () => {
 
 if (location.search.includes("setup"))
   all.Drive = { runs: [...all.Drive.runs, row(5, { J: 3, d: 0.5 }, { hand: ["d"] })], next: 6 };
+if (location.search.includes("older"))
+  all.Drive = { runs: [...all.Drive.runs, row(5, {}, { values: { R: 1, J: 5, d: 0.1 } })], next: 6 };
 if (location.search.includes("renamed"))
   all.Drive = { runs: [...all.Drive.runs, row(5, {}, { version: "b" })], next: 6 };
 

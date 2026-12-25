@@ -337,27 +337,34 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
 function Parameters({
   params,
   now,
-  ran,
+  setup,
+  had,
   onChange,
   onKeep,
 }: {
   params: ReturnType<typeof overridable>;
-  /** The overrides as set now. */
+  /** The overrides set by hand for the next run. */
   now: Overrides;
-  /** The overrides the shown run had. */
-  ran: Overrides;
+  /** Those that the setup gives every run. */
+  setup: Overrides;
+  /** What they had in the open run, as it was kept with that one. */
+  had: KeptRun["values"];
   onChange: (name: string, value: number | undefined) => void;
   onKeep?: (name: string, value: number) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   if (!params.length) return null;
-  const changed = changedOf(now, ran);
+  // the list says what the next run takes, and what the open one had where that was another value
+  const rows = params.map((p) => {
+    const base = setup[p.id] ?? p.default,
+      value = now[p.id] ?? base,
+      was = had?.[p.id] ?? value;
+    return { p, base, value, was, diff: was !== value };
+  });
+  const changed = rows.filter((r) => r.diff).length;
   return (
-    <VariableGroup title="Parameters" detail={changed.length ? `${changed.length} changed` : params.length}>
-      {params.map((p) => {
-        const value = now[p.id] ?? p.default,
-          was = ran[p.id] ?? p.default,
-          diff = value !== was;
+    <VariableGroup title="Parameters" detail={changed ? `${changed} changed` : params.length}>
+      {rows.map(({ p, base, value, was, diff }) => {
         return (
           <VariableRow
             key={p.id}
@@ -365,7 +372,7 @@ function Parameters({
             type={["number", p.unit, now[p.id] !== undefined && "this run only"].filter(Boolean).join(" · ")}
             value={
               <>
-                {diff && <s className="was">{fmt(was)}</s>}
+                {diff && <s className="was">{typeof was === "number" ? fmt(was) : String(was)}</s>}
                 {fmt(value)}
               </>
             }
@@ -379,7 +386,7 @@ function Parameters({
                 aria-label={p.id}
                 value={value}
                 autoFocus
-                onChange={(v) => onChange(p.id, v === p.default ? undefined : v)}
+                onChange={(v) => onChange(p.id, v === base ? undefined : v)}
                 onKeyDown={(e) => e.key === "Enter" && setOpen(null)}
               />
               {p.unit && <em>{p.unit}</em>}
@@ -399,7 +406,7 @@ function Parameters({
                   </Key>
                 )}
                 <Key size="sm" kind="quiet" onClick={() => onChange(p.id, undefined)}>
-                  The model's {fmt(p.default)}
+                  {setup[p.id] === undefined ? "The model's" : "The setup's"} {fmt(base)}
                 </Key>
               </div>
             )}
@@ -1365,6 +1372,11 @@ export function Simulate({
     return { run: heard.run, words: heard.who.name, says: says(heard), onStop: () => cancelHeard(heard) };
   };
   const newestAt = (m: string) => sessions[m]?.list.at(-1)?.at ?? 0;
+  // what a run of `m` is told against: the parameters of the model in front, as they are now
+  const valuesNow = (m: string) =>
+    m === idOf(model) && sessions[m]?.list.length
+      ? Object.fromEntries(overridable(model).map((p) => [p.id, p.default]))
+      : undefined;
   const byNewest = Object.keys(sessions).sort((a, b) => newestAt(b) - newestAt(a));
   const heardOf = heard && modelOf(heard);
   const all = [...new Set([target, ...(heardOf ? [idOf(heardOf)] : []), ...byNewest])].map((m) =>
@@ -1379,6 +1391,7 @@ export function Simulate({
         runs: (sessions[m]?.list ?? []).map((r) => ({ ...r, pinned: pinning[`${m} ${r.run}`] ?? r.pinned })),
         going: goingOf(m),
         picks: allNames((m === view ? plots : plotsOf(m))[0]),
+        now: valuesNow(m),
       };
     })
     .filter((g) => g.runs.length || g.going);
@@ -1556,6 +1569,7 @@ export function Simulate({
             rows={rows}
             runs={runs}
             figure={seen.figure}
+            now={valuesNow(view)}
             names={seen.run?.kept?.run === seen.open ? seen.run?.names : undefined}
             failure={seen.run?.kept?.run === seen.open ? failureOf(seen.run) : undefined}
             plots={plots}
@@ -1614,7 +1628,8 @@ export function Simulate({
           <Parameters
             params={overridable(model)}
             now={over}
-            ran={ran}
+            setup={overridesOf(solver.override)}
+            had={seen.list.find((r) => r.run === seen.open)?.values}
             onChange={(name, v) =>
               setOver((o) => {
                 const next = { ...o };

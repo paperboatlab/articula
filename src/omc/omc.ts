@@ -100,7 +100,9 @@ export type KeptRun = {
   rows: number;
   /** The parameters it had otherwise than the model. */
   over: Record<string, number | boolean>;
-  /** Of those, the ones that a person set for this run alone: the others came from its setup. */
+  /** What the model's own parameters had in it, by name. */
+  values?: Record<string, number | boolean | string>;
+  /** Of `over`, those that a person set for this run alone: the others came from its setup. */
   hand?: string[];
   pinned?: boolean;
   /** Which version of the model it ran: another one after an edit, but not after a block was only moved. */

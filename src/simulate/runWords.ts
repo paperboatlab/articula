@@ -18,9 +18,21 @@ export const overWords = (over: KeptRun["over"]) =>
     .map(([k, v]) => `${k} = ${typeof v === "number" ? fmt(v) : v}`)
     .join(" · ");
 
+/** What a run had otherwise than the model says `now`, its own parameters by name; as the run was told where the model
+ *  in front is another. A value of none of those (a part's, or where a variable starts) stays as the run took it. */
+const against = ({ over, values }: Pick<KeptRun, "over" | "values">, now?: Record<string, number>): KeptRun["over"] =>
+  now && values
+    ? Object.fromEntries([
+        ...Object.entries(over).filter(([k]) => !(k in now)),
+        ...Object.entries(now).flatMap(([k, v]) =>
+          values[k] === undefined || values[k] === v ? [] : [[k, values[k] as number]],
+        ),
+      ])
+    : over;
+
 /** What tells a run from the others: somebody else's name first, then its parameters. */
-export const runWords = (run: Pick<KeptRun, "over" | "who" | "mine">) =>
-  [run.mine === false && run.who?.name, overWords(run.over) || "as the model"].filter(Boolean).join(" · ");
+export const runWords = (run: Pick<KeptRun, "over" | "values" | "who" | "mine">, now?: Record<string, number>) =>
+  [run.mine === false && run.who?.name, overWords(against(run, now)) || "as the model"].filter(Boolean).join(" · ");
 
 /** The colour of a run among those compared, by its place (plots.ts), as a style; none for a run that isn't one of them. */
 export const runColour = (place: number | undefined) =>

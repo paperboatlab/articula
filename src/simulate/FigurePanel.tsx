@@ -189,6 +189,7 @@ export function FigurePanel({
   rows,
   runs,
   figure,
+  now,
   names,
   failure,
   plots,
@@ -213,6 +214,8 @@ export function FigurePanel({
   /** The model's runs with what was read of them so far, and which of them are in the figure. */
   runs: Kept[];
   figure: InFigure;
+  /** The model's own parameters as they are now, when these are runs of the model in front. */
+  now?: Record<string, number>;
   /** The open run's variables; none while it is being read. Of several runs it is the newest one that is open. */
   names: string[] | undefined;
   failure: RunFailure | undefined;
@@ -300,8 +303,8 @@ export function FigurePanel({
             />
           ) : (
             <p className="run-says">
-              <span title={runWords(row)}>
-                {runWords(row)}
+              <span title={runWords(row, now)}>
+                {runWords(row, now)}
                 {state && <span className={state.is}> · {state.says}</span>}
               </span>
               <small title={`Simulated in ${row.ms} ms`}>

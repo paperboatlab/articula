@@ -599,6 +599,47 @@ TEST_CASE("a run says what omc said as it translated: a start value it assumed (
       op(omc, {{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"rerun", true}})["result"].contains("messages"));
   fs::remove_all(dir);
 }
+
+// A run that is refused at its start (here for a flag) leaves an empty file, or none: nothing of the run before is given
+// as its own, and what omc says of such a file is no fault of the model.
+TEST_CASE("a run that stops before it writes anything gives no curves, the ones of the run before least of all",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-run-own-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Free.mo";
+  std::ofstream(file) << "model Free\n  parameter Real k = 1;\n  Real x;\nequation\n  der(x) = -k*x;\nend Free;\n";
+  mo::Omc omc(in_tmp());
+  std::vector<std::string> console;
+  omc.on_log([&](const mo::OmcMessage& m) { console.push_back(m.text); });
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json good{{"op", "simulate"}, {"model", "Free"}, {"stop", 1.0}, {"method", "gbode"}};  // which reads -gbm
+  for (const bool rerun : {false, true})
+    for (const char* flags : {"-gbm=nothing", "-nosuch=1"}) {
+      INFO(flags << (rerun ? ", what is built" : ""));
+      REQUIRE(op(omc, good)["result"]["t"].size() > 1);
+      console.clear();
+      json asked = good;
+      asked.update({{"rerun", rerun}, {"flags", flags}});
+      const json refused = op(omc, asked);
+      INFO(refused.dump());
+      REQUIRE(refused["ok"] == true);
+      const json& result = refused["result"];
+      CHECK(result.contains("failure"));
+      CHECK(result["rebuilt"] == !rerun);
+      CHECK(result["t"].empty());
+      CHECK(result["series"].empty());
+      // what omc said of the model stays
+      const std::string said = result.value("messages", json::array()).dump();
+      CHECK((said.find("initial conditions") != std::string::npos) == !rerun);
+      CHECK(said.find("simulation result") == std::string::npos);
+      op(omc, good);
+      for (const std::string& line : console)
+        CHECK_THAT(line, !Catch::Matchers::ContainsSubstring("simulation result"));
+    }
+  fs::remove_all(dir);
+}
 #endif
 
 // The last value of each of `vars` in a run of `model`, its inputs `given` a stimulus.
@@ -1047,6 +1088,64 @@ TEST_CASE("a run the user cancelled answers cancelled, not as one that failed", 
   fs::remove_all(dir);
 }
 
+TEST_CASE("what a run says is told while it goes, and with its result", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-run-says-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Heater.mo";
+  // it switches at exactly 20 degrees, so from there on it doesn't get anywhere
+  std::ofstream(file) << "model Heater\n  parameter Real C = 100, G = 1, P = 50;\n  Real T(start = 10, fixed = true);\n"
+                         "equation\n  C*der(T) = (if T < 20 then P else 0) - G*(T - 5);\nend Heater;\n";
+  mo::Omc omc(in_tmp());
+  std::mutex said;
+  std::vector<json> messages;
+  const mo::Session session{[&](const std::string& text) {
+                              std::lock_guard lock(said);
+                              const json p = json::parse(text);
+                              if (p.value("op", "") == "progress" && p.contains("said"))
+                                for (const json& one : p["said"]) messages.push_back(one);
+                            },
+                            file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto chatters = [&] {
+    std::lock_guard lock(said);
+    return std::ranges::any_of(messages, [](const json& one) {
+      const std::string text = one["text"];
+      return text.starts_with("Chattering detected") && text.ends_with("The zero-crossing was: T < 20.0");
+    });
+  };
+
+  auto run = std::async(std::launch::async, [&] {
+    return op(omc, {{"id", 2}, {"op", "simulate"}, {"model", "Heater"}, {"stop", 60.0}}, session);
+  });
+  for (int i = 0; i < 1200 && !chatters(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(chatters());
+  CHECK(run.wait_for(std::chrono::seconds(0)) != std::future_status::ready);  // told while it runs
+  CHECK(op(omc, {{"id", 3}, {"op", "cancel"}})["ok"] == true);
+  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  CHECK(run.get()["msg"] == "articula.msg.cancelled");
+
+  // to where it is still well: nothing of the run before, nor that it went well
+  messages.clear();
+  const json next = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Heater"}, {"stop", 10.0}}, session);
+  INFO(next.dump());
+  REQUIRE(next["ok"] == true);
+  CHECK_FALSE(next["result"].contains("said"));
+  CHECK(messages.empty());
+  // what the solver counts, when asked for, again in the run of what is built
+  for (const bool rerun : {false, true}) {
+    const json counted = op(
+        omc,
+        {{"id", 5}, {"op", "simulate"}, {"model", "Heater"}, {"stop", 10.0}, {"rerun", rerun}, {"lv", {"LOG_STATS"}}},
+        session);
+    INFO(counted.dump());
+    REQUIRE(counted["ok"] == true);
+    CHECK(counted["result"].value("said", json::array()).dump().find("STATISTICS") != std::string::npos);
+  }
+  fs::remove_all(dir);
+}
+
 // The page takes the cancelled run's answer and may run again at once, while Cancel is still at work: what it stops
 // is the run it was asked about, never the next one's compiler.
 TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") {
@@ -1151,6 +1250,31 @@ TEST_CASE("an export is stopped by its name, and leaves nothing behind (#651)", 
   CHECK(next["ok"] == true);
   CHECK_THAT(read_text(there), Catch::Matchers::ContainsSubstring("local A = "));
   CHECK(op(omc, {{"id", 6}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session)["ok"] == true);
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a run ends when the page that asked for it is gone (#415)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-page-gone-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo";
+  std::ofstream(file) << kNeverThere;
+  mo::Omc omc(in_tmp());
+  std::atomic<bool> there = true;
+  const mo::Session session{.push = [](const std::string&) {}, .file = file, .there = [&] { return there.load(); }};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  auto run = std::async(std::launch::async, [&] {
+    return op(omc, {{"id", 3}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e9}}, session);
+  });
+  for (int i = 0; i < 1200 && !runs_a_model(omc); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(runs_a_model(omc));
+  CHECK(run.wait_for(std::chrono::seconds(3)) == std::future_status::timeout);  // while it is there, the run goes
+  there = false;
+  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  CHECK(run.get().value("msg", "") == "articula.msg.cancelled");
+  CHECK_FALSE(runs_a_model(omc));
   fs::remove_all(dir);
 }
 

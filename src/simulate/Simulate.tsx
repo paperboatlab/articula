@@ -69,7 +69,15 @@ import { explainOmcError } from "../notch/notch.ts";
 import { runEnded, type SharedRun } from "../omc/omc.ts";
 import { HELP, toast } from "../shell/docs.ts";
 
-const PLOT_AXES: PlotAxes = { xlabel: { text: "time (s)" }, grid: true, legend: { show: true } };
+// a variable's name is plain text: the kit reads TeX otherwise, and a_rel gets a small r
+const PLOT_AXES: PlotAxes = {
+  xlabel: { text: "time (s)" },
+  grid: true,
+  legend: { show: true },
+  interpreter: "none",
+};
+/** How many of a run's messages are kept: the oldest goes. As many as the server keeps (simulate.cpp). */
+const SAID = 200;
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 type Run = Awaited<ReturnType<Actions["simulate"]>>;
@@ -308,7 +316,7 @@ function OutputPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice
           onChange={(on) => set({ protected: on || undefined })}
         />
       </SettingRow>
-      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, every solver step too">
+      <SettingRow label="Equidistant grid" hint="Only the output intervals; off, the solver's own steps instead">
         <Switch
           label="Equidistant grid"
           checked={v.equidistant !== false}
@@ -592,6 +600,8 @@ type Session = {
   built: string;
   phase: Phase;
   error: string;
+  /** What the last run's program said, the newest of it: as it goes, and after it ends or is stopped. */
+  said: Message[];
 };
 const NO_SESSION: Session = {
   run: null,
@@ -603,6 +613,7 @@ const NO_SESSION: Session = {
   built: "",
   phase: { state: "idle" },
   error: "",
+  said: [],
 };
 
 export function Simulate({
@@ -612,6 +623,7 @@ export function Simulate({
   onRunningChange,
   onWatch,
   onRun,
+  onSaid,
   onToast,
   onChanged,
   onKeep,
@@ -654,6 +666,8 @@ export function Simulate({
   onWatch?: (owner: NotchOwner | null) => void;
   /** The shown model's last run, or null for none: as a run ends, and again on a tab switch (articula#146). */
   onRun?: (run: Run | null) => void;
+  /** What the shown model's last run says, for the Messages list: as it says it, and again on a tab switch. */
+  onSaid?: (messages: Message[]) => void;
 }) {
   // which model runs: the current tab's, until another is picked; again when the tabs change
   const [target, setTarget] = useState(model.name);
@@ -721,7 +735,7 @@ export function Simulate({
       const s = all[m] ?? NO_SESSION;
       return { ...all, [m]: { ...s, ...(typeof p === "function" ? p(s) : p) } };
     });
-  const { run, over, ran, runs, shown, built: builtShape, phase, error } = sessions[target] ?? NO_SESSION;
+  const { run, over, ran, runs, shown, built: builtShape, phase, error, said } = sessions[target] ?? NO_SESSION;
   const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
   // omc runs one model at a time: Stop shows on every tab while one runs
   const ownRunning = Object.values(sessions).some((s) => s.phase.state === "running");
@@ -746,6 +760,9 @@ export function Simulate({
   const shownModel = useRef(target);
   shownModel.current = target;
   useEffect(() => void (onStop?.(phase.state === "stopped" ? phase.failure : null), onRun?.(run)), [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a run that goes, or came to nothing, leaves no warnings of the one before it
+  const landedLast = !["running", "failed", "cancelled"].includes(phase.state);
+  useEffect(() => onSaid?.([...(landedLast ? runSaid(run) : []), ...said]), [target, run, said, landedLast]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
   // only Simulate (a rebuild) runs the changes then
   const shape = useMemo(
@@ -851,6 +868,7 @@ export function Simulate({
         phase: result.failure
           ? { state: "stopped", failure: result.failure }
           : { state: "done", ms: since === undefined ? undefined : Date.now() - since },
+        said: result.said ?? [], // none of a run that stopped: its card has the log
       };
     });
     setRunVersion((v) => v + 1);
@@ -874,15 +892,22 @@ export function Simulate({
     const since = Date.now();
     asking.current++;
     stoppedBy.current = "";
-    patch(m, { phase: { state: "running", since, stage: "starting" }, error: "" });
+    patch(m, { phase: { state: "running", since, stage: "starting" }, error: "", said: [] });
     onStop?.(null);
     const using = own ? over : {};
     const id = (toastId.current = onToast?.({
       ...toast(rerun ? "articula.msg.resimulating" : "articula.msg.simulating", { model: target, stop: t }),
       state: "working",
     }));
-    const onStage = (stage: string) =>
-      mine === ticket.current && patch(m, ({ phase: p }) => ({ phase: p.state === "running" ? { ...p, stage } : p }));
+    const onStage = (stage: string, more: Message[] = []) =>
+      patch(m, ({ phase: p, said }) => {
+        const goes = mine === ticket.current && p.state === "running";
+        return {
+          ...(goes ? { phase: { ...p, stage } } : {}),
+          // its last words may come after Stop
+          ...(more.length && (goes || p.state === "cancelled") ? { said: [...said, ...more].slice(-SAID) } : {}),
+        };
+      });
     try {
       const result = await actions.simulate(
         t,
@@ -1181,12 +1206,7 @@ export function Simulate({
       : [];
   const axes: PlotAxes =
     plot.kind === "xy"
-      ? {
-          xlabel: { text: plot.picks[0] ?? "x" },
-          ylabel: { text: plot.picks[1] ?? "y" },
-          grid: true,
-          legend: { show: true },
-        }
+      ? { ...PLOT_AXES, xlabel: { text: plot.picks[0] ?? "x" }, ylabel: { text: plot.picks[1] ?? "y" } }
       : PLOT_AXES;
   const exportCsv = () => {
     const a = document.createElement("a");
@@ -1278,6 +1298,11 @@ export function Simulate({
       {error && (
         <p className="sim-note bad" role="alert">
           {error}
+        </p>
+      )}
+      {seen === phase && !landedLast && said.length > 0 && (
+        <p className="sim-note" role="status">
+          {said.at(-1)!.text}
         </p>
       )}
       {seen.state === "stopped" && (

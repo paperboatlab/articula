@@ -13,7 +13,7 @@ import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP } from "./docs.ts";
 import { packageName } from "./newClass.ts";
 import { useTrash } from "./trash.ts";
-import { type Doc, neighbour, type Workspace, type WorkspaceEntry } from "./workspace.ts";
+import { classIn, type Doc, neighbour, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type FilesOf = {
   actions: Actions;
@@ -56,7 +56,9 @@ export function useFiles(o: FilesOf) {
   const withinOf = (entry?: WorkspaceEntry): string => {
     if (!workspace || !entry) return "";
     const dir = entry.kind === "package" ? entry.path : entry.path.slice(0, entry.path.lastIndexOf("/"));
-    return packageName(workspace.root, dir);
+    // a model of a folder that is no package is in none
+    const packaged = workspace.entries.some((e) => e.kind === "package" && e.path === dir);
+    return packaged ? packageName(workspace.root, dir) : "";
   };
   const parentOf = (entry?: WorkspaceEntry): string | undefined => {
     if (!workspace) return undefined;
@@ -73,7 +75,7 @@ export function useFiles(o: FilesOf) {
     if (!parent) return;
     setQuestion({
       help: HELP["new-package"],
-      title: "New Package",
+      title: "New package",
       label: "Package name",
       value: "NewPackage",
       ok: "Create",
@@ -133,13 +135,13 @@ export function useFiles(o: FilesOf) {
       help: HELP.duplicate,
       title: `Duplicate ${entry.name}`,
       label: "New class name",
-      value: `${entry.name}Copy`,
+      value: `${classIn(entry.name)}Copy`,
       ok: "Duplicate",
       run: async (name) => {
         try {
           const made = await actions.duplicateClass({
             file: entry.path,
-            name: entry.name,
+            name: classIn(entry.name),
             newName: name,
             within: withinOf(entry),
           });
@@ -266,21 +268,23 @@ export function useFiles(o: FilesOf) {
 
   const rename = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") {
-      say("Studio renames classes; rename a package folder outside it for now", "error");
+      say("Articula renames classes; rename a package folder outside it for now", "error");
       return;
     }
     setQuestion({
       help: HELP.rename,
       title: `Rename ${entry.name}`,
       label: "New class name",
-      value: entry.name,
+      value: classIn(entry.name),
       ok: "Rename",
       run: async (name) => {
         if (name === entry.name) return;
         const within = withinOf(entry);
         try {
-          const made = await renameTo(entry.path, entry.name, name, within);
+          const made = await renameTo(entry.path, classIn(entry.name), name, within);
           say(`Renamed ${entry.name} to ${made.model}; classes that use it are not changed`);
+          // "Tank (restored)" is no name to rename back to
+          if (classIn(entry.name) !== entry.name) return;
           // a step of Files': undone by renaming it back (a class rename, not a file move)
           let at = made.file;
           step({

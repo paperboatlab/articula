@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
 import { launch, tempDir } from "../browser.ts";
 import { startFront } from "./front.ts";
@@ -367,6 +367,40 @@ test("parts one adds right after another each have a name and a place of their o
       assert.ok(await until(() => added().length === left), disk());
     }
     assert.equal(disk(), before);
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("two who add the same kind of part at the same moment get two names and two places (#629)", {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  try {
+    const cards: Locator[] = [];
+    for (const page of [ada, ben]) {
+      await page.getByRole("tab", { name: "Library" }).click();
+      await page.getByPlaceholder("Search components, ports, domains…").fill("Lab.Amp");
+      cards.push(page.locator(".library-card", { has: page.getByTitle("Lab.Amp", { exact: true }) }));
+      await cards.at(-1)!.waitFor();
+    }
+    const added = () =>
+      [...disk().matchAll(/^ {2}Lab\.Amp (\w+) annotation\(.*(?:\n.*)?(origin ?= ?\{[^}]*\})/gm)].map((m) => [
+        m[1],
+        m[2],
+      ]);
+    // the two don't always pick before either hears of the other: a few times over, they do
+    for (let round = 1; round <= 5; round++) {
+      await Promise.all(cards.map((card) => card.dblclick()));
+      const both = () => added().length === 2 * round && new Set(added().map(([name]) => name)).size === 2 * round;
+      assert.ok(await until(both), `round ${round}: ${disk()}`);
+      assert.equal(new Set(added().map(([, place]) => place)).size, 2 * round, disk());
+      for (const page of [ada, ben])
+        assert.ok(await until(async () => (await page.locator(".react-flow__node").count()) === 3 + 2 * round));
+    }
+    assert.deepEqual(await seen(ben), await seen(ada));
     assert.deepEqual(errors(), []);
   } finally {
     await close();

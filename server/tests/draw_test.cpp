@@ -944,7 +944,7 @@ TEST_CASE("an icon's shape comes, goes and changes places in its text (#433)", "
   // the first of two on one line: it has none before it
   const std::string pair = "model M\n  annotation(Icon(graphics = {\n    " + axis + ", " + squared + "}));\nend M;\n";
   json second = {{"g", {square}}};
-  second["g"][0]["from"] = 1;
+  second["g"][0]["from"] = 1u;
   CHECK(with(second, pair, "M", both_were) == but(pair, axis + ", ", ""));
 
   // all of them: what draws nothing stays, and `graphics` goes with the last

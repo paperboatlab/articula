@@ -9,7 +9,7 @@ import { LIMIT, liveFile } from "@paperboatlab/collab/file";
 import { hubPath } from "@paperboatlab/collab/hub";
 import { serveLive } from "@paperboatlab/collab/serve";
 import type { LiveRoute } from "@paperboatlab/collab/session";
-import { writeNew, writeWhole } from "@paperboatlab/ui/write-server";
+import { readWithin, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { WebSocketServer } from "ws";
 
 export type Person = { session: string; actor: string; name: string; color: number };
@@ -36,6 +36,20 @@ function present(root: string, file: string) {
   const stat = fs.statSync(at);
   if (fs.realpathSync(at) !== at || !stat.isFile() || stat.size > LIMIT) throw new Error(`Not shared: ${file}`);
   return at;
+}
+
+/** A path as this system tells files apart: a Mac's and Windows's disks take `A` and `a` for one name. */
+const named = (file: string) => {
+  const name = file.normalize("NFC");
+  return process.platform === "linux" ? name : name.toLowerCase();
+};
+
+/** What it holds: it is opened beneath the hub, and is the file at this path, not one a link leads to. */
+function bytesOf(root: string, file: string) {
+  const check = (is: string) => {
+    if (named(is) !== named(file)) throw new Error(`Not shared: ${file}`);
+  };
+  return readWithin(root, present(root, file), { check });
 }
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -80,14 +94,14 @@ export function liveModels(
       const document = liveFile({
         workspace: root,
         path: file,
-        read: () => fs.readFileSync(present(root, file), "utf8"),
+        read: () => bytesOf(root, file).toString("utf8"),
         write(text, unchanged) {
           const at = present(root, file);
           const check = () => {
             unchanged();
             // before the file changes, so that whoever reads it after has been told
             const name = path.relative(fs.realpathSync(root), at).split(path.sep).join("/");
-            wrote?.({ file: name, from: digestOf(fs.readFileSync(at)), to: digestOf(text) });
+            wrote?.({ file: name, from: digestOf(bytesOf(root, file)), to: digestOf(text) });
           };
           writeWhole(at, text, { within: root, check });
         },

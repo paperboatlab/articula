@@ -78,8 +78,7 @@ export function SettingsDialog({
             id: "general",
             label: "General",
             icon: "a-settings",
-            // Articula shows another app's file in the kit's preview window first, as Settings › Other apps says
-            body: <GeneralSettings settings={settings} set={set} preview />,
+            body: <GeneralSettings settings={settings} set={set} />,
           },
           {
             id: "articula",

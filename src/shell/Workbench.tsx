@@ -85,6 +85,8 @@ export type WorkbenchProps = {
   fit: ReturnType<typeof usePanelFit>;
   /** Files' width and the sheet's, dragged on their inner edge (shell/layout.ts). */
   filesW: number;
+  /** The open folder's or hub's path, while it is this window's; none while another window has another one open. */
+  folder: string;
   git: GitState | null;
   keep: (id: string | null) => void;
   laid: Record<Side | "v" | "f", boolean>;
@@ -212,6 +214,7 @@ export function Workbench(o: WorkbenchProps) {
     fileWords,
     filesW,
     fit,
+    folder,
     git,
     keep,
     laid,
@@ -479,6 +482,7 @@ export function Workbench(o: WorkbenchProps) {
                   figureSlot,
                   figureW: figure ? figureW : 0,
                   fit,
+                  folder,
                   icon: iconShown,
                   balanced,
                   lastCheck,

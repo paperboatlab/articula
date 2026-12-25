@@ -431,6 +431,26 @@ TEST_CASE("in a shared hub a run is of the file it names", "[shared][omc]") {
     REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", file}}, ada)["ok"] == true);
   CHECK(level(one) == Catch::Approx(0.5625).epsilon(0.001));
   CHECK(level(two) == Catch::Approx(0.81).epsilon(0.001));
+  // so is all else that a page asks of a class: no page has its file loaded again, and takes the class from the other's
+  for (const auto& [file, area] : {std::pair{one, "A = 2"}, std::pair{two, "A = 5"}, std::pair{one, "A = 2"}}) {
+    const auto ask = [&](json in) {
+      in["id"] = 3, in["model"] = "Tank", in["from"] = file;
+      const json said = op(omc, in, ada);
+      INFO(said.dump());
+      REQUIRE(said["ok"] == true);
+      return said["result"];
+    };
+    INFO(file);
+    CHECK(ask({{"op", "omc"}, {"expr", "list(Tank)"}}).get<std::string>().find(area) != std::string::npos);
+    CHECK(ask({{"op", "catch_up"}})["state"] == "same");
+    CHECK(ask({{"op", "check_model"}})["equations"] == 1);
+  }
+  // but for a file that is gone, or without the class
+  fs::remove(two);
+  std::ofstream(hub.root / "one" / "Rod.mo") << "model Rod\nend Rod;\n";
+  for (const std::string& file : {two, (hub.root / "one" / "Rod.mo").string()})
+    CHECK(op(omc, {{"id", 4}, {"op", "check_model"}, {"model", "Tank"}, {"from", file}}, ada)["msg"] ==
+          "articula.msg.other-file");
 }
 
 // OpenModelica does one thing at a time, so one person's export or run waits for the other's (#651).
@@ -515,7 +535,8 @@ TEST_CASE("a guest names files of the hub only, none hidden and none through a l
     if (file.empty()) continue;  // open with no file: the server's own, or none
     CHECK(refusal(hub.shared, {{"op", "open"}, {"file", file}}) == "outside-workspace");
     CHECK(refusal(hub.shared, {{"op", "transfer"}, {"out", file}}) == "outside-workspace");
-    CHECK(refusal(hub.shared, {{"op", "simulate"}, {"model", "Secret"}, {"from", file}}) == "outside-workspace");
+    for (const char* op : {"simulate", "check_model", "catch_up", "transfer"})
+      CHECK(refusal(hub.shared, {{"op", op}, {"model", "Secret"}, {"from", file}}) == "outside-workspace");
   }
   // where an op reads a relative path from the server's own directory, only an absolute one is taken
   CHECK(refusal(hub.shared, {{"op", "create_class"}, {"file", "New.mo"}}) == "outside-workspace");

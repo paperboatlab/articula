@@ -1,6 +1,6 @@
 // Two files that each have a model of one name: each has its own run, curves, values for a run, failure and stop time,
 // and OpenModelica, which holds one class of a name, runs, checks and exports the one of the file that shows. The first
-// test needs a Chrome or Chromium (set CHROME), the second the built page and server and omc too; skipped without.
+// two tests need a Chrome or Chromium (set CHROME), the third the built page and server and omc too; skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -124,6 +124,62 @@ test("two files' models of one name each have their own run, and a run lands in 
     await release();
     await status.getByText("completed in").waitFor();
     await page.getByRole("group", { name: "Runs" }).waitFor(); // the one before it too
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a tab draws the curve of its own model, whatever the one before it was called", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = tempDir("articula-own-curve-");
+  const browser = await launch();
+  try {
+    const url = await buildPage("sameName", dir);
+    const page = await browser.newPage();
+    await page.goto(url);
+    const canvas = page.locator(".sim-plot canvas").first();
+    const drawn = () => canvas.evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+    /** The plot once it stays as it is: the axes are drawn again as their font comes. */
+    const settled = async () => {
+      await canvas.waitFor();
+      for (let was = ""; ; ) {
+        const now = await drawn();
+        if (now === was) return now;
+        was = now;
+        await page.waitForTimeout(300);
+      }
+    };
+    const level = levelOf(page);
+    const show = (file: string) =>
+      page.evaluate((f) => (window as unknown as { show: (file: string) => void }).show(f), file);
+    // each plots its h: two of one name, and one of another
+    const ends = { "/lab/one/Tank.mo": "0.5625", "/lab/two/Tank.mo": "0.81", "/lab/Drum.mo": "4" };
+    for (const [file, end] of Object.entries(ends)) {
+      await show(file);
+      await page.getByText("Plots appear here after a run.").waitFor();
+      await press(page);
+      await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+      await page.evaluate(() => (window as unknown as { release: () => void }).release());
+      await level.getByText(end, { exact: true }).waitFor();
+    }
+
+    // from one that has run to another that has, and back: each time what it draws by itself
+    const files = Object.keys(ends);
+    const curves = new Map<string, string>();
+    for (const file of [...files, ...files, ...[...files].reverse()]) {
+      await show(file);
+      await level.getByText(ends[file as keyof typeof ends], { exact: true }).waitFor();
+      const now = await settled();
+      const first = curves.get(file);
+      if (first) assert.equal(now === first, true, `${file} draws another curve than before`);
+      else {
+        for (const [other, curve] of curves) assert.equal(now === curve, false, `${file} draws the curve of ${other}`);
+        curves.set(file, now);
+      }
+    }
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

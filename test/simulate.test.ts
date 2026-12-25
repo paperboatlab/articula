@@ -62,6 +62,42 @@ test("another file's class of the name is there: the asked one is loaded, then a
   assert.deepEqual(sent, [`simulate ${two.from}`, `open ${two.from}`]);
 });
 
+test("a file opens, and is read from its own text, while another window has its own file's class of the name loaded", async () => {
+  const [one, two] = ["/lab/one/Tank.mo", "/lab/two/Tank.mo"];
+  const sent: string[] = [];
+  let holds = one;
+  let taken: string[] = []; // the requests after which the other window's is loaded
+  const answer = (what: string, from: string | undefined, says: () => unknown) => {
+    sent.push(what);
+    if (from && from !== holds) throw Object.assign(new Error("another file's"), { id: "articula.msg.other-file" });
+    if (/Tank/.test(what)) assert.equal(holds, two, `${what} is answered from the other window's file`);
+    const said = says();
+    if (taken[0] === what) taken.shift(), (holds = one);
+    return said;
+  };
+  const inst = JSON.stringify(JSON.stringify({ name: "Tank", restriction: "model", elements: [] }));
+  const omc = {
+    call: async (expr: string, of?: { from?: string }) =>
+      answer(expr, of?.from, () => (expr.startsWith("getModelInstance") ? inst : '""')),
+    op: async (op: string, args: { file?: string; from?: string; class?: string }) => {
+      if (op === "open") holds = args.file!;
+      return answer(op === "open" ? op : `${op} ${args.class}`, args.from, () => ({ file: two, model: "Tank" }));
+    },
+    readFile: async () => "",
+  } as unknown as OmcClient;
+  let actions: Actions | undefined;
+  const Probe = () => ((actions = useStudioStore(omc, STATUS).actions), null);
+  renderToStaticMarkup(createElement(Probe));
+  // before the first request about it, in the midst of the reading, and as the reading goes on again
+  taken = ["open", "getModelInstance(Tank)", "list(Tank)"];
+  assert.equal(await actions!.openFile(two), true);
+  assert.deepEqual(taken, []);
+  assert.equal(sent.filter((s) => s === "open").length, 4);
+  // two windows that never let each other finish: said, not tried for ever
+  taken = Array.from({ length: 20 }, () => "open");
+  await assert.rejects(actions!.openFile(two), { message: "another file's" });
+});
+
 test("two open models of one name are told apart by the folders they are in", () => {
   const [one, two] = ["/lab/one/Tank.mo", "/lab/two/Tank.mo"].map((file) => ({ file, name: "Tank" }));
   const rod = { file: "/lab/Rod.mo", name: "Rod" };

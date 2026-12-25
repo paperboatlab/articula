@@ -145,7 +145,7 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
     await more.fill("-gbm=esdirk3");
     for (const theme of ["light", "dark"] as const) {
       if (!process.env.PB_SHOTS) break;
-      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate((t) => void (document.documentElement.dataset.theme = t), theme);
       // the colours change over some frames: until each has ended
       await page.waitForTimeout(100);
       await page.waitForFunction(() =>

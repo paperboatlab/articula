@@ -250,7 +250,7 @@ std::pair<fs::path, json> linearize(Omc& omc, const std::string& model, const js
   fs::remove(file, ec);
   const std::string said = omc.call("linearize(" + model + ", startTime=0, stopTime=" + std::to_string(at) +
                                         (flags.empty() ? "" : ", simflags=\"-override=" + flags + "\"") + ")",
-                                    std::chrono::minutes(10));
+                                    Omc::kToItsEnd);
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
   if (!fs::is_regular_file(file)) throw say("articula.msg.linearize-failed", {{"omc", omc.errors()}, {"said", said}});
   if (flags.empty()) return {file, json::array()};
@@ -440,7 +440,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const OmValue built =
         parse_value(omc.call("buildModelFMU(" + model + ", version=" + quote(version) + ", fmuType=" + quote(type) +
                                  ", fileNamePrefix=" + quote(out.stem().string()) + ", platforms={\"static\"})",
-                             std::chrono::minutes(10)));
+                             Omc::kToItsEnd));
     omc.call("setCommandLineOptions(\"--fmiFlags=\")");
     if (!fs::is_regular_file(built.atom))
       throw say("articula.msg.omc-failed", {{"call", "buildModelFMU"}, {"omc", omc.errors()}});

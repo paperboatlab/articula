@@ -73,6 +73,7 @@ inline constexpr Message all[] = {
     {"articula.msg.not-allowed", "not allowed: {call} (Studio may call only the articula/0 allow-list)"},
     {"articula.msg.value-not-read", "Nothing changed: OpenModelica can't read the value"},
     {"articula.msg.omc-restarts", "{error}; OpenModelica restarts for the next call"},
+    {"articula.msg.omc-gone", "OpenModelica stopped before it was done. It was not started again by itself."},
     {"articula.msg.omc-failed", "{call} failed: {omc}"},
     {"articula.msg.pst-not-found", "{path}: no such file"},
     {"articula.msg.pst-unwritable", "{dir} can't be written in ({why}): nothing was converted"},

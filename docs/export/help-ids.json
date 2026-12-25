@@ -719,6 +719,11 @@
       "title": "{error}; OpenModelica restarts for the next call"
     },
     {
+      "id": "articula.msg.omc-gone",
+      "kind": "message",
+      "title": "OpenModelica stopped before it was done. It was not started again by itself."
+    },
+    {
       "id": "articula.msg.omc-failed",
       "kind": "message",
       "title": "{call} failed: {omc}"

@@ -87,7 +87,7 @@ class Omc {
     std::filesystem::path project = {};         // the workspace: mounted for omc, writable
     bool writable_project = true;               // false: read-only, an example opened in place: the lease
                                                 // asks for `readonly` (paperboat#91), enforced by paperboatd
-    std::chrono::milliseconds timeout{30'000};  // per request
+    std::chrono::milliseconds timeout{30'000};  // per request, unless it says its own (or kToItsEnd)
     int max_restarts = 3;                       // in a row, then failed
   };
   using StatusFn = std::function<void(OmcState, const std::string& version)>;
@@ -124,6 +124,10 @@ class Omc {
   // asked for a run (guard.hpp).
   std::string call(std::string_view expr);
   std::string call(std::string_view expr, std::chrono::milliseconds timeout);
+  // The time of a call that runs or builds a model: none of ours. It ends when it is done, when somebody stops it, or
+  // when omc is gone, and is never run a second time by itself. A call with a time is asked again in a new session,
+  // and the log says so.
+  static constexpr std::chrono::milliseconds kToItsEnd = std::chrono::milliseconds::max();
   // Keeps omc for this thread while what it returns lives: no other request's call comes between two of its own.
   std::unique_lock<std::recursive_mutex> alone();
 

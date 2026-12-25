@@ -274,7 +274,7 @@ export function createDefaultPrim(kind: Prim["t"], style?: PrimStyle): Prim {
   }
 }
 
-/** A primitive from a drag on the canvas: the box the user pulled, or the default on a click. */
+/** A primitive from a drag on the canvas: the box the user pulled, or the default on a click, a text where it was. */
 export function primFromDrag(kind: Prim["t"], a: Pt, b: Pt, style?: PrimStyle): Prim {
   const [ax, ay] = a;
   const [bx, by] = b;
@@ -282,7 +282,10 @@ export function primFromDrag(kind: Prim["t"], a: Pt, b: Pt, style?: PrimStyle): 
   const y = Math.min(ay, by);
   const w = Math.max(5, Math.abs(bx - ax));
   const h = Math.max(5, Math.abs(by - ay));
-  if (Math.abs(bx - ax) < 5 && Math.abs(by - ay) < 5) return createDefaultPrim(kind, style);
+  if (Math.abs(bx - ax) < 5 && Math.abs(by - ay) < 5) {
+    const made = createDefaultPrim(kind, style);
+    return made.t === "text" ? { ...made, x: ax, y: ay } : made;
+  }
   const base = cleanStyle(style);
   switch (kind) {
     case "line":

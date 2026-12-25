@@ -29,6 +29,7 @@ export type ArtGraphic = {
   closure?: string;
   text?: string;
   fontSize?: number;
+  font?: "mono";
   textColor?: Rgb;
   align?: string;
 };

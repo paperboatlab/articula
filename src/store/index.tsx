@@ -767,12 +767,6 @@ export function useStudioStore(
       }),
     [ask, back, forgetOwn, isGone, lose, omc, own, refresh, textOfModel],
   );
-  // a gone file is looked for, however it may come back
-  useEffect(() => {
-    if (!away) return;
-    const again = setInterval(() => void follow(), 3000);
-    return () => clearInterval(again);
-  }, [away?.file, follow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const heard = useCallback(
     (news: FilesNews) => {
@@ -1287,6 +1281,14 @@ export function useStudioStore(
   useEffect(() => {
     if (!unsaved && behind.current) void follow();
   }, [unsaved, follow]);
+  // a file that is gone is looked for, however it may come back; and under something unsaved, where nothing else reads
+  // the file, one that goes is noticed all the same
+  const looking = !!away || unsaved;
+  useEffect(() => {
+    if (!looking) return;
+    const again = setInterval(() => void follow(), 3000);
+    return () => clearInterval(again);
+  }, [looking, follow]);
   const save = useCallback(
     async (file?: string, asked?: boolean, base?: string | null) => {
       const m = current.current;

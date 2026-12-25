@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -113,6 +114,12 @@ std::vector<std::string> own_packages(const fs::path& root) {
   return read[root] = dirs;
 }
 
+// Whether the folder `dir` is a hub, or nothing can say so: its .paperboat can't be looked into.
+bool is_hub(const fs::path& dir) {
+  std::error_code ec;
+  return fs::status(dir / ".paperboat" / "hub.toml", ec).type() != fs::file_type::not_found;
+}
+
 // Throws when `at` (a path in_hub gave) is in the hub's packages or in a hub inside the hub.
 void refuse_hosts_place(const Shared& shared, const fs::path& at) {
   const std::vector<std::string> packages = own_packages(shared.root);
@@ -122,8 +129,7 @@ void refuse_hosts_place(const Shared& shared, const fs::path& at) {
     if (part == ".") continue;
     down /= part;
     under += (under.empty() ? "" : "/") + lower(part.generic_string());
-    if (std::find(packages.begin(), packages.end(), under) != packages.end() ||
-        fs::exists(down / ".paperboat" / "hub.toml"))
+    if (std::find(packages.begin(), packages.end(), under) != packages.end() || is_hub(down))
       throw say("articula.msg.hub-packages", {{"path", at.string()}});
   }
 }
@@ -618,15 +624,45 @@ std::vector<std::string> guest_rows() {
   return out;
 }
 
-std::vector<std::string> hosts_places(const Shared& shared) {
-  std::vector<std::string> out = own_packages(shared.root);
-  for (fs::recursive_directory_iterator at(shared.root), end; at != end; ++at) {
-    if (at->is_symlink() || !at->is_directory()) continue;
-    const bool hidden = at->path().filename().string().starts_with('.');
-    const bool hub = !hidden && fs::exists(at->path() / ".paperboat" / "hub.toml");
-    if (hub) out.push_back(at->path().lexically_relative(shared.root).generic_string());
-    if (hub || hidden) at.disable_recursion_pending();
+namespace {
+
+// The hubs inside the hub at `root`, by their paths from it; and a folder that can't be looked into, as nothing says what
+// is in it: that one alone, the walk goes on beside it. A link is none of the hub's folders.
+std::vector<std::string> inner_hubs(const fs::path& root) {
+  std::vector<std::string> out;
+  for (std::vector<fs::path> left{root}; !left.empty();) {
+    const fs::path dir = std::move(left.back());
+    left.pop_back();
+    std::error_code ec;
+    for (fs::directory_iterator at(dir, ec), end; !ec && at != end; at.increment(ec)) {
+      std::error_code gone;
+      if (at->path().filename().string().starts_with('.') ||
+          at->symlink_status(gone).type() != fs::file_type::directory)
+        continue;
+      if (is_hub(at->path())) out.push_back(at->path().lexically_relative(root).generic_string());
+      else left.push_back(at->path());
+    }
+    if (!ec) continue;
+    if (dir == root) throw say("articula.msg.hub-unread");
+    out.push_back(dir.lexically_relative(root).generic_string());
   }
+  return out;
+}
+
+}  // namespace
+
+std::vector<std::string> hosts_places(const Shared& shared) {
+  using Clock = std::chrono::steady_clock;
+  static std::mutex mutex;
+  static std::map<fs::path, std::pair<Clock::time_point, std::vector<std::string>>> found;
+  std::vector<std::string> out = own_packages(shared.root);
+  const std::lock_guard lock(mutex);
+  // a run is saved in many requests, and only the host makes a hub inside the hub: they aren't looked for in each
+  const auto known = found.find(shared.root);
+  if (known == found.end() || Clock::now() - known->second.first > std::chrono::seconds(3))
+    found[shared.root] = {Clock::now(), inner_hubs(shared.root)};
+  const auto& inner = found[shared.root].second;
+  out.insert(out.end(), inner.begin(), inner.end());
   return out;
 }
 

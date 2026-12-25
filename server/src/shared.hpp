@@ -58,7 +58,7 @@ std::vector<std::string> guest_rows();
 void guest_http(const Shared& shared, std::string_view method, std::string_view path, const std::string& name = {});
 
 // The folders of the hub that a guest writes nothing in, by their paths from its root: its packages, and a hub inside it.
-// Throws while hub.toml can't be read.
+// Throws while hub.toml can't be read. A hub made inside it counts within three seconds.
 std::vector<std::string> hosts_places(const Shared& shared);
 
 // What of an op's result a guest gets: `recent` keeps the hub's own entries, without the host's home; `examples` those

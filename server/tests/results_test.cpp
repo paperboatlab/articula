@@ -1,5 +1,5 @@
 // /__paperboat/pbr/… (results.cpp): what the page, and a shared hub's guest, reach of the results files through
-// Paperboat's results service. The service is the real one, $PBR_SERVICE (scripts/build_pbr_service.sh).
+// Paperboat's results service. The service is the real one, $PBR_SERVICE (scripts/build-pbr-service.sh).
 #include "support.hpp"
 
 #ifndef _WIN32
@@ -29,7 +29,7 @@ struct Service {
   pid_t pid = -1;
   explicit Service(const fs::path& runtime_dir) {
     const char* bin = std::getenv("PBR_SERVICE");
-    if (!bin || !*bin) SKIP("no results service: set PBR_SERVICE (scripts/build_pbr_service.sh)");
+    if (!bin || !*bin) SKIP("no results service: set PBR_SERVICE (scripts/build-pbr-service.sh)");
     fs::create_directories(runtime_dir);
     const fs::path socket = runtime_dir / "pbr.sock";
     pid = ::fork();
@@ -164,11 +164,21 @@ TEST_CASE("a guest reads the hub's results files and writes them where they may 
   toml("id = \"h1\"\n[packages]\npumps = { path = \"own/pumps\" }\n");
   fs::create_directories(hub / "inner" / ".paperboat");
   std::ofstream(hub / "inner" / ".paperboat" / "hub.toml") << "id = \"h2\"\n";
+  // a folder the server can't look into, a container's say, closes nothing but itself
+  const struct Closed {
+    fs::path dir;
+    explicit Closed(fs::path at) : dir(std::move(at)) {
+      fs::create_directories(dir / "deep");
+      fs::permissions(dir, fs::perms::none);
+    }
+    ~Closed() { fs::permissions(dir, fs::perms::owner_all); }
+  } closed(hub / "closed");
   CHECK(ada.title("runs/a.pbr") == 200);
   const json marks = json::parse(ada.ask("GET", "manifest?path=runs/a.pbr").body).at("edit");
   CHECK(marks.at(0).at("by").get<std::string>().starts_with("Ada@"));
   CHECK(ada.write("runs/ada.pbr") == 200);
   CHECK(ada.write("own/ada.pbr") == 200);  // beside a package
+  CHECK(ada.write("closed/new.pbr") >= 400);
   for (const char* file : {"packages/tanks/p.pbr", "own/pumps/q.pbr", "inner/r.pbr", "inner/runs/s.pbr"}) {
     INFO(file);
     CHECK(ada.ask("GET", std::string("head?path=") + file).status == 200);

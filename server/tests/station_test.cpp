@@ -1588,6 +1588,7 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
       "{1, 0, 0}), v_0(each fixed = true));\n  output Real height = p.r_0[2];\nend Rig;\n";
   const auto station = [&](const std::string& text) {
     std::ofstream(dir / "Rig.mo") << text;
+    omc.call("deleteClass(Rig)");  // the one before it
     return mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true})
         .files.at("domain/rig.cpp");
   };

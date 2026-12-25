@@ -152,7 +152,8 @@ export function RunNotch({
   });
 
   // Keyed on the model and omc only: api itself is rebuilt on every status push, and
-  // checkModel causes one, so depending on api re-checks forever.
+  // checkModel causes one, so depending on api re-checks forever. The model object too: it is read again after each
+  // edit, and one that the signature doesn't show (a redeclare in a part) changes the balance all the same.
   const omc = api.omc;
   const modelName = api.model.name;
   useEffect(() => {
@@ -167,7 +168,7 @@ export function RunNotch({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [omc, modelName, modelSignature]);
+  }, [omc, modelName, modelSignature, api.model]);
 
   const parts = api.model.components;
   useEffect(() => {

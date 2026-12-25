@@ -56,7 +56,7 @@
       "page": "General",
       "section": "Other apps",
       "label": "When you click another app's file",
-      "hint": "Preview first: the file shows here, with Open in its app above it. Some apps allow edits in text previews; others show read-only previews. Straight to the app: a click opens it there.",
+      "hint": "Preview first: the file shows in the app you are in, with Open in its app above it. Some apps allow edits in text previews; others show read-only previews. Straight to the app: a click opens it there.",
       "applies": "now"
     },
     {

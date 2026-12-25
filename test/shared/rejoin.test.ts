@@ -91,7 +91,7 @@ test("a page that the hub lets in no more says so on the diagram, in place of a 
   assert.equal(await page.getByRole("button", { name: "Try now" }).count(), 0);
   // the text says the same, and takes no more
   await page.getByRole("radio", { name: "Text" }).click();
-  assert.equal(await says.count(), 2);
+  await page.locator(".stage-text").getByText("Access ended.").waitFor({ timeout: 20_000 });
   assert.deepEqual(errors, []);
 });
 

@@ -2,6 +2,7 @@
 // the MultiBody shapes.
 
 #include "ops.hpp"
+#include "run_log.hpp"
 #include "state.hpp"
 
 #include <algorithm>
@@ -734,7 +735,7 @@ std::string sh_word(const std::string& s) {
   return out + "'";
 }
 
-json simulate_run(Omc& omc, const json& in);  // below
+json simulate_run(Omc& omc, const json& in, RunLog& log);  // below
 
 }  // namespace
 
@@ -745,10 +746,26 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   // a shared hub's: one at a time, and seen by everyone (runs.hpp); none, 0, on the desktop
   const int shared = server_state().shared ? runs.begin(session.person, user_model(in), in.value("stop", 1.0)) : 0;
   const Stops::Going going(server_state().stops, session.person, std::nullopt);
-  // While omc works, say whether it compiles or simulates (progress pushes for this request).
+  RunLog log;
+  json messages = json::array();  // what the program said, for the window's Messages
+  // While omc works, say whether it compiles or simulates, and what the program says (progress pushes for this request).
   std::jthread watch([&](std::stop_token stop) {
     if (!session.push) return;
     std::string said;
+    const auto news = [&] {
+      json now = log.news();
+      if (now.empty()) return;
+      for (json& one : now) {
+        one["text"] = omc.host_path(one["text"]);
+        messages.push_back(one);
+      }
+      if (messages.size() > 200) messages.erase(messages.begin(), messages.end() - 200);  // as many as the page keeps
+      session.push(wire(json{{"op", "progress"},
+                             {"id", in.value("id", json())},
+                             {"stage", "simulating"},
+                             {"fraction", 0},
+                             {"said", std::move(now)}}));
+    };
     for (int turn = 1; !stop.stop_requested(); ++turn) {
       // Its page was closed or loaded again: nobody can see this run any more, nor stop it, and a new page would wait
       // for it (articula#415). It ends as with Stop. A shared hub's goes on, as the others watch it.
@@ -766,15 +783,22 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
         runs.stage(shared, stage);
         said = stage;
       }
+      news();
       std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
+    news();  // what it wrote last, before the run is answered
   });
   try {
     if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
       omc.read_again();
+      load_named(omc);
       omc.allow_code();
     }
-    json result = simulate_run(omc, in);
+    json result = simulate_run(omc, in, log);
+    watch.request_stop();
+    watch.join();
+    // a run that stopped has its whole log in `failure`
+    if (!messages.empty() && !result.contains("failure")) result["said"] = messages;
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
     // "failed", and that is not a failure the user should read (#394)
     if (going.stopped() && result.contains("failure")) throw say("articula.msg.cancelled");
@@ -792,7 +816,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
 
 namespace {
 
-json simulate_run(Omc& omc, const json& in) {
+json simulate_run(Omc& omc, const json& in, RunLog& run_log) {
   const std::string model = user_model(in);
   const double stop = in.value("stop", 1.0);
   if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
@@ -922,6 +946,7 @@ json simulate_run(Omc& omc, const json& in) {
       unused = untaken(omc, model, exe.string() + "_init.xml", last.prefix, overrides);
       const std::string flags = override_flag(taken(overrides, unused), last.prefix);
       const std::string log = exe.string() + ".rerun.log";
+      run_log.starts(log);
       std::string cmd = "cd " + sh_word(exe.parent_path().string()) + " && " + sh_word("./" + exe.filename().string()) +
                         " " + sh_word("-s=" + method);
       if (!flags.empty()) cmd += " " + sh_word(flags);
@@ -959,6 +984,7 @@ json simulate_run(Omc& omc, const json& in) {
     if (const std::string set = override_flag(overrides, prefix); !set.empty()) flags += " " + set;
     for (const auto& f : run_flags) flags += " " + f;
     expr += ", simflags=" + quote(flags);
+    run_log.starts(built_as(".log"));
     answer = omc.call(expr + ")", Omc::kToItsEnd);
     const auto at = answer.find("resultFile = \"");
     if (at != std::string::npos) mat = answer.substr(at + 14, answer.find('"', at + 14) - at - 14);

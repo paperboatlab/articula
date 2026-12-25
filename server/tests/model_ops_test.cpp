@@ -416,6 +416,72 @@ TEST_CASE("opening a class inside a package loads the package chain", "[articula
   fs::remove_all(dir);
 }
 
+TEST_CASE("a class in another file of the folder is found, and only what is named is read", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path top = fs::temp_directory_path() / "articula-named", dir = top / "Plant";
+  fs::remove_all(top);
+  fs::create_directories(dir / "parts");
+  const auto put = [](const fs::path& file, const std::string& text) { std::ofstream(file) << text; };
+  put(dir / "Filling.mo",
+      "model Filling // Other fills nothing\n  Tank tank(area = 2);\n  Real Broken = 1, Away = 2, Twice = "
+      "3;\nequation\n"
+      "  tank.inflow = Broken + Away + Twice;\nend Filling;\n");
+  put(dir / "Tank.mo",
+      "model Tank\n  parameter Real area = 1;\n  Flow inflow;\n  Level level(start = 0, fixed = true);\nequation\n"
+      "  area*der(level) = inflow;\nend Tank;\n");
+  put(dir / "Units.mo", "type Level = Real(unit = \"m\");\ntype Flow = Real(unit = \"m3/s\");\n");  // of another name
+  put(dir / "Other.mo", "model Other\nend Other;\n");
+  put(dir / "Broken.mo", "model Broken\n  Real x\nend Broken;\n");
+  put(top / "Away.mo", "model Away\nend Away;\n");
+  fs::create_symlink(top / "Away.mo", dir / "Away.mo");
+  put(dir / "parts" / "Twice.mo", "model Twice\nend Twice;\n");
+  put(dir / "parts" / "Again.mo", "model Twice\nend Twice;\n");
+
+  mo::Omc omc(in_tmp());
+  const auto open = [&](const char* file) {
+    const json r = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / file).string()}});
+    INFO(r.dump());
+    REQUIRE(r["ok"] == true);
+  };
+  const auto check = [&](const char* model) {
+    return op(omc, {{"id", 2}, {"op", "check_model"}, {"model", model}})["result"];
+  };
+  const auto classes = [&] {
+    std::set<std::string> out;
+    for (const auto& c : mo::parse_value(omc.call("getClassNames()")).items) out.insert(c.atom);
+    return out;
+  };
+  open("Filling.mo");
+  const std::set<std::string> held = classes();
+  CHECK(held.contains("Tank"));
+  CHECK(held.contains("Level"));  // which Tank names
+  for (const char* none : {"Other", "Broken", "Away", "Twice"}) CHECK_FALSE(held.contains(none));
+  json said = check("Filling");
+  INFO(said.dump());
+  CHECK(said["messages"].empty());
+  CHECK(said["equations"] == said["unknowns"]);
+  CHECK(said["equations"] > 0);
+
+  // what a window changed of it and didn't save goes before the file
+  REQUIRE(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "setParameterValue(Tank, area, 5)"}})["ok"] == true);
+  open("Filling.mo");
+  check("Filling");
+  CHECK(omc.call("getParameterValue(Tank, \"area\")") == "\"5\"");
+
+  // a file that comes into the folder later, as another program writes it
+  put(dir / "Rig.mo", "model Rig\n  Pump pump;\nend Rig;\n");
+  open("Rig.mo");
+  said = check("Rig");
+  INFO(said.dump());
+  REQUIRE_FALSE(said["messages"].empty());
+  put(dir / "Pump.mo", "model Pump\n  Real speed = 1;\nend Pump;\n");
+  said = check("Rig");
+  INFO(said.dump());
+  CHECK(said["messages"].empty());
+  CHECK(said["equations"] == 1);
+  fs::remove_all(top);
+}
+
 TEST_CASE("check_model, messages and the flat model answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-messages";
@@ -977,6 +1043,64 @@ TEST_CASE("a run the user cancelled answers cancelled, not as one that failed", 
   CHECK_FALSE(sim.contains("result"));
   // the session is still there, with the model: the next run works
   CHECK(op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session)["ok"] == true);
+  fs::remove_all(dir);
+}
+
+TEST_CASE("what a run says is told while it goes, and with its result", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-run-says-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Heater.mo";
+  // it switches at exactly 20 degrees, so from there on it doesn't get anywhere
+  std::ofstream(file) << "model Heater\n  parameter Real C = 100, G = 1, P = 50;\n  Real T(start = 10, fixed = true);\n"
+                         "equation\n  C*der(T) = (if T < 20 then P else 0) - G*(T - 5);\nend Heater;\n";
+  mo::Omc omc(in_tmp());
+  std::mutex said;
+  std::vector<json> messages;
+  const mo::Session session{[&](const std::string& text) {
+                              std::lock_guard lock(said);
+                              const json p = json::parse(text);
+                              if (p.value("op", "") == "progress" && p.contains("said"))
+                                for (const json& one : p["said"]) messages.push_back(one);
+                            },
+                            file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto chatters = [&] {
+    std::lock_guard lock(said);
+    return std::ranges::any_of(messages, [](const json& one) {
+      const std::string text = one["text"];
+      return text.starts_with("Chattering detected") && text.ends_with("The zero-crossing was: T < 20.0");
+    });
+  };
+
+  auto run = std::async(std::launch::async, [&] {
+    return op(omc, {{"id", 2}, {"op", "simulate"}, {"model", "Heater"}, {"stop", 60.0}}, session);
+  });
+  for (int i = 0; i < 1200 && !chatters(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(chatters());
+  CHECK(run.wait_for(std::chrono::seconds(0)) != std::future_status::ready);  // told while it runs
+  CHECK(op(omc, {{"id", 3}, {"op", "cancel"}})["ok"] == true);
+  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  CHECK(run.get()["msg"] == "articula.msg.cancelled");
+
+  // to where it is still well: nothing of the run before, nor that it went well
+  messages.clear();
+  const json next = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Heater"}, {"stop", 10.0}}, session);
+  INFO(next.dump());
+  REQUIRE(next["ok"] == true);
+  CHECK_FALSE(next["result"].contains("said"));
+  CHECK(messages.empty());
+  // what the solver counts, when asked for, again in the run of what is built
+  for (const bool rerun : {false, true}) {
+    const json counted = op(
+        omc,
+        {{"id", 5}, {"op", "simulate"}, {"model", "Heater"}, {"stop", 10.0}, {"rerun", rerun}, {"lv", {"LOG_STATS"}}},
+        session);
+    INFO(counted.dump());
+    REQUIRE(counted["ok"] == true);
+    CHECK(counted["result"].value("said", json::array()).dump().find("STATISTICS") != std::string::npos);
+  }
   fs::remove_all(dir);
 }
 

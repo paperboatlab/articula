@@ -604,6 +604,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
+      if (expr.starts_with("checkModel(") || expr.starts_with("instantiateModel(")) load_named(omc);
       const std::string answer = page_call(omc, expr), cls = edited_class(expr);
       if (!cls.empty() && answer.starts_with("Error occurred building AST")) throw say("articula.msg.value-not-read");
       if (!cls.empty() && answer != "false" && !answer.empty())
@@ -613,11 +614,12 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       std::optional<AskedToRun> asked;
       // asking after a served export, or stopping it, runs nothing
       const auto mode = in.find("mode");
-      if (entry->asked && !(mode != in.end() && (*mode == "status" || *mode == "stop"))) {
-        asked.emplace();
-        // whoever asks to run it has allowed it; a shared hub's run once it is its turn (op_simulate)
-        if (!(shared && entry->runs)) omc.allow_code();
-      }
+      const bool runs = entry->asked && !(mode != in.end() && (*mode == "status" || *mode == "stop"));
+      const bool waits = shared && entry->runs;  // a shared hub's run, for its turn (op_simulate)
+      if (runs) asked.emplace();
+      // a class the model names may be in a file that came into the folder since the model was opened
+      if ((runs && !waits) || op == "check_model" || op == "instantiate_model" || op == "generate") load_named(omc);
+      if (runs && !waits) omc.allow_code();  // whoever asks to run it has allowed it
       // a guest who may not run code is given nothing
       const bool carries = entry->writes && !guests_may_not_run();
       auto before = carries ? omc.may_carry(entry->asked) : std::nullopt;

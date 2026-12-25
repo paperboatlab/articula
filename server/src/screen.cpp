@@ -910,4 +910,23 @@ std::optional<Holder> holder(std::string_view code, const std::set<std::string>&
   return Holder{std::move(name), external, static_cast<int>(line)};
 }
 
+Tops tops(std::string_view code) {
+  Tops out;
+  const auto read = tokens(code);
+  if (!read) return out;
+  Class root;
+  Reader reader(*read);
+  reader.into(root);
+  const auto first = [&](const Name& name) {
+    const std::string& one = name.front().empty() && name.size() > 1 ? name[1] : name.front();
+    if (!builtin(one)) out.named.insert(one);
+  };
+  for (const Class* c : reader.made) {
+    if (c->parent == &root) out.declared.insert(c->name);
+    for (const auto* names : {&c->uses, &c->bases, &c->given}) std::ranges::for_each(*names, first);
+    for (const Import& i : c->imports) first(i.path);
+  }
+  return out;
+}
+
 }  // namespace articula::screen

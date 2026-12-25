@@ -172,14 +172,15 @@ export type Actions = {
   /** A local check run: every variable over [0, stop]; each top-level input fed its stimulus (held at its start value,
    *  else 0, when not given). */
   /** `shapes`: a MultiBody model's visual shapes, for the 3D view. */
-  /** `onStage`: compiling, then simulating, as the server sees them. `model`: an open model by name (#73), else the current one. */
+  /** `onStage`: compiling, then simulating, as the server sees them, and `said`, what the run's program says as it goes:
+   *  each message once, and all of them again as the result's `said`. `model`: an open model by name (#73), else the current one. */
   /** `more.overrides`: parameters for this run only (-override); `more.rerun`: the last build again, no compile, when it
    *  still fits (articula#109). `rebuilt`: whether omc compiled. */
   simulate(
     stop: number,
     inputs?: Record<string, Stimulus>,
     solver?: SolverChoice,
-    onStage?: (stage: string) => void,
+    onStage?: (stage: string, said?: Message[]) => void,
     model?: string,
     more?: { overrides?: Record<string, number>; rerun?: boolean },
   ): Promise<{
@@ -190,6 +191,7 @@ export type Actions = {
     rebuilt?: boolean;
     failure?: RunFailure;
     messages?: Message[];
+    said?: Message[];
     /** The overrides that OpenModelica didn't take, and why (articula#633): the run has the model's own values there. */
     unused?: { name: string; value: number; why: string }[];
   }>;
@@ -1356,7 +1358,7 @@ export function useStudioStore(
             ...(Object.keys(overrides).length ? { overrides } : {}),
             ...(rerun ? { rerun } : {}),
           },
-          onStage && ((stage) => onStage(stage)),
+          onStage && ((stage, _, said) => onStage(stage, said)),
         );
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);

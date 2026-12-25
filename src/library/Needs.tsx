@@ -33,14 +33,14 @@ export type NeedsIO = {
   index: () => Promise<Indexed[]>;
   /** One of the index's libraries at a version, as Model › Libraries… installs it. */
   add: (library: string, version: string) => Promise<void>;
-  /** Load the library into this session (loadModel). */
-  load: (library: string) => Promise<void>;
+  /** Load the library into this session (loadModel); `version`: that one, in place of another that is loaded. */
+  load: (library: string, version?: string) => Promise<void>;
   /** Find in Packages…: the Launcher on its Packages page. */
   openPackages: () => Promise<void>;
 };
 
 /** The server's ops (articula/0: uses, package_check, package_install, package_install_state, open_packages). */
-export function omcNeeds(omc: Pick<OmcCalls, "op">, load: (library: string) => Promise<void>): NeedsIO {
+export function omcNeeds(omc: Pick<OmcCalls, "op">, load: NeedsIO["load"]): NeedsIO {
   const listed = (refresh: boolean) =>
     omc.op<{ libraries: Indexed[] }>("packages", { action: "index", refresh }).then((r) => r.libraries);
   return {
@@ -92,7 +92,7 @@ export function useModelNeeds(
       await (r.omc ? ioNow.current.add(r.name, i.version) : ioNow.current.install(i.package, i.version, line));
       say(`installed ${i.version} · loading ${r.name}…`);
       try {
-        await ioNow.current.load(r.name);
+        await ioNow.current.load(r.name, r.omc ? i.version : undefined);
         return `installed ${i.version} · loaded`;
       } catch (e) {
         return `installed ${i.version} · not loaded: ${words(e).split("\n")[0]}`;

@@ -1,5 +1,6 @@
-// The Library tab holds your installed libraries from the start, though omc loads one only when a model names it: after
-// a restart too. Needs a Chrome or Chromium (set CHROME); skipped without.
+// The Library tab has a row for every installed library from the start, though omc loads one only when a model names it:
+// one it hasn't loaded is read when its row is opened, at the version the open model's uses() names, else the newest.
+// Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -7,7 +8,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { buildPage, launch, skipPage } from "./browser.ts";
 
-test("an installed library that no model names is in the Library", { skip: skipPage, timeout: 120_000 }, async () => {
+test("an installed library has its row at once and is read when opened", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-installed-"));
   const browser = await launch();
   try {
@@ -15,10 +19,27 @@ test("an installed library that no model names is in the Library", { skip: skipP
     const page = await browser.newPage();
     await page.goto(url);
     const tree = page.getByRole("tree", { name: "Packages" });
-    for (const name of ["Modelica", "Valves", "Pumps"])
-      await tree.locator(`.tree-name:text-is("${name}")`).waitFor({ timeout: 30_000 });
-    // only what omc hadn't: the standard library and a loaded one are not read again
-    assert.deepEqual(await page.evaluate(() => window.read), ["Pumps"]);
+    const row = (name: string) => tree.locator(`.tree-name:text-is("${name}")`);
+    for (const name of ["Broken", "Pumps", "Zeta"]) await row(name).waitFor({ timeout: 30_000 });
+    assert.deepEqual(await tree.locator(".tree-name").allTextContents(), [
+      "Modelica",
+      "Broken",
+      "Pumps",
+      "Valves",
+      "Zeta",
+    ]);
+    assert.deepEqual(await page.evaluate(() => window.read), [], "nothing is read to fill the tab");
+
+    await row("Pumps").click();
+    await row("Sub").waitFor({ timeout: 30_000 });
+    await row("Zeta").click();
+    await row("Sub").nth(1).waitFor({ timeout: 30_000 });
+    // omc finds nothing for this one: its row closes again
+    await row("Broken").click();
+    await page.waitForFunction(() => window.read.length === 3);
+    await tree.locator('.tree-row[aria-expanded="false"]:has(.tree-name:text-is("Broken"))').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.read), ["Pumps 1.0.0", "Zeta newest", "Broken newest"]);
+    assert.equal(await row("Sub").count(), 2);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

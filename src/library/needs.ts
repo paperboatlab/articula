@@ -55,7 +55,7 @@ const newer = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] -
 /** The release of `versions` that a need for `range` gets: that one, else the newest of its major number that is no
  *  older; any range, the newest. */
 export function versionFor(versions: string[], range: string): string | undefined {
-  const releases = versions.filter((v) => numbers(v));
+  const releases = versions.filter((v) => numbers(v)).sort((a, b) => newer(numbers(b)!, numbers(a)!));
   if (!range) return releases[0];
   const want = numbers(range);
   if (!want) return undefined;
@@ -65,10 +65,11 @@ export function versionFor(versions: string[], range: string): string | undefine
   );
 }
 
-/** The rows that Paperboat offers nothing for, each with what the OpenModelica index has of it. */
+/** The rows that Paperboat offers nothing for, each with what the OpenModelica index has of it. Not what comes with omc:
+ *  another version of it would change the library under every open model. */
 export function fromIndex(rows: NeedRow[], index: Indexed[]): Row[] {
   return rows.map((r) => {
-    if (needMet(r) || r.install) return r;
+    if (needMet(r) || r.install || MSL.has(r.name)) return r;
     const version = versionFor(index.find((l) => l.name === r.name)?.versions ?? [], r.range);
     if (!version) return r;
     const install = { package: r.name, version, update: !!r.have };

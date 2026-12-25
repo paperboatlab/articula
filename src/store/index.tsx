@@ -299,7 +299,7 @@ export type Actions = {
    *  (`articula.msg.file-removed`) but with null, once the person was asked. `as` (Save as): into that file instead, the
    *  model's own left as it is; refused while another view has unsaved edits. */
   saveText(text: string, base: string | null, as?: string): Promise<void>;
-  loadLibrary(lib: string): Promise<void>;
+  loadLibrary(lib: string, version?: string): Promise<void>;
 };
 
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
@@ -1628,11 +1628,13 @@ export function useStudioStore(
         show(next);
         return true;
       },
-      async loadLibrary(lib: string) {
+      async loadLibrary(lib: string, version?: string) {
         const raw = lib.trim();
         if (!raw) return;
         await enqueue(async () => {
-          let ans = await omc.call(`loadModel(${raw})`).catch(() => "false");
+          // a version named is loaded in place of another one of that library
+          const named = version ? `, {"${version}"}` : "";
+          let ans = await omc.call(`loadModel(${raw}${named})`).catch(() => "false");
           if (ans !== "true") {
             ans = await omc.call(`loadFile("${raw}")`).catch(() => "false");
           }

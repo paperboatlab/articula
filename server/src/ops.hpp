@@ -44,7 +44,8 @@ int run_paperboat_streaming(const std::vector<std::string>& args, const fs::path
                             const std::function<void(const std::string&)>& on_line, std::stop_token stop = {});
 json json_at_end(const std::vector<std::string>& lines);
 std::string log_tail(const fs::path& log, std::size_t lines = 12);
-Said paperboat_failed(const std::string& what, int code, const fs::path& log);
+// `kept`: its log is there to be read afterwards.
+Said paperboat_failed(const std::string& what, int code, const fs::path& log, bool kept = true);
 bool listening(int port);
 std::string quoted_folder(const std::string& given);
 json paperboat_json(const std::string& args, const std::string& what);
@@ -204,6 +205,7 @@ json taken(json given, const json& left);  // `given` without those
 // ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
 
 json op_export(Omc& omc, const json& in, const Session& session);
+void leave_stations();  // as the server ends: a station that still runs keeps its files
 std::string overrides(const json& set);
 json op_transfer(Omc& omc, const json& in, const Session& session);
 

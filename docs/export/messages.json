@@ -1691,16 +1691,16 @@
       "id": "articula.msg.paperboat-failed",
       "level": "error",
       "from": "server",
-      "title": "paperboat {what} failed (exit {code}){hint}{said}full log: {log}",
+      "title": "paperboat {what} failed (exit {code}){hint}{said}{log}",
       "params": {
         "what": "the command",
         "code": "its exit code",
         "hint": "where to look when paperboat wasn't found",
         "said": "the last lines it wrote",
-        "log": "its log file"
+        "log": "where its full log is, if it was kept"
       },
       "meaning": "The paperboat command failed.",
-      "fix": "Read the lines and the log; they say why."
+      "fix": "Read the lines; they say why."
     },
     {
       "id": "articula.msg.paperboat-missing",

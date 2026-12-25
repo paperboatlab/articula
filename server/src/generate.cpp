@@ -4278,6 +4278,22 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
                           (scene ? "the 3D scene" : "a graph"));
     }
   }
+  // Kept too are its starter's wires: those to a port that the model no longer has are said, for whose file it is.
+  if (!o.dry && std::ranges::find(r.written, fs::path("descriptor.toml")) == r.written.end()) {
+    const std::string text = read_file(r.out / "descriptor.toml"), end = "[" + toml_string(spec.name + "-1") + ", \"";
+    std::string gone;
+    std::set<std::string> known;
+    for (const auto* ports : {&spec.inputs, &spec.outputs})
+      for (const auto& p : *ports) known.insert(p.id);
+    for (auto at = text.find(end); at != std::string::npos; at = text.find(end, at)) {
+      at += end.size();
+      const std::string port = text.substr(at, text.find('"', at) - at);
+      if (known.insert(port).second) gone += (gone.empty() ? "" : ", ") + port;
+    }
+    if (!gone.empty())
+      r.notices.push_back("descriptor.toml is kept as it was, and wires " + gone +
+                          ", which the model no longer has: change it there, or delete the file and generate again");
+  }
   write(r, "README.md", readme(spec, r), true);
   progress("generate", 1);
   return r;

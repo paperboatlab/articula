@@ -1377,7 +1377,7 @@ export function useStudioStore(
       cancelSimulate: (run) => omc.cancel(run),
       onSharedRun: (fn) => omc.onRun(fn),
       onSharedLine: (fn) => omc.onLine(fn),
-      keptRuns: (model) => omc.read<{ runs: KeptRun[] }>("runs", { model }).then((r) => r.runs),
+      keptRuns: (model) => omc.read<{ runs?: KeptRun[] }>("runs", { model }).then((r) => r.runs ?? []),
       onKeptRuns: (fn) => omc.onKept(fn),
       runResult: (model, run) => omc.read("run_result", { model, run }),
       runCurves: (model, run, vars) => omc.read("run_result", { model, run, vars }),

@@ -15,6 +15,7 @@ import {
   type ClassDialog,
   type Row,
 } from "./dialog.ts";
+import { arraysOf } from "../store/plans.ts";
 import "./popover.css";
 import { HELP } from "../shell/docs.ts";
 
@@ -64,7 +65,8 @@ export function ComponentDialog({
   const set = (name: string, v: string) => setEdits((e) => ({ ...e, [name]: v }));
   const each = (rows ?? []).filter((r) => r.vec).map((r) => r.name);
   const mods = parseModifiers(extra, got?.names ?? [], cls.slice(cls.lastIndexOf(".") + 1), got?.tree);
-  const parts = modifierParts(params, { ...edits, ...mods.shown }, each, !!comp.dims);
+  const arrays = arraysOf(api.model);
+  const parts = modifierParts(params, { ...edits, ...mods.shown }, each, !!comp.dims, arrays);
   const onTab = (h: string) => rows?.some((r) => r.name === h);
   // what the part sets that no tab shows (Revolute's phi(…)): the Modifiers field is its place
   const kept = modifierParts(
@@ -72,6 +74,7 @@ export function ComponentDialog({
     {},
     each,
     !!comp.dims,
+    arrays,
   ).map((p) => p.text);
   const offTab = (got?.names ?? []).filter((n) => !onTab(n));
   const suggest = (n: string) => {

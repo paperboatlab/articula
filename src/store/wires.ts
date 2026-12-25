@@ -20,7 +20,7 @@ export const isConnector = (part: ComponentInst) => part.ports.length === 1 && p
 export function portOf(model: StudioModel, path: string): { part: ComponentInst; port: IconPort } | null {
   const { part, port } = split(path);
   const p = model.components.find((c) => c.name === part);
-  const q = p?.ports.find((x) => x.id === port.replace(/\[\d+\]$/, ""));
+  const q = p?.ports.find((x) => x.id === port.replace(/\[[^\]]*\]$/, ""));
   return p && q ? { part: p, port: q } : null;
 }
 

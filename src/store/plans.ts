@@ -9,16 +9,30 @@ import { movedOnIcon, plateExtent } from "./read.ts";
 import { freshName } from "./splice.ts";
 import { endOf, hasWire, portOf, split, wireError } from "./wires.ts";
 
+/** The names of the model's arrays: `gains` of `parameter Real gains[3]`. */
+export const arraysOf = (model: Pick<StudioModel, "vars">): ReadonlySet<string> =>
+  new Set(model.vars?.flatMap((v) => (v.array ? [v.name] : [])));
+
+/** Whether a value as written is an array itself, before which `each` may not stand: `{…}`, `[…]`, what builds one, or
+ *  the name of one of the model's arrays (`arrays`). */
+export const arrayValued = (v: string, arrays: ReadonlySet<string>) =>
+  /^([{[]|(fill|zeros|ones|linspace|identity|diagonal|cat|array|vector|matrix)\()/.test(v) ||
+  // a name that stands for the whole array: not `gains[2]`, not `sum(gains)`, not a member `a.gains`
+  [
+    ...v.replace(/\b(sum|product|min|max|size|scalar)\([^()]*\)/g, "").matchAll(/(?<![\w.])[A-Za-z_]\w*(?![\w[(.])/g),
+  ].some(([name]) => arrays.has(name));
+
 /** "R1.R" sets a part's modifier; "J" a top-level parameter's default, made (public) first when it isn't there. */
 export function setParamExprs(model: StudioModel, path: string, value: string): string[] {
-  // an array's parameter: `each R = 10`, or per element `R = {10, 10, 22}` (merged at the part, which drops the `each`)
+  // an array's parameter: `each R = 10`, or `R = {10, 10, 22}` or `R = gains` for the whole array (merged at the part,
+  // which drops the `each`)
   const [part, param, deeper] = path.split(".");
   if (param && !deeper && model.components.find((c) => c.name === part)?.dims)
     return [
       x.setElementModifier(
         model.name,
         part,
-        `(${value.trim().startsWith("{") ? "" : "each "}${param} = ${value.trim() || "0"})`,
+        `(${arrayValued(value.trim(), arraysOf(model)) ? "" : "each "}${param} = ${value.trim() || "0"})`,
       ),
     ];
   if (path.includes(".")) return [x.setModifier(model.name, path, value)];
@@ -234,6 +248,12 @@ export async function iconPortExprs(
   return out;
 }
 
+/** Why a wire with a loop's index (`e[i].p`) is left as it is, and where to do `what` with it. */
+export const unnamedWords = (wire: Connection, what: "delete" | "change") => {
+  const part = (end: string) => end.split(/[.[]/)[0]!;
+  return `The wire from ${part(wire.a)} to ${part(wire.b)} has an index that is no number, as in a loop: ${what} it in the Text view`;
+};
+
 export const removeEntryExprs = (model: StudioModel, entry: string) => removeExprs(model, [entry], []);
 
 /** Delete parts (and every wire on them) and the wires picked, wires first. A part takes along the wires on it that
@@ -243,10 +263,7 @@ export function removeExprs(model: StudioModel, names: string[], wires: Connecti
   const part = (end: string) => end.split(/[.[]/)[0]!;
   const on = (w: Connection) => gone.has(part(w.a)) || gone.has(part(w.b));
   const picked = wires.find((w) => !x.isNamed(w) && !on(w));
-  if (picked)
-    throw new Error(
-      `The wire from ${part(picked.a)} to ${part(picked.b)} has an index that is no number, as in a loop: delete it in the Text view`,
-    );
+  if (picked) throw new Error(unnamedWords(picked, "delete"));
   const seen = new Set<string>();
   const out: string[] = [];
   for (const w of [...wires, ...model.connections.filter(on)]) {
@@ -299,7 +316,8 @@ export function duplicateExprs(model: StudioModel, names: string[]): { exprs: st
 
 /** The edits as omc calls, one per changed row: "" goes back to the class's value (the modifier removed). `each`:
  *  arrays, whose `fixed` is written `each fixed` (undo and redo write it back so: PartSnap.each); `items`: the Modifiers
- *  field's, merged as written. `array`: the part is one (R[3]): a value is written `each`, a {…} one per element (#149). */
+ *  field's, merged as written. `array`: the part is one (R[3]): a value is written `each`, an array's (a {…}, a name in
+ *  `arrays`) as it is (#149). */
 export function modifierExprs(
   model: string,
   part: string,
@@ -308,6 +326,7 @@ export function modifierExprs(
   each: string[] = [],
   items: { head: string; code: string }[] = [],
   array = false,
+  arrays: ReadonlySet<string> = new Set(),
 ): string[] {
   // the Modifiers field first: a line omc can't parse fails before anything else is written
   const out = items.map((i) => x.setElementModifier(model, i.head ? `${part}.${i.head}` : part, i.code));
@@ -318,7 +337,7 @@ export function modifierExprs(
     out.push(
       v === ""
         ? x.clearModifier(model, `${part}.${name}`)
-        : array && !v.startsWith("{")
+        : array && !arrayValued(v, arrays)
           ? x.setElementModifier(model, sub ? `${part}.${head}` : part, `(each ${sub ?? head} = ${v})`)
           : sub === "fixed" && each.includes(head) && (v === "true" || v === "false")
             ? x.setElementModifier(model, `${part}.${head}`, `(each fixed = ${v})`)

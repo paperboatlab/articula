@@ -18,8 +18,19 @@ import {
 } from "@paperboatlab/ui/canvas";
 import { ToolBar } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
+import { plateExtent } from "../store/read.ts";
+import { textHeight, unitOn } from "./art.tsx";
 import { type Tool, useIconEditor } from "./editor.tsx";
-import { movePrims, primBounds, primFromDrag, resizePrim, setPortPlacement, snapTo5, type PrimStyle } from "./look.ts";
+import {
+  movePrims,
+  plateSizeKey,
+  primBounds,
+  primFromDrag,
+  resizePrim,
+  setPortPlacement,
+  snapTo5,
+  type PrimStyle,
+} from "./look.ts";
 import { DrawingTools, SaveKey } from "./tools.tsx";
 
 type Drag =
@@ -169,6 +180,10 @@ export function IconView({ closed = false }: { closed?: boolean }) {
   const [VW, VH] = [(100 * iw) / Math.max(iw, ih), (100 * ih) / Math.max(iw, ih)];
   const X = (x: number) => +((x * VW) / 100).toFixed(2);
   const Y = (y: number) => +((y * VH) / 100).toFixed(2);
+  // a text is as high here as the diagram draws it on the plate (IconArt), in the coordinates the icon is saved in
+  const { icon, iconExtent } = api.model;
+  const extent = (plateSizeKey(icon) === plateSizeKey(draft) && iconExtent) || plateExtent(draft);
+  const unit = (unitOn(extent, iw + 16, ih + 16) * 100) / Math.max(iw, ih);
 
   const drawPrim = (p: Prim, idx: number, ghost = false) => {
     const stroke = STROKE[p.stroke ?? "ink"];
@@ -238,7 +253,7 @@ export function IconView({ closed = false }: { closed?: boolean }) {
             textAnchor="middle"
             dominantBaseline="central"
             fontFamily={FONT[p.font ?? "sans"]}
-            fontSize={p.size ?? 12}
+            fontSize={+(textHeight(p.size ?? 12) * unit).toFixed(2)}
             style={{
               cursor: tool === "select" ? "move" : "crosshair",
               opacity: ghost ? 0.55 : 1,

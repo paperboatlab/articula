@@ -1083,6 +1083,89 @@ TEST_CASE("a shape brought back to what it was is written as it was (#433)", "[d
   CHECK(next(text, was, now, "M").find("Evil") == std::string::npos);
 }
 
+TEST_CASE("a graphic of the diagram is moved, reshaped, reworded and taken away in its text", "[draw]") {
+  const std::string text = R"(model M
+  annotation(
+    Icon(graphics={Text(extent={{-60,40},{60,0}}, textString="plant")}),
+    Diagram(graphics={
+      Rectangle(extent={{-100, 60}, {-20, -.5e1}}, lineColor={0,0,255}), // the plant
+      Text(extent={{-60,40},{60,0}}, textString="plant"),
+      Line(points={{0,0},{40,0}}, origin={10,1.50}) /* the shaft */,
+      Text(extent={{-60,40},{60,0}}, textString="plant"),
+      Rectangle(extent={{-w,40},{w,0}}),
+      Text(extent={{0,0},{40,-10}}, textString="k = " + String(k), rotation=90)
+    }));
+end M;
+)";
+  const std::vector<std::string> words = mo::diagram_words(text, "M");
+  REQUIRE(words.size() == 6);
+  CHECK(words[1] == R"(Text(extent={{-60,40},{60,0}}, textString="plant"))");
+  const auto with = [&](std::size_t at, json change, const std::string& in) {
+    change["at"] = at;
+    if (!change.contains("was")) change["was"] = words.at(at);
+    return mo::with_drawing(in, "M", change);
+  };
+  const auto refused = [&](std::size_t at, const json& change) -> std::string {
+    try {
+      with(at, change, text);
+    } catch (const mo::Said& e) {
+      return e.id;
+    }
+    return "";
+  };
+  const auto shape = [&](std::size_t at, const json& change) { return with(at, change, text); };
+  const auto next = [&](const std::string& old, const std::string& now) { return but(text, old, now); };
+
+  // moved: its numbers, its origin where it has one, and one where it can't be told by numbers
+  CHECK(shape(0, {{"by", {10, -5}}}) == next("{{-100, 60}, {-20, -.5e1}}", "{{-90, 55}, {-10, -10}}"));
+  CHECK(shape(0, {{"by", {10, 0}}}) == next("{{-100, 60}, {-20, -.5e1}}", "{{-90, 60}, {-10, -.5e1}}"));
+  CHECK(shape(2, {{"by", {0, 5}}}) == next("origin={10,1.50}", "origin={10,6.5}"));
+  CHECK(shape(4, {{"by", {5, 5}}}) == next("{{-w,40},{w,0}})", "{{-w,40},{w,0}}, origin={5, 5})"));
+  CHECK(shape(5, {{"by", {5, 5}}}) == next("rotation=90)", "rotation=90, origin={5, 5})"));
+  // the last of the two that say the same
+  CHECK(shape(3, {{"by", {0, -40}}}) == [&] {
+    std::string out = text;
+    const std::string was = "{{-60,40},{60,0}}";
+    return out.replace(out.rfind(was), was.size(), "{{-60,0},{60,-40}}");
+  }());
+
+  // another size and other points
+  CHECK(shape(0, {{"points", {{-100, 60}, {0, -40}}}}) == next("{-20, -.5e1}", "{0, -40}"));
+  CHECK(shape(2, {{"points", {{0, 0}, {40, 20}}}}) == next("{{0,0},{40,0}}", "{{0,0},{40,20}}"));
+  CHECK(refused(4, {{"points", {{0, 0}, {40, 20}}}}) == "articula.msg.draw-refused");
+  CHECK(refused(0, {{"points", {{0, 0}}}}) == "articula.msg.bad-request");
+
+  // other words, and no expression goes for them
+  CHECK(with(1, {{"text", "the \"plant\""}}, text).find(R"("the \"plant\""), // )") == std::string::npos);
+  CHECK(mo::diagram_words(shape(1, {{"text", R"(a "b")"}}), "M")[1] ==
+        R"(Text(extent={{-60,40},{60,0}}, textString="a \"b\""))");
+  CHECK(refused(5, {{"text", "k"}}) == "articula.msg.draw-refused");
+
+  // taken away, and put in again where it was
+  const std::string less = shape(2, {{"now", nullptr}});
+  CHECK(mo::diagram_words(less, "M").size() == 5);
+  CHECK(less.find("Line(") == std::string::npos);
+  CHECK(less.find("// the plant") != std::string::npos);
+  CHECK(mo::diagram_words(with(2, {{"was", nullptr}, {"now", words[2]}}, less), "M") == words);
+  CHECK(mo::with_drawing("model M\n  Real x;\n  annotation(Diagram(graphics={Line()}));\nend M;\n", "M",
+                         {{"at", 0}, {"was", "Line()"}, {"now", nullptr}}) == "model M\n  Real x;\nend M;\n");
+
+  // back to what it was, as omc lists it: what is the same stays as it is written
+  const std::string moved = shape(0, {{"by", {10, 0}}});
+  CHECK(with(0,
+             {{"was", "Rectangle(extent = {{-90, 60}, {-10, -5}}, lineColor = {0, 0, 255})"},
+              {"now", "Rectangle(extent = {{-100, 60}, {-10, -5}}, lineColor = {0, 0, 255})"}},
+             moved) == but(moved, "{{-90, 60}, {-10, -.5e1}}", "{{-100, 60}, {-10, -5}}"));
+
+  // somebody else has put one before it since, or changed it
+  const std::string more = next("Diagram(graphics={", "Diagram(graphics={Line(points={{1,1},{2,2}}),");
+  CHECK(with(0, {{"by", {10, 0}}}, more) == but(more, "{{-100, 60}, {-20, -.5e1}}", "{{-90, 60}, {-10, -.5e1}}"));
+  CHECK(refused(0, {{"was", "Rectangle(extent={{-1,1},{1,-1}})"}, {"now", nullptr}}) == "articula.msg.draw-gone");
+  // a graphic, and nothing else, comes in
+  for (const char* evil : {"Text(), Evil()", "Evil()", "Line(", "Line()})); equation x = 1", ""})
+    CHECK(refused(0, {{"was", nullptr}, {"now", evil}}) == "articula.msg.bad-request");
+}
+
 TEST_CASE("a graphic is added to the diagram's, and a setup is kept, where the class says them (#517)", "[draw]") {
   const std::string note = "Text(extent = {{0, 0}, {60, -10}}, textString = \"A note\")";
   const auto noted = [&](const std::string& text, const std::string& model) {

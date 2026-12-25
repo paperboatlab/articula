@@ -153,6 +153,7 @@ export function FilesRail(o: FilesRailProps) {
       }
       nested={nested}
       marks={checkMarks}
+      classOf={qualified}
       checkCount={(entry) =>
         entry.kind === "class"
           ? nested[entry.path]?.filter((c) => c.kind !== "package" && !c.partial).length

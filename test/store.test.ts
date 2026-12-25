@@ -36,6 +36,7 @@ import {
   setParamExprs,
 } from "../src/store/plans.ts";
 import type { Change } from "../src/store/journal.ts";
+import { classLook } from "../src/store/looks.ts";
 import { bendsOf, forgetClasses, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { wireError } from "../src/store/wires.ts";
@@ -492,6 +493,49 @@ test("a step of the undo keeps what somebody else has changed since (#566)", () 
     ]).parts.a,
     part(0, { k: "8" }),
   );
+});
+
+test("undo and redo put the diagram's own graphics back by their words, and leave those of others", () => {
+  const graph = (...drawn: string[]): Graph => ({ parts: {}, wires: [], params: {}, drawn });
+  const change = (at: number, was: string | null, now: string | null) => ({ graphic: { at, was, now } });
+  const back = (now: string[], then: string[]) => restoreExprs("M", graph(...now), graph(...then));
+  assert.deepEqual(back(["a", "b"], ["a", "b"]), []);
+  // moved or reworded: in its place
+  assert.deepEqual(back(["a", "b", "c"], ["a", "x", "c"]), [change(1, "b", "x")]);
+  // drawn, and two deleted: the last one goes first, and the first one comes first
+  assert.deepEqual(back(["a", "b", "c", "d"], ["a", "c"]), [change(3, "d", null), change(1, "b", null)]);
+  assert.deepEqual(back(["a", "c"], ["a", "b", "c", "d"]), [change(1, null, "b"), change(3, null, "d")]);
+  assert.deepEqual(back(["a", "a"], ["a"]), [change(1, "a", null)]);
+
+  // a step with what others did since this window's change of "b" to "B"
+  const after = (step: string[], from: string[], to: string[]) =>
+    withTheirs(graph(...step), [{ from: graph(...from), to: graph(...to) }]).drawn;
+  assert.deepEqual(after(["a", "b"], ["a", "B"], ["a", "B"]), ["a", "b"]);
+  assert.deepEqual(after(["a", "b"], ["a", "B"], ["A", "B"]), ["A", "b"]);
+  assert.deepEqual(after(["a", "b"], ["a", "B"], ["a", "theirs"]), ["a", "theirs"]);
+  assert.deepEqual(after(["a", "b"], ["a", "B"], ["new", "a", "B"]), ["new", "a", "b"]);
+  assert.deepEqual(after(["a", "b"], ["a", "B"], ["B"]), ["b"]);
+  // this window has drawn "c" since: gone with its step, but once they have changed it
+  assert.deepEqual(after(["a"], ["a", "c"], ["a", "c", "d"]), ["a", "d"]);
+  assert.deepEqual(after(["a"], ["a", "c"], ["a", "C"]), ["a", "C"]);
+  assert.equal(withTheirs(own({}), [{ from: own({}), to: own({}) }]).drawn, undefined);
+
+  // the class's text comes back as it was, but for one that is only taken away again
+  const did = (was: string, after: string, had: Graph): Edited => ({
+    was,
+    after,
+    had,
+    sent: [],
+    took: [],
+    anew: false,
+  });
+  const whole = (of: Edited, now: string) => [{ of: { ...of, after: now }, changes: [of], parts: [], wires: [] }];
+  const drew = did("before", "after", graph("a"));
+  assert.deepEqual(goBack("M", graph("a", "b"), graph("a"), "after", [drew]), [change(1, "b", null)]);
+  const reworded = did("before", "after", graph("a", "b"));
+  assert.deepEqual(goBack("M", graph("a", "x"), graph("a", "b"), "after", [reworded]), whole(reworded, "after"));
+  const gone = did("before", "after", graph("a", "b"));
+  assert.deepEqual(goBack("M", graph("b"), graph("a", "b"), "after", [gone]), whole(gone, "after"));
 });
 
 const own = (params: Graph["params"]): Graph => ({ parts: {}, wires: [], params });
@@ -999,6 +1043,17 @@ test("drawn as declared: an array keeps its size, a conditional its condition, e
     [-40, 40, 120],
   );
   assert.deepEqual(m.undrawn, { hidden: 1 });
+});
+
+test("a connector standing in a model has one port, its own: a bus (an expandable connector) too", async () => {
+  const omc = {
+    call: async (expr: string) => (expr.includes("Bus") ? '"expandable connector"' : '"model"'),
+    op: async () => ({ icon: { g: [] }, connectors: {} }),
+  } as unknown as OmcCalls;
+  const bus = await classLook(omc, new Map(), "Lab.Bus", "bus");
+  assert.deepEqual(bus.icon?.ports, [{ id: "bus", class: "Bus", side: "right", at: 50 }]);
+  assert.equal(bus.connectors.Bus?.kind, "expandable");
+  assert.equal((await classLook(omc, new Map(), "Lab.Tank", "tank")).icon?.ports, undefined);
 });
 
 test("the top bar's chip says the omc version and state", () => {

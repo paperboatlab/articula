@@ -33,7 +33,7 @@ const KIND: Record<string, string> = {
   type: "T",
   class: "C",
 };
-function Glyph({ entry }: { entry: WorkspaceEntry }) {
+export function Glyph({ entry }: { entry: Pick<WorkspaceEntry, "kind" | "classKind"> }) {
   if (entry.kind === "package")
     return (
       <span className="ck pkg">
@@ -85,6 +85,7 @@ export function Rail({
   onToggle,
   nested = {},
   marks = {},
+  classOf,
   checkCount,
   onCheckAll,
   onUndo,
@@ -122,6 +123,8 @@ export function Rail({
   /** One-file packages' classes, by the file's path; Check all's marks, by qualified class (true: it passes). */
   nested?: Record<string, Nested>;
   marks?: Record<string, boolean>;
+  /** The class a class row of the workspace declares, by its qualified name: its mark is that class's. */
+  classOf?: (entry: WorkspaceEntry) => string;
   /** How many classes Check all on a package would check, if known; and running it. */
   checkCount?: (entry: WorkspaceEntry) => number | undefined;
   onCheckAll?: (entry: WorkspaceEntry) => void;
@@ -168,7 +171,10 @@ export function Rail({
       depth: entry.depth,
       kind: entry.kind === "package" || inner?.length ? "folder" : "file",
       glyph: entry.path === opening ? <Spinner size={14} label={`Opening ${entry.name}`} /> : <Glyph entry={entry} />,
-      badge: entry.kind === "package" ? undefined : gitMark(git, entry.path) || undefined,
+      badge:
+        entry.kind === "package"
+          ? undefined
+          : [gitMark(git, entry.path), classOf && mark(classOf(entry))].filter(Boolean).join(" ") || undefined,
       // the server stopped in it (64 levels, 20000 rows): its open row says not all is listed
       warn: entry.cut ? "not all listed" : undefined,
     };

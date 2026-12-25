@@ -15,7 +15,7 @@ import {
   type Inst,
   unitsOf,
 } from "../src/component/dialog.ts";
-import { modifierExprs } from "../src/store/plans.ts";
+import { arrayValued, modifierExprs, setParamExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
 const SI = (name: string, unit: string) => ({
@@ -320,6 +320,26 @@ test("the component dialog on an array part (R[3]) writes each, as the popover d
     modifierParts(now, {}, [], true).map((p) => p.text),
     ["R = {10, 2*R0, 22}", "T(each start = 300)"],
   );
+});
+
+test("a value that is an array itself has no each: the name of one, or what builds one", () => {
+  const arrays = new Set(["gains"]);
+  for (const v of ["{1, 2, 3}", "[1; 2]", "gains", "2*gains", "-gains", "fill(1, 3)", "zeros(3)"])
+    assert.equal(arrayValued(v, arrays), true, v);
+  for (const v of ["5", "k", "gains[2]", "sum(gains)", "size(gains, 1)", "a.gains", "Modelica.Constants.pi"])
+    assert.equal(arrayValued(v, arrays), false, v);
+  const array = [true, arrays] as const;
+  assert.deepEqual(modifierExprs("Mixer", "R", {}, { R: "gains" }, [], [], ...array), [
+    "setComponentModifierValue(Mixer, R.R, $Code(=gains))",
+  ]);
+  assert.deepEqual(
+    modifierParts({}, { R: "gains", "T.start": "300" }, [], ...array).map((p) => p.text),
+    ["R = gains", "T(each start = 300)"],
+  );
+  const mixer = { name: "Mixer", components: [{ name: "R", dims: ["3"] }], vars: [{ name: "gains", array: true }] };
+  assert.deepEqual(setParamExprs(mixer as never, "R.R", "gains"), [
+    "setElementModifierValue(Mixer, R, $Code((R = gains)))",
+  ]);
 });
 
 test("the Modifiers field: a Real's attributes are checked; final, each, redeclare and a dotted path are Modelica (#150)", () => {

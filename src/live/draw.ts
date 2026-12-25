@@ -7,6 +7,7 @@ import { commandKey, dialogOpen, usePanelShown } from "@paperboatlab/ui";
 import type { IconDef } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { OmcCalls } from "../omc/omc.ts";
+import type { GraphicEdit } from "../store/journal.ts";
 import type { LiveFile, LiveText } from "./types.ts";
 
 /** What the shown model's file is to the live text (useLiveFile). */
@@ -48,8 +49,8 @@ function meet(a: ChangeSet, b: ChangeSet) {
   return met;
 }
 
-/** What the server's op `draw` makes of a class: the page's calls, a graphic more on its diagram, its icon as drawn. */
-export type LiveEdit = { exprs?: string[]; graphic?: { tool: string; x: number; y: number }; icon?: IconEdit };
+/** What the server's op `draw` makes of a class: the page's calls, the graphics of its diagram, its icon as drawn. */
+export type LiveEdit = { exprs?: string[]; graphics?: GraphicEdit[]; icon?: IconEdit };
 
 /** An icon as it was read (`was`, with what else the reading said of it) and as it is now: each shape that was in `was`
  *  says its place there, `from`. `old`: words that shapes of it had, the last ones last: one that is brought back to what

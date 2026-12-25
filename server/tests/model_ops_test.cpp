@@ -2,6 +2,7 @@
 #include "support.hpp"
 
 #include "../src/state.hpp"
+#include "articula/posix.hpp"
 
 TEST_CASE("icon, generate (dry, with progress) and simulate answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
@@ -413,6 +414,72 @@ TEST_CASE("opening a class inside a package loads the package chain", "[articula
   CHECK(opened["result"]["model"] == "Pkg.Sub.B");
 
   fs::remove_all(dir);
+}
+
+TEST_CASE("a class in another file of the folder is found, and only what is named is read", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path top = fs::temp_directory_path() / "articula-named", dir = top / "Plant";
+  fs::remove_all(top);
+  fs::create_directories(dir / "parts");
+  const auto put = [](const fs::path& file, const std::string& text) { std::ofstream(file) << text; };
+  put(dir / "Filling.mo",
+      "model Filling // Other fills nothing\n  Tank tank(area = 2);\n  Real Broken = 1, Away = 2, Twice = "
+      "3;\nequation\n"
+      "  tank.inflow = Broken + Away + Twice;\nend Filling;\n");
+  put(dir / "Tank.mo",
+      "model Tank\n  parameter Real area = 1;\n  Flow inflow;\n  Level level(start = 0, fixed = true);\nequation\n"
+      "  area*der(level) = inflow;\nend Tank;\n");
+  put(dir / "Units.mo", "type Level = Real(unit = \"m\");\ntype Flow = Real(unit = \"m3/s\");\n");  // of another name
+  put(dir / "Other.mo", "model Other\nend Other;\n");
+  put(dir / "Broken.mo", "model Broken\n  Real x\nend Broken;\n");
+  put(top / "Away.mo", "model Away\nend Away;\n");
+  fs::create_symlink(top / "Away.mo", dir / "Away.mo");
+  put(dir / "parts" / "Twice.mo", "model Twice\nend Twice;\n");
+  put(dir / "parts" / "Again.mo", "model Twice\nend Twice;\n");
+
+  mo::Omc omc(in_tmp());
+  const auto open = [&](const char* file) {
+    const json r = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / file).string()}});
+    INFO(r.dump());
+    REQUIRE(r["ok"] == true);
+  };
+  const auto check = [&](const char* model) {
+    return op(omc, {{"id", 2}, {"op", "check_model"}, {"model", model}})["result"];
+  };
+  const auto classes = [&] {
+    std::set<std::string> out;
+    for (const auto& c : mo::parse_value(omc.call("getClassNames()")).items) out.insert(c.atom);
+    return out;
+  };
+  open("Filling.mo");
+  const std::set<std::string> held = classes();
+  CHECK(held.contains("Tank"));
+  CHECK(held.contains("Level"));  // which Tank names
+  for (const char* none : {"Other", "Broken", "Away", "Twice"}) CHECK_FALSE(held.contains(none));
+  json said = check("Filling");
+  INFO(said.dump());
+  CHECK(said["messages"].empty());
+  CHECK(said["equations"] == said["unknowns"]);
+  CHECK(said["equations"] > 0);
+
+  // what a window changed of it and didn't save goes before the file
+  REQUIRE(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "setParameterValue(Tank, area, 5)"}})["ok"] == true);
+  open("Filling.mo");
+  check("Filling");
+  CHECK(omc.call("getParameterValue(Tank, \"area\")") == "\"5\"");
+
+  // a file that comes into the folder later, as another program writes it
+  put(dir / "Rig.mo", "model Rig\n  Pump pump;\nend Rig;\n");
+  open("Rig.mo");
+  said = check("Rig");
+  INFO(said.dump());
+  REQUIRE_FALSE(said["messages"].empty());
+  put(dir / "Pump.mo", "model Pump\n  Real speed = 1;\nend Pump;\n");
+  said = check("Rig");
+  INFO(said.dump());
+  CHECK(said["messages"].empty());
+  CHECK(said["equations"] == 1);
+  fs::remove_all(top);
 }
 
 TEST_CASE("check_model, messages and the flat model answer over handle", "[articula][omc]") {
@@ -1014,6 +1081,75 @@ TEST_CASE("a run started right after a Cancel works (#415)", "[articula][omc]") 
   CHECK(next["ok"] == true);
   CHECK_FALSE(next["result"].contains("failure"));
   CHECK(cancel.get()["ok"] == true);
+  fs::remove_all(dir);
+}
+
+// The model's own program runs in omc's work folder: a linear model at a late operating point is simulated until there.
+bool runs_a_model(const mo::Omc& omc) {
+  return std::ranges::any_of(mo::posix::processes_in(omc.workdir()),
+                             [](const auto& p) { return p.exe.starts_with(p.cwd + "/"); });
+}
+
+// Linearised at a late time, it is simulated until there, tick by tick: for far longer than a test waits.
+constexpr const char* kNeverThere =
+    "model Slow\n  Real x(start = 1, fixed = true);\n  discrete Integer n(start = 0, fixed = true);\n"
+    "equation\n  der(x) = -x;\n  when sample(0, 0.01) then\n    n = pre(n) + 1;\n  end when;\nend Slow;\n";
+
+TEST_CASE("an export is stopped by its name, and leaves nothing behind (#651)", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-stopped-export-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Slow.mo", there = dir / "slow.jl";
+  std::ofstream(file) << kNeverThere;
+  std::ofstream(there) << "from before\n";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{{}, file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto exports = [&](const std::string& job, const std::string& out, double at) {
+    return op(omc,
+              {{"id", 3},
+               {"op", "transfer"},
+               {"kind", "linear"},
+               {"model", "Slow"},
+               {"out", out},
+               {"at", at},
+               {"replace", true},
+               {"job", job}},
+              session);
+  };
+  const auto stop = [&](const std::string& job) {
+    return op(omc, {{"id", 4}, {"op", "cancel"}, {"job", job}})["result"]["stopped"].get<int>();
+  };
+
+  // over a file there already, and into a folder of its own
+  for (const std::string out : {"slow.jl", "made/for/it/slow.jl"}) {
+    INFO(out);
+    auto running = std::async(std::launch::async, [&] { return exports("a", out, 1e9); });
+    for (int i = 0; i < 1200 && !runs_a_model(omc); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    REQUIRE(runs_a_model(omc));
+    // neither another name nor the Stop of a simulation ends it
+    CHECK(stop("b") == 0);
+    CHECK(op(omc, {{"id", 5}, {"op", "cancel"}})["result"]["stopped"] == 0);
+    CHECK(running.wait_for(std::chrono::seconds(1)) == std::future_status::timeout);
+    CHECK(stop("a") > 0);
+    REQUIRE(running.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+    CHECK(running.get().value("msg", "") == "articula.msg.export-stopped");
+    CHECK_FALSE(runs_a_model(omc));
+  }
+  CHECK(read_text(there) == "from before\n");
+  CHECK_FALSE(fs::exists(dir / "made"));
+
+  // one stopped before it could begin never does
+  CHECK(stop("c") == 0);
+  CHECK(exports("c", "slow.jl", 1e9).value("msg", "") == "articula.msg.export-stopped");
+  // the session is still there, as it was: the next export and the next run work
+  const json next = exports("d", "slow.jl", 0);
+  INFO(next.dump());
+  CHECK(next["ok"] == true);
+  CHECK_THAT(read_text(there), Catch::Matchers::ContainsSubstring("local A = "));
+  CHECK(op(omc, {{"id", 6}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1.0}}, session)["ok"] == true);
   fs::remove_all(dir);
 }
 

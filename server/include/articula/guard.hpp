@@ -26,8 +26,8 @@ class AskedToRun {
 
 bool asked_to_run();
 
-// The omc functions that evaluate nothing of the classes they read or name, and whether `expr` is one call of one,
-// with no call of another among its arguments.
+// The omc functions that evaluate nothing of the classes they read or name, and whether `expr` is one call of one, or a
+// list of such calls, with no call of another among the arguments.
 const std::set<std::string_view>& reading_functions();
 bool evaluates_nothing(std::string_view expr);
 

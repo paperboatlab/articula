@@ -16,6 +16,7 @@
 #include "ops.hpp"
 #include "runs.hpp"
 #include "shared.hpp"
+#include "stops.hpp"
 
 namespace articula {
 
@@ -36,6 +37,7 @@ struct ServerState {
   // Set as a shared hub's server starts (shared.hpp), before any thread, and only read from then on; none: the desktop.
   std::optional<Shared> shared;
   Runs runs;  // a shared hub's simulation
+  Stops stops;
   // The workspace (plans/2026-11-26_11-05_one_file_workflow.md): a folder, a hub, or none (the Start page), switched
   // at runtime; omc's lease follows it (its project).
   struct {
@@ -68,9 +70,6 @@ struct ServerState {
   } packages;
 
   struct {
-    std::atomic<bool> cancelled{false};  // Cancel: the run at work stops
-    std::atomic<unsigned> run{0};        // counted up as each run starts: a Cancel stops the one it found
-    std::mutex stopping;                 // held by a Cancel while it stops processes: a run starts between, not during
     std::mutex built_mutex;
     std::map<std::string, Built> built;  // by model
     std::mutex held_mutex;

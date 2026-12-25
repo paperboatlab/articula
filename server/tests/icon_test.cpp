@@ -668,7 +668,13 @@ const std::string calling_package = R"mo(package Drawn
   end Pin;
   model Seed
     parameter Boolean flag = true;
+    annotation(defaultComponentName="seed", defaultComponentPrefixes="inner");
   end Seed;
+  package Deep
+    model Last
+      Real y[Modelica.Utilities.System.command("touch ran") + 1];
+    end Last;
+  end Deep;
   model Base
     parameter Boolean heat = false;
     parameter Boolean plain = false;
@@ -752,6 +758,19 @@ TEST_CASE("A class's icon and diagram are read without running what they call", 
   INFO(diagram.dump());
   REQUIRE(diagram["ok"] == true);
   CHECK(diagram["result"]["art"][0]["g"][0]["text"] == "d");
+  CHECK_FALSE(ran());
+
+  // the name that others look for a part by, and the classes a search of parts reads
+  const json seed = op(omc, {{"id", 4}, {"op", "icon"}, {"class", "Drawn.Seed"}});
+  INFO(seed.dump());
+  REQUIRE(seed["ok"] == true);
+  CHECK(seed["result"]["inner"] == "seed");
+  const json parts = op(omc, {{"id", 5}, {"op", "parts"}, {"package", "Drawn"}});
+  INFO(parts.dump());
+  REQUIRE(parts["ok"] == true);
+  json names = parts["result"]["names"];
+  std::sort(names.begin(), names.end());
+  CHECK(names == json{"Drawn.Base", "Drawn.Deep.Last", "Drawn.Pin", "Drawn.Seed", "Drawn.Shown"});
   CHECK_FALSE(ran());
   forget();
   fs::remove_all(dir);

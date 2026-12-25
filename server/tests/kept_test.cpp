@@ -229,6 +229,20 @@ TEST_CASE("a deleted run can be brought back until it makes room for a new one",
   CHECK(kept.add(kept.began(), {.model = "Drive", .unchanged = true}, again)["run"] == 22);
 }
 
+TEST_CASE("a run that was stopped or failed stands for no other", "[kept]") {
+  const Home home("articula_kept_stopped");
+  mo::Kept kept;
+  json stopped = a_run(1);
+  stopped["failure"] = {{"kind", "stopped"}, {"time", 0.1}, {"text", "stopped"}};
+  const auto again = [&](const json& run) {
+    return kept.add(kept.began(), {.model = "Drive", .setup = "s", .unchanged = true}, run)["run"].get<int>();
+  };
+  CHECK(again(stopped) == 1);
+  CHECK(again(a_run(1)) == 2);
+  CHECK(again(a_run(1)) == 2);
+  CHECK(again(stopped) == 3);
+}
+
 TEST_CASE("large runs make room for a new one, the oldest first, and the new one always stays", "[kept]") {
   const Home home("articula_kept_large");
   constexpr std::size_t rows = 1000;  // 16 kB a run: the time and a curve

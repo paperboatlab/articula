@@ -353,8 +353,10 @@ json Kept::add(const Began& began, About about, const json& result) {
     std::lock_guard lock(mutex_);
     if (began.folder != folder_) return nullptr;
     if (const auto own = runs_.find(of(about)); about.unchanged && own != runs_.end() && !own->second.empty())
-      if (const Run& last = own->second.back();
-          !last.gone && last.about.setup == about.setup && last.over == run.over && last.about.hand == about.hand)
+      // one that was stopped or failed stands for none, and none stands for it
+      if (const Run& last = own->second.back(); !last.gone && last.failure.is_null() && !result.contains("failure") &&
+                                                last.about.setup == about.setup && last.over == run.over &&
+                                                last.about.hand == about.hand)
         return row(last, about.who);
     run.order = ++made_;
     run.file = place() / (std::to_string(run.order) + ".run");

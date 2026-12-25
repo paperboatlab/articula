@@ -719,6 +719,23 @@ TEST_CASE("the writer is told to wait before a write and to go on after it", "[s
   }
   CHECK(said() == std::vector<std::string>{gone, gone});
 
+  // the other pages hear of a class that went by the path they know, never the host's (#639)
+  {
+    mo::Omc omc;  // never started: the trash only touches the disk
+    REQUIRE(op(omc, {{"op", "open_folder"}, {"path", hub.root.string()}})["ok"] == true);
+    struct Served {
+      ~Served() { mo::server_state().shared.reset(); }
+    } served;
+    mo::server_state().shared = hub.shared;
+    json told;
+    const mo::Session ada{{}, {}, {"a1", "Ada", 2}, [&](const std::string& text) { told = json::parse(text); }};
+    REQUIRE(op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada)["ok"] == true);
+    CHECK(told == json{{"op", "files"}, {"by", "Ada"}, {"gone", {{{"file", "/furuta-lab/Tank.mo"}}}}});
+    CHECK(said() == std::vector<std::string>{held, gone});
+    mo::server_state().shared.reset();
+    op(omc, {{"op", "close_workspace"}});
+  }
+
   // a writer that doesn't take the hold, or isn't there: nothing is written, and nothing is given back
   answer = 500;
   CHECK(refusal([&] { const mo::Held one(hub.shared); }) == "hold-failed");

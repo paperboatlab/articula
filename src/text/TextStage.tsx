@@ -300,6 +300,9 @@ function FileStage({
   // what the file holds now, when it isn't what the typed text was made from: the person says which stays
   const [theirs, setTheirs] = useState<string | null>(null);
   const declined = useRef<string | null>(null); // "Not now": not asked again until a save, or another change
+  // the file is gone: a save asks, and writes it again only once the person says so (#639)
+  const [gone, setGone] = useState(false);
+  const again = useRef(false);
   const looks = useRef<Promise<unknown>>(Promise.resolve()); // one read at a time, in the order asked
   const follow = useRef(actions.follow);
   follow.current = actions.follow;
@@ -364,6 +367,7 @@ function FileStage({
     setText(null);
     nowText.current = null;
     setTheirs(null);
+    setGone(false);
     declined.current = null;
     setError("");
     read.current().then(
@@ -427,7 +431,7 @@ function FileStage({
         setBusy(true);
         setError("");
         try {
-          await write.current(text, nowSaved.current, as);
+          await write.current(text, again.current ? null : nowSaved.current, as);
           declined.current = null;
           nowSaved.current = text;
           setSaved(text);
@@ -438,6 +442,10 @@ function FileStage({
           if ((e as { id?: string }).id === "articula.msg.changed-on-disk") {
             const disk = await read.current().catch(() => null);
             if (disk !== null) setTheirs(disk);
+            return new Error((e as Error).message);
+          }
+          if ((e as { id?: string }).id === "articula.msg.file-removed") {
+            setGone(true);
             return new Error((e as Error).message);
           }
           // a text omc can't read: what it said goes to the marks and Messages; the diagram keeps what last parsed
@@ -452,6 +460,7 @@ function FileStage({
           setError(messages.length ? notLoaded(messages) : why.message);
           return "copyWritten" in why ? why : kept();
         } finally {
+          again.current = false;
           setBusy(false);
         }
       });
@@ -562,6 +571,21 @@ function FileStage({
           {error}
         </p>
       )}
+      {gone &&
+        createPortal(
+          <ChangedOnDisk
+            name={name ?? model.name}
+            gone
+            since="Text read it, and what you typed isn't saved"
+            onKeep={() => {
+              setGone(false);
+              again.current = true;
+              saveHere();
+            }}
+            onNotNow={() => setGone(false)}
+          />,
+          document.body,
+        )}
       {theirs !== null &&
         createPortal(
           // on the body: a Save from another view asks too, while this one is hidden

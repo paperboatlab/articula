@@ -89,7 +89,7 @@ test("a file with unsaved changes that changed or went outside says what Save an
     keys: ["Open again"],
   });
   assert.deepEqual(said({ ...unsaved, gone: true }), {
-    words: "Greenhouse/package.mo was deleted outside Articula: Save writes it back with your changes.",
+    words: "Greenhouse/package.mo was deleted outside Articula: Save asks before it writes it back with your changes.",
     keys: [],
   });
 });

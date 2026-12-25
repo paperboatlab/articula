@@ -437,9 +437,11 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     if (solver != "cvode" && solver != "euler")
       throw say("articula.msg.bad-request", {{"why", "the FMU solver is cvode or euler"}});
     if (type == "cs") omc.call("setCommandLineOptions(\"--fmiFlags=s:" + solver + "\")");
+    // Built under the model's name: omc's C sources include one another by the name as an identifier, and make takes a
+    // name with a space for two, so the file's own name, which a person chooses, isn't one to build under (#655).
     const OmValue built =
         parse_value(omc.call("buildModelFMU(" + model + ", version=" + quote(version) + ", fmuType=" + quote(type) +
-                                 ", fileNamePrefix=" + quote(out.stem().string()) + ", platforms={\"static\"})",
+                                 ", fileNamePrefix=" + quote(ident(model)) + ", platforms={\"static\"})",
                              Omc::kToItsEnd));
     omc.call("setCommandLineOptions(\"--fmiFlags=\")");
     if (!fs::is_regular_file(built.atom))

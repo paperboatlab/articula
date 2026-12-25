@@ -35,6 +35,8 @@ type Win = {
   theirs: () => void;
   rename: () => void;
   full?: boolean;
+  slow: boolean;
+  come: () => void;
   asked: { over: Record<string, number>; results: string[]; pictures: string[] };
   toast: { title: string; actions: { label: string; run: () => void }[] };
 };
@@ -155,6 +157,45 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     assert.equal((await now("toast")).title, "7 runs of Drive deleted");
     await page.getByText("to see the variables").waitFor();
     assert.deepEqual(wrong, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a run that is stopped stays as it is on its way until its results come, and one started meanwhile is the next", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcards-stop-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const card = (name: string) => page.locator(".pb-picture-card", { hasText: name });
+    const simulate = page.getByRole("button", { name: "Simulate", exact: true });
+    const come = () => page.evaluate(() => (window as unknown as Win).come());
+    await page.evaluate(() => void ((window as unknown as Win).slow = true));
+
+    await simulate.click();
+    await card("Run 5").getByRole("button", { name: "Stop Run 5" }).click();
+    await card("Run 5").getByText("stopping…").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^Stop/ }).count(), 0);
+    await come();
+    await card("Run 5").getByText("stopped at 0.8 s").waitFor();
+    await page.getByRole("region", { name: "Run 5" }).waitFor(); // its figure
+
+    await simulate.click();
+    await card("Run 6").getByRole("button", { name: "Stop Run 6" }).click();
+    await simulate.click();
+    await card("Run 6").getByText("starting…").waitFor();
+    await come();
+    await card("Run 6").getByText("stopped at 0.8 s").waitFor();
+    await card("Run 7").getByRole("button", { name: "Stop Run 7" }).waitFor();
+    await page.evaluate(() => (window as unknown as Win).end());
+    await page.getByRole("region", { name: "Run 7" }).waitFor();
+    assert.equal(await page.getByText(/ing…/).count(), 0, "nothing is on its way");
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

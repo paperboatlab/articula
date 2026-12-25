@@ -568,8 +568,17 @@ type Session = {
   figure: InFigure;
   /** The model's shape when it was last built. */
   built: string;
-  /** This window's run on its way: its number, how far it is, and the time it goes to. */
-  going: { run: number; over: Overrides; since: number; stage: string; stop: number; time?: number } | null;
+  /** This window's run on its way: its number, how far it is, and the time it goes to. One that was asked to stop is
+   *  here until what it had calculated has come. */
+  going: {
+    run: number;
+    over: Overrides;
+    since: number;
+    stage: string;
+    stop: number;
+    time?: number;
+    stopping?: boolean;
+  } | null;
   error: string;
 };
 const NO_SESSION: Session = {
@@ -747,7 +756,7 @@ export function Simulate({
   useEffect(() => () => onFigure?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setOver = (f: (o: Overrides) => Overrides) => patch(target, (s) => ({ over: f(s.over) }));
   // omc runs one model at a time: Stop shows on every tab while one runs
-  const ownRunning = Object.values(sessions).some((s) => s.going);
+  const ownRunning = Object.values(sessions).some((s) => s.going && !s.going.stopping);
   // a shared hub's run this window didn't ask for (another person's, or one's own from another window), watched while
   // its model is open here; this window's own is go()'s
   const [heard, setHeard] = useState<Heard | null>(null);
@@ -862,9 +871,12 @@ export function Simulate({
     const lost = !!open && !has(open); // it was deleted, or made room for a new one
     const left = was.picked.filter(has);
     if (lost) known.current[m] = 0;
+    // the one stopped before it took the number of the one that goes
+    const later = asking.current.filter((x) => x === m).length > 1;
     patch(m, (s) => ({
       list: now,
       next,
+      going: s.going && later ? { ...s.going, run: next } : s.going,
       read: Object.fromEntries(Object.entries(s.read).filter(([n]) => has(Number(n)))),
       figure: choose(s.figure, s.figure.picked.filter(has)),
       ...(lost ? { run: null, open: 0 } : {}),
@@ -926,7 +938,6 @@ export function Simulate({
           : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
         ran: tookOf(using ?? {}, result.unused),
-        going: using ? null : s.going,
         error: "",
       };
     });
@@ -1114,11 +1125,10 @@ export function Simulate({
     } catch (e) {
       if (mine !== ticket.current) return;
       if (stoppedBy.current) {
-        patch(m, { going: null });
         return void onToast?.({ id, ...stopped() });
       }
       const why = explainOmcError((e as Error).message);
-      patch(m, { error: why, going: null });
+      patch(m, { error: why });
       onToast?.({
         id,
         ...toast("articula.msg.simulate-failed", { model: target, why: why || "the Console has omc's messages" }),
@@ -1126,6 +1136,7 @@ export function Simulate({
       });
     } finally {
       asking.current.splice(asking.current.indexOf(m), 1);
+      patch(m, (s) => (s.going?.since === since ? { going: null } : {}));
       // one that somebody else's window ran meanwhile, or this one's own that was stopped here
       latest.current.newest(m, mine === ticket.current ? null : using);
     }
@@ -1186,7 +1197,11 @@ export function Simulate({
   const cancel = () => {
     if (watched) return cancelHeard(watched);
     ticket.current++;
-    setSessions((all) => Object.fromEntries(Object.entries(all).map(([k, s]) => [k, { ...s, going: null }])));
+    setSessions((all) =>
+      Object.fromEntries(
+        Object.entries(all).map(([k, s]) => [k, s.going ? { ...s, going: { ...s.going, stopping: true } } : s]),
+      ),
+    );
     if (toastId.current !== undefined)
       onToast?.({ id: toastId.current, ...toast("articula.msg.simulation-cancelled") });
     void actions.cancelSimulate();
@@ -1224,7 +1239,11 @@ export function Simulate({
   const goingOf = (m: string): RunGroup["going"] => {
     const { going, list } = sessions[m] ?? NO_SESSION;
     if (going && !list.some((r) => r.run === going.run))
-      return { run: going.run, words: overWords(going.over) || "as the model", says: says(going), onStop: cancel };
+      return {
+        run: going.run,
+        words: overWords(going.over) || "as the model",
+        ...(going.stopping ? { says: "stopping…" } : { says: says(going), onStop: cancel }),
+      };
     if (heard?.model !== m || ownRunning) return undefined;
     return { run: heard.run, words: heard.who.name, says: says(heard), onStop: () => cancelHeard(heard) };
   };

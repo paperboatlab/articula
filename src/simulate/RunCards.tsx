@@ -14,7 +14,7 @@ export type RunGroup = {
   /** The oldest first, as the server lists them. */
   runs: KeptRun[];
   /** The one on its way, before it has a row: its number, what it has otherwise, and how far it is. */
-  going?: { run: number; words: string; says: string; onStop: () => void };
+  going?: { run: number; words: string; says: string; onStop?: () => void };
   /** What its plot shows: a card's picture is the first of these that its run has. */
   picks: string[];
 };

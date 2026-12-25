@@ -29,14 +29,10 @@ export function setParamExprs(model: StudioModel, path: string, value: string): 
   // an array's parameter: `each R = 10`, or `R = {10, 10, 22}` or `R = gains` for the whole array (merged at the part,
   // which drops the `each`)
   const [part, param, deeper] = path.split(".");
-  if (param && !deeper && model.components.find((c) => c.name === part)?.dims)
-    return [
-      x.setElementModifier(
-        model.name,
-        part,
-        `(${arrayValued(value.trim(), arraysOf(model)) ? "" : "each "}${param} = ${value.trim() || "0"})`,
-      ),
-    ];
+  if (param && !deeper && model.components.find((c) => c.name === part)?.dims) {
+    const whole = arrayValued(value.trim(), arraysOf(model));
+    return [put(model.name, part, param, value.trim() || "0", !whole, whole)];
+  }
   if (path.includes(".")) return [x.setModifier(model.name, path, value)];
   return model.params.some((p) => p.id === path)
     ? [x.setParameter(model.name, path, value)]

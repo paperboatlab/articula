@@ -180,14 +180,15 @@ export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
 }
 
 /** A modifier as it is to be written: `each` (R[3](each R = 10)), or plain where it was `each` before (a merge at its
- *  parent drops the `each`; a plain set would keep it). */
+ *  parent drops the `each`; a plain set would keep it). The value is checked before the name is written around it: what
+ *  a message names is what was typed, and a value can't close the bracket and set another parameter. */
 export function put(model: string, part: string, k: string, v: string, each: boolean, wasEach: boolean): string {
   if (!each && !wasEach) return x.setModifier(model, `${part}.${k}`, v);
   const dot = k.lastIndexOf(".");
   return x.setElementModifier(
     model,
     dot < 0 ? part : `${part}.${k.slice(0, dot)}`,
-    `(${each ? "each " : ""}${k.slice(dot + 1)} = ${v})`,
+    `(${each ? "each " : ""}${k.slice(dot + 1)} = ${x.typed(v)})`,
   );
 }
 

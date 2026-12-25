@@ -40,7 +40,8 @@ const actions = {
 const root = createRoot(document.getElementById("root")!);
 let model: StudioModel;
 let inView = true;
-const draw = () => root.render(<Simulate actions={actions} model={model} models={["Motor"]} inView={inView} />);
+const draw = () =>
+  root.render(<Simulate actions={actions} model={model} models={[{ name: "Motor" }]} inView={inView} />);
 w.show = (on) => {
   inView = on;
   draw();

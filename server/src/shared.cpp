@@ -407,7 +407,7 @@ const std::map<std::string, Rule>& rules() {
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
     for (const char* op : {"export", "runs_remove", "simulate"}) rows.emplace(op, runs);
-    for (const char* op : {"add_graphic", "put_back", "save", "set_icon"}) rows.emplace(op, use_draw);
+    for (const char* op : {"put_back", "save", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",
                            "apps",
@@ -609,7 +609,11 @@ bool token_matches(const Shared& shared, std::string_view given) {
 
 bool guest_op(const Shared& shared, const json& request) {
   const auto row = rules().find(request.value("op", ""));
-  return row == rules().end() ? host(shared, request) : row->second(shared, request);
+  const bool writes = row == rules().end() ? host(shared, request) : row->second(shared, request);
+  // a class's file, which omc reads again where it holds another one's (load_own_file): a model of the hub
+  if (const auto from = request.find("from"); from != request.end() && from->is_string())
+    hub_model(shared, from->get<std::string>());
+  return writes;
 }
 
 std::vector<std::string> guest_rows() {
@@ -635,8 +639,7 @@ class GuestLibraries {
       : root_(shared.root), loaded_(loaded), known_(GuestList::ask(shared.root)) {}
   // `brings`: the package it comes in, where that is known: a package with one library has no row for the library.
   bool operator()(const std::string& library, std::string brings = {}) {
-    static const std::set<std::string> own = {"Modelica", "ModelicaServices", "Complex", "ModelicaReference"};
-    if (own.contains(library) || loaded_.contains(library) || known_.library(library)) return true;
+    if (comes_with_omc(library) || loaded_.contains(library) || known_.library(library)) return true;
     if (!used_) used_ = libraries_used(root_), asked_ = packages_asked_for(root_), owned_ = owned_libraries();
     if (const auto owner = owned_.find(library); brings.empty() && owner != owned_.end()) brings = owner->second;
     return used_->contains(library) || package(brings);

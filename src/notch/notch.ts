@@ -1,8 +1,9 @@
 import type { NotchPeek } from "@paperboatlab/ui";
-import { isHeld, type OmcCalls } from "../omc/omc.ts";
+import { isHeld, type Of, type OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
 import { classRows, enabled } from "../component/dialog.ts";
+import { freeSpot } from "../store/plans.ts";
 import type {
   ComponentInst,
   ExportMode,
@@ -17,19 +18,26 @@ export type BalanceResult =
   | { kind: "balanced"; equations: number; unknowns: number; ratio: string; words: string }
   | { kind: "under"; equations: number; unknowns: number; diff: number; ratio: string; words: string }
   | { kind: "over"; equations: number; unknowns: number; diff: number; ratio: string; words: string }
-  // `held`: omc wasn't asked, the folder's code not being allowed (shell/codeNotice.tsx): unknown, not wrong
+  // `held`: no count to be wrong. omc wasn't asked, the folder's code not being allowed (shell/codeNotice.tsx), or the
+  // class is none that is simulated (a connector)
   | { kind: "error"; equations: null; unknowns: null; ratio: string; words: string; held?: boolean };
 
 const CHECK_RE = /(\d+)\s+equations?(?:\(s\))?\s+and\s+(\d+)\s+(?:variables?|unknowns?)(?:\(s\))?/i;
-/** A fixed state adds an initial equation the counts above do not include. checkModel is the judge. */
 const PASSED_RE = /completed successfully/i;
 
-/** `component`: the class has a connector of an overdetermined type (Revolute's frames): omc leaves out what comes through
- *  it from outside (the orientation), so fewer equations than unknowns is how it is, when checkModel passes. */
+const UNCHECKED: BalanceResult = {
+  kind: "error",
+  equations: null,
+  unknowns: null,
+  ratio: "– / –",
+  words: "not checked",
+  held: true,
+};
+
+/** `component`: the counts differ as the class is a part of a model (isPart), which is how it is when checkModel passes. */
 export function parseBalance(reply: string | Error, component = false): BalanceResult {
   if (reply instanceof Error) {
-    if (isHeld(reply))
-      return { kind: "error", equations: null, unknowns: null, ratio: "– / –", words: "not checked", held: true };
+    if (isHeld(reply)) return UNCHECKED;
     return {
       kind: "error",
       equations: null,
@@ -64,10 +72,9 @@ export function parseBalance(reply: string | Error, component = false): BalanceR
       words: `balanced · ${equations} / ${unknowns} equations / unknowns`,
     };
   }
-  // A model with a fixed state can report one more equation than unknowns (the initial equation)
-  // and still pass; the counts alone would call that over-determined. omc also passes an under-determined
-  // class (#144), so the excuse holds only for more equations, or for a component (above).
-  if ((equations > unknowns || component) && PASSED_RE.test(text)) {
+  // omc passes a class with too few equations (#144) and one with too many, whose simulation it then refuses: the counts
+  // decide. A fixed state's equation isn't in them.
+  if (component && PASSED_RE.test(text)) {
     return {
       kind: "balanced",
       equations,
@@ -99,8 +106,9 @@ export function parseBalance(reply: string | Error, component = false): BalanceR
 }
 
 /** What the canvas can't show as written, in the dock's words; null when nothing is missing. */
-/** What the diagram draws as declared, for the notch's ⋯: a protected part is hidden (Text shows it); an array is
- *  drawn as a stack and a conditional with its condition, so they are named, not counted as missing. */
+/** What the diagram draws as declared, for the notch's ⋯: a protected part is hidden (Text shows it), and so is a part
+ *  of a class this one extends; an array is drawn as a stack and a conditional with its condition, so they are named,
+ *  not counted as missing. */
 export function undrawnNote(
   model: Pick<StudioModel, "undrawn" | "components">,
 ): { label: string; title: string } | null {
@@ -109,11 +117,14 @@ export function undrawnNote(
     ...(c.condition ? [`${c.name} if ${c.condition.text}`] : []),
   ]);
   const hidden = model.undrawn?.hidden ?? 0;
-  if (hidden) {
+  const inherited = model.undrawn?.inherited ?? 0;
+  const parts = (n: number, kind: string) => `${n} ${kind} part${n === 1 ? " is" : "s are"}`;
+  if (hidden || inherited) {
     return {
-      label: `${hidden} not drawn as declared`,
+      label: `${hidden + inherited} not drawn as declared`,
       title: [
-        `${hidden} protected part${hidden === 1 ? " is" : "s are"} hidden. Edit the .mo in Text to see the declaration.`,
+        ...(hidden ? [`${parts(hidden, "protected")} hidden. Edit the .mo in Text to see the declaration.`] : []),
+        ...(inherited ? [`${parts(inherited, "inherited")} not drawn: open the class this one extends.`] : []),
         ...declared,
       ].join(" · "),
     };
@@ -130,6 +141,13 @@ export function explainOmcError(why: string): string {
   return why;
 }
 
+/** omc's first error in `said` (getErrorString). Its look for its package index, which fails without a network, is
+ *  none: omc does that as it loads a library, whatever it was asked (the server's index_lookup). */
+export const firstError = (said: string): string | undefined =>
+  [...said.matchAll(/Error: ([^\n"]*)/g)]
+    .map((m) => m[1])
+    .find((why) => !/^(Failed to download package index |Curl error for URL \S+\/index\.json: )/.test(why));
+
 /** What a Check said (articula#145): its first error, or else the balance in its reply. */
 export function checkedBalance(check: { reply: string; messages: { level: string; text: string }[] }): BalanceResult {
   const error = check.messages.find((m) => m.level === "error");
@@ -139,7 +157,12 @@ export function checkedBalance(check: { reply: string; messages: { level: string
 type Elems = {
   name?: string;
   restriction?: string;
-  elements?: { $kind?: string; type?: unknown; baseClass?: unknown; prefixes?: { public?: boolean } }[];
+  elements?: {
+    $kind?: string;
+    type?: unknown;
+    baseClass?: unknown;
+    prefixes?: { public?: boolean; outer?: boolean };
+  }[];
 };
 
 /** Whether `cls` has a public connector of an overdetermined type, inherited ones too: one holding a record or type
@@ -179,31 +202,63 @@ export async function overdetermined(omc: Pick<StudioApi["omc"], "call">, cls: s
   return false;
 }
 
-/** checkModel's reply as the balance: fewer equations and checkModel passed is how a class with an overdetermined
- *  connector is (its frames bring the rest), asked only then. */
+/** Whether `cls` takes something of its own from the model around it, inherited too: an `outer` element, as a composite
+ *  step of StateGraph has. omc counts equations for it and none of its variables. */
+async function takesOuter(omc: Pick<StudioApi["omc"], "call">, cls: string): Promise<boolean> {
+  const outer = (i: Elems): boolean =>
+    !!i.elements?.some((e) =>
+      e.$kind === "extends" ? typeof e.baseClass === "object" && outer(e.baseClass as Elems) : e.prefixes?.outer,
+    );
+  try {
+    return outer(JSON.parse(atom(parseValue(await omc.call(`getModelInstance(${cls})`)))) as Elems);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether these counts differ because `cls` is a part of a model: with fewer equations, its frames bring the rest
+ *  (Revolute); with more, some are of what it takes from around it. */
+export const isPart = (
+  omc: Pick<StudioApi["omc"], "call">,
+  cls: string,
+  { equations, unknowns }: { equations: number; unknowns: number },
+): Promise<boolean> | boolean =>
+  equations < unknowns ? overdetermined(omc, cls) : equations > unknowns && takesOuter(omc, cls);
+
+/** The kinds of class that are simulated, so equations and unknowns balance in them. */
+export const SIMULATED = new Set(["model", "block", "class"]);
+
+/** checkModel's reply as the balance. What the class is, a part or a connector or record, is asked only where the counts
+ *  differ. */
 export async function balanceOf(
   reply: string,
   omc: Pick<StudioApi["omc"], "call">,
   cls: string,
 ): Promise<BalanceResult> {
   const res = parseBalance(reply);
-  return res.kind === "under" && PASSED_RE.test(reply) && (await overdetermined(omc, cls))
-    ? parseBalance(reply, true)
-    : res;
+  if ((res.kind !== "under" && res.kind !== "over") || !PASSED_RE.test(reply)) return res;
+  const kind = (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
+  if (kind && !SIMULATED.has(kind)) return UNCHECKED;
+  return (await isPart(omc, cls, res)) ? parseBalance(reply, true) : res;
 }
 
 export async function checkModelBalance(api: {
   omc: Pick<StudioApi["omc"], "call">;
   model: { name: string };
+  onFile?: StudioApi["onFile"];
 }): Promise<BalanceResult> {
   try {
     await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
-    const reply = await api.omc.call(`checkModel(${api.model.name})`);
+    const check = (of?: Of) => api.omc.call(`checkModel(${api.model.name})`, of);
+    const reply = await (api.onFile ? api.onFile(check, true) : check());
     const res = await balanceOf(reply, api.omc, api.model.name);
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why
-    const why = /Error: ([^\n"]*)/.exec(await api.omc.call("getErrorString()").catch(() => ""))?.[1];
-    return why ? { ...res, words: explainOmcError(why) } : res;
+    const why = firstError(await api.omc.call("getErrorString()").catch(() => ""));
+    if (why) return { ...res, words: explainOmcError(why) };
+    // or that it has the class no more, its file moved or deleted: then there is nothing to count
+    const kind = await api.omc.call(`getClassRestriction(${api.model.name})`).catch(() => undefined);
+    return kind?.replace(/"/g, "").trim() === "" ? { ...res, words: "not checked", held: true } : res;
   } catch (err) {
     return parseBalance(err instanceof Error ? err : new Error(String(err)));
   }
@@ -305,14 +360,17 @@ export function detectDomainAndFix(
   return { domain: "other", fix: null };
 }
 
+/** A parameter with no value, as `part.parameter`, and what omc takes for it ("" if that isn't one value). */
+export type Need = { name: string; counts: string };
+
 /** The parameters of the model's parts that have no value anywhere (the dialog's "required": no binding in the class, none
- *  set on the part), as `part.parameter`. checkModel balances such a model, omc taking 0 with a warning, so the
+ *  set on the part). checkModel balances such a model, omc taking the parameter's `start` with a warning, so the
  *  balance alone calls it ready (#253). A part off by its `if`, or a row its `enable` turns off, is left out. */
 export async function requiredParams(
   omc: OmcCalls,
   components: Pick<ComponentInst, "name" | "class" | "params" | "condition">[],
-): Promise<string[]> {
-  const out: string[] = [];
+): Promise<Need[]> {
+  const out: Need[] = [];
   for (const c of components) {
     if (c.condition?.on === false) continue;
     const dialog = await classRows(omc, c.class).catch(() => null);
@@ -320,9 +378,16 @@ export async function requiredParams(
     const set = (name: string) => (c.params[name] ?? "").trim();
     for (const r of dialog.rows)
       if (r.kind !== "start" && !r.dflt && !set(r.name) && enabled(r, dialog.rows, set))
-        out.push(`${c.name}.${r.name}`);
+        out.push({ name: `${c.name}.${r.name}`, counts: set(`${r.name}.start`) || (r.start ?? "") });
   }
   return out;
+}
+
+/** "No value set: R1.R counts as 1, C1.v0 as 0", for the balance's tip; "" with none. */
+export function countedWords(needs: Need[]): string {
+  if (!needs.length) return "";
+  const each = needs.map((n, i) => (n.counts ? `${n.name}${i ? "" : " counts"} as ${n.counts}` : n.name));
+  return `No value set: ${each.join(", ")}`;
 }
 
 /** "R1.R needs a value", or how many do; "" with none. */
@@ -382,26 +447,25 @@ export function nextFixComponentName(model: StudioModel, prefix: string): string
   return `${prefix}${idx}`;
 }
 
-export function placementNearPort(comp: ComponentInst | undefined, side: IconPort["side"]): Placement {
+/** Where the part a fix adds goes: clear of its neighbour, out from the port's side, with room for the wire. `below`:
+ *  its own port is on top (Ground), so beside a part it goes a little lower. */
+export function placementNearPort(comp: ComponentInst | undefined, side: IconPort["side"], below = false): Placement {
   const baseX = comp?.placement.x ?? 100;
   const baseY = comp?.placement.y ?? 100;
-  switch (side) {
-    case "left":
-      return { x: snap20(baseX - 60), y: snap20(baseY), rotation: 0 };
-    case "right":
-      return { x: snap20(baseX + 60), y: snap20(baseY), rotation: 0 };
-    case "top":
-      return { x: snap20(baseX), y: snap20(baseY - 60), rotation: 0 };
-    case "bottom":
-      return { x: snap20(baseX), y: snap20(baseY + 60), rotation: 0 };
-  }
+  const [dx, dy] = {
+    left: [-120, below ? 80 : 0],
+    right: [120, below ? 80 : 0],
+    top: [0, -120],
+    bottom: [0, 120],
+  }[side];
+  return { x: snap20(baseX + dx), y: snap20(baseY + dy), rotation: 0 };
 }
 
 export async function fixDanglingPort(api: StudioApi, item: DanglingPort): Promise<string | null> {
   if (!item.fix) return "no automatic fix for this domain";
   const comp = api.model.components.find((c) => c.name === item.component);
   const newName = nextFixComponentName(api.model, item.fix.prefix);
-  const at = placementNearPort(comp, item.side);
+  const at = freeSpot(api.model, placementNearPort(comp, item.side, item.fix.port === "p"));
   // one edit: the api's connect checks ports against the model before the part was added, and finds none (articula#100)
   try {
     await api.addComponent(item.fix.className, newName, at, [[item.portPath, `${newName}.${item.fix.port}`]]);
@@ -409,16 +473,6 @@ export async function fixDanglingPort(api: StudioApi, item: DanglingPort): Promi
   } catch (e) {
     return (e as Error).message;
   }
-}
-
-export function defaultExportFolder(modelName: string): string {
-  // the generator's station_name (server/src/generate.cpp): DCMotor -> dc-motor
-  const short = (modelName.split(".").pop() ?? modelName)
-    .replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) => (a ? `${a}-${b}` : `${c}-${d}`))
-    .replace(/[^A-Za-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase();
-  return `${short || "model"}-cpp`;
 }
 
 export type ExportOutcome =
@@ -461,6 +515,9 @@ export async function openAfterSave(
   await open();
 }
 
+/** The Text view's text doesn't parse, in the key at rest, and in the open row where its longer words have no room. */
+export const UNPARSED = "text doesn't parse";
+
 /** The run notch's key visual at rest (articula#100; the kit's NotchPeek), the busiest state first: a run, an export, a station's build, a check, errors. */
 export function peekOf(s: {
   /** Seconds since the simulation started, while it runs. */
@@ -493,7 +550,7 @@ export function peekOf(s: {
       ? { spin: true, text: String(Math.floor(s.building.elapsed)), unit: "s" }
       : { spin: true, text: "building" };
   if (s.checking) return { spin: true, text: "checking" };
-  if (s.unparsed) return { icon: "warning", tone: "danger", text: "text doesn't parse" };
+  if (s.unparsed) return { icon: "warning", tone: "danger", text: UNPARSED };
   if (s.errors) return { icon: "warning", tone: "danger", text: `${s.errors} ${s.errors === 1 ? "error" : "errors"}` };
   if (s.needs?.length)
     return {

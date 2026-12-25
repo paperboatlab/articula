@@ -24,9 +24,10 @@ import { fmt, runColour, runState, runWords } from "./runWords.ts";
 import { StopCard } from "./StopCard.tsx";
 
 const TIME = { text: "time (s)" };
-const PLOT_AXES: PlotAxes = { xlabel: TIME, grid: true, legend: { show: true } };
+// a variable's name is plain text: the kit reads TeX otherwise, and a_rel gets a small r
+const PLOT_AXES: PlotAxes = { xlabel: TIME, grid: true, legend: { show: true }, interpreter: "none" };
 /** Of one variable of several runs: the table over the plots is the legend, and the last plot says the time. */
-const ONE_AXES: PlotAxes = { grid: true, legend: { show: false } };
+const ONE_AXES: PlotAxes = { grid: true, legend: { show: false }, interpreter: "none" };
 const LAST_AXES: PlotAxes = { ...ONE_AXES, xlabel: TIME };
 
 /** A plot series' colour from the page's --series-N (the kit's palette), so a run and the one before match. */
@@ -121,6 +122,7 @@ const asLine = (s: PlotSeries): Plot2DLayer => ({
 
 export function FigurePanel({
   away,
+  of,
   model,
   rows,
   runs,
@@ -139,6 +141,8 @@ export function FigurePanel({
   width: number;
   /** No figure is open: the pane isn't there, and takes no room. */
   away: boolean;
+  /** The model whose runs these are, by its file where it has one, and its name. */
+  of: string;
   model: string;
   /** The runs that are chosen, the oldest first. */
   rows: KeptRun[];
@@ -165,13 +169,13 @@ export function FigurePanel({
   const xy = plot.kind === "xy";
   const axes: PlotAxes = xy
     ? {
+        ...PLOT_AXES,
         xlabel: { text: plot.picks[0] ?? "x" },
         ylabel: { text: plot.picks[1] ?? "y" },
-        grid: true,
         legend: { show: !several },
       }
     : PLOT_AXES;
-  const key = `${model} ${figure.picked.join()} ${plots.indexOf(plot)} ${plot.kind}`;
+  const key = `${of} ${figure.picked.join()} ${plots.indexOf(plot)} ${plot.kind}`;
   const exportCsv = () =>
     download(
       `${model}-run${figure.picked.join("-")}-${plot.name.replace(/\s+/g, "").toLowerCase()}.csv`,

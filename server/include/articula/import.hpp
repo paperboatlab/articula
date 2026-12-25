@@ -129,7 +129,8 @@ nlohmann::json quantise_icon(const std::vector<OmValue>& icon_annotations, const
 
 // The same annotations kept whole, for an app that draws them itself (articula#18): one layer per
 // annotation, `{extent: [x1, y1, x2, y2], g: [graphic records]}`, in Modelica coordinates.
-nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations);
+// `placed`: with each graphic's place in its annotation's list, "at", and the length of that list, "of", in its layer.
+nlohmann::json icon_art(const std::vector<OmValue>& icon_annotations, bool placed = false);
 
 // Walks `class_name` and its `extends` bases in `omc` to collect connector instances and
 // resolve each connector class's variables, units and Contract §4 handle definition.
@@ -157,6 +158,15 @@ std::string with_icon(std::string_view text, std::string_view model, const IconE
 // … and with one more graphic, over the others of the `layer` "Icon" or "Diagram".
 std::string with_graphic(std::string_view text, std::string_view model, const std::string& layer,
                          const std::string& graphic);
+
+// The words of each graphic of the class's own Diagram, in their order.
+std::vector<std::string> diagram_words(std::string_view text, std::string_view model);
+
+// … and with one graphic of its Diagram changed, `{at, was, …}`: the one there whose words are `was`, or the nearest to
+// `at` that draws the same. `by` [dx, dy] moves it, `points` [[x, y], …] are its corners or its points, `text` is what
+// it says and `now` its words, null to take it away; where `was` is null, `now` comes in at `at`. What the change
+// doesn't name stays as it is written. Throws as `drawn` does, and a json exception on another change than these.
+std::string with_drawing(std::string_view text, std::string_view model, const nlohmann::json& change);
 
 // Imports a loaded or MSL Modelica class (`Modelica.Electrical.Analog.Basic.Resistor`).
 ImportedModel import_class(Omc& omc, std::string_view class_name);

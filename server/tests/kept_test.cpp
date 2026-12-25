@@ -76,7 +76,7 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
                  {"messages", {{{"level", "warning"}, {"text", "two\nlines"}}}},
                  {"failure", {{"kind", "assert"}, {"time", 1.5}, {"text", "too fast"}, {"log", "…"}}}};
   const mo::Person ada{"a1", "Ada", 2}, bo{"b1", "Bo", 3};
-  const json row = kept.add(kept.folder(), {.model = "Drive", .who = ada, .stop = 2, .at = 1000, .ms = 20}, run);
+  const json row = kept.add(kept.began(), {.model = "Drive", .who = ada, .stop = 2, .at = 1000, .ms = 20}, run);
   CHECK(row == json{{"run", 1},
                     {"at", 1000},
                     {"ms", 20},
@@ -90,8 +90,9 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
   CHECK(told == std::vector<std::string>{"Drive"});
   CHECK(kept.list("Drive", bo)["runs"][0]["mine"] == false);
   CHECK(kept.list("Drive", bo)["next"] == 2);
-  CHECK(kept.list("Other", bo) == json{{"runs", json::array()}, {"next", 1}});
-  CHECK(kept.lists(bo) == json{{"Drive", kept.list("Drive", bo)}});
+  CHECK(kept.list("Drive", bo)["model"] == "Drive");
+  CHECK(kept.list("Other", bo) == json{{"file", "Other"}, {"runs", json::array()}, {"next", 1}});
+  CHECK(kept.lists(bo) == json::array({kept.list("Drive", bo)}));
 
   json whole = kept.result("Drive", 1, bo);
   CHECK(whole["kept"] == kept.list("Drive", bo)["runs"][0]);
@@ -111,7 +112,7 @@ TEST_CASE("a run is read back as it ended, whole or some of its curves", "[kept]
 
   // one that stopped before its first row is there too
   const json none{{"t", json::array()}, {"series", json::object()}, {"names", json::array()}, {"rebuilt", true}};
-  CHECK(kept.add(kept.folder(), {.model = "Drive"}, none)["rows"] == 0);
+  CHECK(kept.add(kept.began(), {.model = "Drive"}, none)["rows"] == 0);
   CHECK(kept.result("Drive", 2, {})["names"].empty());
 }
 
@@ -121,7 +122,7 @@ TEST_CASE("the built model again, with nothing changed but a value omc didn't ta
   const auto add = [&](const char* setup, double k, bool unchanged) -> int {
     json run = a_run(1);
     run["over"] = {{"k", k}};
-    return kept.add(kept.folder(), {.model = "Drive", .setup = setup, .unchanged = unchanged}, run)["run"];
+    return kept.add(kept.began(), {.model = "Drive", .setup = setup, .unchanged = unchanged}, run)["run"];
   };
   CHECK(add("stop 1", 2, true) == 1);  // the first: like none
   CHECK(add("stop 1", 2, true) == 1);
@@ -135,8 +136,8 @@ TEST_CASE("the built model again, with nothing changed but a value omc didn't ta
 TEST_CASE("the newest 20 runs of each model are kept, and a number is given once", "[kept]") {
   const Home home("articula_kept_newest");
   mo::Kept kept;
-  for (int i = 1; i <= 23; ++i) kept.add(kept.folder(), {.model = "Drive"}, a_run(i));
-  kept.add(kept.folder(), {.model = "Tank"}, a_run(1));
+  for (int i = 1; i <= 23; ++i) kept.add(kept.began(), {.model = "Drive"}, a_run(i));
+  kept.add(kept.began(), {.model = "Tank"}, a_run(1));
   const auto left = numbers(kept, "Drive");
   CHECK(left.size() == 20);
   CHECK(left.front() == 4);
@@ -152,7 +153,7 @@ TEST_CASE("a small picture of a curve has its turns and its ends", "[kept]") {
   mo::Kept kept;
   json t = json::array(), w = json::array();
   for (int i = 0; i < 10000; ++i) t.push_back(i), w.push_back(i == 7777 ? json(9) : i == 12 ? json() : json(i % 2));
-  kept.add(kept.folder(), {.model = "Drive"},
+  kept.add(kept.began(), {.model = "Drive"},
            {{"t", t}, {"series", {{"w", w}, {"k", json(std::vector<int>(10000, 5))}}}, {"names", {"w", "k"}}});
   const json some = kept.result("Drive", 1, {}, {"w", "k"}, 50);
   CHECK(some["t"].size() >= 100);
@@ -172,7 +173,7 @@ TEST_CASE("a deleted run can be brought back until it makes room for a new one",
   const Home home("articula_kept_deleted");
   mo::Kept kept;
   int told = 0;
-  for (int i = 1; i <= 20; ++i) kept.add(kept.folder(), {.model = "Drive", .setup = "s"}, a_run(i));
+  for (int i = 1; i <= 20; ++i) kept.add(kept.began(), {.model = "Drive", .setup = "s"}, a_run(i));
   kept.changed = [&](const std::string&) { ++told; };
   kept.remove("Drive", {2, 20, 99});
   CHECK(told == 1);
@@ -183,7 +184,7 @@ TEST_CASE("a deleted run can be brought back until it makes room for a new one",
   CHECK(told == 2);
   CHECK(kept.result("Drive", 20, {})["series"]["w"][0] == 20.0);
   // a new one takes the place of the deleted one, not of the oldest
-  kept.add(kept.folder(), {.model = "Drive"}, a_run(21));
+  kept.add(kept.began(), {.model = "Drive"}, a_run(21));
   CHECK(numbers(kept, "Drive").front() == 1);
   CHECK(numbers(kept, "Drive").size() == 20);
   told = 0;
@@ -193,7 +194,7 @@ TEST_CASE("a deleted run can be brought back until it makes room for a new one",
   // the same again is a run of its own when the one before was deleted
   kept.remove("Drive", {21});
   json again = a_run(21);
-  CHECK(kept.add(kept.folder(), {.model = "Drive", .unchanged = true}, again)["run"] == 22);
+  CHECK(kept.add(kept.began(), {.model = "Drive", .unchanged = true}, again)["run"] == 22);
 }
 
 TEST_CASE("large runs make room for a new one, the oldest first, and the new one always stays", "[kept]") {
@@ -201,16 +202,16 @@ TEST_CASE("large runs make room for a new one, the oldest first, and the new one
   constexpr std::size_t rows = 1000;  // 16 kB a run: the time and a curve
   mo::Kept kept(50000);
   std::vector<std::string> told;
-  for (int i = 1; i <= 2; ++i) kept.add(kept.folder(), {.model = "Tank"}, a_run(i, rows));
-  kept.add(kept.folder(), {.model = "Drive"}, a_run(3, rows));
+  for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Tank"}, a_run(i, rows));
+  kept.add(kept.began(), {.model = "Drive"}, a_run(3, rows));
   CHECK(numbers(kept, "Tank") == std::vector<int>{1, 2});
   kept.changed = [&](const std::string& model) { told.push_back(model); };
-  kept.add(kept.folder(), {.model = "Drive"}, a_run(4, rows));
+  kept.add(kept.began(), {.model = "Drive"}, a_run(4, rows));
   CHECK(numbers(kept, "Tank") == std::vector<int>{2});
   CHECK(numbers(kept, "Drive") == std::vector<int>{1, 2});
   CHECK(told == std::vector<std::string>{"Drive", "Tank"});  // the other model's list changed too
   CHECK(home.files().second <= 50000);
-  kept.add(kept.folder(), {.model = "Drive"}, a_run(5, 10 * rows));
+  kept.add(kept.began(), {.model = "Drive"}, a_run(5, 10 * rows));
   CHECK(numbers(kept, "Drive") == std::vector<int>{3});
   CHECK(numbers(kept, "Tank").empty());
   CHECK(home.files().first == 1);
@@ -219,7 +220,7 @@ TEST_CASE("large runs make room for a new one, the oldest first, and the new one
 TEST_CASE("the runs go as the folder closes, and one of the folder before is not kept in the next", "[kept]") {
   const Home home("articula_kept_folder");
   mo::Kept kept;
-  const int before = kept.folder();
+  const mo::Kept::Began before = kept.began();
   kept.add(before, {.model = "Drive"}, a_run(1));
   CHECK(home.files().first == 1);
   kept.clear();
@@ -228,7 +229,44 @@ TEST_CASE("the runs go as the folder closes, and one of the folder before is not
   CHECK(kept.lists({}).empty());
   CHECK(refused([&] { kept.result("Drive", 1, {}); }) == "articula.msg.run-gone");
   CHECK(kept.add(before, {.model = "Drive"}, a_run(2)).is_null());
-  CHECK(kept.add(kept.folder(), {.model = "Drive"}, a_run(3))["run"] == 1);
+  CHECK(kept.add(kept.began(), {.model = "Drive"}, a_run(3))["run"] == 1);
+}
+
+TEST_CASE("two files' models of one name each have their own runs, which follow their file", "[kept]") {
+  const Home home("articula_kept_files");
+  mo::Kept kept;
+  std::vector<std::string> told;
+  kept.changed = [&](const std::string& of) { told.push_back(of); };
+  const std::string one = "/lab/one/Tank.mo", two = "/lab/two/Tank.mo", three = "/lab/three/Vessel.mo";
+  kept.add(kept.began(), {.model = "Tank", .file = one}, a_run(1));
+  CHECK(kept.add(kept.began(), {.model = "Tank", .file = two}, a_run(2))["run"] == 1);
+  CHECK(kept.result(one, 1, {})["series"]["w"][0] == 1.0);
+  CHECK(kept.result(two, 1, {})["series"]["w"][0] == 2.0);
+  CHECK(numbers(kept, "Tank").empty());
+
+  // renamed or moved, twice while a run of it goes: that one comes after the others, in the file where it is by then
+  const mo::Kept::Began before = kept.began();
+  kept.moved(one, "/lab/three/Tank.mo", "Tank");
+  told.clear();
+  kept.moved("/lab/three/Tank.mo", three, "Vessel");
+  CHECK(told == std::vector<std::string>{three});
+  CHECK(numbers(kept, one).empty());
+  CHECK(kept.add(before, {.model = "Tank", .file = one}, a_run(3))["run"] == 2);
+  CHECK(numbers(kept, three) == std::vector{1, 2});
+  CHECK(kept.list(three, {})["model"] == "Vessel");
+  // a new file in its place has none
+  CHECK(kept.add(kept.began(), {.model = "Tank", .file = one}, a_run(4))["run"] == 1);
+  // and what one had that was there before goes
+  kept.moved(two, one, "Tank");
+  CHECK(kept.result(one, 1, {})["series"]["w"][0] == 2.0);
+  CHECK(home.files().first == 3);
+
+  // a large one makes room by the file too
+  mo::Kept small(50000);
+  for (int i = 1; i <= 3; ++i) small.add(small.began(), {.model = "Tank", .file = one}, a_run(i, 1000));
+  small.add(small.began(), {.model = "Tank", .file = two}, a_run(4, 1000));
+  CHECK(numbers(small, one) == std::vector{2, 3});
+  CHECK(numbers(small, two) == std::vector{1});
 }
 
 #ifndef _WIN32
@@ -247,7 +285,7 @@ TEST_CASE("what a killed server left goes with the next run, a running one's sta
     std::ofstream(folder(of) / "1.run") << "{}";
   }
   mo::Kept kept;
-  kept.add(kept.folder(), {.model = "Drive"}, a_run(1));
+  kept.add(kept.began(), {.model = "Drive"}, a_run(1));
   CHECK_FALSE(fs::exists(folder(computer + std::to_string(ended))));
   CHECK(fs::exists(folder(computer + std::to_string(::getppid()))));
   CHECK(fs::exists(folder("another-" + std::to_string(ended))));  // another computer's, on a home both have

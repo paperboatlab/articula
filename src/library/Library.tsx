@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import type { OmcClient } from "../omc/omc.ts";
 import { IconArt } from "../icon/art.tsx";
 import { type ClassIndex, indexWords } from "./classIndex.ts";
+import { libRange, MSL, versionFor } from "./needs.ts";
 import type { ArtLayer } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import {
@@ -263,7 +264,10 @@ function TreeNode({
   counts,
   expandable,
   onChoose,
+  unread,
 }: {
+  /** An installed library omc hasn't read: opening its row reads it (false: it couldn't). */
+  unread?: { busy: boolean; read: () => Promise<boolean> };
   omc: OmcClient;
   node: Node;
   depth: number;
@@ -275,16 +279,22 @@ function TreeNode({
 }) {
   const [open, setOpen] = useState(false);
   const [kids, setKids] = useState<Node[] | null>(node.full === PROJECT ? [] : null);
+  const toRead = !!unread;
   useEffect(() => {
-    if (!open || kids) return;
+    if (!open || kids || toRead) return;
     children(omc, node.full).then(
       (es) => setKids(es.filter((e) => e.kind === "package" && (!counts.has(node.full) || counts.has(e.full)))),
       () => setKids([]),
     );
-  }, [open, kids, omc, node.full, counts]);
+  }, [open, kids, toRead, omc, node.full, counts]);
   // none were found before the library was loaded: looked for again now
   useEffect(() => setKids((k) => (k?.length === 0 && node.full !== PROJECT ? null : k)), [counts, node.full]);
-  const leaf = kids?.length === 0 || (counts.has(node.full) && !expandable.has(node.full));
+  const leaf = !unread && (kids?.length === 0 || (counts.has(node.full) && !expandable.has(node.full)));
+  const read = () => {
+    setOpen(true);
+    if (unread && !unread.busy) void unread.read().then((ok) => ok || setOpen(false));
+  };
+  const toggle = () => (unread ? read() : setOpen((o) => !o));
   return (
     <>
       <div
@@ -294,24 +304,19 @@ function TreeNode({
         className={`tree-row${chosen === node.full ? " on" : ""}${hits.has(node.full) ? " hit" : ""}`}
         style={{ paddingLeft: 8 + depth * 12 }}
       >
-        <button
-          type="button"
-          className="tree-caret"
-          tabIndex={-1}
-          aria-hidden="true"
-          onClick={() => setOpen((o) => !o)}
-        >
+        <button type="button" className="tree-caret" tabIndex={-1} aria-hidden="true" onClick={toggle}>
           {!leaf && <Icon name={open ? "chevron-down" : "chevron-right"} />}
         </button>
         <button
           type="button"
           className="tree-name"
-          onClick={() => onChoose(node.full)}
-          onDoubleClick={() => setOpen((o) => !o)}
+          onClick={() => (unread && read(), onChoose(node.full))}
+          onDoubleClick={toggle}
         >
           {node.name}
         </button>
         {counts.has(node.full) && <span className="tree-num">{counts.get(node.full)}</span>}
+        {unread?.busy && <span className="tree-num">reading…</span>}
       </div>
       {open &&
         kids?.map((k) => (
@@ -339,43 +344,93 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
   const [chosen, setChosen] = useState<string | null>(null);
   const [mine, setMine] = useState<string[]>([]);
   const [minePackages, setMinePackages] = useState<Record<string, string[]>>({});
+  // what omc has loaded (null: not known yet), and the libraries that are installed, each with its versions
+  const [have, setHave] = useState<string[] | null>(null);
+  const [installed, setInstalled] = useState<Record<string, string[]>>({});
+  // those being read; a count of the ones read
+  const [busy, setBusy] = useState<string[]>([]);
+  const [reads, setReads] = useState(0);
   const reading = index.state === "reading";
   const words = indexWords(index);
 
   useEffect(() => {
     if (reading) return; // omc answers one at a time: this would hold up what else the window asks until it is read
     let live = true;
-    void (async () => {
-      try {
-        const tops = list(parseValue(await omc.call("getClassNames()"))).map(atom);
-        const own = tops.filter(
-          (n) => n && !["Modelica", "ModelicaServices", "Complex", "OpenModelica", model].includes(n),
-        );
-        const pkgs: Record<string, string[]> = {};
-        const plain: string[] = [];
-        for (const n of own) {
-          const restriction = atom(parseValue(await omc.call(`getClassRestriction(${n})`).catch(() => '""')));
-          if (restriction === "package") pkgs[n] = await flat(omc, n).catch(() => []);
-          else plain.push(n);
-        }
-        if (live) setMine(plain), setMinePackages(pkgs);
-      } catch {
-        // offline or mock
+    const tops = async () => list(parseValue(await omc.call("getClassNames()"))).map(atom);
+    /** What omc has loaded, shown. */
+    const show = async () => {
+      const loadedNow = await tops();
+      const own = loadedNow.filter(
+        (n) => n && !["Modelica", "ModelicaServices", "Complex", "OpenModelica", model].includes(n),
+      );
+      const pkgs: Record<string, string[]> = {};
+      const plain: string[] = [];
+      for (const n of own) {
+        const restriction = atom(parseValue(await omc.call(`getClassRestriction(${n})`).catch(() => '""')));
+        if (restriction === "package") pkgs[n] = await flat(omc, n).catch(() => []);
+        else plain.push(n);
       }
-    })();
+      if (live) setMine(plain), setMinePackages(pkgs), setHave(loadedNow);
+    };
+    show().catch(() => {}); // offline or mock
     return () => {
       live = false;
     };
-  }, [omc, model, loaded, reading]);
+  }, [omc, model, loaded, reading, reads]);
 
-  const roots = useMemo<Node[]>(
-    () => [
-      { name: "Modelica", full: "Modelica" },
-      ...Object.keys(minePackages).map((n) => ({ name: n, full: n })),
-      ...(mine.length ? [{ name: "Project", full: PROJECT }] : []),
-    ],
-    [minePackages, mine.length],
+  // omc loads an installed library only once a model names it: yours are all here, after a restart too, each read when
+  // its row is opened. Listed once, and again when one was loaded, installed or removed: never for each model that
+  // opens, as the list costs a container.
+  const listed = useRef(-1);
+  useEffect(() => {
+    if (reading || listed.current === loaded) return;
+    let live = true;
+    omc
+      .installed()
+      .then((libraries) => {
+        if (!live) return;
+        setInstalled(Object.fromEntries(libraries.map((l) => [l.name, l.versions])));
+        listed.current = loaded;
+      })
+      .catch(() => {}); // offline or mock: asked again once the parts are read again
+    return () => void (live = false);
+  }, [omc, loaded, reading]);
+  /** The installed libraries omc hasn't read, each with its versions. */
+  const unread = useMemo(
+    () => Object.fromEntries(Object.entries(installed).filter(([n]) => have && !have.includes(n) && !MSL.has(n))),
+    [installed, have],
   );
+
+  /** Has omc read an installed library: the version the open model's uses() names, else the newest. */
+  const read = async (name: string) => {
+    setBusy((b) => [...b, name]);
+    try {
+      const uses = model
+        ? await omc.op<{ name: string; version: string }[]>("uses", { model }).catch(() => undefined)
+        : undefined;
+      const asked = uses?.find((u) => u.name === name)?.version;
+      await omc.readLibrary(name, asked ? versionFor(unread[name] ?? [], libRange(asked)) : undefined);
+      setReads((n) => n + 1);
+      // omc may have found nothing to read: the row closes again, and why is in the Console
+      return list(parseValue(await omc.call("getClassNames()")))
+        .map(atom)
+        .includes(name);
+    } catch {
+      return false;
+    } finally {
+      setBusy((b) => b.filter((n) => n !== name));
+    }
+  };
+
+  const roots = useMemo<Node[]>(() => {
+    // by name, read or not: a row stays where it is while it is read
+    const yours = [...new Set([...Object.keys(minePackages), ...Object.keys(unread)])].sort();
+    return [
+      { name: "Modelica", full: "Modelica" },
+      ...yours.map((n) => ({ name: n, full: n })),
+      ...(mine.length ? [{ name: "Project", full: PROJECT }] : []),
+    ];
+  }, [minePackages, unread, mine.length]);
 
   const allItems = useMemo<ComponentCardItem[]>(
     () => [
@@ -440,6 +495,11 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
               hits={hits}
               counts={counts}
               expandable={expandable}
+              unread={
+                unread[r.full] && !minePackages[r.full]
+                  ? { busy: busy.includes(r.full), read: () => read(r.full) }
+                  : undefined
+              }
               onChoose={(full) => setChosen((c) => (c === full ? null : full))}
             />
           ))}
@@ -476,7 +536,11 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
             ) : (
               <div className="lib-empty">
                 <p className="empty-title">
-                  {searching ? `Nothing matches “${query.trim()}”${reading ? " yet" : ""}` : "No parts here"}
+                  {searching
+                    ? `Nothing matches “${query.trim()}”${reading ? " yet" : ""}`
+                    : busy.includes(chosen!)
+                      ? `Reading ${shortPkg(chosen!)}…`
+                      : "No parts here"}
                 </p>
                 {chosen && searching && (
                   <Key size="sm" onClick={() => setChosen(null)}>

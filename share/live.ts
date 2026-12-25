@@ -91,9 +91,11 @@ export function liveModels(
       }
     },
     open(file, allowed, emit) {
+      const abs = model(root, file);
       const document = liveFile({
         workspace: root,
         path: file,
+        file: abs, // the host's own window writes it too: neither takes back what the other wrote
         read: () => bytesOf(root, file).toString("utf8"),
         write(text, unchanged) {
           const at = present(root, file);

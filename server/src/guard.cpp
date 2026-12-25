@@ -10,6 +10,7 @@
 #include "articula/allow.hpp"
 #include "articula/omc.hpp"
 #include "articula/screen.hpp"
+#include "articula/splice.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
 #include "shared.hpp"
@@ -22,7 +23,8 @@ namespace fs = std::filesystem;
 
 thread_local int asked = 0;
 
-// The function `expr` calls ("" when it is no call).
+}  // namespace
+
 std::string_view called(std::string_view expr) {
   const std::size_t open = expr.find('(');
   if (open == std::string_view::npos) return {};
@@ -32,9 +34,7 @@ std::string_view called(std::string_view expr) {
   return name;
 }
 
-// What stands between the commas of the bracket that opens at `open`, up to where it closes (`end`: past it; none when
-// it doesn't close).
-std::vector<std::string_view> between(std::string_view expr, std::size_t open, std::size_t* end = nullptr) {
+std::vector<std::string_view> between(std::string_view expr, std::size_t open, std::size_t* end) {
   std::vector<std::string_view> out;
   std::size_t start = open + 1;
   int depth = 0;
@@ -61,6 +61,8 @@ std::vector<std::string_view> between(std::string_view expr, std::size_t open, s
   }
   return out;
 }
+
+namespace {
 
 // Whether `expr` is one call, or a list that asks several at once (`{isPackage(A), isPackage(B)}`), and each function
 // it has omc call is one that `fits`.
@@ -176,6 +178,107 @@ bool runs_a_class(const std::vector<std::string>& calls, const std::set<std::str
   });
 }
 
+namespace {
+
+// The parts of a dotted name, `.a.'b.c'` being a and 'b.c'; none when it isn't one.
+std::vector<std::string> parts_of(std::string_view name) {
+  std::vector<std::string> out;
+  for (std::size_t i = 0; i < name.size();) {
+    if (name[i] == '.') ++i;
+    else if (!out.empty()) return {};
+    const std::size_t from = i;
+    if (i < name.size() && name[i] == '\'') {
+      for (++i; i < name.size() && name[i] != '\''; ++i)
+        if (name[i] == '\\') ++i;
+      if (i >= name.size() || i == from + 1) return {};  // it never ends, or nothing is in it
+      ++i;
+    } else {
+      while (i < name.size() && word_byte(name[i])) ++i;
+      if (i == from || std::isdigit(static_cast<unsigned char>(name[from]))) return {};
+    }
+    out.emplace_back(name.substr(from, i - from));
+  }
+  return out;
+}
+
+// The classes omc holds, looked up by their names.
+class Classes {
+ public:
+  explicit Classes(Omc& omc) : omc_(omc) {
+    for (const OmValue& cls : parse_value(omc.call("getClassNames()")).items) tops_.insert(cls.atom);
+  }
+
+  bool holds(const std::string& cls) const { return tops_.contains(cls.substr(0, cls.find('.'))); }
+
+  // "function", "record", …; "" when omc holds no such class: its own commands, `OpenModelica.Scripting.…`, are none
+  std::string kind(const std::string& cls) {
+    return holds(cls) ? text_of(omc_.call("getClassRestriction(" + cls + ")")) : "";
+  }
+
+  // What `cls` extends or stands for.
+  std::vector<std::string> bases(const std::string& cls) {
+    std::vector<std::string> out;
+    for (const OmValue& base : parse_value(omc_.call("getInheritedClasses(" + cls + ")")).items)
+      out.push_back(base.atom);
+    return out;
+  }
+
+  // The class `name` in `cls`, its own or an inherited one; "" when there is none.
+  std::string member(const std::string& cls, const std::string& name) {
+    std::set<std::string> seen;
+    for (std::vector<std::string> todo = {cls}; !todo.empty();) {
+      const std::string at = todo.back();
+      todo.pop_back();
+      if (!holds(at) || !seen.insert(at).second) continue;
+      if (!kind(at + "." + name).empty()) return at + "." + name;
+      for (const std::string& base : bases(at)) todo.push_back(base);
+    }
+    return "";
+  }
+
+  // The class that `name`, written in the class `in`, is.
+  std::string meant(const std::string& in, const std::vector<std::string>& name, bool from_top) {
+    std::string at;
+    for (std::vector<std::string> around = parts_of(in); at.empty() && !around.empty() && !from_top;
+         around.pop_back()) {
+      std::string scope;
+      for (const std::string& part : around) scope += (scope.empty() ? "" : ".") + part;
+      at = member(scope, name.front());
+    }
+    // an import's, else a class at the top
+    if (at.empty()) at = from_top ? name.front() : text_of(omc_.call("qualifyPath(" + in + ", " + name.front() + ")"));
+    if (kind(at).empty()) return "";
+    for (std::size_t i = 1; i < name.size() && !at.empty(); ++i) at = member(at, name[i]);
+    return at;
+  }
+
+ private:
+  Omc& omc_;
+  std::set<std::string> tops_;
+};
+
+}  // namespace
+
+std::optional<bool> may_call(Omc& omc, const std::string& model, std::string_view name) {
+  const std::vector<std::string> parts = parts_of(name);
+  if (parts.empty()) return std::nullopt;
+  Classes held(omc);
+  const std::string cls = held.meant(model, parts, name.starts_with('.'));
+  if (cls.empty()) return std::nullopt;
+  const std::string kind = held.kind(cls);
+  if (!kind.ends_with("function") && !kind.ends_with("record")) return std::nullopt;
+  // what it stands for is a function omc holds too: `function run = OpenModelica.Scripting.system` is none
+  std::set<std::string> seen;
+  for (std::vector<std::string> todo = {cls}; !todo.empty();) {
+    const std::string at = todo.back();
+    todo.pop_back();
+    if (!seen.insert(at).second || screen::builtin(at)) continue;
+    if (!held.holds(at) || omc.library_acts(at)) return false;
+    for (const std::string& base : held.bases(at)) todo.push_back(base);
+  }
+  return true;
+}
+
 // The omc functions that evaluate nothing: each is run against a folder's code by a test (guard_test.cpp). A function
 // that isn't here is taken to evaluate.
 const std::set<std::string_view>& reading_functions() {
@@ -232,6 +335,7 @@ const std::set<std::string_view>& reading_functions() {
                                                    "loadString",
                                                    "parseFile",
                                                    "parseString",
+                                                   "qualifyPath",
                                                    "readFile",
                                                    "regularFileExists",
                                                    "renameComponentInClass",

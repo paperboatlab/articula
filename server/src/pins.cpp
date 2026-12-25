@@ -328,7 +328,7 @@ Pins::Pin Pins::put(const json& about, const json& result, const fs::path& scrat
     const std::string said = why(e);
     try {
       if (there) there->remove();
-    } catch (const files::Error&) {  // a link took its folder's place meanwhile
+    } catch (const std::exception&) {  // a link took its folder's place meanwhile, or the disk is gone
     }
     throw say("articula.msg.not-pinned", {{"why", said}});
   }
@@ -363,8 +363,6 @@ void Pins::remove(const fs::path& file) const {
   } catch (const std::exception& e) {
     refuse(why(e));
   }
-  std::error_code ec;
-  fs::remove(file.parent_path(), ec);  // while it is empty
 }
 
 }  // namespace articula

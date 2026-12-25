@@ -125,7 +125,6 @@ TEST_CASE("a pinned run stays with the folder, and is there as it was when that 
   // unpinned, the folder has nothing of it, and it is here until that closes, also when it is read only then
   kept.pin("Drive", 1, false);
   CHECK(lab.files(lab.folder).empty());
-  CHECK_FALSE(fs::exists(lab.dir / "Drive"));
   CHECK_FALSE(kept.list("Drive", ada)["runs"][0].contains("pinned"));
   CHECK(kept.result("Drive", 1, ada)["series"] == run["series"]);
   kept.open(lab.pins());

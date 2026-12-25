@@ -12,6 +12,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -219,6 +220,9 @@ json op_package_install(const json& in);
 json op_package_install_state(const json& in);
 json op_open_packages();
 json op_package_make(const json& in);
+// What `uses(Buildings(version = "10.0.0"), Modelica)` names in a model file's text: each library, with its version, else ""
+std::vector<std::pair<std::string, std::string>> uses_in(const std::string& text);
+bool comes_with_omc(const std::string& library);  // the Standard Library and its parts
 json op_package_install_made(const json& in);
 json op_package_pack(const json& in);
 

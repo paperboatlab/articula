@@ -1,7 +1,8 @@
 // Make a package from these… (paperboat#259, P7, articula#204): the models chosen in Files, made into a package with the
 // kit's MakePackage over the server's ops (package_make, package_install_made, package_pack, open_packages). Articula's
-// own part: which rows are files to make it from, its words, and its server's calls. The name-taken warning is the dry
-// run's `installed` (package_make); Add files… is `others`, the folder's .mo files (articula#225).
+// own part: which rows are files to make it from, its words, and its server's calls, which read what the models use. The
+// name-taken warning is the dry run's `installed` (package_make); Add files… is `others`, the folder's .mo files
+// (articula#225).
 import type { MakeCalls, MakeDry } from "@paperboatlab/ui/packages";
 import type { OmcCalls } from "../omc/omc.ts";
 

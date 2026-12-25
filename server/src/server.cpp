@@ -588,11 +588,22 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       out["result"] = omc.take_errors();
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
       const std::string expr = in["expr"];
-      if (!allowed(expr)) {
-        out["ok"] = false;
-        out["error"] = words("articula.msg.not-allowed", {{"call", expr.substr(0, expr.find('('))}});
-        out["msg"] = "articula.msg.not-allowed";
-        return wire(out);
+      const std::string cls = edited_class(expr);
+      const auto function = [&](const std::string& name) {
+        const auto may = may_call(omc, cls, name);
+        if (may || cls.empty()) return may;
+        // it may be in a file of the folder that nothing names yet
+        const std::size_t at = name.starts_with('.') ? 1 : 0;
+        const std::string first = name.substr(at, name.find('.', at) - at);
+        return load_named(omc, text_of(omc.call("getSourceFile(" + cls + ")")), first).empty()
+                   ? may
+                   : may_call(omc, cls, name);
+      };
+      if (const auto call = refused_call(expr, function)) {
+        const std::string named = call->empty() ? trim(expr.substr(0, expr.find('('))) : *call;
+        if (cls.empty()) throw say("articula.msg.not-allowed", {{"call", named}});
+        if (call->empty()) throw say("articula.msg.value-not-read");
+        throw say("articula.msg.value-call", {{"call", named}});
       }
       // an example's models take no edits (paperboat#75): omc would only change them in memory, but the page
       // offers Copy instead, and a save would be refused anyway
@@ -605,7 +616,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
       if (expr.starts_with("checkModel(") || expr.starts_with("instantiateModel(")) load_named(omc);
-      const std::string answer = page_call(omc, expr), cls = edited_class(expr);
+      const std::string answer = page_call(omc, expr);
       if (!cls.empty() && answer.starts_with("Error occurred building AST")) throw say("articula.msg.value-not-read");
       if (!cls.empty() && answer != "false" && !answer.empty())
         omc.made(text_of(omc.call("getSourceFile(" + cls + ")")), {cls, expr});

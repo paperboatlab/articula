@@ -22,6 +22,7 @@
 #include "articula/said.hpp"
 #include "articula/server.hpp"
 #include "articula/trash.hpp"
+#include "run_flags.hpp"
 
 namespace articula {
 
@@ -214,7 +215,6 @@ json taken(json given, const json& left);  // `given` without those
 
 json op_export(Omc& omc, const json& in, const Session& session);
 void leave_stations();  // as the server ends: a station that still runs keeps its files
-std::string overrides(const json& set);
 json op_transfer(Omc& omc, const json& in, const Session& session);
 
 // ── packages.cpp: Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package.

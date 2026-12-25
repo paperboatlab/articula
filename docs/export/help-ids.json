@@ -929,11 +929,6 @@
       "title": "a linear station needs a state, an input and an output ({states}, {inputs}, {outputs})"
     },
     {
-      "id": "articula.msg.set-syntax",
-      "kind": "message",
-      "title": "set takes name = number: {name} = {value}"
-    },
-    {
       "id": "articula.msg.library-failed",
       "kind": "message",
       "title": "cannot {what}{said}"

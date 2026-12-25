@@ -1470,3 +1470,54 @@ end Driven;
   const std::string text = read_text(dir / "Fall-lin.jl");
   CHECK(std::stod(text.substr(text.find("A = [") + 5)) == Catch::Approx(-0.2).epsilon(1e-4));
 }
+
+// The model's own setup, its __OpenModelica_simulationFlags (#646): omc stops at a fixed-step solver of a name it no
+// longer has, and takes the annotation only when it is given no flags at all.
+TEST_CASE("a model exports as a linear one with the setup that it keeps", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-own-flags-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Own.mo";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  // at x, the linear model of der(x) = -k*x^2 has A = -2*k*x
+  const auto linear = [&](const std::string& flags, const json& set, json* notes = nullptr) {
+    std::ofstream(file) << "model Own\n  parameter Real k = 1;\n  parameter Boolean on = false;\n"
+                           "  Real x(start = 2, fixed = true);\nequation\n  der(x) = if on then 0 else -k * x ^ 2;\n"
+                        << (flags.empty() ? "" : "  annotation(__OpenModelica_simulationFlags(" + flags + "));\n")
+                        << "end Own;\n";
+    INFO(flags << " " << set.dump());
+    REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+    const json r = op(omc,
+                      {{"op", "transfer"},
+                       {"mode", "export"},
+                       {"kind", "linear"},
+                       {"model", "Own"},
+                       {"out", (dir / "Own-lin.jl").string()},
+                       {"replace", true},
+                       {"set", set}},
+                      session);
+    INFO(r.dump());
+    REQUIRE(r["ok"] == true);
+    if (notes) *notes = r["result"]["notes"];
+    const std::string text = read_text(dir / "Own-lin.jl");
+    return std::stod(text.substr(text.find("A = [") + 5));
+  };
+  const json none = json::object(), at = {{"x", "3"}};
+  CHECK(linear("", none) == Catch::Approx(-4).epsilon(1e-4));
+  for (const std::string solver : {"rungekutta", "heun", "impeuler", "trapezoid", "ida"})
+    CHECK(linear("s = \"" + solver + "\"", none) == Catch::Approx(-4).epsilon(1e-4));
+  // what OMEdit writes: a value that the shell must not read
+  CHECK(linear(R"(lv = "LOG_STATS", outputFormat = "mat", s = "dassl", variableFilter = ".*")", none) ==
+        Catch::Approx(-4).epsilon(1e-4));
+
+  // its parameters count with an operating point as without one, whose values go before them
+  json notes;
+  const std::string five = R"~(s = "dassl", override = "k = 5, gone=1", noEventEmit = "()")~";
+  CHECK(linear(five, none, &notes) == Catch::Approx(-20).epsilon(1e-4));
+  CHECK(notes == json{"gone=1 was not used: the model has no parameter of this name"});
+  CHECK(linear(five, {{"k", "2"}}) == Catch::Approx(-8).epsilon(1e-4));
+  CHECK(linear(R"(override = "k=5")", at) == Catch::Approx(-30).epsilon(1e-4));
+  CHECK(linear(R"(override = "on=true")", at) == Catch::Approx(0).margin(1e-9));
+}

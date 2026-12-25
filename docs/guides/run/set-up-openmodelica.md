@@ -2,12 +2,9 @@
 
 OpenModelica is the program that reads, checks and solves your models; Articula is the window around it. On most computers there is nothing to do: Paperboat downloads OpenModelica together with Articula and runs it in a container, a closed box that brings everything it needs. This page shows what the computer must have for that, and how to see whether it works.
 
-> [!note] Picture: articula-set-up-openmodelica-runtime-key
-> **Shows:** the list that the OpenModelica key opens.
-> **State:** the example *04 DC motor* copied to a folder `motor`, `DCMotor` open; OpenModelica runs in a container; its key in the bar pressed.
-> **Crop:** the right end of the bar and the list below it.
-> **Alt:** A list with OpenModelica, its version and how it runs.
-> **Caption:** The key in the bar shows the version of OpenModelica and where it runs.
+![A list with OpenModelica, its version and how it runs.](../../shots/articula-set-up-openmodelica-runtime-key-light.webp)
+
+*The key in the bar shows the version of OpenModelica and where it runs.*
 
 ## Let it run in a container
 

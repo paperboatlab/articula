@@ -1,0 +1,27 @@
+version = 1
+app = "articula"
+name = "articula-set-up-openmodelica-runtime-key"
+
+[open]
+launch = "articula"
+folder = "motor"
+wait = { label = "Folder: motor \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "DCMotor", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { css = "[aria-label^=\"Runtimes\"]" }
+
+[[step]]
+sleep = 3
+
+[shots.crop]
+on = [{ label = "Check the model (Ctrl Shift C)" }, { label = "Panels: show or hide" }, { text = "Your libraries are in every workspace." }]
+pad = 14

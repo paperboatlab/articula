@@ -31,13 +31,9 @@ A hidden part leaves a slim bar at its side, which brings it back. In a narrow w
 
 {kbd}`Ctrl Shift F` is the *focus mode*: the model gets the whole window, and the same key brings the rest back.
 
-> [!note] Picture: articula-interface-top-bar
-> **Shows:** the bar at the top of the window.
-> **State:** the hub `Furuta Lab` open with a model; no notification; at its right end the Console key without a count.
-> **Labels:** 1 the menus, 2 the hub or folder, 3 **Check**, 4 the Console, 5 OpenModelica, 6 notifications, 7 the panels.
-> **Crop:** the bar.
-> **Alt:** The bar with the menus, the hub, and the keys at its right end.
-> **Caption:** The bar.
+![The bar with the menus, the hub, and the keys at its right end.](../shots/articula-interface-top-bar-light.webp)
+
+*The bar.*
 
 The bar has the menus (1) and the folder or hub (2) at the left, as [in every app](pb:paperboat/reference/interface#the-bar). At its right end are these keys:
 

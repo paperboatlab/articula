@@ -30,7 +30,7 @@ These models are finished. Open one, press {kbd}`Ctrl R` and look at the curves;
 | --- | --- | --- |
 | **01 First-order decay** | **02 Mass-spring-damper** | **03 Tank loop** |
 | The smallest model: one variable, one equation. | A second-order system written as two equations. | A pump fills a tank until the pressure of the water stops it. The model is a package of small parts. |
-| ![A plot of two speeds that rise and settle.](../shots/articula-tutorials-dc-motor-light.webp) | ![The Articula window with a double pendulum in the 3D view and two curves beside it.](../shots/articula-overview-window-light.webp) |  |
+| ![A plot of two speeds that rise and settle.](../shots/articula-tutorials-dc-motor-light.webp) | ![The Articula window with a double pendulum in the 3D view and two curves beside it.](../shots/articula-overview-window-light.webp) | ![The diagram of a speed controller and a plot of its speed.](../shots/articula-see-results-plot-light.webp) |
 | **04 DC motor** | **05 Double pendulum** | **06 Speed control** |
 | A step of the voltage starts a rotor and its load: electrical and mechanical parts in one model. | Two bodies on two joints, in 3D. | A controller with a limited torque holds a speed. |
 | ![The diagram of a DC drive with an input and two outputs.](../shots/articula-tutorials-dc-drive-station-light.webp) | ![An error and a note in the Console, each with the line of the file.](../shots/articula-tutorials-messages-light.webp) | |

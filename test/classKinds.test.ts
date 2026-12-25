@@ -24,7 +24,7 @@ test("a class's tab and views follow its kind", { skip, timeout: 240_000 }, asyn
   const { page, close } = await startApp(path.join(lab, "Tank.mo"), tmp);
   try {
     const tab = page.getByRole("tablist", { name: "Open models" }).getByRole("tab", { selected: true });
-    const views = page.getByRole("radiogroup", { name: "View" }).getByRole("radio");
+    const views = page.getByRole("radiogroup", { name: "View", exact: true }).getByRole("radio");
     const row = (name: string) => page.locator(`[role=treeitem][data-path$="/${name}"]`);
     await tab.filter({ hasText: "Tank" }).waitFor({ timeout: 100_000 });
     for (const [name, mark, has] of [

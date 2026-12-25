@@ -2,6 +2,7 @@
 // the MultiBody shapes.
 
 #include "ops.hpp"
+#include "shape_files.hpp"
 #include "state.hpp"
 
 #include <algorithm>

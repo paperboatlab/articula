@@ -1,6 +1,7 @@
 // The transport for articula/0: the only file in engine/modelica that knows sockets.
 
 #include "ops.hpp"
+#include "shape_files.hpp"
 #include "outbox.hpp"
 #include "state.hpp"
 

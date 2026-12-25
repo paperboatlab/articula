@@ -2,6 +2,7 @@
 // guest of a shared hub doesn't.
 #include "support.hpp"
 
+#include "../src/shape_files.hpp"
 #include "../src/shared.hpp"
 #include "../src/state.hpp"
 

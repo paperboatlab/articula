@@ -481,7 +481,8 @@ export class OmcClient {
     if (serverReplaced(this.url)) return Promise.resolve(undefined); // another server's port now: nothing of ours there
     return new Promise((resolve) => {
       const side = new WebSocket(this.url);
-      const done = (reply?: Reply) => (side.close(), resolve(reply));
+      const late = setTimeout(() => done(), within);
+      const done = (reply?: Reply) => (clearTimeout(late), side.close(), resolve(reply));
       // its server's hello first: the message goes to the server the page came from only
       let asked = false;
       side.onmessage = (event) => {
@@ -496,7 +497,6 @@ export class OmcClient {
       };
       side.onerror = () => done();
       side.onclose = () => done(); // lost before the answer
-      setTimeout(() => done(), within);
     });
   }
 

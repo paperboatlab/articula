@@ -187,6 +187,7 @@ export function StageView(o: StageViewProps) {
             </p>
           ) : (
             <Canvas
+              front={stageView === "diagram" && !libClass}
               api={api}
               actions={actions}
               classes={classes}

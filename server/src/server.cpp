@@ -1035,6 +1035,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     making.thread.request_stop();
   }
   making.thread = {};
+  // omc goes once its call is through, which a run's or an export's may never be: those are stopped first (#672)
+  for (const std::stop_source& work : server_state().stops.end()) op_cancel(omc, work);
   omc.shutdown();
   first.join();
   server.stop();

@@ -19,6 +19,9 @@ export interface LiveText {
   draw(changes: ChangeSpec, how?: "typed"): void;
   /** False when there is no drawing to take back, or someone changed its lines since: then nothing happens. */
   undoDraw(): boolean;
+  /** Whether somebody else's change came in while the last drawing was still on its way: the host had theirs first, so
+   *  it stands after theirs. */
+  overtaken(): boolean;
   redoDraw(): boolean;
   /** Whether there is a drawing to take back, or to make again: someone may have changed its lines since. */
   canUndoDraw(): boolean;

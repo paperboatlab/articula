@@ -165,6 +165,7 @@ json op_instantiate_model(Omc& omc, const json& in);
 json op_parse_text(Omc& omc, const json& in);
 json op_get_messages(Omc& omc);
 json op_icon(Omc& omc, const json& in);
+json op_parts(Omc& omc, const json& in);
 json op_diagram(Omc& omc, const json& in);
 json op_components(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);

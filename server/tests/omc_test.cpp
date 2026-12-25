@@ -844,6 +844,133 @@ TEST_CASE("articula/0 passes only allow-listed calls", "[modelica]") {
         "/a is outside the workspace /w");
 }
 
+namespace {
+
+// Ways to put a call of one's own behind or into one that is listed. `@` is that call; what omc makes of each is told
+// by the test below, which asks it.
+const std::vector<std::string> smuggled = {
+    // behind it
+    "getVersion(); @", "getVersion();@;getVersion()", "getVersion()\n;\n@", "getVersion() @", "@; getVersion()",
+    // behind a matrix, which ends with its own bracket
+    "setParameterValue(M, k, [0, 1; 2, 3]); @", "setComponentModifierValue(M, s.A, $Code(=[0, 1; 2, 3])); @",
+    "setComponentModifierValue(M, s.A, $Code(=[0, 1; 2, 3]; @))",
+    "setComponentModifierValue(M, s.A, $Code(=[0, 1; 2, 3]; @; [1; 2]))",
+    "addComponent(p, S, M, modification=$Code((A = [0; 1]))); @",
+    "addComponent(p, S, M, modification=$Code((A = [0; 1]; @)))",
+    // in a matrix: as a row, and straight in one of its rows
+    "setParameterValue(M, k, [1; @])", "setParameterValue(M, k, [@; 1])", "setParameterValue(M, k, [1, 2; (3; @), 4])",
+    "setParameterValue(M, k, [1; {2; @}])", "setComponentModifierValue(M, s.A, $Code(=[0, 1; @]))",
+    "setParameterValue(M, k, [1; x := @])", "getClassNames([M; if true then @ else 1])",
+    // brackets that don't pair
+    "setParameterValue(M, k, [1; 2)]; @", "setParameterValue(M, k, [1; 2); @", "setParameterValue(M, k, [1); @; ([2])",
+    "setParameterValue(M, k, [1; 2]]; @", "setParameterValue(M, k, (1]; @", "getVersion()); @; (getVersion()",
+    "[getVersion(); @]", "getClassNames[M; @]",
+    // a bracket that is none: in a string, in a quoted name, in a comment
+    "setParameterValue(M, k, \"[\"); @; list(M, \"]\")", "getClassNames('['); @; getClassNames(']')",
+    "getVersion(/*[*/); @ /*]*/", "getVersion(// [\n); @ // ]", "getVersion(// [\r); @ // ]",
+    "setParameterValue(M, k, [1; 2 /* ] */); @; ([3])", "setParameterValue(M, k, [1; 2 // ]\n); @; ([3])",
+    // a quote that is none, which would hide the rest from who reads it as one
+    "getClassNames('\"'); @ //\"", "getClassNames('\"'); @; getClassNames('\"')", "getVersion(/*\"*/); @ /*\"*/",
+    "getVersion(/*'*/); @ /*'*/", "getVersion(// \"\n); @ // \"", "getClassNames(\"'\"); @ //'",
+    "getClassNames(\"\\\\\"); @ //\"", "getClassNames('\\\\'); @ //'", "getClassNames('\\''); @ //'",
+    "getClassNames(\"/*\"); @ /*\"*/",
+    // a name that isn't read as one
+    "loadFile(@)", "loadFile(OpenModelica.Scripting.@)", "loadFile(OpenModelica . Scripting . @)",
+    "loadFile(OpenModelica/**/.Scripting/**/./**/@)", "loadFile(.OpenModelica.Scripting.@)", "loadFile({@})",
+    // never closed
+    "setParameterValue(M, k, [1; 2", "setParameterValue(M, k, [1; 2]", "getVersion(\"", "getClassNames('",
+    "getVersion(/*", "getVersion() /*"};
+
+// `@` in it as `call`, and as omc takes it too: a comment or white space before its bracket
+std::vector<std::string> with_call(const std::string& way, const std::string& function, const std::string& args) {
+  std::vector<std::string> out;
+  for (const std::string between : {"", " ", "/**/", "//\n"}) {
+    std::string expr = way;
+    for (std::size_t at = 0; (at = expr.find('@', at)) != std::string::npos;) {
+      const std::string call = function + between + args;
+      expr.replace(at, 1, call);
+      at += call.size();
+    }
+    if (out.empty() || expr != out.front()) out.push_back(expr);
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("a matrix's rows pass the allow-list, and no second call with them", "[modelica]") {
+  for (const char* expr :
+       {"setComponentModifierValue(M, s.A, $Code(=[0, 1; -2, -3]))", "setParameterValue(M, k, [0, 1; -2, -3])",
+        "setElementModifierValue(M, k, $Code(=[0; 1]))", "setElementModifierValue(M, s, $Code((A = [0, 1; -2, -3])))",
+        "setComponentModifierValue(M, s.A, $Code(={[0; 1], [2; 3]}))",
+        "setComponentModifierValue(M, s.A, $Code(=[[0; 1], [2; 3]]))",
+        "setComponentModifierValue(M, s.A, $Code(=[0, 1 /* a row; ] */; -2, -3]))",
+        "setComponentModifierValue(M, s.A, $Code(=[0, 1; // the first ]\n -2, -3]))",
+        "setComponentModifierValue(M, s.names, $Code(=[\"a;]\"; \"b\\\"]\"]))",
+        "setComponentModifierValue(M, s.A, $Code(=['a;]'; 'b\"'.x]))",
+        "addComponent(s, Modelica.Blocks.Continuous.StateSpace, M, modification=$Code((A = [0, 1; -2, -3], B = [0; "
+        "1])), annotate=Placement(transformation(extent={{-10,-10},{10,10}})))",
+        " getVersion ( ) ", "getVersion() // which", "getVersion(/* none */)"}) {
+    INFO(expr);
+    CHECK(mo::allowed(expr));
+  }
+
+  mo::Omc omc;  // never started: handle() refuses before calling it
+  for (const auto& [function, args] : std::vector<std::pair<std::string, std::string>>{
+           {"system", "(\"touch x\")"}, {"loadString", "(\"model X end X;\")"}, {"writeFile", "(\"x\", \"y\")"}})
+    for (const std::string& way : smuggled)
+      for (const std::string& expr : with_call(way, function, args)) {
+        INFO(expr);
+        const json answer = op(omc, {{"id", 1}, {"op", "omc"}, {"expr", expr}});
+        CHECK(answer["ok"] == false);
+        CHECK(answer["msg"] == "articula.msg.not-allowed");
+      }
+  CHECK_FALSE(mo::allowed("getVersion(" + std::string(1 << 20, '[') + "1; 2"));  // however long, read once through
+}
+
+// What omc itself makes of them: some do run the call, so the list is what keeps it out.
+TEST_CASE("omc takes a matrix by its rows, and a second call only past the allow-list", "[omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadString(\"model S parameter Real A[:,:]; end S; model M S s; parameter Real k[2,2]; end M;\", "
+                   "\"M.mo\")") == "true");
+  const auto asks = [&](const std::string& expr) { return op(omc, {{"id", 1}, {"op", "omc"}, {"expr", expr}}); };
+  const std::string rows = "[0, 1; -2, -3]";
+  CHECK(asks("setComponentModifierValue(M, s.A, $Code(=" + rows + "))")["result"] == "true");
+  CHECK(asks("setElementModifierValue(M, k, $Code(=" + rows + "))")["result"] == "true");
+  CHECK(asks("addComponent(t, S, M, modification=$Code((A = " + rows + ")))")["result"] == "true");
+  const std::string text = omc.call("list(M)");
+  for (const std::string there : {"S s(A = " + rows + ")", "k[2, 2] = " + rows, "S t(A = " + rows + ")"}) {
+    INFO(there);
+    CHECK(text.find(there) != std::string::npos);
+  }
+
+  // a value that omc can't read leaves nothing of the part it is for
+  for (const std::string expr : {"addComponent(u, S, M, modification=$Code((A = [])))",
+                                 "setComponentModifierValue(M, s.A, $Code(=[1, 2; 3,]))"}) {
+    INFO(expr);
+    CHECK(asks(expr)["msg"] == "articula.msg.value-not-read");
+    CHECK(omc.call("list(M)") == text);
+  }
+
+  const std::string made = "made_by_omc";
+  int ran = 0;
+  for (const std::string& way : smuggled)
+    for (const std::string& expr : with_call(way, "writeFile", "(\"" + made + "\", \"x\")")) {
+      INFO(expr);
+      const auto there = [&] { return omc.call("regularFileExists(\"" + made + "\")") == "true"; };
+      CHECK(asks(expr)["msg"] == "articula.msg.not-allowed");
+      CHECK_FALSE(there());
+      try {
+        omc.call(expr);
+      } catch (const std::exception&) {}  // it says what it doesn't parse
+      ran += there();
+      omc.call("deleteFile(\"" + made + "\")");
+    }
+  CHECK(ran > 40);  // they are ways into omc, not only words that look like it
+  CHECK(omc.call("list(M)").find("S t(A = " + rows + ")") != std::string::npos);
+}
+
 TEST_CASE("the allow-list has what the canvas reads and edits, and nothing that writes elsewhere", "[articula]") {
   CHECK(mo::allowed(R"(getComponentModifierNames(M, "R1"))"));
   CHECK(mo::allowed("getNthConnectionAnnotation(M, 1)"));

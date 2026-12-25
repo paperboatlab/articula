@@ -527,7 +527,9 @@ struct Call {
       const std::size_t stop = find(code, i, {",", ")"});
       args.emplace_back(i, stop);
       i = stop;
-      if (code.at(i) == ")") break;
+      if (code.at(i) != ")") continue;
+      if (i + 1 != code.size()) throw refused("that is no editing call");  // one call, and nothing behind it
+      break;
     }
   }
   std::string arg(std::size_t i) const { return i < args.size() ? code.joined(args[i].first, args[i].second) : ""; }
@@ -536,12 +538,15 @@ struct Call {
     if (i >= args.size() || args[i].first == args[i].second) throw refused("the call is missing an argument");
     return code.text.substr(code.begin(args[i].first), code.end(args[i].second - 1) - code.begin(args[i].first));
   }
-  // what `$Code(…)`, the argument `i`, holds
+  // what `$Code(…)`, the argument `i`, holds; `modification=$Code(…)` too
   std::string_view held(std::size_t i) const {
-    const std::string_view all = raw(i);
+    std::string_view all = raw(i);
+    if (all.starts_with("modification=")) all.remove_prefix(all.find('=') + 1);
     if (!all.starts_with("$Code(") || !all.ends_with(")")) throw refused("that is no modification");
     return all.substr(6, all.size() - 7);
   }
+  // addComponent with the part's values, `modification=$Code((k = 2))`, before its annotation
+  bool valued() const { return args.size() > 3 && code.at(args[3].first) == "modification"; }
   // `u`, `R1.p`, `sum.u[3]`
   bool is_connector(std::size_t i) const {
     if (i >= args.size() || !is_name(code.at(args[i].first))) return false;
@@ -616,13 +621,15 @@ std::string before(const Code& c, const Class& cls, std::size_t word, const Stat
 
 std::string added(const Code& c, const Class& cls, const Call& call) {
   const std::string name = call.arg(0), type = call.arg(1);
+  const std::size_t place = call.valued() ? 4 : 3;
+  if (call.args.size() > place + 1) throw refused("that is no editing call");
   if (!is_name(name) || !is_path(type)) throw refused("that is no component");
   if (declaration(cls, name).first || std::ranges::find(cls.classes, name, &Nested::name) != cls.classes.end())
     throw refused(name + " is taken");
   const auto statement = [&](const std::string& margin) {
     std::string out = type + " " + name;
-    if (call.args.size() > 3)
-      out += " annotation(" + newline(c) + margin + "  " + record(call.code, call.annotation(3)) + ")";
+    if (call.args.size() > place)
+      out += " annotation(" + newline(c) + margin + "  " + record(call.code, call.annotation(place)) + ")";
     return out + ";";
   };
   if (cls.last == none) return before(c, cls, cls.elements_end, statement);
@@ -895,6 +902,23 @@ std::string as_parameter(const std::string& text, std::string_view model, const 
   if (!starts_line(now, word)) return put_at(now, word, "protected " + statement + " ");
   const std::size_t at = line_start(now, word);
   return replaced(now, at, at, margin + "protected" + newline(now) + margin + "  " + statement + newline(now));
+}
+
+// setComponentProperties as a part that others look for by its name is added, `inner World world`: omc's own
+// addComponent writes the `inner` where the class asks for one, and says nothing of it (#643)
+std::string as_inner(const std::string& text, std::string_view model, const Call& call) {
+  const std::string name = call.arg(1);
+  if (call.arg(2) != "{false,false,false,false,false}" || call.arg(3) != "{\"\"}" || call.arg(5) != "{\"\"}")
+    throw refused("only a part's `inner` is set from the diagram");
+  const Code c(text);
+  const Class cls = class_of(c, model);
+  const auto [clause, i] = declaration(cls, name);
+  if (!clause) throw not_here(cls, name);
+  for (std::size_t w = clause->first; w < clause->type; ++w)
+    if (c.at(w) == "inner") return text;
+  if (clause->names.size() > 1) throw refused(name + " shares its statement with others");
+  if (clause->type != clause->first) throw refused(name + " has prefixes only the Text view changes");
+  return std::string(text).insert(c.begin(clause->first), "inner ");
 }
 
 // --- a new name ---
@@ -1222,7 +1246,7 @@ struct Written {
   std::size_t names_class, most;
 };
 
-constexpr Written written_calls[] = {{"addComponent", 2, 4},
+constexpr Written written_calls[] = {{"addComponent", 2, 5},
                                      {"updateComponent", 2, 4},
                                      {"deleteComponent", 1, 2},
                                      {"addConnection", 2, 4},
@@ -1256,7 +1280,10 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
   if (call.arg(found->names_class) != model) throw refused("that edits another class");
   const Code c(text);
   const Class cls = class_of(c, model);
-  if (call.name == "addComponent") return added(c, cls, call);
+  if (call.name == "addComponent") {
+    const std::string with = added(c, cls, call);
+    return call.valued() ? merged(with, model, {call.arg(0)}, call.held(3)) : with;
+  }
   if (call.name == "addClassAnnotation") return with_note(text, model, call);
   if (call.name == "updateComponent") return moved(text, model, call);
   if (call.name == "deleteComponent") return removed(c, cls, model, call);
@@ -1267,7 +1294,8 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
     if (without == text) throw no_wire(a, b);
     return without;
   }
-  if (call.name == "setComponentProperties") return as_parameter(text, model, call);
+  if (call.name == "setComponentProperties")
+    return call.arg(4) == "{true,false}" ? as_inner(text, model, call) : as_parameter(text, model, call);
   if (call.name == "renameComponentInClass") return renamed(c, cls, call);
   // a modifier or a binding
   const std::string path = call.arg(1);

@@ -61,8 +61,8 @@ jobs:
         run: |
           d=$RUNNER_TEMP/share
           gh release download -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -D "$d"
-          for app in malachite simplicial; do gh release download -R paperboatlab/$app -p "$app-*.tar.gz" -D "$d"; done
-          rm "$d"/*-darwin-*.tar.gz
+          for app in malachite simplicial julix; do gh release download -R paperboatlab/$app -p "$app-*.tar.gz" -D "$d"; done
+          rm -f "$d"/*-darwin-*.tar.gz "$d"/*-app.tar.gz  # one for each app: Malachite's -app is its archive with the app.toml for the package index
           dpkg-deb -x "$d"/paperboat-cli_*_amd64.deb "$d/root"
           PATH="$d/root/usr/bin:$PATH" scripts/sandbox.sh -- scripts/pack-check.sh "$TARBALL" "$d"
       - uses: actions/upload-artifact@v4
@@ -132,7 +132,7 @@ jobs:
           v=$(node -p 'require("./package.json").version')
           python3 .paperboat/scripts/index_entry.py index-entry \
             "linux-x86_64=archives/articula-$v.tar.gz" "darwin-arm64=archives/articula-$v-darwin-arm64.tar.gz" \
-            --repo "https://github.com/$GITHUB_REPOSITORY" --license GPL-3.0-only --requires ">=0.9.0" \
+            --repo "https://github.com/$GITHUB_REPOSITORY" --license GPL-3.0-only --requires ">=0.13.1" \
             --paperboat "$RUNNER_TEMP/pb/root/usr/bin/paperboat"
           tar -czf "index-entry-articula-$v.tar.gz" -C index-entry "$(ls index-entry)"  # the folder the script writes: packages-2
       - uses: actions/upload-artifact@v4

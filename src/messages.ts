@@ -623,6 +623,15 @@ export const MESSAGES = msg([
     fix: "Files shows what is there; open it from there.",
   },
   {
+    id: "articula.msg.file-too-large",
+    level: "error",
+    from: "server",
+    title: "{name} is too large: {size} MB, and an import reads at most 16 MB",
+    params: { name: "the file", size: "its size in MB" },
+    meaning: "An import reads the whole file or nothing of it.",
+    fix: "Keep fewer rows or columns, or split the file.",
+  },
+  {
     id: "articula.msg.already-exists",
     level: "error",
     from: "server",
@@ -751,7 +760,8 @@ export const MESSAGES = msg([
     from: "server",
     title: "{error}",
     params: { error: "which file isn't there now" },
-    meaning: "The file isn't there now: something outside Articula moved or deleted it. Nothing changed.",
+    meaning:
+      "The file isn't there now: somebody else in the hub, another window or another program renamed, moved or deleted it. Nothing changed.",
     fix: "Files shows what is there.",
   },
   {
@@ -888,6 +898,16 @@ export const MESSAGES = msg([
     fix: "Load from disk drops yours; Keep mine saves it over the file.",
   },
   {
+    id: "articula.msg.file-removed",
+    level: "error",
+    from: "server",
+    title: "{path} isn't there any more: not saved",
+    params: { path: "the file" },
+    meaning:
+      "Another window or another program renamed, moved or deleted the file after Articula read it. A save would bring it back, so nothing was written.",
+    fix: "Save it again writes it where it was, with your changes; Files › ⋯ › Trash has it as it was.",
+  },
+  {
     id: "articula.msg.changed-outside",
     level: "error",
     from: "server",
@@ -970,6 +990,14 @@ export const MESSAGES = msg([
     params: { call: "the omc function" },
     meaning: "The page may call only the omc functions Articula lists; this one isn't among them.",
     fix: "Nothing to do in the page; a script can use omc itself.",
+  },
+  {
+    id: "articula.msg.value-not-read",
+    level: "error",
+    from: "server",
+    title: "Nothing changed: OpenModelica can't read the value",
+    meaning: "What was typed or imported isn't Modelica: a comma too many, an empty [ ], a word that is missing.",
+    fix: "Correct the value and set it again.",
   },
   {
     id: "articula.msg.omc-restarts",

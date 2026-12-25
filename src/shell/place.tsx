@@ -123,18 +123,23 @@ export function usePlace(o: PlaceOf) {
     if (actions.notice.text) say(actions.notice.text, actions.notice.failed ? "error" : "info");
   }, [actions.notice]);
 
-  /** `base`: the file's text a person was asked about and chose to write over. */
-  const saveCurrent = async (asked?: boolean, base?: string): Promise<void> => {
+  /** `base`: the file's text a person was asked about and chose to write over; null: the file is gone, and they chose to
+   *  write it again. */
+  const saveCurrent = async (asked?: boolean, base?: string | null): Promise<void> => {
     const editor = editorHandle.current;
     if (editor?.dirty) return editor.save();
     const file = model?.file;
     try {
       await actions.save(undefined, asked, base);
     } catch (e) {
-      if ((e as { id?: string }).id !== "articula.msg.changed-on-disk" || !file) throw e;
+      const { id } = e as { id?: string };
+      const gone = id === "articula.msg.file-removed";
+      if ((id !== "articula.msg.changed-on-disk" && !gone) || !file) throw e;
       // the file holds something else than the Diagram's changes were made from: which stays, as Text asks (#420)
-      const theirs = await actions.fileText();
-      const which = await new Promise<"load" | "keep" | null>((done) => setChanged({ name: baseName(file), done }));
+      const theirs = gone ? null : await actions.fileText();
+      const which = await new Promise<"load" | "keep" | null>((done) =>
+        setChanged({ name: baseName(file), gone, done }),
+      );
       setChanged(null);
       if (which === "load") return void (await actions.openFile(file));
       // changed again meanwhile, it asks again
@@ -222,6 +227,7 @@ export function usePlace(o: PlaceOf) {
       return true;
     } catch (err) {
       fail(err as Error, "articula.msg.model-not-opened");
+      if ((err as { id?: string }).id === "articula.msg.file-gone") refreshWorkspace(); // its row goes
       return false;
     } finally {
       setFileOpen((o) => (o?.file === file ? null : o));

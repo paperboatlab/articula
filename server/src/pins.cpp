@@ -345,18 +345,35 @@ Pins::Pin Pins::put(const json& about, const json& result, const fs::path& scrat
   }
 }
 
-json Pins::read(const fs::path& file, const fs::path& scratch) const {
+namespace {
+
+// The numbers of a results file, by way of a copy of it at `scratch`: Paperboat reads nothing below .paperboat.
+json numbers_of(const std::string& pbr, const fs::path& scratch) {
   const Scratch csv{scratch}, copy{fs::path(scratch).replace_extension(".pbr")};
+  write_file(copy.file, pbr);
+  paperboat_json(
+      "pbr export " + quoted_folder(copy.file.string()) + " --as csv --out " + quoted_folder(csv.file.string()),
+      "pbr export");
+  return read_csv(csv.file);
+}
+
+}  // namespace
+
+json Pins::read(const fs::path& file, const fs::path& scratch) const {
   try {
     const files::Beneath pinned = at(file);
     if (pinned.what() != What::file) throw say("articula.msg.no-file", {{"path", in_folder(file)}});
-    write_file(copy.file, pinned.whole());
-    paperboat_json(
-        "pbr export " + quoted_folder(copy.file.string()) + " --as csv --out " + quoted_folder(csv.file.string()),
-        "pbr export");
-    return read_csv(csv.file);
+    return numbers_of(pinned.whole(), scratch);
   } catch (const std::exception& e) {
     throw say("articula.msg.pin-unread", {{"path", in_folder(file)}, {"why", why(e)}});
+  }
+}
+
+json Pins::read_held(const fs::path& pbr, const fs::path& scratch) {
+  try {
+    return numbers_of(read_whole(pbr), scratch);
+  } catch (const std::exception& e) {
+    throw say("articula.msg.pin-unread", {{"path", pbr.filename().string()}, {"why", why(e)}});
   }
 }
 
@@ -374,7 +391,9 @@ bool Pins::take(const fs::path& file, const fs::path& to) const {
     const files::Beneath pbr = at(file);
     if (pbr.what() == What::nothing) return false;
     write_file(fs::path(to).replace_extension(".pbr"), pbr.whole());
-    write_file(fs::path(to).replace_extension(".toml"), pbr.beside(file.stem().string() + ".toml").whole());
+    const files::Beneath toml = pbr.beside(file.stem().string() + ".toml");
+    if (toml.what() != What::nothing) write_file(fs::path(to).replace_extension(".toml"), toml.whole());
+    else fs::remove(fs::path(to).replace_extension(".toml"));
     return true;
   } catch (const std::exception& e) {
     throw say("articula.msg.cannot-write", {{"path", in_folder(file)}, {"why", why(e)}});
@@ -382,19 +401,31 @@ bool Pins::take(const fs::path& file, const fs::path& to) const {
 }
 
 fs::path Pins::give_back(const fs::path& file, const fs::path& from) const {
+  std::optional<files::Beneath> there;
+  const auto neither = [&] {
+    try {
+      if (there) there->remove();
+    } catch (const std::exception&) {  // the disk is gone
+    }
+  };
   try {
     const files::Beneath folder = at(file.parent_path());
     folder.make_folder();
     const std::string name = free_name(folder, file.stem().string());
     for (const char* ending : {".pbr", ".toml"}) {
+      const fs::path held = fs::path(from).replace_extension(ending);
+      if (std::string_view(ending) == ".toml" && !fs::exists(held)) continue;  // it had none
       const files::Beneath one = folder.in(name + ending);
-      if (!one.put(read_whole(fs::path(from).replace_extension(ending)), {.only_new = true}))
+      if (!one.put(read_whole(held), {.only_new = true}))
         throw say("articula.msg.already-exists", {{"path", in_folder(one.at())}});
+      if (!there) there = one;
     }
     return folder.in(name + ".pbr").at();
   } catch (const Said&) {
+    neither();
     throw;
   } catch (const std::exception& e) {
+    neither();
     throw say("articula.msg.cannot-write", {{"path", in_folder(file)}, {"why", why(e)}});
   }
 }
@@ -412,7 +443,12 @@ void Pins::take_in(const fs::path& old) const {
           if (entry.what != What::file || !entry.name.ends_with(".toml")) continue;
           const std::string stem = entry.name.substr(0, entry.name.size() - 5);
           const files::Beneath pbr = had.in(stem + ".pbr"), toml = had.in(entry.name);
-          if (pbr.what() != What::file) continue;
+          if (pbr.what() != What::file) {
+            // a crash between the two moves: its .pbr is over there already, alone
+            if (has.in(stem + ".pbr").what() == What::file && has.in(entry.name).what() == What::nothing)
+              toml.rename_new(has.in(entry.name));
+            continue;
+          }
           has.make_folder();
           const std::string name = free_name(has, stem);
           if (!pbr.rename_new(has.in(name + ".pbr"))) continue;
@@ -440,9 +476,16 @@ void Pins::remove(const fs::path& file) const {
   };
   try {
     // the .toml first: a .pbr alone is no pinned run
-    const files::Beneath pbr = at(file);
-    for (const files::Beneath& one : {pbr.beside(file.stem().string() + ".toml"), pbr})
-      if (one.what() == What::file && !one.remove()) refuse("it can't be deleted");
+    const files::Beneath pbr = at(file), toml = pbr.beside(file.stem().string() + ".toml");
+    std::optional<std::string> about;
+    if (toml.what() == What::file) {
+      about = toml.whole();
+      if (!toml.remove()) refuse("it can't be deleted");
+    }
+    if (pbr.what() == What::file && !pbr.remove()) {
+      if (about) toml.put(*about, {.only_new = true});  // both, or neither
+      refuse("it can't be deleted");
+    }
   } catch (const Said&) {
     throw;
   } catch (const std::exception& e) {

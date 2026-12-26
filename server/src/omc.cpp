@@ -1254,6 +1254,8 @@ bool Omc::library_acts(const std::string& cls) {
 
 std::unique_lock<std::recursive_timed_mutex> Omc::alone() { return impl_->turn(); }
 
+std::unique_lock<std::recursive_timed_mutex> Omc::if_free() { return {impl_->mutex, std::try_to_lock}; }
+
 Omc::Work::Work(std::stop_token stop) : before_(std::exchange(its_work, std::move(stop))) {}
 Omc::Work::~Work() { its_work = std::move(before_); }
 

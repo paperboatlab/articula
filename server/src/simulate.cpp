@@ -898,7 +898,8 @@ json op_runs(const json&, const Session& session) { return server_state().kept.l
 json op_run_result(Omc& omc, const json& in, const Session& session) {
   json out = server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person,
                                         in.value("vars", json()), in.value("points", 0), in.value("about", false));
-  if (out.contains("shapes")) give_shape_files(omc, out["shapes"]);
+  // a run that is read waits for no other that is simulated
+  if (out.contains("shapes")) give_shape_files(omc, out["shapes"], false);
   return out;
 }
 

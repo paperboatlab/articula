@@ -220,14 +220,18 @@ bool mesh_has_colours(const fs::path& mesh) {
                               gltf.value("meshes", json::array()).dump().find("\"COLOR_0\"") != std::string::npos);
 }
 
-void give_shape_files(Omc& omc, json& shapes) {
+void give_shape_files(Omc& omc, json& shapes, bool wait) {
   auto& kept = server_state().simulate;
+  std::unique_lock<std::recursive_timed_mutex> ours;
+  if (!wait) ours = omc.if_free();
   for (json& shape : shapes) {
     const std::string address = shape.value("type", "");
     const ShapeIn in = shape_in(address);
+    if (shape.contains("box")) continue;
     if (in == ShapeIn::other_file) shape["box"] = kOtherFile;
     // a kept run's has its name or its reason already; a pinned one's comes without
     if (in != ShapeIn::mesh || shape.contains("file") || shape.contains("why")) continue;
+    if (!wait && !ours && (address.starts_with("modelica://") || server_state().shared)) continue;
     try {
       const fs::path at = shape_file(omc, address);
       std::lock_guard lock(kept.shape_mutex);

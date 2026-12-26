@@ -251,6 +251,51 @@ TEST_CASE("a deleted run waits a minute for its Undo, then goes first; Undo of o
   CHECK(numbers(kept, "Drive") == std::vector<int>{1, 3});
 }
 
+#ifdef __linux__
+TEST_CASE("a disk that stays full still says which lists lost runs", "[kept]") {
+  const Home home("articula_kept_stays_full");
+  mo::Kept kept;
+  for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Tank"}, a_run(i, 1000));
+  std::vector<std::string> told;
+  kept.changed = [&](const std::string& model) { told.push_back(model); };
+  // a folder with something in it where the next file goes: it can't be written, and can't be removed
+  fs::path next;
+  for (const auto& e : fs::recursive_directory_iterator(home.runs()))
+    if (e.path().filename() == "1.run") next = e.path().parent_path() / "3.run";
+  fs::create_directories(next / "in the way");
+  CHECK(refused([&] { kept.add(kept.began(), {.model = "Drive"}, a_run(3, 1000)); }) == "articula.msg.run-not-kept");
+  CHECK(numbers(kept, "Tank") == std::vector<int>{2});  // one made room, as it might have
+  CHECK(told == std::vector<std::string>{"Tank"});
+}
+
+TEST_CASE("no run goes for a file that all of them together don't make room for", "[kept]") {
+  const Home home("articula_kept_no_room");
+  std::uintmax_t room = 1 << 30;
+  mo::Kept kept(mo::Kept::kBytes, std::chrono::minutes(1), [&](const fs::path&) { return std::optional(room); });
+  for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Tank"}, a_run(i, 1000));  // 16 kB each
+  fs::path next;
+  for (const auto& e : fs::recursive_directory_iterator(home.runs()))
+    if (e.path().filename() == "1.run") next = e.path().parent_path() / "3.run";
+  fs::create_directories(next / "in the way");
+  room = 0;
+  CHECK(refused([&] { kept.add(kept.began(), {.model = "Drive"}, a_run(3, 10000)); }) == "articula.msg.run-not-kept");
+  CHECK(numbers(kept, "Tank") == std::vector<int>{1, 2});
+}
+#endif
+
+TEST_CASE("a deleted run's file goes with the next run that is kept or deleted, once its minute is over", "[kept]") {
+  const Home home("articula_kept_swept");
+  mo::Kept kept(mo::Kept::kBytes, std::chrono::milliseconds(0));
+  for (int i = 1; i <= 3; ++i) kept.add(kept.began(), {.model = "Drive"}, a_run(i));
+  kept.remove("Drive", {1});
+  CHECK(home.files().first == 3);  // its Undo is there
+  kept.remove("Drive", {2});
+  CHECK(home.files().first == 2);
+  kept.add(kept.began(), {.model = "Drive"}, a_run(4));
+  CHECK(home.files().first == 2);  // 3 and 4
+  CHECK(refused([&] { kept.remove("Drive", {2}, true); }) == "articula.msg.run-gone");
+}
+
 TEST_CASE("a run that was stopped or failed stands for no other", "[kept]") {
   const Home home("articula_kept_stopped");
   mo::Kept kept;

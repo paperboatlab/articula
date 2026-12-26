@@ -34,8 +34,9 @@ std::string mesh_bytes(const std::filesystem::path& mesh, const std::string& fil
 // Whether a mesh has colours of its own, as the kit reads it: a shape's colour is for one that has none.
 bool mesh_has_colours(const std::filesystem::path& mesh);
 // A run's shapes that are meshes get `file`, what GET /api/shape-file gives the page the bytes by, or `why` there is
-// none; one that is another file `box`, why its box stands for it.
-void give_shape_files(Omc& omc, nlohmann::json& shapes);
+// none; one that is another file `box`, why its box stands for it; one that has a `box` stays so. Not `wait`ing: while
+// omc is at another's work, what only omc can find is left as it is, and drawn as its box this once.
+void give_shape_files(Omc& omc, nlohmann::json& shapes, bool wait = true);
 // The bytes of a mesh of a run, or of a file it names, by the name give_shape_files gave it.
 std::string shape_bytes(const std::string& name);
 

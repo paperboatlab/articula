@@ -1036,8 +1036,8 @@ export const MESSAGES = msg([
     from: "server",
     title: "not done: it would run this folder's code, which runs or writes something on this computer",
     meaning:
-      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export.",
-    fix: "If you trust where the folder came from, allow its code, or run Simulate.",
+      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export. In a shared hub, what somebody typed who may only edit waits until it is allowed.",
+    fix: "If you trust where the code came from, allow it.",
   },
   {
     id: "articula.msg.code-changed",

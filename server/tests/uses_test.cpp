@@ -269,7 +269,8 @@ struct Loops {
   std::mt19937 rng;
   std::vector<std::string> own;  // the names that loops hold where the writing stands
   std::string text;              // each use of the class as «Pump|Impeller»
-  bool taken = false;            // a use of the class stands where Impeller is a loop's
+  // a use of the class stands where Impeller is a loop's, or Impeller stands where it would come to mean the class
+  bool taken = false;
 
   explicit Loops(unsigned seed) : rng(seed) {
     text = "model M\n  Real x;\nequation\n";
@@ -280,6 +281,10 @@ struct Loops {
   bool held(const std::string& name) const { return std::ranges::find(own, name) != own.end(); }
   std::string name() { return std::array{"Pump", "Impeller", "i", "j"}[static_cast<std::size_t>(pick(4))]; }
   std::string use() {
+    if (pick(12) == 0) {  // the new name, said already: a loop's own, or nobody's
+      taken = taken || !held("Impeller");
+      return "Impeller";
+    }
     if (held("Pump")) return "Pump";  // the loop's own
     taken = taken || held("Impeller");
     return "«Pump|Impeller».k";
@@ -314,7 +319,7 @@ const std::string kCounted = "model «Pump|Impeller»\n  constant Integer k = 2;
 
 }  // namespace
 
-TEST_CASE("random loops: each use of the class is renamed and nothing else, or the rename is refused (#631)",
+TEST_CASE("random loops: each use of the class is renamed and turned round byte for byte, or refused (#631)",
           "[articula][uses]") {
   int refused = 0, renamed_to = 0;
   for (unsigned seed = 0; seed < 2000; ++seed) {
@@ -329,10 +334,34 @@ TEST_CASE("random loops: each use of the class is renamed and nothing else, or t
     } else {
       ++renamed_to;
       REQUIRE(got == side(files, true));
+      REQUIRE(renamed(got, "Pump.mo", "Impeller", "Pump") == side(files, false));
     }
   }
   CHECK(refused > 100);
   CHECK(renamed_to > 100);
+}
+
+TEST_CASE("a rename is refused where the new name stands already, also where nothing is called that (#631)",
+          "[articula][uses]") {
+  const Files files = {{"R/package.mo", "package R\nend R;\n"},
+                       {"R/Pump.mo", "within R;\nmodel Pump\n  constant Real k = 2;\nend Pump;\n"}};
+  // in a model that uses the class, and in one that doesn't
+  for (const std::string text : {"model N\n  Pump p;\n  Impeller x;\nend N;\n", "model N\n  Impeller x;\nend N;\n",
+                                 "model N\n  extends Impeller;\nend N;\n", "model N\n  Real y = Impeller.k;\nend N;\n",
+                                 "model N\n  import R.Impeller;\nend N;\n", "model N\n  R.Impeller x;\nend N;\n",
+                                 "package N\n  extends R(redeclare model Impeller = Real);\nend N;\n",
+                                 "model N\n  annotation(Documentation(info=\"modelica://R.Impeller\"));\nend N;\n"}) {
+    INFO(text);
+    Files with = files;
+    with["R/N.mo"] = "within R;\n" + text;
+    std::set<std::string> taken;
+    renamed(with, "R/Pump.mo", "Pump", "Impeller", {}, &taken);
+    CHECK(taken == std::set<std::string>{"R/N.mo"});
+  }
+  // where the word means the model's own, the class takes nothing from it
+  Files with = files;
+  with["R/N.mo"] = "within R;\nmodel N\n  Real Impeller;\nequation\n  Impeller = 1;\nend N;\n";
+  CHECK(renamed(with, "R/Pump.mo", "Pump", "Impeller").at("R/N.mo") == with.at("R/N.mo"));
 }
 
 namespace {
@@ -367,19 +396,13 @@ struct Rig {
   }
 
   std::string at(const std::string& name) const { return (dir / name).string(); }
-  json rename(const std::string& from, const std::string& to, const json& leave = json::array(),
-              const std::string& back = "") {
+  json rename(const std::string& from, const std::string& to, const json& leave = json::array()) {
     return op(omc, {{"op", "rename_class"},
                     {"file", at("Pkg/" + from + ".mo")},
                     {"name", from},
                     {"newName", to},
                     {"within", "Pkg"},
-                    {"leave", leave},
-                    {"back", back}});
-  }
-  // Undo or Redo of the rename that `made` answered.
-  json again(const std::string& from, const std::string& to, const json& made) {
-    return rename(from, to, json::array(), made["result"].value("back", ""));
+                    {"leave", leave}});
   }
   void write(const std::string& name, const std::string& text) {
     fs::create_directories((dir / name).parent_path());
@@ -477,6 +500,12 @@ TEST_CASE("a model that can't be changed is left when the question said so, and 
   CHECK(made["result"]["also"] == json::array({"CoolingLoop"}));
   CHECK(read_text(rig.dir / "Pkg" / "Plant.mo") == side(rig.files.at("Pkg/Plant.mo"), false));
   CHECK(read_text(rig.dir / "Pkg" / "CoolingLoop.mo") == side(rig.files.at("Pkg/CoolingLoop.mo"), true));
+
+  // the model that was left says the old name, which finds the class again: it was told to be left, so no refusal
+  const json back = rig.rename("Impeller", "Pump", json::array({"Pkg/Plant.mo"}));
+  INFO(back.dump());
+  REQUIRE(back["ok"] == true);
+  rig.is(false);
 }
 
 TEST_CASE("a model with a mistake is told apart, and a name that is taken stops the rename (#631)",
@@ -498,55 +527,83 @@ TEST_CASE("a model with a mistake is told apart, and a name that is taken stops 
   std::ofstream(rig.dir / "Pkg" / "Plant.mo", std::ios::binary)
       << "within Pkg;\nmodel Plant\n  Real Impeller;\n  Pump p;\nend Plant;\n";
   const json taken = rig.rename("Pump", "Impeller");
-  CHECK(taken["error"] == "Nothing is renamed: Impeller already means something else in Plant");
+  CHECK(taken["error"] == "Nothing is renamed: Impeller is already used in Plant");
   CHECK(fs::exists(rig.dir / "Pkg" / "Pump.mo"));
   CHECK(read_text(rig.dir / "Pkg" / "CoolingLoop.mo") == side(rig.files.at("Pkg/CoolingLoop.mo"), false));
 }
 
-TEST_CASE("Undo gives every file the text it had; only what was written since is renamed by name (#631)",
-          "[articula][uses]") {
+TEST_CASE("renaming back gives every file its text again, byte for byte (#631)", "[articula][uses]") {
   Rig rig;
-  // Impeller means nothing yet in these two: the rename goes on, and its undo leaves the person's words alone
-  const std::string both = "within Pkg;\nmodel N\n  Pump p;\n  Impeller x;\nend N;\n",
-                    named = "within Pkg;\nmodel M\n  Impeller x;\nend M;\n";
-  rig.write("Pkg/N.mo", both);
-  rig.write("Pkg/M.mo", named);
-  json made = rig.rename("Pump", "Impeller");
+  // as another program may have left it
+  const std::string order = "Pump\r\n CoolingLoop\r\n\r\nPlant";
+  rig.write("Pkg/package.order", order);
+  rig.write("Pkg/N.mo", "within Pkg;\r\nmodel N\r\n  Pump  p; // Pump, Impeller\r\nend N;");
+  REQUIRE(rig.rename("Pump", "Impeller")["ok"] == true);
+  CHECK(read_text(rig.dir / "Pkg" / "package.order") == "Impeller\r\n CoolingLoop\r\n\r\nPlant");
+  const json made = rig.rename("Impeller", "Pump");
   INFO(made.dump());
   REQUIRE(made["ok"] == true);
-  CHECK(read_text(rig.dir / "Pkg" / "N.mo") == "within Pkg;\nmodel N\n  Impeller p;\n  Impeller x;\nend N;\n");
-  CHECK(read_text(rig.dir / "Pkg" / "M.mo") == named);
-  made = rig.again("Impeller", "Pump", made);
-  INFO(made.dump());
-  REQUIRE(made["ok"] == true);
-  rig.is(false);
-  CHECK(read_text(rig.dir / "Pkg" / "N.mo") == both);
-  CHECK(read_text(rig.dir / "Pkg" / "M.mo") == named);
-  // Redo, then somebody writes one of the files: its uses are renamed back by name, the others get their text back
-  made = rig.again("Pump", "Impeller", made);
-  REQUIRE(made["ok"] == true);
-  rig.is(true);
-  rig.write("Pkg/CoolingLoop.mo",
-            "within Pkg;\nmodel CoolingLoop\n  Impeller p;\n  Impeller second;\nend CoolingLoop;\n");
-  made = rig.again("Impeller", "Pump", made);
-  INFO(made.dump());
-  REQUIRE(made["ok"] == true);
-  CHECK(read_text(rig.dir / "Pkg" / "CoolingLoop.mo") ==
-        "within Pkg;\nmodel CoolingLoop\n  Pump p;\n  Pump second;\nend CoolingLoop;\n");
-  CHECK(read_text(rig.dir / "Pkg" / "N.mo") == both);
-  CHECK(read_text(rig.dir / "Pkg" / "M.mo") == named);
-  CHECK(read_text(rig.dir / "Pkg" / "Plant.mo") == side(rig.files.at("Pkg/Plant.mo"), false));
+  CHECK(read_text(rig.dir / "Pkg" / "package.order") == order);
+  CHECK(read_text(rig.dir / "Pkg" / "N.mo") == "within Pkg;\r\nmodel N\r\n  Pump  p; // Pump, Impeller\r\nend N;");
+  for (const std::string name : {"Pkg/Pump.mo", "Pkg/CoolingLoop.mo", "Pkg/Plant.mo"})
+    CHECK(read_text(rig.dir / name) == side(rig.files.at(name), false));
+
+  // where the new name stands and nothing is called that, in a model that uses the class and in one that doesn't
+  for (const std::string name : {"N", "M"}) {
+    INFO(name);
+    rig.write("Pkg/N.mo", "within Pkg;\nmodel N\n  Pump p;\nend N;\n");
+    rig.write("Pkg/" + name + ".mo", "within Pkg;\nmodel " + name + "\n  Impeller x;\nend " + name + ";\n");
+    const json refused = rig.rename("Pump", "Impeller");
+    CHECK(refused.value("error", "") == "Nothing is renamed: Impeller is already used in " + name);
+    CHECK(fs::exists(rig.dir / "Pkg" / "Pump.mo"));
+    CHECK(read_text(rig.dir / "Pkg" / "CoolingLoop.mo") == side(rig.files.at("Pkg/CoolingLoop.mo"), false));
+    fs::remove(rig.dir / "Pkg" / (name + ".mo"));
+  }
+}
+
+TEST_CASE("renaming back is refused where the old name is somebody else's since (#631)", "[articula][uses]") {
+  Rig rig;
+  rig.write("Pkg/Base.mo", "within Pkg;\nmodel Base\nend Base;\n");
+  rig.write("Pkg/User.mo", "within Pkg;\nmodel User\n  extends Base;\n  Pump p;\nend User;\n");
+  rig.write("Pkg/S/package.mo", "within Pkg;\npackage S\nend S;\n");
+  rig.write("Pkg/S/Far.mo", "within Pkg.S;\nmodel Far\n  Pump p;\nend Far;\n");
+  REQUIRE(rig.rename("Pump", "Impeller")["ok"] == true);
+  const std::string far = "within Pkg.S;\nmodel Far\n  Impeller p;\nend Far;\n";
+  CHECK(read_text(rig.dir / "Pkg" / "S" / "Far.mo") == far);
+  const auto refused = [&](const std::string& where) {
+    const json back = rig.rename("Impeller", "Pump");
+    CHECK(back.value("error", "") == "Nothing is renamed: Pump is already used in " + where);
+    CHECK(fs::exists(rig.dir / "Pkg" / "Impeller.mo"));
+    CHECK(read_text(rig.dir / "Pkg" / "S" / "Far.mo") == far);
+  };
+  // a class of the old name in a package inside: a use there would mean that one
+  rig.write("Pkg/S/Pump.mo", "within Pkg.S;\nmodel Pump\nend Pump;\n");
+  refused("Far");
+  fs::remove(rig.dir / "Pkg" / "S" / "Pump.mo");
+  // a component of the old name in a base class: a use in what inherits it would mean that one
+  rig.write("Pkg/Base.mo", "within Pkg;\nmodel Base\n  Real Pump;\nend Base;\n");
+  refused("User");
+  rig.write("Pkg/Base.mo", "within Pkg;\nmodel Base\nend Base;\n");
+  // the old name said for something that isn't there
+  rig.write("Pkg/N.mo", "within Pkg;\nmodel N\n  Pump x;\nend N;\n");
+  refused("N");
+  fs::remove(rig.dir / "Pkg" / "N.mo");
+  CHECK(rig.rename("Impeller", "Pump")["ok"] == true);
 }
 
 TEST_CASE("Modelica's own words are no new name for a class (#631)", "[articula][uses]") {
   Rig rig;
   for (const std::string word : {"Real", "Integer", "Boolean", "String", "time", "model", "end", "der", "initial",
-                                 "size", "StateSelect", "equation", "true"}) {
+                                 "StateSelect", "AssertionLevel", "Clock", "ExternalObject", "equation", "true"}) {
     INFO(word);
     const json refused = rig.rename("Pump", word);
     CHECK(refused["msg"] == "articula.msg.names-identifiers");
     rig.is(false);
   }
+  // a function of Modelica's is a name for a class where no file calls it
+  rig.write("Pkg/N.mo", "within Pkg;\nmodel N\n  Real y = hold(1);\nend N;\n");
+  CHECK(rig.rename("Pump", "hold")["error"] == "Nothing is renamed: hold is already used in N");
+  CHECK(rig.rename("Pump", "cat")["ok"] == true);
 }
 
 TEST_CASE("a folder's results don't count against a rename, and past 20,000 models it changes none (#631)",

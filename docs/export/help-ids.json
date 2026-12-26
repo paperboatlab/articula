@@ -636,7 +636,7 @@
     {
       "id": "articula.msg.rename-taken",
       "kind": "message",
-      "title": "Nothing is renamed: {name} already means something else in {file}"
+      "title": "Nothing is renamed: {name} is already used in {file}"
     },
     {
       "id": "articula.msg.not-in-trash",
@@ -661,7 +661,7 @@
     {
       "id": "articula.msg.names-identifiers",
       "kind": "message",
-      "title": "both names must be Modelica identifiers"
+      "title": "both names must be Modelica identifiers, and none of Modelica's own words"
     },
     {
       "id": "articula.msg.not-package-name",

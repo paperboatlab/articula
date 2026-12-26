@@ -959,7 +959,7 @@ std::set<std::string> same_name(Tree& tree, const Node& target) {
 }  // namespace
 
 Found rename(const std::vector<Source>& files, std::size_t target, std::string_view name, std::string_view new_name,
-             const Libraries& libraries) {
+             const Libraries& libraries, const std::set<std::size_t>& left) {
   Found out;
   Tree tree(files, libraries);
   out.unread = tree.unread;
@@ -1007,14 +1007,19 @@ Found rename(const std::vector<Source>& files, std::size_t target, std::string_v
               }))
     out.taken.insert(target);
   Tree then(after, libraries);
-  std::size_t i = 0;
-  for (const Ref& r : then.refs) {
-    if (i >= meant.size()) break;
-    const std::vector<std::string>& was = meant[i++];
-    if (was.empty()) continue;
+  for (std::size_t i = 0; i < meant.size() && i < then.refs.size(); ++i) {
+    const Ref &before = tree.refs[i], &r = then.refs[i];
+    if (!concerns(before)) continue;
+    const std::vector<std::string>& was = meant[i];
     const std::vector<Member> got = then.resolve(r);
-    for (std::size_t k = 0; k < was.size(); ++k)
-      if (!was[k].empty() && (k >= got.size() || got[k].id() != was[k])) out.taken.insert(r.file);
+    for (std::size_t k = 0; k < before.parts.size(); ++k) {
+      const std::string now = k < got.size() ? got[k].id() : std::string();
+      // what a name meant, it means still
+      const bool lost = k < was.size() && !was[k].empty() && now != was[k];
+      // the new name, said already, would find the class from now on, and the rename back would take it along
+      const bool gained = before.parts[k].text == new_name && ids.contains(now) && !left.contains(r.file);
+      if (lost || gained) out.taken.insert(r.file);
+    }
   }
   return out;
 }

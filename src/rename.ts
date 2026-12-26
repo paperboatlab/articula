@@ -9,9 +9,8 @@ export type ClassUse = { file: string; name: string; kind: "class" | "package"; 
 /** What a rename would change (the server's `class_uses`): the models it renames along, and those it can't change. */
 export type ClassUses = { uses: ClassUse[]; left: (ClassUse & { why: "read-only" | "mistake" | "example" })[] };
 
-/** The server's `rename_class`: the class's new file and name, the names of the other models it changed and their files.
- *  `back`: given to the rename that takes this one back, which then gives every file the text it had. */
-export type Renamed = { file: string; model: string; also: string[]; changed: string[]; back: string };
+/** The server's `rename_class`: the class's new file and name, the names of the other models it changed and their files. */
+export type Renamed = { file: string; model: string; also: string[]; changed: string[] };
 
 /** Why a model is left as it is, after "Not changed, because". */
 export const WHY_LEFT = {

@@ -218,14 +218,14 @@ export function TextStage({ coming: next, ...props }: Props) {
   return <LiveStage key={live.path} {...shown} live={live} />;
 }
 
-/** Where the live text stands, in Julix's words. */
-function standing(live: LiveFile) {
+/** Where the live text stands, in Julix's words. `answered`: why the hub didn't save when asked just now. */
+function standing(live: LiveFile, answered?: string) {
   const s = live.status();
   if (live.revoked()) return ENDED;
   if (s.off) return "Copy what you need, then reload Articula.";
   if (s.gone) return "This file is gone. Copy what you need.";
   if (s.away) return "Disconnected";
-  return s.why ?? s.head;
+  return answered ?? s.why ?? s.head;
 }
 
 function LiveStage({
@@ -246,11 +246,21 @@ function LiveStage({
   onView,
 }: Shown & { live: LiveFile }) {
   const [, turn] = useReducer((n: number) => n + 1, 0);
+  // Ctrl S and Retry save are answered for themselves: while the hub joins again, the status still has an earlier
+  // write's reason. The answer stands until the live text changes.
+  const [answered, setAnswered] = useState<string>();
+  const save = useCallback(
+    () => void live.save().then((r) => setAnswered(r.saved || r.movedOn ? undefined : r.why)),
+    [live],
+  );
   // the editor made anew: it couldn't follow what came in. One that was typed into hands on the focus and its caret
   const [nth, next] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     turn(); // what came between the render and here
-    return live.subscribe(turn);
+    return live.subscribe(() => {
+      setAnswered(undefined);
+      turn();
+    });
   }, [live]);
   const [view, setView] = useState<EditorView | null>(null);
   const viewNow = useRef<EditorView | null>(null);
@@ -279,12 +289,12 @@ function LiveStage({
   const s = live.status();
   const waits = !s.joined && !view;
   const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked();
-  const said = s.joined || live.revoked() || s.off || s.away ? standing(live) : "";
+  const said = s.joined || live.revoked() || s.off || s.away ? standing(live, answered) : "";
   const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, nth]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl S and `:w` have nothing to save: they write what was just typed without waiting
   const editorKeys = useMemo<KeyBinding[]>(
-    () => [{ key: "Mod-s", preventDefault: true, run: () => (void live.save(), true) }, ...(keys ?? [])],
-    [live, keys],
+    () => [{ key: "Mod-s", preventDefault: true, run: () => (save(), true) }, ...(keys ?? [])],
+    [save, keys],
   );
   useLineSelect(view, line);
   return (
@@ -304,7 +314,7 @@ function LiveStage({
         }
       >
         {s.joined && !s.off && s.head === "not saved" && (
-          <Key size="sm" disabled={s.away} onClick={() => void live.save()}>
+          <Key size="sm" disabled={s.away} onClick={save}>
             Retry save
           </Key>
         )}

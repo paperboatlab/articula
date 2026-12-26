@@ -195,3 +195,40 @@ test("a sentence in the text's head has a line of its own, and comes and goes wi
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Retry save and Ctrl S say what the hub answers, not why an earlier write failed", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-tlive-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("liveText", dir);
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(url);
+    const head = page.locator("#mira .code-head"),
+      status = head.getByRole("status"),
+      saved = status.filter({ hasText: /^saved$/ }),
+      joining = status.filter({ hasText: /^The hub is joining again$/ });
+    const failed = "Write failed. Retry Save or download a copy.";
+    const retry = () => head.getByRole("button", { name: "Retry save" }).click();
+    const ctrlS = async () => {
+      await page.locator("#mira .cm-content").click();
+      await page.keyboard.press("ControlOrMeta+s");
+    };
+    for (const press of [retry, ctrlS]) {
+      await saved.waitFor();
+      await page.evaluate((why) => window.liveHeld(why), failed);
+      await status.filter({ hasText: failed }).waitFor();
+      // the line was lost and is back: the window joins again, and the hub is long about it
+      await page.evaluate(() => window.liveRejoin());
+      await press();
+      await joining.waitFor({ timeout: 10_000 });
+      await page.evaluate(() => window.liveJoined());
+      await saved.waitFor();
+    }
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

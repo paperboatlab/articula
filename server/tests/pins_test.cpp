@@ -23,8 +23,7 @@ namespace {
 mo::Values values_in(const json& run) {
   const auto t = run.find("t");
   return {t == run.end() ? 0 : t->size(), [&run](std::size_t col, std::size_t from, std::size_t count, double* to) {
-            const json& v =
-                col ? run.at("series").at(run.at("names")[col - 1].get<std::string>()) : run.at("t");
+            const json& v = col ? run.at("series").at(run.at("names")[col - 1].get<std::string>()) : run.at("t");
             for (std::size_t i = 0; i < count; ++i)
               to[i] = v[from + i].is_number() ? v[from + i].get<double>() : std::nan("");
           }};

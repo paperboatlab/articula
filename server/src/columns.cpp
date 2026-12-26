@@ -90,8 +90,8 @@ Values read_values(std::istream& csv, std::size_t width, const std::filesystem::
 }
 
 Values only_columns(Values values, std::vector<std::size_t> which) {
-  return {values.rows, [read = std::move(values.read), which = std::move(which)](
-                           std::size_t column, std::size_t from, std::size_t count, double* to) {
+  return {values.rows, [read = std::move(values.read), which = std::move(which)](std::size_t column, std::size_t from,
+                                                                                 std::size_t count, double* to) {
             read(which[column], from, count, to);
           }};
 }

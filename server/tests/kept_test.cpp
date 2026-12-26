@@ -301,6 +301,30 @@ TEST_CASE("two files' models of one name each have their own runs, which follow 
   CHECK(numbers(small, two) == std::vector{1});
 }
 
+// Somebody empties Paperboat's cache while Articula is open: the runs' curves go with it (the next run was refused
+// until Articula was started again).
+TEST_CASE("a run is kept again after the runs' folder was deleted", "[kept]") {
+  const Home home("articula_kept_emptied");
+  mo::Kept kept;
+  kept.add(kept.began(), {.model = "Drive", .at = 1}, a_run(1));
+  kept.add(kept.began(), {.model = "Tank", .at = 1}, a_run(2));
+  fs::remove_all(home.at / "cache");
+  CHECK(numbers(kept, "Drive").empty());  // nothing is listed that can't be opened
+  CHECK(refused([&] { kept.result("Drive", 1, {}); }) == "articula.msg.run-gone");
+  // the same setup again: the run before it, whose curves are gone, can't stand for it
+  CHECK(kept.add(kept.began(), {.model = "Drive", .at = 2, .unchanged = true}, a_run(3))["run"] == 2);
+  CHECK(numbers(kept, "Drive") == std::vector<int>{2});
+  CHECK(numbers(kept, "Tank").empty());
+  CHECK(kept.result("Drive", 2, {})["series"]["w"][0] == 3.0);
+  CHECK(home.files().first == 1);
+#ifndef _WIN32
+  for (const auto& own : fs::directory_iterator(home.runs())) {  // made for the user alone, as the first time
+    CHECK((own.status().permissions() & fs::perms::others_all) == fs::perms::none);
+    CHECK((own.status().permissions() & fs::perms::group_all) == fs::perms::none);
+  }
+#endif
+}
+
 #ifndef _WIN32
 TEST_CASE("what a killed server left goes with the next run, a running one's stays", "[kept]") {
   const Home home("articula_kept_left");

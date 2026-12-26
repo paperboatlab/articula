@@ -125,6 +125,11 @@ TEST_CASE("a pinned run stays with the folder, and is there as it was when that 
   CHECK(kept.result("Drive", 1, ada, {"load.w"})["series"] == json{{"load.w", run["series"]["load.w"]}});
   CHECK(kept.add(kept.began(), {.model = "Drive"}, a_run(1))["run"] == 2);
 
+  // somebody empties Paperboat's cache: the pinned run is read from the folder again, the other one is not listed
+  fs::remove_all(lab.at / "home" / "cache");
+  CHECK(kept.result("Drive", 1, ada)["series"] == run["series"]);
+  CHECK(numbers(kept, "Drive") == std::vector<int>{1});
+
   // unpinned, the folder has nothing of it, and it is here until that closes, also when it is read only then
   kept.pin("Drive", 1, false);
   CHECK(lab.files(lab.folder).empty());

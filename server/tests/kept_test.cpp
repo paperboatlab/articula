@@ -315,6 +315,8 @@ TEST_CASE("a run is kept again after the runs' folder was deleted", "[kept]") {
   CHECK(kept.add(kept.began(), {.model = "Drive", .at = 2, .unchanged = true}, a_run(3))["run"] == 2);
   CHECK(numbers(kept, "Drive") == std::vector<int>{2});
   CHECK(numbers(kept, "Tank").empty());
+  kept.remove("Tank", {1}, true);  // nor does an Undo bring one back
+  CHECK(numbers(kept, "Tank").empty());
   CHECK(kept.result("Drive", 2, {})["series"]["w"][0] == 3.0);
   CHECK(home.files().first == 1);
 #ifndef _WIN32

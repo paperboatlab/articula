@@ -432,7 +432,7 @@ json Kept::listed(const std::string& of, const Person& person) const {
     std::error_code ec;
     const bool lost = !place_.empty() && !fs::is_directory(place_, ec);  // of its runs, the pinned ones can be opened
     for (const Run& run : it->second)
-      if (!run.gone && !(lost && run.pin.empty())) rows.push_back(row(run, person));
+      if (!run.gone && !(run.pin.empty() && (lost || run.file.empty()))) rows.push_back(row(run, person));
     if (!it->second.empty()) out["model"] = it->second.back().about.model;
   }
   out["runs"] = std::move(rows);

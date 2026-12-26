@@ -211,8 +211,8 @@ try {
   });
   await step("a help id's page goes on to its page and lands on the heading", async () => {
     await page.goto(`${base}help/articula.panel.simulate.html`);
-    await at("reference/interface.html#source-and-simulate");
-    await landed("#source-and-simulate");
+    await at("reference/interface.html#simulate");
+    await landed("#simulate");
   });
   await step("a message's help id lands on its section of Messages", async () => {
     const help: Record<string, string> = JSON.parse(fs.readFileSync(path.join(root, "reader/help.json"), "utf8")).help;

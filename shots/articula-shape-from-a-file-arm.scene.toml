@@ -1,0 +1,60 @@
+version = 1
+app = "articula"
+name = "articula-shape-from-a-file-arm"
+size = [1440, 900]
+[open]
+launch = "articula"
+folder = "lab"
+wait = { label = "Folder: lab \u00b7 switch or close" }
+
+[[step]]
+click = { text = "Lab", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 2
+
+[[step]]
+dblclick = { text = "Swing", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+click = { text = "3D", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+sleep = 3
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 5
+
+[[step]]
+click = { label = "Pause" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "const i = [...document.querySelectorAll('input[aria-label=\"Time\"]')].pop(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '0.4'); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true }))"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".viewport3d-bar" }, { css = ".viewport3d-scene", pad = [0, -40] }]
+pad = 0

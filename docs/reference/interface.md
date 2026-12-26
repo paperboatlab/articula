@@ -1,5 +1,5 @@
 ---
-help: ["articula.page.start#start-page", "articula.panel.files#files", "articula.panel.library#library", "articula.panel.example-banner#example-banner", "articula.panel.model-needs#the-models-libraries", "articula.panel.stage#the-model", "articula.panel.notch#the-notch", "articula.panel.simulate#source-and-simulate", "articula.panel.variables#variables-sheet", "articula.dialog.search#search", "articula.dialog.settings#settings", "articula.dialog.about#about-articula", "articula.dialog.help#help", "articula.dialog.console#console", "articula.dialog.new-model#new-model", "articula.dialog.new-class#new-class", "articula.dialog.new-package#new-package", "articula.dialog.duplicate#duplicate-a-class", "articula.dialog.rename#rename-a-class", "articula.dialog.extend#duplicate-or-extend-a-library-class", "articula.dialog.component#a-parts-parameters", "articula.dialog.load-library#load-a-library", "articula.dialog.libraries#modelica-libraries", "articula.dialog.simulation-setup#simulation-setup", "articula.dialog.transfer#export-and-import", "articula.dialog.replace-file#replace-a-file", "articula.dialog.trash#trash", "articula.dialog.open-local#open-a-model", "articula.dialog.open-from-hub#open-from-the-hub", "articula.dialog.save-to-hub#save-as-in-the-hub", "articula.dialog.export-to-hub#export-place-in-the-hub", "articula.dialog.typed-path#type-a-path", "articula.dialog.copy-example#copy-an-example", "articula.dialog.choose-folder#choose-a-folder", "articula.dialog.make-package#make-a-package", "articula.dialog.unsaved#save-changes", "articula.dialog.example-offer#open-an-example-of-a-missing-package", "articula.dialog.msl-offer#install-the-modelica-standard-library", "articula.dialog.app-switcher#switch-app", "articula.dialog.server-gone#articula-stopped"]
+help: ["articula.page.start#start-page", "articula.panel.files#files", "articula.panel.library#library", "articula.panel.example-banner#example-banner", "articula.panel.model-needs#the-models-libraries", "articula.panel.stage#the-model", "articula.panel.notch#the-notch", "articula.panel.simulate#simulate", "articula.panel.variables#variables-sheet", "articula.dialog.search#search", "articula.dialog.settings#settings", "articula.dialog.about#about-articula", "articula.dialog.help#help", "articula.dialog.console#console", "articula.dialog.new-model#new-model", "articula.dialog.new-class#new-class", "articula.dialog.new-package#new-package", "articula.dialog.duplicate#duplicate-a-class", "articula.dialog.rename#rename-a-class", "articula.dialog.extend#duplicate-or-extend-a-library-class", "articula.dialog.component#a-parts-parameters", "articula.dialog.load-library#load-a-library", "articula.dialog.libraries#modelica-libraries", "articula.dialog.simulation-setup#simulation-setup", "articula.dialog.transfer#export-and-import", "articula.dialog.replace-file#replace-a-file", "articula.dialog.trash#trash", "articula.dialog.open-local#open-a-model", "articula.dialog.open-from-hub#open-from-the-hub", "articula.dialog.save-to-hub#save-as-in-the-hub", "articula.dialog.export-to-hub#export-place-in-the-hub", "articula.dialog.typed-path#type-a-path", "articula.dialog.copy-example#copy-an-example", "articula.dialog.choose-folder#choose-a-folder", "articula.dialog.make-package#make-a-package", "articula.dialog.unsaved#save-changes", "articula.dialog.example-offer#open-an-example-of-a-missing-package", "articula.dialog.msl-offer#install-the-modelica-standard-library", "articula.dialog.app-switcher#switch-app", "articula.dialog.server-gone#articula-stopped"]
 ---
 
 # Interface
@@ -12,9 +12,9 @@ What all apps of Paperboat share, such as the menus, the search, the trash and t
 
 The model stands in the middle, and what you need for it around it.
 
-![The Articula window with the diagram of an electric circuit and a plot of a voltage.](../shots/articula-getting-started-window-light.webp)
+![The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.](../shots/articula-getting-started-window-light.webp)
 
-*An electric circuit after a run: its parts in the middle, the voltage of its capacitor at the right.*
+*An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.*
 
 | Part | What it is for | Show and hide |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ The model stands in the middle, and what you need for it around it.
 | [Library](#library) (3) | The parts that you build with | {kbd}`Ctrl B`, then the tab |
 | [The model](#the-model) (5) | The open model as a diagram, an icon, in 3D or as text (4) | |
 | [The notch](#the-notch) (6) | Simulate, the stop time, the solver and the check | {kbd}`Ctrl .` |
-| [Source and Simulate](#source-and-simulate) (7) | The equations, the plots, the parameters and the variables | {kbd}`Ctrl Alt B` |
+| [Simulate](#simulate) (7) | The runs, the parameters and the variables of the model, with the figure of a run beside them | {kbd}`Ctrl Alt B` |
 | [Variables sheet](#variables-sheet) | What the model declares, and how it looks as a station | {kbd}`Alt V` |
 | [Console](#console) | What OpenModelica says, and what is wrong with the model | {kbd}`` Ctrl ` `` |
 
@@ -43,7 +43,8 @@ The bar has the menus (1) and the folder or hub (2) at the left, as [in every ap
 | Console (4) | Opens the [Console](#console). A red number counts the errors in it |
 | OpenModelica (5) | Lists its version, how it runs and what it is doing. **Libraries…** in the list opens the [Modelica libraries](#modelica-libraries) |
 | Notifications (6) | What happened, the newest first |
-| Panels (7) | Shows and hides **Files and library** and **Source and Simulate** |
+| Discs with initials | For the guests of a [[guides/share/work-in-a-shared-hub\|shared hub]]: who else is there, and which file each has open |
+| Panels (7) | Shows and hides **Files and library** and **Simulate** |
 
 ## Start page
 
@@ -174,7 +175,7 @@ A name in italics marks a preview, whose place the next model takes, and a dot m
 | **Grid**, **Axes** | Show the floor, and the axes of the world: x red, y green, z blue |
 | The cube, the house {kbd}`F` | Turn the view, and bring back the first one |
 
-The **Text** view has **Copy** and **Save** at its top, and the word *unsaved* while the text differs from the file. A class of a library opens in a tab with a lock: it can be read, and **Duplicate…** and **Extend…** above it make a class of your own.
+At its top the **Text** view has a switch: **Model** is the text of the file, **Flat model** the equations of the whole model in one list, and **C++** the program that is made from them. **Copy** takes what you see, **Save** writes the text into the file, and the word *unsaved* stands there while the two differ. A class of a library opens in a tab with a lock: it can be read, and **Duplicate…** and **Extend…** above it make a class of your own.
 
 On the model, {kbd}`F1` opens the documentation of the selected part.
 
@@ -184,9 +185,9 @@ Tasks: [[guides/write/draw-a-diagram|Draw a diagram]], [[guides/write/edit-as-te
 
 The small panel at the foot of the model. It opens when you point at it or press {kbd}`Ctrl .`, and by itself when a run starts.
 
-![The open notch with Simulate, the stop time and the solver, beside a plot.](../shots/articula-simulate-done-light.webp)
+![The open notch with Simulate, the stop time and the solver, beside a plot and the card of a run.](../shots/articula-simulate-done-light.webp)
 
-*The notch after a run, ready for the next one. The line above the plot says how long this run took.*
+*The notch after a run, ready for the next one.*
 
 | Control | What it does |
 | --- | --- |
@@ -215,35 +216,35 @@ Closed, the notch shows the most important thing about the model:
 
 Tasks: [[guides/run/simulate|Simulate a model]], [[guides/run/check-a-model|Check a model]]. Concept: [[concepts/balance|Balanced models]].
 
-## Source and Simulate
+## Simulate
 
-The panel at the right. It shows what OpenModelica makes of the model, and below it the plots and results of the runs. On the **Icon** view it holds the drawing tools.
+The panel at the right, with the runs of the model, and under them its parameters and variables. The figure of a run opens between this panel and the diagram. On the **Icon** view the panel holds the drawing tools instead.
 
-![The C++ code of a model, a plot of two runs, and a list of variables and parameters.](../shots/articula-interface-simulate-light.webp)
+![A figure with curves of two runs, a table of the value of d, and a panel with two run cards, parameters and variables.](../shots/articula-interface-simulate-light.webp)
 
-*Source and Simulate after two runs.*
+*Two runs: their cards at the right, their curves in one figure.*
 
-| Control | What it does |
+| In the panel | What it does |
 | --- | --- |
-| **Source**, **Both**, **Plots** (1) | Which half you see |
-| **Flat model**, **Causal ODE (C++)** (2) | The equations of the whole model in one list, or the program that is made from them |
-| Input signals | One row for each input of the model: a constant, a step, a ramp or a sine |
-| The plots (3), **+** | A tab for each plot, and a new one |
-| **time**, **x–y** (4) | A variable over time, or one variable over another |
-| **CSV** (5) | Saves the curves you see as a table |
-| The runs (6) | Shows and hides a run. The newest is a solid line, the earlier ones are dashed |
-| **Filter variables** (7) | Finds a variable by a part of its name |
-| **Parameters** (8) | The values that the next run takes. **Keep in model** writes a changed one into the model |
-| The variables (9) | Tick one to plot it |
+| Input signals | One row for each input of the model, at the top: a constant, a step, a ramp or a sine |
+| A run card (1) | A click opens the figure of the run and closes it again. The tick on it takes the run into the figure that is open |
+| The pin and the × on a card (2) | Keeps the run with the folder, or deletes it. The × beside the name of the model deletes all of its runs that aren't pinned |
+| **Filter variables** (3) | Finds a variable by a part of its name |
+| **Parameters** (4) | The values that the next run takes. **Keep in model** writes a changed one into the model |
+| The variables (5) | Tick one to plot it |
 
-| In a plot | What it does |
+| In the figure | What it does |
 | --- | --- |
+| **Save the plotted curves (CSV)** (6) | Saves the curves you see as a table |
+| The plots (7), **+** | A tab for each plot, and a new one |
+| **time**, **x–y** (8) | A variable over time, or one variable over another |
+| The table (9) | With several runs: the parameters that differ. A click on the number of a run takes it out |
 | Wheel, drag, {kbd}`Z` | Zooms, moves, zooms to a box |
 | {kbd}`C` | Sets two cursors, and reads the values and the distance between them |
 | {kbd}`G` | Shows the grid |
 | {kbd}`A`, or a double click | Shows the whole curve again |
 
-Tasks: [[guides/see-results/plot-results|Plot results]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/drive-inputs|Give an input a signal]], [[guides/see-results/read-the-flat-model|Read the flat model]].
+Tasks: [[guides/see-results/plot-results|Plot results]], [[guides/see-results/compare-runs|Compare runs]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/drive-inputs|Give an input a signal]].
 
 ## Variables sheet
 
@@ -265,20 +266,33 @@ The list of what the model declares and what it inherits, and its look as a Pape
 | On **paperboat** | What it does |
 | --- | --- |
 | **passthrough**, **off** | Whether a parameter becomes a property of the exported station, or stays inside the model. The key of an inherited one is grey, and pointing at it names the class in which you change it |
-| **Paperboat block** | The block that Simplicial draws, with a side and a position from 0 to 100 for each pin |
+| **Paperboat block** | The block that Simplicial draws, with a side and a position from 0 to 100 for each pin. Inherited inputs and outputs are listed too; their place is set in the class that declares them |
 | **Save pins** | Writes the places of the pins into the model |
 
 Task: [[guides/write/choose-the-interface|Choose inputs and outputs]].
 
 ## Search
 
-{kbd}`Ctrl K` finds the parts of the Modelica Standard Library, your files, the examples and all commands, by their names or in your own words. {kbd}`Enter` places a part on the diagram, opens a file or runs a command; the line at the foot says which. {kbd}`Tab` shows only the rows under one heading.
+{kbd}`Ctrl K` opens one search for commands, parts of the Modelica Standard Library, your files, settings, examples and the pages of this guide. It also finds the other Paperboat apps, their examples, and packages that you don't have. You type what you want to do, in your own words: *abort run* finds **Cancel simulation**, and *create* finds **New model**.
 
 ![Search with a list of examples.](../shots/articula-open-examples-search-light.webp)
 
 *Type the name of an example, or a word of it.*
 
-Before you type, it offers what you used lately and the first steps. The [search is the same in every app](pb:paperboat/reference/interface#search). All commands: [[reference/commands|Commands]].
+| Part | What it does |
+| --- | --- |
+| **Lately** | The commands you used last, as long as you haven't typed anything |
+| **First steps** | What most people need first: place a resistor, run the model, the libraries, the help |
+| The headings | What kind of thing the rows below are. {kbd}`Tab` shows only those under the heading of the chosen row, and all of them when you press it again |
+| **Parts**, **Files** | A part, which {kbd}`Enter` places on the diagram, or a file, which it opens |
+| **Apps** | Another Paperboat app, which {kbd}`Enter` opens on your folder. Its examples stand among the commands, with its name |
+| **Settings** | One setting, found by its name or by another word, such as *font size*. {kbd}`Enter` opens the Settings at its page |
+| **Guide** | A page of this guide, which opens in your browser |
+| **Not installed** | Something that a package you don't have brings. {kbd}`Enter` says which package, and asks before it installs it |
+| A grey row | A command that can't be used now. The reason stands below the list |
+| The foot | What {kbd}`Enter` does with the row |
+
+[The search of every app](pb:paperboat/reference/interface#search) has more. All commands: [[reference/commands|Commands]].
 
 ## Settings
 

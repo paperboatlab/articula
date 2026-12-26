@@ -11,7 +11,7 @@
 
 The files go to the folder `stations`. They have the name of the model in small letters with hyphens: `SpeedControl` becomes `speed-control.pst`, or `speed-control-linear.pst`. The station has this name too.
 
-Only a model or a block can be exported. A station needs no input, no output and no parameter: a double pendulum without any of them is a block without pins, and it swings in the 3D scene of Simplicial. A linear station needs at least one state, one input and one output. For a model with one state alone the export says *a linear station needs a state, an input and an output (1, 0, 0)*.
+Only a model or a block can be exported, and it can't be named `System`, `Clock`, `Time` or `Round`: for these the export says *the station isn't packed: no station module*. A station needs no input, no output and no parameter: a double pendulum without any of them is a block without pins, and it swings in the 3D scene of Simplicial. A linear station needs at least one state, one input and one output. For a model with one state alone the export says *a linear station needs a state, an input and an output (1, 0, 0)*.
 
 The build runs in a container, so it needs Podman or Docker and no compiler. When it fails, no file is written.
 
@@ -55,7 +55,8 @@ In Simplicial it is a block with the input `on` and the outputs `T` and `warm`. 
 | A start value, `T(start = 18)` | A property, `T_start`. That of `joint.phi`, inside a part, is `joint_phi_start`. One that is a parameter, `T(start = T0)`, follows it |
 | An `assert` | It ends the run, with the message from the model. [A few are left out](#when-a-station-stops) |
 | The icon | The face of the block |
-| Bodies of `MultiBody` | A scene in 3D. Boxes, spheres and cylinders look as they do in Articula. Pipes, gears and springs become cylinders, and shapes from a CAD file boxes. The arrows of the `World` are left out |
+| Bodies of `MultiBody` | A scene in 3D. Boxes, spheres and cylinders look as they do in Articula. Pipes, gears and springs become cylinders. The arrows of the `World` are left out |
+| A [[guides/see-results/shape-from-a-file\|shape from a file]] | The same shape. The file goes into the station's `meshes/`, with the materials and pictures that it names. A file that isn't there stops the export |
 
 The export names each public parameter that became no property, and says why:
 
@@ -63,6 +64,7 @@ The export names each public parameter that became no property, and says why:
 | --- | --- |
 | *parameter tau = C / G is computed, not a prop* | `tau` follows from others. A *prop* is a property |
 | *parameter n = 3 is fixed in the station, not a prop: omc evaluates it, as it decides the model's structure (change it in the model and export again)* | OpenModelica, here *omc*, needs the value of `n` to build the model, for example because an array has `n` elements |
+| *parameter k = 2 is fixed in the station, not a prop: the station's equations don't read it (change it in the model and export again)* | No equation of the station uses `k`, so a property would change nothing |
 
 A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0. The states they decide have no property for their start.
 
@@ -82,7 +84,7 @@ These parts of the Modelica Standard Library were tried, each in a small model. 
 | Analog | `Resistor`, `Capacitor`, `Inductor`, `RotationalEMF`, `IdealDiode`, `IdealClosingSwitch`, `IdealOpAmp3Pin` | `Diode` of the semiconductors |
 | Rotational | `Inertia`, `Damper`, `SpringDamper`, `IdealGear`, `ElastoBacklash` | `BearingFriction`, `Clutch`, `LossyGear` |
 | Translational | `Mass`, `SpringDamper`, `ElastoGap`, `MassWithStopAndFriction` | |
-| MultiBody | `Revolute`, `Prismatic`, `Universal`, `Planar`, `Body`, `BodyShape`, `BodyBox`, `BodyCylinder`, `PointMass`, `FixedTranslation`, `Spring`, `WorldForce` | `FixedRotation` |
+| MultiBody | `Revolute`, `Prismatic`, `Universal`, `Planar`, `RevolutePlanarLoopConstraint`, `Body`, `BodyShape`, `BodyBox`, `BodyCylinder`, `PointMass`, `FixedTranslation`, `FixedRotation`, `Spring`, `Damper`, `SpringDamperParallel`, `WorldForce` | |
 | HeatTransfer | `HeatCapacitor`, `ThermalConductor`, `Convection`, `BodyRadiation` | |
 | StateGraph, Fluid | | `Step`, `OpenTank` |
 
@@ -92,6 +94,17 @@ Three ways around:
 - **A square wave** comes from a `CombiTimeTable` that repeats: `table = [0, 0; 0.5, 0; 0.5, 1; 1, 1]` with `extrapolation = Modelica.Blocks.Types.Extrapolation.Periodic`.
 - **A switch with a gap**, as in `Hysteresis`, is one equation: `on = u > 1 or pre(on) and u > 0`, with `Boolean on(start = false, fixed = true)`.
 
+## Closed chains of bodies
+
+A closed chain of bodies, such as a slider-crank or a linkage of four bars, moves in a station as it does in OpenModelica. For many such chains OpenModelica picks other states while the run goes on, and a station can't do that: the export then says *its states change while it runs, and a station keeps the same ones*. Choose the states yourself, with `stateSelect = StateSelect.always` on one joint of the chain and fixed values for its start:
+
+```modelica
+  Modelica.Mechanics.MultiBody.Joints.Revolute crank(stateSelect = StateSelect.always,
+    phi(start = 1.2, fixed = true), w(start = 12, fixed = true));
+```
+
+Where a chain can't go on, the run ends and says why, for example *the closed chain with the joints j2 and j3 can't go on: it lies flat or is at a dead point, or it is pulled apart (at 0.485 s)*. A linkage that comes to lie flat ends its run there, so a parallelogram doesn't turn all the way round, and one that starts exactly flat makes no station. A station starts with its inputs at 0: a linkage that lies flat with those inputs ends at the start.
+
 ## What a station cannot take
 
 The export names what it finds, and writes no file.
@@ -99,8 +112,7 @@ The export names what it finds, and writes no file.
 | In the model | The message says | What to do |
 | --- | --- | --- |
 | `sample()`, a clock, or a part that has one | *it uses sample(), a sampled or clocked part* | Leave the sampled part out of the model and build it in the flow |
-| A body that can turn in every direction | *its states change while it runs, and a station keeps the same ones* | Choose its states, as [above](#library-parts-in-a-station) |
-| A closed chain of bodies, such as a linkage of four bars | *unknown variable $STATESET1.A…*, or, when the station starts, *the nonlinear torn set of equations … is singular* | Export an [[guides/share/export-an-fmu\|FMU]] for another program |
+| A body that can turn in every direction, or a closed chain whose states OpenModelica changes | *its states change while it runs, and a station keeps the same ones* | Choose the states: [for a body](#library-parts-in-a-station), [for a closed chain](#closed-chains-of-bodies) |
 | An equation of a whole array, such as `y = solve(A, b)` | *the equation … is of a whole array* | Write one equation for each element. Where only the picture of a part needs it, set `animation = false` in the part |
 | `delay()`, `spatialDistribution()` | *it uses delay()* | Put a [Transport Delay](pb:simplicial/reference/blocks/continuous/transport_delay) into the flow |
 | An `algorithm` section in a model, or an `initial algorithm` | *it has an algorithm section*, *it has an initial algorithm* | Write equations |

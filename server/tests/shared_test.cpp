@@ -116,6 +116,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "build_fresh",
       "cancel",
       "check_model",
+      "class_uses",
       "code",
       "config",
       "create_class",

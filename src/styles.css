@@ -1967,3 +1967,30 @@ body.dragging-card .library {
 .menu .menu-note {
   max-width: 280px;
 }
+
+/* Rename a class (#631): the models that use it, renamed along; a long list scrolls inside the dialog */
+.rename-uses {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.rename-say {
+  margin: 14px 0 6px;
+  color: var(--text-muted);
+}
+.rename-models {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rename-models li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font: 13px var(--font-mono);
+}
+.rename-models .ws-glyph {
+  width: 16px;
+  height: 16px;
+}

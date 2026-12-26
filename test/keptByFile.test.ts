@@ -62,7 +62,7 @@ test("a model's setup and signals are kept by its file, and what was kept by its
     await rows.getByText("A", { exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: /Rename/ }).click();
     await page.getByLabel("New class name").fill("C");
-    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Rename", exact: true }).click(); // once it knows what uses the class
     await page.waitForFunction(
       (f) =>
         localStorage.getItem(`articula-solver:${f}`)?.includes("cvode") &&

@@ -1,17 +1,18 @@
 // f1.test.ts's page: the window's parts as App lays them out, in its DocsScope, with App's F1 (f1Key): the Files rail,
-// the model's stage, a kit dialog (Load a library), an AskDialog (Rename), Ctrl K's Search; and a refusal from a server
+// the model's stage, a kit dialog (Load a library), the Rename dialog, Ctrl K's Search; and a refusal from a server
 // that answers every op with one (a stand-in WebSocket), shown as App shows a failure (failed). window.opened has what
 // F1 opened, window.helped how often it fell back to Help.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
-import { AskDialog, DocsScope, HelpScope, Search, Toasts, useToasts } from "@paperboatlab/ui";
+import { DocsScope, HelpScope, Search, Toasts, useToasts } from "@paperboatlab/ui";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { OmcClient } from "../../src/omc/omc.ts";
 import { LibraryModal } from "../../src/shell/Dialogs.tsx";
 import { HELP, docsAt, f1Key, failed } from "../../src/shell/docs.ts";
 import { Rail } from "../../src/shell/Rail.tsx";
+import { RenameDialog } from "../../src/shell/RenameDialog.tsx";
 import type { Workspace } from "../../src/shell/workspace.ts";
 
 declare global {
@@ -102,13 +103,12 @@ function Page() {
         </button>
         {which === "library" && <LibraryModal onLoad={none} onClose={none} />}
         {which === "rename" && (
-          <AskDialog
+          <RenameDialog
             ask={{
               help: HELP.rename,
               title: "Rename Tank",
-              label: "New class name",
               value: "Tank",
-              ok: "Rename",
+              uses: Promise.resolve({ uses: [], left: [] }),
               run: none,
             }}
             onClose={none}

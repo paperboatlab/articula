@@ -624,6 +624,16 @@
       "title": "{error}"
     },
     {
+      "id": "articula.msg.rename-left",
+      "kind": "message",
+      "title": "Nothing is renamed: {file} can't be changed, as {why}"
+    },
+    {
+      "id": "articula.msg.rename-taken",
+      "kind": "message",
+      "title": "Nothing is renamed: {name} already means something else in {file}"
+    },
+    {
       "id": "articula.msg.not-in-trash",
       "kind": "message",
       "title": "{error}"

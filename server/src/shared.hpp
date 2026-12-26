@@ -50,6 +50,9 @@ bool token_matches(const Shared& shared, std::string_view given);
 // it can write a .mo file of the hub, so it runs with the writer held.
 bool guest_op(const Shared& shared, const json& request);
 
+// Whether `at`, a file of the shared hub, is one only the host writes: in the hub's packages or in a hub inside it.
+bool only_the_hosts(const Shared& shared, const fs::path& at);
+
 // The ops the table has a row for.
 std::vector<std::string> guest_rows();
 

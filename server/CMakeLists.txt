@@ -98,6 +98,7 @@ add_library(articula_lib
   src/trash.cpp
   src/write.cpp
   src/splice.cpp
+  src/uses.cpp
   src/draw.cpp
   src/shared.cpp
   src/guest_list.cpp
@@ -168,6 +169,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/workspace_test.cpp
     tests/write_test.cpp
     tests/splice_test.cpp
+    tests/uses_test.cpp
     tests/draw_test.cpp
     tests/shared_test.cpp
     tests/shape_files_test.cpp

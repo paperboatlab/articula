@@ -52,6 +52,8 @@ inline constexpr Message all[] = {
     {"articula.msg.file-refused", "{error}"},
     {"articula.msg.file-gone", "{error}"},
     {"articula.msg.file-in-the-way", "{error}"},
+    {"articula.msg.rename-left", "Nothing is renamed: {file} can't be changed, as {why}"},
+    {"articula.msg.rename-taken", "Nothing is renamed: {name} already means something else in {file}"},
     {"articula.msg.not-in-trash", "{error}"},
     {"articula.msg.example-read-only", "{name} is an example: it opens read-only. Copy it to a folder to change it"},
     {"articula.msg.class-name", "a class name starts with a letter or _ and holds letters, digits and _"},

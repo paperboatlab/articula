@@ -2,6 +2,7 @@
 // model on screen is what omc says and the .mo stays OMEdit-compatible. Undo and redo are the
 // shared undo.ts over the model's parts and wires; going back replays the difference through omc.
 
+import type { ClassUses, Renamed } from "../rename.ts";
 import type { Shape } from "../viewport3d/shapes.ts";
 import type { TrashItem } from "@paperboatlab/ui/files";
 import { forOmc, type ModelSetup, readSetup, type SolverChoice } from "../simulate/solver.ts";
@@ -356,12 +357,10 @@ export type Actions = {
     newName: string;
     within: string;
   }): Promise<{ file: string; model: string }>;
-  renameClass(spec: {
-    file: string;
-    name: string;
-    newName: string;
-    within: string;
-  }): Promise<{ file: string; model: string }>;
+  /** What a rename of the class of `file` would change (#631): asked at once, behind no job of the page's. */
+  classUses(spec: { file: string; name: string }): Promise<ClassUses>;
+  /** The class renamed, in the models that use it too: all or nothing. `leave`: the files it was told it can't change. */
+  renameClass(spec: { file: string; name: string; newName: string; within: string; leave: string[] }): Promise<Renamed>;
   /** Delete…: to the trash (it can come back); `path` is the trash's, in the folder or hub. */
   deleteClass(spec: { file: string; name: string }): Promise<Trashed>;
   deletePackage(spec: { dir: string; root: string }): Promise<Trashed>;
@@ -1903,8 +1902,11 @@ export function useStudioStore(
       duplicateClass(spec) {
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("duplicate_class", spec)));
       },
+      classUses(spec) {
+        return omc.op<ClassUses>("class_uses", spec);
+      },
       renameClass(spec) {
-        return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("rename_class", spec)));
+        return writable().then(() => enqueue(() => omc.op<Renamed>("rename_class", spec)));
       },
       deleteClass(spec) {
         return writable().then(() => enqueue(() => omc.op<Trashed>("delete_class", spec)));

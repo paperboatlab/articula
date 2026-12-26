@@ -60,6 +60,9 @@ export const UNOFFERED = [
   "set_icon",
   "put_back",
   "save", // the share writes the live text as it changes
+  "prepare_save", // and saves nothing ahead of omc
+  "save_prepared",
+  "saved_prepared",
 ];
 
 /** Why `id` is off for this window's guest; undefined: it works, as everything does on the desktop. */

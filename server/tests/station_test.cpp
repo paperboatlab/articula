@@ -572,8 +572,8 @@ struct Registry {
 // goes from one side into or through 0 (`across`), never out of an exact 0, and one an event left at exactly 0 is on the
 // side it came from (`rest_side`); a crossing is located by bisection on the step from its start, then on_event
 // for each function that crossed. Its x and d at the start and at each target time, and its events. `inputs`: the
-// station's inputs at time t, as the entries of its Values; with any, its outputs at those times too. None without a
-// c++ on PATH.
+// station's inputs at time t, as the entries of its Values; with any, its outputs at those times too. `held`: they keep
+// over each step the values of its start, as a sampled source's do. None without a c++ on PATH.
 // domain/model.hpp as the generator writes it.
 static const char* kAboutHeader = R"(#pragma once
 #include <map>
@@ -603,7 +603,7 @@ struct EventRun {
 };
 static std::optional<EventRun> run_events(const std::string& id, const std::string& code, const std::string& props,
                                           const std::vector<double>& targets, double dt = 1e-3,
-                                          const std::string& inputs = "") {
+                                          const std::string& inputs = "", bool held = false) {
   if (std::system("command -v c++ >/dev/null 2>&1") != 0) return std::nullopt;
   const fs::path dir = fs::temp_directory_path() / ("articula-events-" + id);
   fs::remove_all(dir);
@@ -619,7 +619,11 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       << "  model::About about;\n  about.name = \"" << id << "\";\n"
       << numbers_of(code) << "  model::register_model(registry, about);\n  auto m = registry.make({" << props << "});\n"
       << "  const double targets[] = {" << list << "};\n  const double dt = " << dt << ";\n"
-      << "  const auto in = []([[maybe_unused]] double t) { return paperboat::Values{" << inputs << "}; };\n"
+      << "  const bool held = " << (held ? "true" : "false") << ";\n"
+      << "  double of = -1.0;  // the time held inputs are of\n"
+      << "  const auto in = [&of]([[maybe_unused]] double now) {\n"
+      << "    [[maybe_unused]] const double t = of < 0 ? now : of;\n"
+      << "    return paperboat::Values{" << inputs << "};\n  };\n"
       << "  const bool shown = " << (inputs.empty() ? "false" : "true") << ";\n"
       << R"(
   const auto rk4 = [&](double t, State x, double h) {
@@ -648,6 +652,7 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       // to the clock's next tick (an event's short step doesn't move the clock), or the target
       const double h = std::min((std::floor(t / dt + 1e-9) + 1) * dt, target) - t;
       const State x0 = m->x();
+      of = held ? t : -1.0;
       State g0 = m->events(t, x0, in(t));
       if (rest_side.size() != g0.size()) rest_side.assign(g0.size(), 0.0);
       for (std::size_t i = 0; i < g0.size(); ++i)
@@ -676,6 +681,7 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       }
       t += step;
     }
+    of = -1.0;
     show(target);
   }
 }
@@ -788,10 +794,28 @@ TEST_CASE("a closed chain that an input moves follows it the same way round, whe
       solver_code(omc, dir, "Driven", driven_four_bar("Driven", "  input Real u;\n", "  phi = u;\n"));
   const std::vector<double> times{0.0, 0.5, 1.0, 1.5, 2.0};
   const std::vector<double> targets(times.begin() + 1, times.end());
-  if (const auto run = run_events("driven", code, kDrivenProps, targets, 1e-3, R"({"u", 0.2 + 8.0 * t})"))  // 2.5 turns
-    check_arm(*run, times, [](double t) { return 0.2 + 8.0 * t; });
-  if (const auto run = run_events("driven", code, kDrivenProps, targets, 1e-3, R"({"u", t < 0.7 ? 0.2 : 2.6})"))
-    check_arm(*run, times, [](double t) { return t < 0.7 ? 0.2 : 2.6; });
+  // The last place stays near: of the ways the run asks for, thousands in all, only the first and one over a jump are
+  // long. They are counted in the station's own follow(), and printed when the run is over.
+  std::string counted = "#include <cstdio>\n" + code;
+  const auto before = [&](const std::string& at, const std::string& what) {
+    REQUIRE(counted.find(at) != std::string::npos);
+    counted.insert(counted.find(at), what);
+  };
+  before("template <class At>\nWay follow(",
+         "struct LongWays {\n  int n = 0;\n  ~LongWays() { std::printf(\"o -1 long %d\\n\", n); }\n} long_ways;\n");
+  before("  return way;\n}", "  if (way.steps > 6) ++long_ways.n;\n");
+  const auto check = [&](const std::string& inputs, const std::function<double(double)>& crank, bool held = false) {
+    const auto run = run_events("driven", counted, kDrivenProps, targets, 1e-3, inputs, held);
+    if (!run) return;
+    check_arm(*run, times, crank);
+    INFO(run->out);
+    CHECK(run->y.at(-1.0).at("long") < 20);
+  };
+  check(R"({"u", 0.2 + 8.0 * t})", [](double t) { return 0.2 + 8.0 * t; });  // 2.5 turns
+  // an input that begins further from 0 than three steps of the way
+  check(R"({"u", 2.6 + 8.0 * t})", [](double t) { return 2.6 + 8.0 * t; });
+  check(R"({"u", t < 0.7 ? 0.2 : 2.6})", [](double t) { return t < 0.7 ? 0.2 : 2.6; });
+  check(R"({"u", t < 0.7 ? 0.2 : 2.6})", [](double t) { return t < 0.7 ? 0.2 : 2.6; }, true);
   fs::remove_all(dir);
 }
 
@@ -2027,7 +2051,7 @@ static const char* kAgain = R"(#include "domain/model.cpp"
 using model::Station;
 using paperboat::solve::State;
 
-int moves = 0;  // how often the chain took a new last place
+int moves = 0;  // how often the chain took a new last place, which the events do
 
 void run(Station& m, State& x, int from, int to) {
   const auto on = [](State a, const State& b, double h) {
@@ -2041,7 +2065,9 @@ void run(Station& m, State& x, int from, int to) {
     const State c = m.derivatives(t + h / 2, on(x, b, h / 2), {}), e = m.derivatives(t + h, on(x, c, h), {});
     x = on(on(on(on(x, a, h / 6), b, h / 3), c, h / 3), e, h / 6);
     m.set_x(x);
-    if (const State g = m.events(t + h, x, {}); g.back() < 0.0) m.on_event(g.size() - 1, t + h, x, {}), ++moves;
+    const State before = m.d();
+    (void)m.events(t + h, x, {});
+    if (m.d() != before) ++moves;
   }
 }
 

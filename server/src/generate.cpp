@@ -1341,11 +1341,13 @@ bool flat(const Way& way, const State& d, double part) {
   return false;
 }
 
-// Whether the chains are far from their last place, and clear of flat: an event, which moves it.
-bool far(double t, const State& x, const Values& in, const Params& p_, const State& d) {
+// Moves the chains' last place to t, x and the inputs where they are far from it and clear of flat. Called wherever a
+// run asks for the events, which it does at both ends of every step, so it moves also where they were far already at a
+// step's start. At t = 0 it moves to whatever inputs the run gives: the start's place is at the inputs at 0.
+void keep_near(double t, const State& x, const Values& in, const Params& p_, State& d) {
   Vars v;
   const Way way = go(v, t, x, in, p_, d);
-  return way.there && way.steps > kSteps && !flat(way, d, kClear);
+  if (way.there && way.steps > (t > 0.0 ? kSteps : 0) && !flat(way, d, kClear)) set_place(d, t, x, in, way);
 }
 
 // d with the chains' last place at t, x and the inputs, unless they are nearer to flat there than `clear`.
@@ -3950,26 +3952,29 @@ std::string ode_cpp(const Spec& s) {
         own_d + ")) g.push_back(holds || t <= 0.0 ? 1.0 : -1.0);\n";
   }
   const bool chained = !s.chains.empty();
-  std::string move_on;  // on_event()'s first line: the closed chains' event, after all the others
-  if (chained) {
-    watch +=
-        "    // the closed chains went far from their last place: 1 until then\n"
-        "    g.push_back(chain_::far(t, x, in, p_, d()) ? -1.0 : 1.0);\n";
-    move_on = "    if (which == " + std::to_string(s.relations.size() + s.asserts.size()) +
-              ") {\n      discrete() = chain_::moved_on(t, x, in, p_, d());\n      return;\n    }\n";
-  }
+  // events()' first lines: the closed chains' last place is kept near there
+  const std::string near =
+      chained
+          ? "    // The closed chains' last place moves on here, not at an event: a run asks for these at both ends "
+            "of every\n    // step, so it moves also when the chains were far from it already at a step's start.\n"
+            "    chain_::keep_near(t, x, in, p_, const_cast<" +
+                s.cls + "*>(this)->discrete());\n"
+          : "";
   std::string events, members, construct;
-  if ((!s.asserts.empty() || chained) && s.relations.empty())
-    members =
-        std::string(s.asserts.empty()
-                        ? "  // The closed chains' event: they take the place they are in as their last one.\n"
-                        : "  // What the model asserts, each a function whose turn is an event that ends the run.\n") +
-        "  State events(double t, const State& x, const Values& in) const override {\n    State g;\n" + watch +
-        "    return g;\n  }\n\n" +
-        (chained ? "  void on_event(std::size_t which, double t, State& x, const Values& in) override {\n" + move_on +
-                       (s.asserts.empty() ? "" : "    check(t, x, in, p_" + own_d + ");\n") + "  }\n\n"
-                 : "  void on_event(std::size_t, double t, State& x, const Values& in) override { check(t, x, in, p_" +
-                       own_d + "); }\n\n");
+  if ((!s.asserts.empty() || chained) && s.relations.empty()) {
+    members = std::string(s.asserts.empty()
+                              ? "  // No event of its own: the run asks for these, which keeps the closed chains' last "
+                                "place near.\n"
+                              : "  // What the model asserts, each a function whose turn is an event that ends the "
+                                "run.\n") +
+              "  State events(double t, const State& x, const Values& in) const override {\n" + near +
+              "    State g;\n" +
+              // a run asks only where there is a function
+              (s.asserts.empty() ? "    g.push_back(1.0);  // never turns\n" : watch) + "    return g;\n  }\n\n";
+    if (!s.asserts.empty())
+      members += "  void on_event(std::size_t, double t, State& x, const Values& in) override { check(t, x, in, p_" +
+                 own_d + "); }\n\n";
+  }
   if (hybrid) {
     const std::size_t nd = s.discrete_fields.size(), nr = s.relations.size(), nc = s.conditions.size();
     std::string d0, next, gs, above, equal, names, cs, starts_at;
@@ -4124,7 +4129,6 @@ std::string ode_cpp(const Spec& s) {
     }
     if (!s.asserts.empty() && nr)  // after the relations' events, those of the asserts
       on_event_body = "    if (which >= kRelations) return check(t, x, in, p_, d());\n" + on_event_body;
-    on_event_body = move_on + on_event_body;
     members +=
         (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), "
               "as Simplicial\n"
@@ -4132,10 +4136,11 @@ std::string ode_cpp(const Spec& s) {
               "into or through\n"
               "  // 0, never on one out of an exact 0, so a relation at 0 is on its held side and crosses when g "
               "leaves it.\n"
-              "  State events(double t, const State& x, const Values& in) const override {\n"
-              "    State g = crossings(t, x, in, p_, d());\n"
-              "    for (std::size_t k = 0; k < kRelations; ++k)\n"
-              "      if (g[k] == 0.0) g[k] = ((d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0) * 1e-300;\n" +
+              "  State events(double t, const State& x, const Values& in) const override {\n" +
+                  near +
+                  "    State g = crossings(t, x, in, p_, d());\n"
+                  "    for (std::size_t k = 0; k < kRelations; ++k)\n"
+                  "      if (g[k] == 0.0) g[k] = ((d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0) * 1e-300;\n" +
                   watch +
                   "    return g;\n  }\n\n"
                   "  // A relation crossed: it takes the side its function is on now (at exactly 0, the other side "

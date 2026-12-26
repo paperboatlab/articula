@@ -1470,6 +1470,7 @@ const std::vector<std::string>& allowed_calls() {
       "renameComponentInClass",  // made in the class's text (page_call): omc's own leaves the old name in modifiers
       "updateComponent",
       "updateConnection",
+      "updateConnectionNames",    // a wire's end moved, made in the class's text (page_call): omc's own keeps its Line
       "setElementModifierValue",  // the component dialog: an array's `each fixed`, merged into its modifier
       "getAnnotationNamedModifiers",
       "getAnnotationModifierValue",  // read-only: a class annotation's (Simulation setup)

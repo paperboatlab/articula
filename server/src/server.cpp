@@ -654,10 +654,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       // an example's models take no edits (paperboat#75): omc would only change them in memory, but the page
       // offers Copy instead, and a save would be refused anyway
       static const std::set<std::string> edits = {
-          "addComponent",      "deleteComponent",           "addConnection",
-          "deleteConnection",  "setComponentModifierValue", "setElementModifierValue",
-          "setParameterValue", "setComponentProperties",    "updateComponent",
-          "updateConnection",  "addClassAnnotation",        "renameComponentInClass"};
+          "addComponent",         "deleteComponent",           "addConnection",
+          "deleteConnection",     "setComponentModifierValue", "setElementModifierValue",
+          "setParameterValue",    "setComponentProperties",    "updateComponent",
+          "updateConnection",     "addClassAnnotation",        "renameComponentInClass",
+          "updateConnectionNames"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});

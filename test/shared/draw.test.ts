@@ -171,11 +171,16 @@ async function importInto(page: Page, kind: string, read: string | RegExp, more?
   await dialog.waitFor({ state: "hidden" });
 }
 
+/** A press on the bare diagram, under the parts. */
+async function bare(page: Page) {
+  const [canvas, part] = [await page.locator(".react-flow").boundingBox(), await node(page, "b").boundingBox()];
+  await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
+}
+
 /** One of the diagram's own tools, then a click under the parts. */
 async function graphic(page: Page, tool: string) {
   await page.getByRole("button", { name: tool, exact: true }).click();
-  const [canvas, part] = [await page.locator(".react-flow").boundingBox(), await node(page, "b").boundingBox()];
-  await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
+  await bare(page);
 }
 
 /** The part `cls`, from the Library. */
@@ -193,6 +198,15 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   ],
   ["a turn", (p) => press(p, "b", "r"), /Amp b annotation \(Placement\(transformation\(.*rotation = 270\.0/],
   ["a wire", async (p) => drag(p, await port(p, "b", "y"), await port(p, "c", "u")), /^ {2}connect\(b\.y, c\.u\);$/m],
+  [
+    "a wire's end moved",
+    async (p) => {
+      const end = await p.locator('.react-flow__edge[data-id="a.y|b.u"] .react-flow__edgeupdater-target').boundingBox();
+      await drag(p, { x: end!.x + end!.width / 2, y: end!.y + end!.height / 2 }, await port(p, "c", "u"));
+    },
+    // its statement, where it stood, with the words beside it
+    /a\.u = arm\*time;\n {2}connect\(a\.y, c\.u\); \/\/ one after the other\n/,
+  ],
   ["a part", (p) => add(p, "Lab.Amp"), /^ {2}Lab\.Amp A1 annotation\(/m],
   ["a part that others look for by its name (#643)", (p) => add(p, "Lab.Sky"), /^ {2}inner Lab\.Sky sky annotation\(/m],
   [
@@ -702,12 +716,17 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
     await moves(() => move(ada, "c", 60));
     await moves(() => move(ada, "c", -30));
     await typing;
+    // her page reads the file again a moment after a move, later on a busy machine, and can't once a half line is in
+    // it: what it has read is waited for first. A dragged part stands where it was let go until then; a part chosen and
+    // let be again has each stand where the page has it
+    await node(ada, "a").click({ position: { x: 16, y: 6 } });
+    await bare(ada);
+    assert.ok(await read(), "Ada's diagram has her last move as the file does");
 
     // a line half typed: the diagram takes no change, says why, and is as it was
     await ben.keyboard.press("Enter");
     await type(ben, "Real slow");
     assert.ok(await until(() => disk().includes("Real slow")));
-    assert.ok(await read(), "Ada's diagram has her last move as the file does");
     const [half, shown] = [disk(), await seen(ada)];
     await move(ada, "c", 60);
     await ada.getByRole("alert").filter({ hasText: "Nothing changed: the text has an error" }).waitFor();

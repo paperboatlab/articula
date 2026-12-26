@@ -469,7 +469,8 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 // undone (goes_in_text); and in a class that goes back to `public` its calls would move the other parts' declarations
 // too (#545). So is a parameter made private or public: omc's call takes the other names of its statement along and
 // leaves them there as well, and drops `final`, `inner` and `outer` (#591). And a new name: omc's call leaves the old
-// one in modifiers, `x(start = k)`, and in the icon's texts (#592).
+// one in modifiers, `x(start = k)`, and in the icon's texts (#592). And a wire's end moved to another port: omc's call
+// keeps its Line, which was drawn to the port left.
 std::string page_call(Omc& omc, const std::string& expr) {
   const std::string_view call = called(expr);
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
@@ -479,7 +480,7 @@ std::string page_call(Omc& omc, const std::string& expr) {
     hold(omc, model, text.substr(within(model).size()), read_with(omc, source, edits));
     return "true";
   };
-  if (call == "setComponentProperties" || call == "renameComponentInClass") {
+  if (call == "setComponentProperties" || call == "renameComponentInClass" || call == "updateConnectionNames") {
     const std::string model = edited_class(expr);
     return in_text(model, drawn(within(model) + listing(omc, model), model, {expr}));
   }

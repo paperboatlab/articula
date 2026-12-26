@@ -37,11 +37,11 @@ export type Back = { of: Edited; changes: Change[]; parts: string[]; wires: [str
  *  the diagram, or what an edit took. `free`: it changes nothing, but in a shared hub the edit is refused as taken where
  *  somebody has wired one of these signals of a bus meanwhile. */
 export type Edit = string | Move | Back | { graphic: GraphicEdit } | { free: string[] };
-/** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves, Deletes and
- *  their undo. */
+/** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves of a part,
+ *  Deletes and their undo. */
 export const isAnew = (one: Edit) =>
   typeof one === "string"
-    ? !/^(update|delete)/.test(one)
+    ? !/^(update(?!ConnectionNames)|delete)/.test(one)
     : "graphic" in one
       ? !("now" in one.graphic && one.graphic.now === null)
       : "of" in one && !one.parts.length && !one.wires.length;

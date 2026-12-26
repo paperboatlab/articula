@@ -113,6 +113,13 @@ export const addConnection = (model: string, a: string, b: string, points?: [num
 export const isNamed = (w: { a: string; b: string }) => PATH.test(w.a) && PATH.test(w.b);
 export const deleteConnection = (model: string, a: string, b: string) =>
   `deleteConnection(${check(PATH, "a connector", a)}, ${check(PATH, "a connector", b)}, ${check(CLASS, "a model name", model)})`;
+/** `wire` with one end moved, so that it joins `a` and `b`: its connect() says so where it stands, without its Line.
+ *  The server writes it in the class's text (page_call): omc's own call would keep the Line to the port left. */
+export function moveConnection(model: string, wire: { a: string; b: string }, a: string, b: string) {
+  const [to, and] = a === wire.b || b === wire.a ? [b, a] : [a, b]; // the end that stayed keeps its side
+  const ends = [wire.a, wire.b, to, and].map((end) => `"${check(PATH, "a connector", end)}"`);
+  return `updateConnectionNames(${check(CLASS, "a model name", model)}, ${ends.join(", ")})`;
+}
 
 /** Where Modelica text reads `name`, a parameter of the class it is in. */
 export const reads = (name: string) => new RegExp(`(?<![\\w.])${name}(?!\\w)`, "g");

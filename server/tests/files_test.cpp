@@ -639,3 +639,158 @@ TEST_CASE("every op that writes, moves or deletes a file stays in the workspace 
   op(omc, {{"op", "close_workspace"}});
   fs::remove_all(base);
 }
+
+TEST_CASE("Delete moves a class or a package to the trash; restore puts it back (#213, #661)", "[server][trash]") {
+  mo::Omc omc;  // never started: the trash ops only touch the disk
+  const auto dir = fs::temp_directory_path() / "articula_trash_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "P");
+  std::ofstream(dir / "P" / "package.mo") << "package P\nend P;\n";
+  std::ofstream(dir / "P" / "package.order") << "A\nB\n";
+  std::ofstream(dir / "P" / "A.mo") << "within P;\nmodel A\nend A;\n";
+  std::ofstream(dir / "P" / "B.mo") << "within P;\nmodel B\nend B;\n";
+  const auto call = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+  REQUIRE(call({{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+
+  // Delete… of a class: to .articula/trash/<id>/P/A.mo with trashed.json beside it, out of package.order
+  const json gone = call({{"op", "delete_class"}, {"file", (dir / "P" / "A.mo").string()}, {"name", "A"}});
+  REQUIRE(gone["ok"] == true);
+  const std::string id = gone["result"]["id"];
+  CHECK(gone["result"]["path"] == "P/A.mo");
+  CHECK_FALSE(fs::exists(dir / "P" / "A.mo"));
+  CHECK(read_text(dir / ".articula" / "trash" / id / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
+  const json meta = json::parse(read_text(dir / ".articula" / "trash" / id / "trashed.json"));
+  CHECK(meta["path"] == "P/A.mo");
+  CHECK(meta["kind"] == "file");
+  CHECK(meta["actor"] == "Articula");
+  CHECK(read_text(dir / "P" / "package.order") == "B\n");
+  const json listed = call({{"op", "trash_list"}})["result"];
+  REQUIRE(listed["list"].size() == 1);
+  CHECK(listed["list"][0]["id"] == id);
+  CHECK(listed["keep"] == 30LL * 86400000LL);
+
+  // restore: back where it was, into package.order again; the entry leaves. The entry is `entry`: the reply carries
+  // the message's own id, which the page matches it by (articula#236)
+  const json back = call({{"id", 41}, {"op", "trash_restore"}, {"entry", id}});
+  REQUIRE(back["ok"] == true);
+  CHECK(back["id"] == 41);
+  CHECK(back["result"]["path"] == "P/A.mo");
+  CHECK(read_text(dir / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
+  CHECK(read_text(dir / "P" / "package.order") == "B\nA\n");
+  CHECK_FALSE(fs::exists(dir / ".articula" / "trash" / id));
+  const json twice = call({{"op", "trash_restore"}, {"entry", id}});
+  CHECK(twice["ok"] == false);
+  CHECK(twice["reason"] == "trash-gone");
+
+  // beside a newcomer that took its name: "A (restored).mo", which isn't a class name, so not in package.order
+  const std::string again =
+      call({{"op", "delete_class"}, {"file", (dir / "P" / "A.mo").string()}, {"name", "A"}})["result"]["id"];
+  std::ofstream(dir / "P" / "A.mo") << "within P;\nmodel A \"new\"\nend A;\n";
+  CHECK(call({{"op", "trash_restore"}, {"entry", again}})["result"]["path"] == "P/A (restored).mo");
+  CHECK(read_text(dir / "P" / "A.mo") == "within P;\nmodel A \"new\"\nend A;\n");
+  CHECK(read_text(dir / "P" / "package.order") == "B\n");
+  // the restored one is renamed by its class's name, A: the list's line A stays the newcomer's
+  std::ofstream(dir / "P" / "package.order") << "B\nA\n";
+  const json renamed = call({{"op", "rename_class"},
+                             {"file", (dir / "P" / "A (restored).mo").string()},
+                             {"name", "A"},
+                             {"newName", "C"},
+                             {"within", "P"}});
+  REQUIRE(renamed["ok"] == true);
+  CHECK(read_text(dir / "P" / "C.mo") == "within P;\nmodel C\nend C;\n");
+  CHECK(read_text(dir / "P" / "package.order") == "B\nA\nC\n");
+
+  // a rename the disk no longer allows: something is in the way, and the reason says so
+  const json taken = call({{"op", "rename_class"},
+                           {"file", (dir / "P" / "B.mo").string()},
+                           {"name", "B"},
+                           {"newName", "A"},
+                           {"within", "P"}});
+  CHECK(taken["ok"] == false);
+  CHECK(taken["reason"] == "taken");
+
+  // a package goes whole, and comes back whole
+  const json pkg = call({{"op", "delete_package"}, {"dir", (dir / "P").string()}});
+  REQUIRE(pkg["ok"] == true);
+  CHECK(pkg["result"]["kind"] == "folder");
+  CHECK_FALSE(fs::exists(dir / "P"));
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", pkg["result"]["id"]}})["ok"] == true);
+  CHECK(fs::exists(dir / "P" / "package.mo"));
+  CHECK(fs::exists(dir / "P" / "B.mo"));
+
+  // an entry whose trashed.json names a path out of it: refused, nothing moves
+  fs::create_directories(dir / ".articula" / "trash" / "bad-1");
+  std::ofstream(dir / ".articula" / "trash" / "bad-1" / "trashed.json")
+      << R"({"path":"../../../P/B.mo","kind":"file","time":"2026-12-06T00:00:00.000Z"})";
+  const json bad = call({{"op", "trash_restore"}, {"entry", "bad-1"}});
+  CHECK(bad["ok"] == false);
+  CHECK(bad["reason"] == "refused");
+  CHECK(fs::exists(dir / "P" / "B.mo"));
+  CHECK(call({{"op", "trash_restore"}, {"entry", "../../etc"}})["reason"] == "trash-gone");
+
+  // Delete forever and Empty trash (an empty entry id never empties the whole trash)
+  call({{"op", "delete_class"}, {"file", (dir / "P" / "B.mo").string()}, {"name", "B"}});
+  CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 2);
+  CHECK(call({{"op", "trash_delete"}, {"entry", ""}})["reason"] == "trash-gone");
+  const json purged = call({{"id", 42}, {"op", "trash_delete"}, {"entry", "bad-1"}});
+  REQUIRE(purged["ok"] == true);
+  CHECK(purged["id"] == 42);
+  CHECK(call({{"op", "trash_list"}})["result"]["list"].size() == 1);
+  REQUIRE(call({{"op", "trash_empty"}})["ok"] == true);
+  CHECK(call({{"op", "trash_list"}})["result"]["list"].empty());
+  call({{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
+TEST_CASE("items trashed by Articula 0.11.2 and 0.12.0 restore cleanly (#661)", "[server][trash]") {
+  mo::Omc omc;  // never started: the trash ops only touch the disk
+  const auto dir = fs::temp_directory_path() / "articula_trash_old_format";
+  fs::remove_all(dir);
+  const fs::path trash_dir = dir / ".articula" / "trash";
+  // Articula 0.11.2 / 0.12.0 wrote { path, kind, time, actor } with no seq field
+  const fs::path e_file = trash_dir / "2026-12-01T10-00-00-000Z";
+  fs::create_directories(e_file / "P");
+  std::ofstream(e_file / "P" / "Old.mo") << "within P;\nmodel Old\nend Old;\n";
+  std::ofstream(e_file / "trashed.json")
+      << R"({"path":"P/Old.mo","kind":"file","time":"2026-12-01T10:00:00.000Z","actor":"Articula"})" << "\n";
+  // package folder from 0.11.2 / 0.12.0
+  const fs::path e_pkg = trash_dir / "2026-12-02T11-00-00-000Z";
+  fs::create_directories(e_pkg / "OldPkg");
+  std::ofstream(e_pkg / "OldPkg" / "package.mo") << "package OldPkg\nend OldPkg;\n";
+  std::ofstream(e_pkg / "OldPkg" / "Sub.mo") << "within OldPkg;\nmodel Sub\nend Sub;\n";
+  std::ofstream(e_pkg / "trashed.json")
+      << R"({"path":"OldPkg","kind":"folder","time":"2026-12-02T11:00:00.000Z","actor":"Articula"})" << "\n";
+  // stored: "_/trashed.json" from 0.11.2 / 0.12.0
+  const fs::path e_stored = trash_dir / "2026-12-03T12-00-00-000Z";
+  fs::create_directories(e_stored / "_");
+  std::ofstream(e_stored / "_" / "trashed.json") << R"({"mine":true})";
+  std::ofstream(e_stored / "trashed.json")
+      << R"({"path":"trashed.json","stored":"_/trashed.json","kind":"file","time":"2026-12-03T12:00:00.000Z","actor":"Articula"})"
+      << "\n";
+
+  fs::create_directories(dir / "P");
+  std::ofstream(dir / "P" / "package.mo") << "package P\nend P;\n";
+  std::ofstream(dir / "P" / "package.order") << "Keep\n";
+
+  const auto call = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+  REQUIRE(call({{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const json listed = call({{"op", "trash_list"}})["result"]["list"];
+  REQUIRE(listed.size() == 3);
+  CHECK(listed[0]["id"] == "2026-12-03T12-00-00-000Z");
+  CHECK(listed[1]["id"] == "2026-12-02T11-00-00-000Z");
+  CHECK(listed[2]["id"] == "2026-12-01T10-00-00-000Z");
+
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", "2026-12-01T10-00-00-000Z"}})["ok"] == true);
+  CHECK(read_text(dir / "P" / "Old.mo") == "within P;\nmodel Old\nend Old;\n");
+  CHECK(read_text(dir / "P" / "package.order") == "Keep\nOld\n");
+
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", "2026-12-02T11-00-00-000Z"}})["ok"] == true);
+  CHECK(read_text(dir / "OldPkg" / "package.mo") == "package OldPkg\nend OldPkg;\n");
+  CHECK(read_text(dir / "OldPkg" / "Sub.mo") == "within OldPkg;\nmodel Sub\nend Sub;\n");
+
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", "2026-12-03T12-00-00-000Z"}})["ok"] == true);
+  CHECK(read_text(dir / "trashed.json") == R"({"mine":true})");
+  CHECK(call({{"op", "trash_list"}})["result"]["list"].empty());
+  call({{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}

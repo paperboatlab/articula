@@ -1275,7 +1275,7 @@ TEST_CASE("a results file goes to the trash and back while its writer's folder s
   const fs::path ws = fs::canonical(store.base / "ws"), folder = ws / ".run.pbr.writing";
   put(ws / "run.pbr", "a run");
   put(folder / "manifest.toml", "the next one");
-  mo::trash::Folder bin(ws, ws / ".trash", "Articula");
+  trash::Folder bin(ws, ws / ".trash", "Articula");
   const auto start = std::chrono::steady_clock::now();
   const json gone = bin.put("run.pbr");
   CHECK_FALSE(fs::exists(ws / "run.pbr"));

@@ -18,17 +18,18 @@
 
 #include <nlohmann/json.hpp>
 #include <paperboat/files/files.hpp>
+#include <paperboat/trash/trash.hpp>
 
 #include "articula/omc.hpp"
 #include "articula/said.hpp"
 #include "articula/server.hpp"
-#include "articula/trash.hpp"
 #include "run_flags.hpp"
 
 namespace articula {
 
 namespace fs = std::filesystem;
 namespace files = paperboat::files;  // a file opened, made, moved or removed beneath its folder
+namespace trash = paperboat::trash;  // the trash every Paperboat app shares
 using nlohmann::json;
 
 #ifdef _WIN32
@@ -165,7 +166,6 @@ json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
 json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
-json trash_keep();
 json op_screenshots();
 std::string workspace_file(const std::string& path, std::size_t most);
 json op_results_app(const json& in);

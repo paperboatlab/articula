@@ -496,8 +496,8 @@ json work_in(Omc& omc, const Place& given) {
   // what the trash has kept longer than it keeps things leaves as the folder opens
   if (!next.kind.empty() && !next.example) {
     try {
-      const json keep = trash_keep();
-      if (keep.is_number()) trash_here().clear(std::chrono::milliseconds(keep.get<long long>()));
+      const auto keep = next.kind == "hub" ? trash::kept_in_hub(next.root) : trash::kept_in_folder;
+      if (keep) trash_here().clear(*keep);
     } catch (const std::exception& e) {
       std::cerr << "articula: trash: " << e.what() << "\n";
     }

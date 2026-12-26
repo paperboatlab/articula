@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -981,6 +982,78 @@ json op_save(Omc& omc, const json& in) {
     }
   }
   return out;
+}
+
+namespace {
+
+// What prepare_save worked out, for save_prepared to write while omc reads the model again (#597): the last few, by
+// their token, whichever window asked.
+struct Prepared {
+  std::string token{};
+  fs::path file{}, of{};  // what is written, and the file as omc names it
+  std::string was{}, text{};
+  std::size_t made = 0;  // the edits omc had taken of it by then
+};
+std::mutex prepared_mutex;
+std::deque<Prepared> prepared;
+
+Prepared prepared_by(const json& in) {
+  const std::string token = in.value("token", "");
+  const std::lock_guard lock(prepared_mutex);
+  const auto one = std::ranges::find(prepared, token, &Prepared::token);
+  if (one == prepared.end()) throw say("articula.msg.changed-on-disk", {{"path", "the file"}});
+  return *one;
+}
+
+void stay_in_workspace(const fs::path& file) {
+  std::error_code ec;
+  refuse_outside_workspace(fs::is_symlink(file, ec) ? real_path(file) : fs::absolute(file));
+}
+
+}  // namespace
+
+// What a save of the class's own file in place would write now, worked out and kept, not written: {token} for
+// save_prepared, {} where only the save itself can say. The page asks after an edit, before it reads the model again,
+// which takes omc seconds on a big one, so that a save asked for meanwhile needn't wait for that (#597).
+json op_prepare_save(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  if (source.empty()) return json::object();
+  const fs::path file = source;
+  refuse_in_example(file);
+  stay_in_workspace(file);
+  std::error_code ec;
+  if (!fs::is_regular_file(file, ec) || omc.changed_outside(file)) return json::object();
+  // code of the folder that was allowed stays so only through a save that omc sees (allow.hpp)
+  if (const auto before = omc.may_carry(); before && before->allowed) return json::object();
+  Prepared next{.file = file, .of = file, .made = omc.edits(file).made.size()};
+  next.text = text_to_save(omc, model, source, in.value("calls", json()));
+  next.was = read_whole(file);
+  if (omc.changed_outside(file)) return json::object();  // written while omc worked
+  static std::atomic<unsigned long long> count{0};
+  next.token = std::to_string(++count);
+  const std::lock_guard lock(prepared_mutex);
+  prepared.push_back(std::move(next));
+  if (prepared.size() > 8) prepared.pop_front();
+  return {{"token", prepared.back().token}};
+}
+
+// Writes what prepare_save kept, over the text it was made from. The disk alone, so it is answered while omc works.
+json op_save_prepared(const json& in) {
+  const Prepared p = prepared_by(in);
+  stay_in_workspace(p.file);
+  if (!write_over(p.file, p.was, p.text)) throw say("articula.msg.changed-on-disk", {{"path", p.file.string()}});
+  return {{"file", p.file.string()},
+          {"wrote", wrote(p.was, p.text)},
+          {"was", kept_text(p.was)},
+          {"now", kept_text(p.text)}};
+}
+
+// omc is told that the file holds what save_prepared wrote of its classes.
+json op_saved_prepared(Omc& omc, const json& in) {
+  const Prepared p = prepared_by(in);
+  omc.wrote_prepared(p.of, p.was, p.text, p.made);
+  return json::object();
 }
 
 trash::Folder trash_here() {

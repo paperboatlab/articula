@@ -80,6 +80,84 @@ TEST_CASE("read_file answers while omc is busy", "[articula][omc]") {
   fs::remove_all(dir);
 }
 
+// A save asked for while omc reads a big model again is worked out before that read, and written beside it (#597).
+TEST_CASE("a save worked out ahead is written while omc is busy, and omc takes it for its own", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-ahead-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Tank.mo", slow = dir / "Slow.mo";
+  std::ofstream(file) << "model Tank\n  parameter Real k = 1;\n  Real x;\nequation\n  der(x) = k;\nend Tank;\n";
+  std::ofstream(slow) << "model Slow\n  Real x[400];\nequation\n  for i in 1:400 loop\n"
+                         "    der(x[i]) = sum(i * j * x[j] for j in 1:400);\n  end for;\nend Slow;\n";
+  const auto text = [&] {
+    std::ifstream in(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", slow.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const json of{{"model", "Tank"}, {"from", file.string()}};
+  const auto asked = [&](const std::string& name, const json& more = json::object()) {
+    json in = of;
+    in.update(more);
+    in["op"] = name;
+    return op(omc, in);
+  };
+  const auto set_k = [&](int k) {
+    const std::string expr = "setElementModifierValue(Tank, k, $Code(=" + std::to_string(k) + "))";
+    REQUIRE(asked("omc", {{"expr", expr}})["result"] == "true");
+  };
+  const auto prepare = [&] { return asked("prepare_save")["result"].value("token", ""); };
+
+  set_k(2);
+  const std::string before = text();
+  const std::string token = prepare();
+  REQUIRE(!token.empty());
+  CHECK(text() == before);  // worked out, not written
+
+  using clock = std::chrono::steady_clock;
+  const auto began = clock::now();
+  clock::time_point done;
+  std::jthread work([&] {
+    op(omc, {{"op", "instantiate_model"}, {"model", "Slow"}});
+    done = clock::now();
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const json wrote = op(omc, {{"op", "save_prepared"}, {"token", token}});
+  const auto answered = clock::now();
+  work.join();
+  REQUIRE(wrote["ok"] == true);
+  CHECK((answered - began) * 2 < done - began);
+  CHECK(wrote["result"]["was"] != wrote["result"]["now"]);  // both texts are kept, as of any save
+  CHECK(text().find("k = 2") != std::string::npos);
+  REQUIRE(op(omc, {{"op", "saved_prepared"}, {"token", token}})["ok"] == true);
+  CHECK(asked("catch_up")["result"]["state"] == "same");  // no change from outside, to omc
+  CHECK(omc.edits(file).made.empty());
+
+  // what was changed after it was worked out stays unsaved
+  set_k(3);
+  const std::string third = prepare();
+  set_k(4);
+  REQUIRE(op(omc, {{"op", "save_prepared"}, {"token", third}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "saved_prepared"}, {"token", third}})["ok"] == true);
+  CHECK(text().find("k = 3") != std::string::npos);
+  CHECK(omc.edits(file).made.size() == 1);
+  REQUIRE(asked("save")["ok"] == true);
+  CHECK(text().find("k = 4") != std::string::npos);
+
+  // never over what was written meanwhile
+  set_k(5);
+  const std::string late = prepare();
+  std::ofstream(file, std::ios::app) << "// by another program\n";
+  const std::string theirs = text();
+  CHECK(op(omc, {{"op", "save_prepared"}, {"token", late}})["msg"] == "articula.msg.changed-on-disk");
+  CHECK(text() == theirs);
+  CHECK(prepare().empty());  // only the save itself can say what goes over it
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
 TEST_CASE("the other pages hear which files came, went or got another name, and no more (#639)", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "articula-files-news";
   fs::remove_all(dir);

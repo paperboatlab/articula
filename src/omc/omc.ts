@@ -495,6 +495,13 @@ export class OmcClient {
     return (reply?.ok ? reply.result : await this.send(asked)) as T;
   }
 
+  /** An op that writes or reads the disk alone, asked aside so that it is answered while omc works; undefined where it
+   *  wasn't answered or was refused. */
+  async beside<T>(op: string, args: OpArgs = {}, within?: number): Promise<T | undefined> {
+    const reply = await this.aside({ op, ...args, workspace: this.on }, within);
+    return reply?.ok ? (reply.result as T) : undefined;
+  }
+
   /**
    * Has omc read a library, where it hasn't yet: the Modelica Standard Library, with the server listing its parts, or
    * another of yours, at `version` or else its newest. Aside, as that takes seconds in which this window asks for other

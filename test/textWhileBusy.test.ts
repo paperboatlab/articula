@@ -1,6 +1,6 @@
 // In a browser: the Text view takes typing as soon as the file is read, also while OpenModelica still works on the
 // model (a big one takes it seconds), and never with the text from before an edit in the Diagram, whose save comes
-// first (#418). Needs the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc
+// first (#418) and doesn't wait for omc to read the changed model again (#597). Needs the built page (npm run build), the built server (npm run build:server), omc (paperboat's omc
 // runtime) and a Chrome or Chromium; skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -95,6 +95,108 @@ test("Text takes typing while OpenModelica works, and after an edit only with th
     });
     assert.deepEqual(open, ["q = 3"]);
     assert.match(fs.readFileSync(file, "utf8"), /q = 3[\s\S]*\/\/ typed/);
+  } finally {
+    await close();
+  }
+});
+
+test("after an edit of a model that omc reads slowly, Text takes typing before omc has read it again", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("articula-text-slow-");
+  const file = path.join(tmp, "work", "Tank.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, TANK);
+  fs.writeFileSync(path.join(tmp, "work", "Pipe.mo"), "model Pipe\nend Pipe;\n");
+  const { page, url, close } = await startApp(file, tmp, { go: false });
+  try {
+    // a slow omc: every reading of a model takes a while, and one after an edit goes on until the test lets it end. The
+    // connection that asked answers nothing else before that; another one does
+    let gate: Promise<void> | null = null;
+    let release = () => {};
+    const hold = () => {
+      gate = new Promise<void>((done) => {
+        release = () => {
+          gate = null;
+          done();
+        };
+      });
+    };
+    let held = 0;
+    await page.routeWebSocket(url.replace("http:", "ws:"), (socket) => {
+      const server = socket.connectToServer();
+      const slow = new Map<unknown, Promise<unknown>>();
+      socket.onMessage((raw) => {
+        const request = JSON.parse(String(raw));
+        if (request.op === "packages" && request.action === "msl-offer")
+          return socket.send(JSON.stringify({ id: request.id, ok: true, result: { offer: "" } }));
+        if (request.op === "omc" && request.expr.startsWith("getModelInstance(")) {
+          if (gate) held++;
+          slow.set(request.id, gate ?? new Promise((done) => setTimeout(done, 800)));
+        }
+        server.send(raw);
+      });
+      let turn: Promise<unknown> = Promise.resolve();
+      server.onMessage((raw) => {
+        const until = slow.get(JSON.parse(String(raw)).id);
+        turn = turn.then(() => until).then(() => socket.send(raw));
+      });
+    });
+    await page.goto(url);
+    await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 60_000 });
+    await page.locator('.react-flow__node[data-id="p"]').click();
+    const q = page.getByRole("dialog", { name: "p parameters" }).getByLabel("p.q", { exact: true });
+    await q.fill("3");
+    hold();
+    const open = await page.evaluate(async () => {
+      const text = [...document.querySelectorAll<HTMLElement>("[role=radio]")].find((r) => r.textContent === "Text")!;
+      const enter = { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true };
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", enter));
+      (document.activeElement as HTMLElement).blur();
+      text.click();
+      // each text that takes typing from here on, until the edit is in it
+      const seen: string[] = [];
+      for (let i = 0; i < 600 && !/q = 3/.test(seen.at(-1) ?? ""); i++) {
+        await new Promise(requestAnimationFrame);
+        const content = document.querySelector(".stage-text .code-editor:not([inert]) .cm-content");
+        const p = /q = \d/.exec(content?.textContent ?? "")?.[0];
+        if (p && p !== seen.at(-1)) seen.push(p);
+      }
+      return seen;
+    });
+    assert.deepEqual(open, ["q = 3"]);
+    assert.ok(held > 0, "omc is still reading the changed model");
+    assert.match(fs.readFileSync(file, "utf8"), /q = 3/);
+
+    const editor = page.locator(".stage-text .code-editor .cm-content");
+    await editor.click({ timeout: 5_000 });
+    await page.keyboard.press(`${KEY}+End`);
+    await page.keyboard.type("// typed");
+    release();
+    await page.keyboard.press(`${KEY}+s`);
+    await page.waitForFunction(() => !document.title.startsWith("● "));
+    await page.waitForTimeout(3000); // the last looks at the file, and omc's reading of it
+    assert.match(await editor.innerText(), /q = 3[\s\S]*\/\/ typed/);
+    assert.match(fs.readFileSync(file, "utf8"), /q = 3[\s\S]*\/\/ typed/);
+    assert.equal(await page.locator(".dialog, .notice.failed").count(), 0, "nothing was asked or refused");
+
+    // leaving the model while omc still reads what an edit made of it: written, and the page goes on
+    await page.getByRole("radio", { name: "Diagram" }).click();
+    await page.locator('.react-flow__node[data-id="p"]').click();
+    await q.fill("4");
+    hold();
+    await q.press("Enter");
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.locator(".side-files").getByText("Pipe", { exact: true }).click();
+    for (let i = 0; i < 100 && !/q = 4/.test(fs.readFileSync(file, "utf8")); i++) await page.waitForTimeout(100);
+    assert.match(fs.readFileSync(file, "utf8"), /q = 4/);
+    await page.waitForTimeout(500);
+    const answers = page.evaluate(() => new Promise<boolean>((done) => setTimeout(() => done(true), 100)));
+    const stuck = new Promise<boolean>((done) => setTimeout(() => done(false), 5000));
+    assert.ok(await Promise.race([answers.catch(() => false), stuck]), "the page still answers");
+    release();
+    await page.getByRole("main", { name: "Pipe" }).waitFor({ timeout: 30_000 });
   } finally {
     await close();
   }

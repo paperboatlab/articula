@@ -266,13 +266,15 @@ ix::HttpResponsePtr refused_elsewhere(const ix::HttpRequestPtr& request) {
                  wire({{"error", words("articula.msg.other-hub")}, {"msg", "articula.msg.other-hub"}}));
 }
 
-// Who a page of a shared hub is, as its front says.
+// Who a page of a shared hub is, as its front says. Read only from what carries the token (fronted).
 Person person_of(const ix::WebSocketHttpHeaders& headers) {
   const auto said = [&](const char* name) {
     const auto it = headers.find(name);
     return it == headers.end() ? std::string() : it->second;
   };
-  return {said("X-Articula-Person"), unescape(said("X-Articula-Name")), std::atoi(said("X-Articula-Color").c_str())};
+  const std::string may = said("X-Articula-May");
+  return {said("X-Articula-Person"), unescape(said("X-Articula-Name")), std::atoi(said("X-Articula-Color").c_str()),
+          may.empty() ? std::nullopt : std::optional(may == "run")};
 }
 
 // The token every request and upgrade of a shared server carries (shared.hpp): only its own front has it.
@@ -573,6 +575,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   if (shared) in = host_paths(*shared, std::move(in));
   json out{{"id", in.value("id", json())}};
   const std::string op = in.value("op", "");
+  const Asking asking(session.person.may_run);  // what is refused and held back below is by this person's right
   // Cancel comes on its own connection while a run holds this one; it never asks omc anything.
   if (op == "cancel") {
     // an export, by the name its page gave it: one's own alone. Else the run that goes; a shared hub's is one's own, or
@@ -582,6 +585,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     const bool an_export = job.is_string();
     const auto work = an_export ? stops.job(session.person, job) : stops.run();
     const auto the_run = [&] {
+      if (shared && guests_may_not_run()) return false;  // who may only edit stops nobody's run
       const auto n = named.is_number_integer() ? std::optional(named.get<int>()) : std::nullopt;
       return !shared || (work && server_state().runs.stop(session.person, n));
     };
@@ -616,7 +620,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   // what can write a .mo runs with the writer of the live text held, let go as this returns.
   std::optional<Held> held;
   try {
-    if (shared && guest_op(*shared, in)) held.emplace(*shared);
+    if (shared && guest_op(*shared, in)) {
+      held.emplace(*shared);
+      // what somebody who may only edit writes into the hub's code is theirs: it runs for nobody until it is allowed
+      if (guests_may_not_run()) omc.wrote_without_run();
+    }
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
     if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
@@ -676,7 +684,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       if (runs) asked.emplace();
       // a class the model names may be in a file that came into the folder since the model was opened
       if ((runs && !waits) || op == "check_model" || op == "instantiate_model" || op == "generate") load_named(omc);
-      if (runs && !waits) omc.allow_code();  // whoever asks to run it has allowed it
+      if (runs && !waits) {
+        // an export that waited for omc while its person's right was taken away doesn't start
+        if (shared && !still_may_run(*shared, session.person.id)) throw say("articula.msg.needs-run");
+        omc.allow_code();  // whoever asks to run it has allowed it
+      }
       // a guest who may not run code is given nothing
       const bool carries = entry->writes && !guests_may_not_run();
       auto before = carries ? omc.may_carry(entry->asked) : std::nullopt;

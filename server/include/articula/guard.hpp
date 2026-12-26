@@ -85,7 +85,8 @@ FolderCode folder_code(Omc& omc, const std::filesystem::path& project,
                        const std::vector<std::filesystem::path>& libraries, const std::vector<std::string>& loaded);
 
 // Whether the folder's code, as its files are now, would run or write something when evaluated.
-bool files_would_act(const std::filesystem::path& project, const FolderCode& code, const std::set<std::string>& acting);
+bool files_would_act(const std::filesystem::path& project, const FolderCode& code, const std::set<std::string>& acting,
+                     bool reading = false);
 
 // Where the code that does is, for the person to look at: a file with an external clause before any other (none for a
 // class that has no file), and the class in it ("" where none can be told).

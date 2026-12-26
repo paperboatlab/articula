@@ -194,6 +194,9 @@ class Omc {
   bool allow_code(const std::string& key);
   // Allows the code as it is: a person asked to run it.
   void allow_code();
+  // In a shared hub, somebody who may only edit wrote into the folder's code: from here on what reads this computer's
+  // files counts as what runs, for everybody, so that theirs is allowed by somebody who may run it first.
+  void wrote_without_run();
   // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
   // `held`: omc's own text goes into `of`, so omc holds what it says if it did before. False when `write` says that it
   // wrote nothing: all is as it was.

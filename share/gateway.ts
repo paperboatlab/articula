@@ -82,14 +82,23 @@ function send(res: ServerResponse, status: number, body: unknown) {
 export async function mountShared(root: string, grant: Grant, authenticate: Authenticate, startMs = START_MS) {
   const token = randomBytes(32).toString("hex");
   const server = serverBinary();
-  /** What a person has open here, closed when they are signed out. */
-  const open = new Set<{ req: IncomingMessage; session: string; close: () => void }>();
-  // what the live text writes, for a server whose guests may run code: what they allowed stays so through their typing
-  const told = grant.execute === true ? fs.mkdtempSync(path.join(os.tmpdir(), "articula-live-")) : "";
-  const writes = told ? path.join(told, "writes") : "";
-  const models = liveModels(root, grant.execute === true, authenticate, (write) => {
+  // whether this person may run code: their own right, where Paperboat says it, else the share's one word for everybody
+  const mayRun = (person: Person) => (person.may ? person.may === "run" : grant.execute === true);
+  /** What a person has open here, closed when they are signed out or their right changes. */
+  const open = new Set<{ req: IncomingMessage; session: string; run: boolean; close: () => void }>();
+  /** The headers of each person's last request, by their id: what the server's `may` is asked about. */
+  const asked = new Map<string, IncomingMessage>();
+  const signedIn = (req: IncomingMessage) => {
+    const person = authenticate(req);
+    if (person) asked.set(person.actor, { headers: req.headers } as IncomingMessage);
+    return person;
+  };
+  // what the live text writes: what was allowed stays so through the typing of those who may run code
+  const told = fs.mkdtempSync(path.join(os.tmpdir(), "articula-live-"));
+  const writes = path.join(told, "writes");
+  const models = liveModels(root, mayRun, authenticate, (write) => {
     try {
-      if (writes) fs.appendFileSync(writes, `${JSON.stringify(write)}\n`);
+      fs.appendFileSync(writes, `${JSON.stringify(write)}\n`);
     } catch {
       // not told: the code asks to be allowed again
     }
@@ -123,10 +132,14 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     front.close();
     child.stdin?.end();
     child.kill();
-    if (told) fs.rmSync(told, { recursive: true, force: true });
+    fs.rmSync(told, { recursive: true, force: true });
   }
+  // whoever was signed out is let go, and whoever's right changed: what they have open was opened under the other one
   const signedOut = setInterval(() => {
-    for (const held of open) if (authenticate(held.req)?.session !== held.session) held.close();
+    for (const held of open) {
+      const now = authenticate(held.req);
+      if (now?.session !== held.session || mayRun(now) !== held.run) held.close();
+    }
   }, 1000);
   signedOut.unref();
   child.on("error", () => {});
@@ -155,6 +168,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     headers["x-articula-person"] = person.actor;
     headers["x-articula-name"] = encodeURIComponent(person.name);
     headers["x-articula-color"] = String(person.color);
+    headers["x-articula-may"] = mayRun(person) ? "run" : "edit";
     return headers;
   };
   const isServer = (req: IncomingMessage) => {
@@ -163,7 +177,8 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   };
 
   front.on("request", (req: IncomingMessage, res: ServerResponse) => {
-    // the server says when it writes files itself: `{"held": true}` before, false after
+    // the server says when it writes files itself: `{"held": true}` before, false after. As a run's turn comes it asks
+    // whether that person may still run code: `{"may": <id>}`
     if (req.url === "/_hold") {
       if (!isServer(req)) {
         req.resume();
@@ -173,15 +188,25 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
       req.setEncoding("utf8").on("data", (chunk) => (said += chunk));
       return void req.on("end", () => {
         try {
-          models.hold(JSON.parse(said).held === true);
+          const { held, may } = JSON.parse(said);
+          if (typeof may === "string") {
+            const theirs = asked.get(may);
+            const now = theirs && authenticate(theirs);
+            return send(res, now && mayRun(now) ? 200 : 403, {});
+          }
+          models.hold(held === true);
         } catch {
           return send(res, 400, {});
         }
         send(res, 200, {});
       });
     }
-    const person = authenticate(req);
-    if (!person) return send(res, 401, {});
+    const person = signedIn(req);
+    if (!person) {
+      // to Paperboat, which asks as nobody: this share decides by each person's right
+      res.setHeader("x-paperboat-rights", "1");
+      return send(res, 401, {});
+    }
     // the gateway asks `access` of every app, a shared hub's page its `live/access`
     if (req.url === "/access") return send(res, 200, models.who(person));
     // no URL can be made of some addresses (`//`): thrown here, that would end the share for everybody
@@ -197,7 +222,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
         reply.on("error", () => res.destroy()).pipe(res);
       },
     );
-    const held = { req, session: person.session, close: () => res.destroy() };
+    const held = { req, session: person.session, run: mayRun(person), close: () => res.destroy() };
     open.add(held);
     res.once("close", () => {
       open.delete(held);
@@ -209,7 +234,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
 
   front.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => socket.destroy());
-    const person = authenticate(req);
+    const person = signedIn(req);
     if (person && req.url?.startsWith("/live/socket?"))
       return models.upgrade(req, socket, head, new URL(req.url, "http://share"), person);
     if (!person || req.url !== "/") return socket.destroy();
@@ -220,7 +245,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
       path: "/",
       headers: { ...forwarded(req, person), connection: "Upgrade", upgrade: "websocket" },
     });
-    const held = { req, session: person.session, close: () => socket.destroy() };
+    const held = { req, session: person.session, run: mayRun(person), close: () => socket.destroy() };
     open.add(held);
     socket.once("close", () => {
       open.delete(held);

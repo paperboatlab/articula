@@ -126,11 +126,12 @@
 
 namespace articula {
 
-// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`): only to say whose
-// a run is.
+// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`, `-May`): whose a
+// run is, and whether they may run code.
 struct Person {
   std::string id, name;
   int color = 0;
+  std::optional<bool> may_run = {};  // none: as the share's one word says (ARTICULA_SHARED_RUN)
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo

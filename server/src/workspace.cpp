@@ -5,6 +5,7 @@
 #include "articula/posix.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
+#include "shared.hpp"
 #include "state.hpp"
 
 #include <algorithm>
@@ -646,7 +647,7 @@ json op_about() {
   const std::string version = paperboat_version();
   const auto& shared = server_state().shared;
   return json{{"paperboat", version.empty() ? json(nullptr) : json(version)},
-              {"shared", shared ? json{{"execute", shared->run}} : json(nullptr)}};
+              {"shared", shared ? json{{"execute", guests_may_run()}} : json(nullptr)}};
 }
 
 json op_apps() { return cli_list("app list"); }

@@ -753,7 +753,8 @@ export function Simulate({
   const target = idOf(picked);
   const own = target === idOf(model);
   const of: Of = { model: name, ...(picked.file ? { from: picked.file } : {}) };
-  const mayRun = !useGuestWhy("simulate");
+  const runOff = useGuestWhy("simulate"); // and who may not run code stops nobody's run
+  const mayRun = !runOff;
   const kept = keyOf(picked);
   takeOver(name, kept);
   // each model's runs, overrides and last error (articula#146), by its file: a run's reply lands in the model it ran, and
@@ -1420,6 +1421,7 @@ export function Simulate({
   };
   /** Stop omc's compile or the model's executable: what the run had calculated is in the list as its reply comes. */
   const cancel = () => {
+    if (!mayRun) return;
     // one that is over is being read, and will be here: a Stop is nothing to it, and nothing is said
     const own = Object.values(sessions).find((s) => s.going && !s.going.stopping)?.going;
     if ((watched ?? own)?.stage === "reading") return;
@@ -1470,10 +1472,11 @@ export function Simulate({
       return {
         run: going.run,
         words: overWords(going.over) || "as the model",
-        ...(going.stopping ? { says: "stopping…" } : { says: says(going), onStop: cancel }),
+        ...(going.stopping ? { says: "stopping…" } : { says: says(going), onStop: mayRun ? cancel : undefined }),
       };
     if (!heard || idOf(modelOf(heard)) !== m || ownRunning) return undefined;
-    return { run: heard.run, words: heard.who.name, says: says(heard), onStop: () => cancelHeard(heard) };
+    const stop = mayRun ? () => cancelHeard(heard) : undefined;
+    return { run: heard.run, words: heard.who.name, says: says(heard), onStop: stop };
   };
   const newestAt = (m: string) => sessions[m]?.list.at(-1)?.at ?? 0;
   // what a run of `m` is told against: the parameters of the model in front, as they are now
@@ -1505,7 +1508,14 @@ export function Simulate({
     <>
       {running ? (
         <>
-          <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}>
+          <Key
+            kind="primary"
+            icon="debug-stop"
+            aria-label="Stop"
+            title={runOff ?? "Stop the simulation (Ctrl C)"}
+            disabled={!mayRun}
+            onClick={cancel}
+          >
             <span className="run-word">Stop</span>
           </Key>
           {owner && (

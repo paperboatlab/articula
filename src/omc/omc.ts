@@ -303,6 +303,26 @@ export class OmcClient {
     );
   }
 
+  /** Whether the line to the server is lost just now (a shared hub's page, which dials again). */
+  get down(): boolean {
+    return this.cut;
+  }
+
+  /** Resolves at once while the line is up, else as it comes back, at the latest after `ms`: the host's change of
+   *  somebody's right cuts it for a moment, and what they draw then waits for it. */
+  line(ms = 10_000): Promise<void> {
+    if (!this.cut) return Promise.resolve();
+    return new Promise((done) => {
+      const end = () => {
+        clearTimeout(timer);
+        stop();
+        done();
+      };
+      const stop = this.onLine((up) => up && end());
+      const timer = setTimeout(end, ms);
+    });
+  }
+
   /** A shared hub's page: `fn` with false as the line to the server is lost, and with true once the same server is
    *  back and has said what goes on; returns stop. */
   onLine(fn: (up: boolean) => void): () => void {

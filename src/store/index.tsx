@@ -1023,6 +1023,7 @@ export function useStudioStore(
       const due = () => asked.filter((one) => typeof one === "string" || !("part" in one) || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
+        await omc.line?.(); // what is drawn as the line is cut for a moment (a right that changes) waits for it
         const calls: string[] = [];
         const graphics: GraphicEdit[] = [];
         const free: string[] = [];

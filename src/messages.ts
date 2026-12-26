@@ -1611,9 +1611,10 @@ export const MESSAGES = msg([
     id: "articula.msg.needs-run",
     level: "error",
     from: "server",
-    title: "running code isn't allowed in this shared hub",
-    meaning: "Simulate, check, generate and export run code on the host's computer, which the host hasn't allowed.",
-    fix: "Ask the host to share the hub again with --run-code.",
+    title: "the host hasn't let you run code in this hub",
+    meaning:
+      "Simulate, check, generate and export run code on the computer that shares the hub. The host says for each person whether they may.",
+    fix: "Ask the host to allow it.",
   },
   {
     id: "articula.msg.run-busy",

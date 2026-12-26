@@ -16,7 +16,7 @@ import { openText, textSeen, typeAfter } from "./text.ts";
 
 const DESKTOP = "Available in desktop Articula.";
 const HOST = "Only on the computer that shares this hub.";
-const RUN = "Running code needs host permission.";
+const RUN = "The host hasn't let you run code in this hub. Ask the host to allow it.";
 
 /** Why the menu's item is off, or "" when it works. */
 async function off(page: Page, menu: string, item: string) {

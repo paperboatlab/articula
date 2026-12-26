@@ -89,14 +89,23 @@ void open(mo::Omc& omc, const fs::path& dir, const fs::path& file) {
   REQUIRE(ask(omc, {{"op", "open"}, {"file", file.string()}})["ok"] == true);
 }
 
-// A write of the live text, as share/live.ts makes one: the server is told of it before the file changes.
-void typed(const fs::path& told, const fs::path& dir, const fs::path& file, const std::string& text) {
+// A write of the live text, as share/live.ts makes one: the server is told of it before the file changes. `run`:
+// whether all that was typed into it is from people who may run code.
+void typed(const fs::path& told, const fs::path& dir, const fs::path& file, const std::string& text, bool run = true) {
   std::ofstream(told, std::ios::app | std::ios::binary) << json{{"file", file.lexically_relative(dir).generic_string()},
                                                                 {"from", allow::digest(file)},
-                                                                {"to", allow::sha256(text)}}
+                                                                {"to", allow::sha256(text)},
+                                                                {"run", run}}
                                                                .dump()
                                                         << '\n';
   put(file, text);
+}
+
+// What a person of a shared hub asks, as the share's front says who: `may` run code, or only edit.
+json asks(mo::Omc& omc, const std::string& name, bool may, json request) {
+  static int id = 10000;
+  request["id"] = ++id;
+  return op(omc, std::move(request), mo::Session{.person = {name, name, 1, may}});
 }
 
 // A model whose function runs a program as omc reads it; `note` sets one such text apart from another.
@@ -247,7 +256,7 @@ TEST_CASE("What this computer allowed holds for a shared hub's guests who may ru
     CHECK(now["changed"] == false);
     // a guest who may not run code gives nothing
     CHECK(ask(omc, {{"op", "allow_code"}, {"key", now["key"]}}).value("msg", "") ==
-          (run ? "" : "articula.msg.host-only"));
+          (run ? "" : "articula.msg.needs-run"));
   }
 }
 
@@ -1066,4 +1075,109 @@ TEST_CASE("Code first typed in the live text of a hub shared for running it is a
   INFO(reply.dump().substr(0, 400));
   CHECK(reply["ok"] == true);
   CHECK(held(omc)["held"] == false);
+}
+
+TEST_CASE("Each person of a shared hub runs code, allows it and is told so by their own right", "[articula][omc][shared]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const json code{{"op", "code"}};
+  const json model{{"op", "omc"}, {"expr", "getModelInstance(Writes)"}};
+  // the share's one word is read for nobody who has their own
+  for (const bool word : {false, true}) {
+    INFO(word);
+    const Fresh f("each");  // a folder of its own: what was allowed in one stays allowed there
+    const fs::path dir = fs::canonical(f.dir), writes = dir / "Writes.mo";
+    put(writes, writing("Writes", "from outside"));
+    mo::Omc omc(mo::Omc::Options{.project = dir});
+    REQUIRE(omc.call("loadFile(" + mo::quote(writes.string()) + ")") == "true");
+    const Serving serving(word, dir);
+    CHECK(asks(omc, "Ada", true, {{"op", "about"}})["result"]["shared"]["execute"] == true);
+    CHECK(asks(omc, "Ben", false, {{"op", "about"}})["result"]["shared"]["execute"] == false);
+    CHECK(asks(omc, "Ada", true, code)["result"]["may_run"] == true);
+    CHECK(asks(omc, "Ben", false, code)["result"]["may_run"] == false);
+    const std::string key = asks(omc, "Ada", true, code)["result"]["key"];
+    CHECK(asks(omc, "Ben", false, {{"op", "allow_code"}, {"key", key}}).value("msg", "") == "articula.msg.needs-run");
+    CHECK(asks(omc, "Ada", true, model).value("msg", "") == "articula.msg.code-not-run");
+    REQUIRE(asks(omc, "Ada", true, {{"op", "allow_code"}, {"key", key}})["ok"] == true);
+    CHECK(asks(omc, "Ada", true, model)["ok"] == true);
+    // what Ada allowed runs for Ada, never for Ben
+    CHECK(asks(omc, "Ben", false, model).value("msg", "") == "articula.msg.needs-run");
+    CHECK(asks(omc, "Ada", true, model)["ok"] == true);
+    for (const char* op : {"simulate", "export", "runs_remove", "run_pin", "generate"})
+      CHECK(asks(omc, "Ben", false, {{"op", op}, {"model", "Writes"}, {"file", writes.string()}}).value("msg", "") ==
+            "articula.msg.needs-run");
+    CHECK(asks(omc, "Ben", false, {{"op", "transfer"}, {"model", "Writes"}, {"out", (dir / "o.mo").string()}})
+              .value("msg", "") == "articula.msg.needs-run");
+    CHECK_FALSE(fs::exists(dir / "o.mo"));  // and nothing was written for them
+  }
+}
+
+TEST_CASE("What somebody who may only edit types runs for nobody until somebody who may run code allows it",
+          "[articula][omc][shared]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("theirs"), outside("theirs-told");
+  const fs::path dir = fs::canonical(f.dir), writes = dir / "Writes.mo", told = outside.dir / "writes";
+  put(writes, writing("Writes", "from outside"));
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(omc.call("loadFile(" + mo::quote(writes.string()) + ")") == "true");
+  const Serving serving(false, dir);
+  mo::server_state().shared->live_writes = told.string();
+  const json code{{"op", "code"}};
+  const json model{{"op", "omc"}, {"expr", "getModelInstance(Writes)"}};
+  const auto held_for_ada = [&] { return asks(omc, "Ada", true, code)["result"]["held"] == true; };
+  const auto allow = [&] {
+    const json key = asks(omc, "Ada", true, code)["result"]["key"];
+    REQUIRE(asks(omc, "Ada", true, {{"op", "allow_code"}, {"key", key}})["ok"] == true);
+  };
+  allow();
+  typed(told, dir, writes, writing("Writes", "Ada typed"));
+  CHECK_FALSE(held_for_ada());
+
+  typed(told, dir, writes, writing("Writes", "Ben typed"), false);
+  CHECK(held_for_ada());
+  CHECK(asks(omc, "Ada", true, model).value("msg", "") == "articula.msg.code-not-run");
+  // nor after more is typed over it by somebody who may run code
+  typed(told, dir, writes, writing("Writes", "Ada typed over Ben's"));
+  CHECK(held_for_ada());
+  allow();
+  CHECK_FALSE(held_for_ada());
+  typed(told, dir, writes, writing("Writes", "Ada typed on"));
+  CHECK_FALSE(held_for_ada());
+
+  // back at what was allowed, it is what was allowed
+  typed(told, dir, writes, writing("Writes", "Ben again"), false);
+  CHECK(held_for_ada());
+  typed(told, dir, writes, writing("Writes", "Ada typed on"), false);
+  CHECK_FALSE(held_for_ada());
+
+  // a state typed on the way is no way back: what somebody who may only edit puts there is theirs
+  typed(told, dir, writes, writing("Writes", "Ada, half"));
+  typed(told, dir, writes, writing("Writes", "Ada, whole"));
+  typed(told, dir, writes, writing("Writes", "Ada, half"), false);
+  CHECK(held_for_ada());
+}
+
+TEST_CASE("A read of this computer's files that somebody who may only edit types is asked about", "[articula][omc][shared]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const std::string reads =
+      "model Plain\n  parameter String s = Modelica.Utilities.Streams.readLine(\"/etc/hostname\", 1);\n"
+      "  Real y = time;\nend Plain;\n";
+  const json code{{"op", "code"}};
+  // the same words, typed by somebody who may run code and then by somebody who may only edit
+  for (const bool run : {true, false}) {
+    INFO(run);
+    const Fresh f("reads"), outside("reads-told");  // of its own: what one types stays allowed in its folder
+    const fs::path dir = fs::canonical(f.dir), plain = dir / "Plain.mo", told = outside.dir / "writes";
+    put(plain, "model Plain\n  Real y = time;\nend Plain;\n");
+    mo::Omc omc(mo::Omc::Options{.project = dir});
+    REQUIRE(omc.call("loadModel(Modelica)") == "true");
+    REQUIRE(omc.call("loadFile(" + mo::quote(plain.string()) + ")") == "true");
+    const Serving serving(false, dir);
+    mo::server_state().shared->live_writes = told.string();
+    CHECK(asks(omc, "Ada", true, code)["result"]["held"] == false);
+    typed(told, dir, plain, reads, run);
+    // of who may run code it computes and reads, as at their own desk
+    CHECK(asks(omc, "Ada", true, code)["result"]["held"] == !run);
+    CHECK(asks(omc, "Ada", true, {{"op", "omc"}, {"expr", "getModelInstance(Plain)"}}).value("msg", "") ==
+          (run ? "" : "articula.msg.code-not-run"));
+  }
 }

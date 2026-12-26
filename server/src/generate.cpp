@@ -1665,7 +1665,7 @@ struct Port {
 };
 
 struct Spec {
-  std::string model, name, id, cls, label, description;
+  std::string model, name, id, label, description;
   std::vector<Prop> props;
   std::vector<Port> inputs, outputs;
   // ODE only
@@ -2416,16 +2416,14 @@ class SpecBuilder {
   // The value omc's initial problem gives a variable; none for a model it wasn't run for.
   std::optional<double> started(const std::string& name) const { return omc_starts ? omc_starts(name) : std::nullopt; }
 
-  // The station's names: its label, file, id and class.
+  // The station's names: its label, file and id.
   void names() {
     s.model = model;
     s.label = short_name(model);
     s.name = station_name(model);
-    // The id is the station's namespace, and the class is named as the model is. A name C++ keeps for itself, `main`
-    // and `std` among them, gets something behind it.
-    const auto free = [](std::string n) { return kCppWords.contains(n) || n == "main" || n == "std" ? n + "_" : n; };
-    s.id = free(snake(s.name));
-    s.cls = free(ident(s.label));
+    // Of its files and its register_ function. The code's own names are `model` and `Station` whatever the model is
+    // called, so its name meets none that is there already: a C library's, a word of C++, `std` (articula#829).
+    s.id = snake(s.name);
 
     // omc's dynamic state selection: a set of candidates, of which a run takes other ones as it goes
     for (const auto* list : {&d.ordered, &d.known, &d.alias})
@@ -2501,7 +2499,7 @@ class SpecBuilder {
     auto it = idents.find(n);
     if (it != idents.end()) return it->second;
     std::string c = ident(n), base = c;
-    if (taken.contains(c)) base = c += "_";
+    if (taken.contains(c) || c == "defined") base = c += "_";  // `#undef defined` isn't allowed
     for (int k = 2; !taken.insert(c).second; ++k) c = base + std::to_string(k);
     return idents[n] = c;
   }
@@ -3602,6 +3600,15 @@ std::string ports_cpp(const std::vector<Port>& ports) {
   return out;
 }
 
+// A field has the name of the model's variable also where a header has a macro of that name (`NULL`, `unix`, `M_E`):
+// the station's code, below this, means the field.
+std::string field_names(const Spec& s) {
+  std::string out = "\n// The model's variables, where a header has a macro of the same name.\n";
+  for (const auto* list : {&s.param_fields, &s.var_fields})
+    for (const auto& field : *list) out += "#undef " + field + "\n";
+  return out;
+}
+
 std::string register_cpp(const Spec& s) {
   std::string conns;
   for (const auto& [cname, cdef] : s.connectors) {
@@ -3613,8 +3620,7 @@ std::string register_cpp(const Spec& s) {
                                           cpp_string(s.icon.dump()) + ")}"
                                     : "";
   return "void register_" + s.id + "(paperboat::Registry& registry) {\n" + conns +
-         "  registry.add(paperboat::define_object<" + s.cls +
-         ">(\n"
+         "  registry.add(paperboat::define_object<Station>(\n"
          "      " +
          cpp_string(s.name) +
          ",\n"
@@ -4210,8 +4216,9 @@ std::string ode_cpp(const Spec& s) {
          (externs.empty() ? ""
                           : "#include <cstdarg>\n#include <cstddef>\n#include <cstdlib>\n#include <cstring>\n" +
                                 std::string(s.object_fields.empty() ? "" : "#include <memory>\n") + externs) +
-         "\nnamespace " + s.id +
-         " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
+         field_names(s) +
+         "\nnamespace model {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing "
+         "paperboat::solve::State;\n" +
          (solver ? std::string(kTornSolver) : std::string()) + (s.says ? kEndRun : "") +
          "\n"
          "// " +
@@ -4228,11 +4235,9 @@ std::string ode_cpp(const Spec& s) {
          (hybrid ? ", const State& d" : "") +
          ") {\n"
          "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" +
-         with_d + ");\n" + outputs + "}\n\n" + shapes + "class " + s.cls +
-         " final : public paperboat::Model {\n public:\n"
-         "  explicit " +
-         s.cls + "(const Values& props) : " + s.cls +
-         "(props, params_of(props)) {}\n\n"
+         with_d + ");\n" + outputs + "}\n\n" + shapes +
+         "class Station final : public paperboat::Model {\n public:\n"
+         "  explicit Station(const Values& props) : Station(props, params_of(props)) {}\n\n"
          "  State derivatives(double t, const State& x, const Values& in) const override {\n" +
          (keeps ? "    keep(t, in);  // for the shapes\n" : "") + "    const Vars v = eval(t, x, in, p_" + own_d +
          ");\n    return {" + ders + "};\n  }\n\n" + members +
@@ -4271,8 +4276,8 @@ std::string ode_cpp(const Spec& s) {
                     "  Values read() const override { return outputs_of(0.0, x(), {}, p_") +
          own_d + "); }\n\n" + entities +
          " private:\n"
-         "  " +
-         s.cls + "(const Values& props, Params p) : Model(start(props, p)), p_(p) {" + construct +
+         "  Station(const Values& props, Params p) : Model(start(props, p)), p_(p) {" +
+         construct +
          "}  // the run's solver (Run menu)\n\n"
          "  Params p_;\n" +
          (!keeps ? ""
@@ -4283,7 +4288,7 @@ std::string ode_cpp(const Spec& s) {
                    "  void keep(double t, const Values& in) const {\n"
                    "    if (t < t_) return;\n    t_ = t;\n    in_ = in;\n  }\n\n"
                    "  mutable double t_ = 0.0;\n  mutable Values in_;\n") +
-         "};\n\n}  // namespace\n\n" + register_cpp(s) + "\n}  // namespace " + s.id + "\n";
+         "};\n\n}  // namespace\n\n" + register_cpp(s) + "\n}  // namespace model\n";
 }
 
 // domain/externals/<id>_externals.c: the wrappers of the external functions the station calls, each after its
@@ -4385,8 +4390,8 @@ std::string main_cpp(const Spec& s, int port, const nlohmann::json& view = nullp
 int main(int argc, char** argv) {
   static const paperboat::Registry registry = [] {
     paperboat::Registry r = paperboat::builtins();
-    )" + s.id +
-         "::register_" + s.id + R"((r);
+    model::register_)" +
+         s.id + R"((r);
     return r;
   }();
   static const paperboat::Catalog catalog = paperboat::load_descriptor_file(PAPERBOAT_DESCRIPTOR, registry);
@@ -4399,9 +4404,9 @@ int main(int argc, char** argv) {
 }
 
 std::string hpp(const Spec& s) {
-  return header(s, "header") + "\n#pragma once\n\n#include <paperboat/sdk.hpp>\n\nnamespace " + s.id +
-         " {\n\n// Adds the " + s.label + " station object (and its linked block) to `registry`.\nvoid register_" +
-         s.id + "(paperboat::Registry& registry);\n\n}  // namespace " + s.id + "\n";
+  return header(s, "header") + "\n#pragma once\n\n#include <paperboat/sdk.hpp>\n\nnamespace model {\n\n// Adds the " +
+         s.label + " station object (and its linked block) to `registry`.\nvoid register_" + s.id +
+         "(paperboat::Registry& registry);\n\n}  // namespace model\n";
 }
 
 std::string connectors_toml(const Spec& s) {

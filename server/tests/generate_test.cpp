@@ -209,7 +209,7 @@ end Bounce;
     std::ifstream in(dir / "decay-cpp" / "domain" / "decay.cpp");
     return std::string(std::istreambuf_iterator<char>(in), {});
   }();
-  CHECK(domain.find("class Decay final : public paperboat::Model") != std::string::npos);
+  CHECK(domain.find("class Station final : public paperboat::Model") != std::string::npos);
   CHECK(domain.find(R"({.id = "k", .default_value = 2.0, .unit = "1/s"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "x_start", .default_value = 1.0, .unit = "m"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "g")") == std::string::npos);

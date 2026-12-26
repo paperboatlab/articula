@@ -1,31 +1,83 @@
-// In a browser: the Variables sheet's paperboat tab lists every parameter that the station has as a property, those of a
-// class the model extends too, which are changed there. Needs a Chrome or Chromium (set CHROME); skipped without.
+// In a browser: Export station's ticks, one for every parameter the station can have as a property, those of a class the
+// model extends too, which are changed there; and its block's plate, whose pins the keyboard and the pointer move along
+// the edges. Nothing is written before the export. Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
 import { buildPage, launch, shot, skipPage, tempDir } from "./browser.ts";
 
-test("the paperboat tab lists the public parameters of a class the model extends", {
+test("Export station: a tick for each parameter that can be one, and the pins moved along the plate's edges", {
   skip: skipPage,
   timeout: 120_000,
 }, async () => {
   const dir = tempDir("articula-passed-on-");
   const browser = await launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 420, height: 260 } });
+    const page = await browser.newPage({ viewport: { width: 620, height: 520 } });
     const url = await buildPage("passedOn", dir);
+    const write = () => page.evaluate(() => (window as unknown as { write: () => Promise<unknown[]> }).write());
+    const tick = (name: string) => page.getByRole("checkbox", { name, exact: true });
+    const pin = (id: string) => page.locator(".station-pin", { hasText: id });
+    const at = (id: string) => pin(id).getAttribute("aria-label");
     for (const theme of ["light", "dark"]) {
       await page.goto("about:blank");
       await page.goto(`${url}#${theme}`);
-      const row = (name: string) => page.locator(".var-row", { has: page.getByText(name, { exact: true }) });
-      await row("damping").waitFor();
+      await tick("damping").waitFor();
       await shot(page, `passed-on-${theme}`);
-      assert.deepEqual(await page.locator(".var-name").allInnerTexts(), ["damping", "length"]);
-      const key = (name: string) => row(name).getByRole("button", { name: "passthrough" });
-      assert.ok(await key("damping").isEnabled());
-      assert.ok(await key("length").isDisabled());
-      assert.equal(await key("length").evaluate((e) => getComputedStyle(e).opacity), "0.45");
-      assert.match((await key("length").getAttribute("title"))!, /It comes from Arm: change it there/);
+      // the model's own, public or not, and the public ones it has from Arm: no state, and not Arm's protected one
+      assert.deepEqual(await page.locator(".station-set b").allInnerTexts(), ["damping", "mass", "length"]);
+      assert.deepEqual(await page.locator(".station-set small").allInnerTexts(), ["pivot", "", ""]);
+      assert.equal(await page.locator(".station-set").nth(1).locator("span").innerText(), "2 kg");
+      assert.deepEqual(await Promise.all(["damping", "mass", "length"].map((n) => tick(n).isChecked())), [
+        true,
+        false,
+        true,
+      ]);
+      assert.ok(await tick("damping").isEnabled());
+      assert.ok(await tick("length").isDisabled());
+      assert.match(
+        (await page.locator(".station-set").nth(2).getAttribute("title"))!,
+        /It comes from Arm: change it there/,
+      );
+      assert.deepEqual(await write(), [], "nothing answered, nothing written");
+
+      // an input on the left, an output on the right, as they start
+      assert.equal(await at("torque"), "torque: left side at 0.5");
+      assert.equal(await at("angle"), "angle: right side at 0.5");
+      // along the edge in steps of 0.05, across to the facing one, and round a corner
+      await pin("torque").focus();
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await at("torque"), "torque: left side at 0.55");
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await at("torque"), "torque: right side at 0.55");
+      for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowDown");
+      assert.equal(await at("torque"), "torque: bottom side at 0.95");
+      assert.ok(await pin("torque").evaluate((e) => e === document.activeElement), "it keeps the keyboard");
+      // dragged: the nearest edge takes it, at the pointer's place in steps of 0.05
+      const plate = (await page.locator(".station-plate").boundingBox())!;
+      const from = (await pin("angle").locator("i").boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(plate.x + plate.width * 0.31, plate.y + 3, { steps: 5 });
+      await page.mouse.up();
+      assert.equal(await at("angle"), "angle: top side at 0.3");
+
+      // an inherited pin stays, and says why
+      const why = "an inherited pin: the class that declares it places it";
+      assert.equal(await pin("wind").getAttribute("title"), why);
+      await pin("wind").focus();
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await at("wind"), "wind: top side at 0.5");
+      await page.getByText(`wind: ${why}`).waitFor();
+
+      await tick("damping").uncheck();
+      await tick("mass").check();
+      await shot(page, `passed-on-moved-${theme}`);
+      assert.deepEqual(await write(), [
+        ["private", "damping", true],
+        ["private", "mass", false],
+        ["ports", ["torque bottom 95", "angle top 30", "wind top 50"]],
+      ]);
     }
   } finally {
     await browser.close();

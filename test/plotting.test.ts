@@ -46,11 +46,10 @@ test("Plotting (#119): the runs as cards, the figure of the open one, plot tabs,
     };
     await simulate(1);
     // a second run with k = 1: its figure takes the place of the first one's
-    await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "k" }).click();
     await page.getByRole("textbox", { name: "k", exact: true }).fill("1");
     await page.keyboard.press("Enter");
     await simulate(2);
-    assert.deepEqual(await cards(page), ["Run 2 · k = 1", "Run 1 · as the model"]);
+    assert.deepEqual(await cards(page), ["Run 2 · k = 1", "Run 1"]);
     await plot.getByText("x", { exact: true }).waitFor();
 
     // Plot 2: x–y of x against der(x)
@@ -105,7 +104,7 @@ test("Plotting (#119): the runs as cards, the figure of the open one, plot tabs,
     });
     // the runs are kept by the server, and the plots for the model; the figure waits for a card
     await ended(page, 2);
-    assert.deepEqual(await cards(page), ["Run 2 · k = 1", "Run 1 · as the model"]);
+    assert.deepEqual(await cards(page), ["Run 2 · k = 1", "Run 1"]);
     assert.equal(await plot.isVisible(), false);
     await press(page, 2);
     await plot.getByText("x", { exact: true }).waitFor();

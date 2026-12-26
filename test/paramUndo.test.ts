@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { omcFrom, skipServer, startApp, tempDir } from "./browser.ts";
+import { omcFrom, openVariable, skipServer, startApp, tempDir, tickInExport } from "./browser.ts";
 
 const skip = skipServer("paramUndo.test.ts", { omc: true });
 
@@ -36,19 +36,16 @@ test("undo and redo of the model's own parameters: set, added, renamed, removed 
     const omc = omcFrom(page, port);
     const text = () => omc("list(Tank)");
     await page.locator('.react-flow__node[data-id="g"]').waitFor({ timeout: 120_000 });
-    await page.getByRole("button", { name: "Show Variables" }).click();
-    const value = (name: string) => page.getByLabel(`Value of ${name}`, { exact: true });
+    await page.keyboard.press("Alt+v");
     const type = async (label: string, words: string) => {
+      await openVariable(page, label.replace(/^(Value|Name) of /, ""));
       await page.getByLabel(label, { exact: true }).fill(words);
       await page.keyboard.press("Enter");
     };
-    await value("k").waitFor();
+    await openVariable(page, "k");
     await page.waitForTimeout(1000); // the first layout settles
-    /** What Variables says, its fields too. */
-    const shown = () =>
-      page
-        .locator(".var-tree")
-        .evaluate((e) => [e.textContent, ...[...e.querySelectorAll("input")].map((i) => i.value)].join("|"));
+    /** What Variables says, open rows or not. */
+    const shown = async () => (await page.locator(".modelvars .var-row-head").allTextContents()).join("|");
     type State = { text: string; shows: string };
     const state = async (): Promise<State> => ({ text: await text(), shows: await shown() });
     /** Waits until omc has `right`, and the page shows it. */
@@ -90,18 +87,30 @@ test("undo and redo of the model's own parameters: set, added, renamed, removed 
       ["set where none was", () => type("Value of free", "3"), /free\(unit = .*\) = 3 /],
       ["added", () => page.getByRole("button", { name: "+ variable" }).click(), /parameter Real var1 = 0/],
       ["renamed", () => type("Name of j", "gain"), /^(?!.*\bj\b).*g\(k = gain\*2\)/s],
-      ["removed", () => page.getByRole("button", { name: "Remove free" }).click(), /^(?!.*\bfree\b)/s],
+      [
+        "removed",
+        async () => {
+          await openVariable(page, "free");
+          await page.getByRole("button", { name: "Remove free" }).click();
+        },
+        /^(?!.*\bfree\b)/s,
+      ],
     );
-    await page.getByRole("radio", { name: "paperboat" }).click();
-    const hide = (name: string) =>
-      page
-        .locator(".var-row", { hasText: new RegExp(`^p${name}`) })
-        .getByRole("button", { name: "passthrough" })
-        .click();
-    await edits(
-      ["made private", () => hide("R"), /protected\s+final parameter Modelica\.Units\.SI\.Resistance R/],
-      ["made private, one of two", () => hide("k"), /parameter Real j = 2 .*protected.*parameter Real k = 1\.50;/s],
-    );
+    // made private in Export station, which saves what it writes; Ctrl Z takes it back as it does a value
+    for (const [name, made] of [
+      ["R", /protected\s+final parameter Modelica\.Units\.SI\.Resistance R/],
+      ["k", /parameter Real j = 2 .*protected.*parameter Real k = 1\.50;/s],
+    ] as const) {
+      const before = await state();
+      await tickInExport(page, name, () => until(`${name} made private`, (now) => made.test(now.text)));
+      const after = await state();
+      await page.keyboard.press("ControlOrMeta+z");
+      await until(`undo of ${name} made private`, is(before));
+      await page.keyboard.press("ControlOrMeta+Shift+z");
+      await until(`redo of ${name} made private`, is(after));
+      await page.keyboard.press("ControlOrMeta+z");
+      await until(`undo of ${name} made private, again`, is(before));
+    }
     // what a save writes then is what was there
     const save = async () => {
       await page.keyboard.press("ControlOrMeta+s");
@@ -110,7 +119,6 @@ test("undo and redo of the model's own parameters: set, added, renamed, removed 
     };
     assert.equal(await save(), TANK);
     // a new name is in the equations too, and in the file there is nothing else new (#592)
-    await page.getByRole("radio", { name: "variables" }).click();
     await type("Name of k", "rate");
     await until("renamed", (now) => /parameter Real rate = 1\.50, j = 2 .*x = rate\*time;/s.test(now.text));
     const renamed = TANK.replace("Real k=1.50", "Real rate=1.50").replace("x = k*time", "x = rate*time");
@@ -119,11 +127,9 @@ test("undo and redo of the model's own parameters: set, added, renamed, removed 
     await until("renamed back", (now) => /Real k = 1\.50/.test(now.text));
     assert.equal(await save(), TANK);
     // and with one made private, no more than that (#591)
-    await page.getByRole("radio", { name: "paperboat" }).click();
-    await hide("k");
-    await until("made private", (now) => /protected\s+parameter Real k/.test(now.text));
+    await tickInExport(page, "k", () => until("made private", (now) => /protected\s+parameter Real k/.test(now.text)));
     assert.equal(
-      await save(),
+      fs.readFileSync(file, "utf8"),
       TANK.replace("k=1.50,  j", "j").replace("equation", "protected\n  parameter Real k=1.50;\nequation"),
     );
   } finally {

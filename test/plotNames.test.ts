@@ -26,7 +26,6 @@ test("a name with _ ^ or \\ stands in the plots as written: legend, axes and a r
     assert.deepEqual((await legend.allInnerTexts()).sort(), [...NAMES].sort());
 
     // a second run with another alpha_0, and an x–y plot: names on its axes, the run's words in its legend
-    await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "alpha_0" }).click();
     await page.getByRole("textbox", { name: "alpha_0", exact: true }).fill("0.3");
     await page.keyboard.press("Enter");
     await simulate();

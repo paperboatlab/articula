@@ -96,6 +96,7 @@ export type StudioCommandsOf = {
   saveCurrent: (asked?: boolean) => Promise<void>;
   setEditor: (next: EditorSettings) => void;
   setSide: (f: (shown: boolean) => boolean) => void;
+  showVariables: () => void;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTheme: (t: Theme) => void;
   showFiles: () => void;
@@ -166,6 +167,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     setEditor,
     setSide,
     setStageView,
+    showVariables,
     setTheme,
     showFiles,
     showText,
@@ -313,6 +315,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
       search: () => openDialog("search"),
       toggle: (s) => fit.toggle(s),
+      variables: showVariables,
       console: toggleConsole,
       notch: () => notch.current?.toggle(),
       stage: setStageView,

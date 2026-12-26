@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { skipServer, startApp, tempDir } from "./browser.ts";
+import { openVariable, skipServer, startApp, tempDir, tickInExport } from "./browser.ts";
 
 const skip = skipServer("ownText.test.ts", { omc: true });
 
@@ -41,6 +41,7 @@ const swap = (from: string, to: string) => (text: string) => {
   return text.replaceAll(from, to);
 };
 const type = async (page: Page, label: string, words: string) => {
+  await openVariable(page, label.replace(/^(Value|Name) of /, ""));
   await page.getByLabel(label, { exact: true }).fill(words);
   await page.keyboard.press("Enter");
 };
@@ -51,11 +52,6 @@ const pick = async (page: Page, part: string) => {
   await page.locator(".studio-popover").waitFor({ state: "detached" });
   await node(page, part).click({ position: { x: 16, y: 6 } });
 };
-const hide = (page: Page, name: string) =>
-  page
-    .locator(".var-row", { hasText: new RegExp(`^p${name}`) })
-    .getByRole("button", { name: "passthrough" })
-    .click();
 const VALUE: Case = {
   what: "a value",
   act: (page) => type(page, "Value of mass", "0.5"),
@@ -99,14 +95,11 @@ const ADDED: Case = {
     return text.replace(b, `${b}${eol}  Modelica.Blocks.Math.Gain G1 PLACED;`);
   },
 };
-const PRIVATE: Case = {
-  what: "made private",
-  act: (page) => hide(page, "mass"),
-  now: (text) => {
-    const eol = text.includes("\r\n") ? "\r\n" : "\n";
-    const line = `  parameter Real mass = 0.1; // both${eol}`;
-    return swap(line, "")(text).replace(`equation${eol}`, `protected${eol}${line}equation${eol}`);
-  },
+/** `mass` made private, which Export station does and saves. */
+const madePrivate = (text: string) => {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const line = `  parameter Real mass = 0.1; // both${eol}`;
+  return swap(line, "")(text).replace(`equation${eol}`, `protected${eol}${line}equation${eol}`);
 };
 
 for (const eol of ["\n", "\r\n"])
@@ -132,8 +125,8 @@ for (const eol of ["\n", "\r\n"])
     const wrong: string[] = [];
     try {
       await node(page, "a").waitFor({ timeout: 120_000 });
-      await page.getByRole("button", { name: "Show Variables" }).click();
-      await page.getByLabel("Value of mass", { exact: true }).waitFor();
+      await page.keyboard.press("Alt+v");
+      await openVariable(page, "mass");
       await page.waitForTimeout(1500); // the first layout settles
       const marked = async () => (await page.title()).startsWith("●");
       // the mark comes before the model is read again: a value is typed over the one that shows then. And the canvas
@@ -161,8 +154,7 @@ for (const eol of ["\n", "\r\n"])
         await until(one.what, marked);
         await settled();
       };
-      for (const one of [VALUE, NAME, MOVE, DELETE, ADDED, PRIVATE]) {
-        if (one === PRIVATE) await page.getByRole("radio", { name: "paperboat" }).click();
+      for (const one of [VALUE, NAME, MOVE, DELETE, ADDED]) {
         const now = one.now(was);
         await make(one);
         await press("z", false);
@@ -174,8 +166,18 @@ for (const eol of ["\n", "\r\n"])
         assert.equal(await saved(`${one.what}, redone after that`, now), first, "the same text again");
         await press("z");
         await saved(`${one.what}, undone once more`, was);
-        if (one === PRIVATE) await page.getByRole("radio", { name: "variables" }).click();
       }
+      const hidden = madePrivate(was);
+      await tickInExport(page, "mass", () =>
+        until("made private", () => plain(fs.readFileSync(file, "utf8")) === hidden),
+      );
+      await settled();
+      await press("z");
+      await saved("made private, undone", was);
+      await press("Shift+z");
+      await saved("made private, redone", hidden);
+      await press("z");
+      await saved("made private, undone once more", was);
       // the value typed back: nothing to save, and Ctrl Z has the other one again
       await make(VALUE);
       await type(page, "Value of mass", "0.1");

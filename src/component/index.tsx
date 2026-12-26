@@ -315,7 +315,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                             type="button"
                             className="studio-key"
                             disabled={!!ro}
-                            title={ro ?? `Bind ${paramId} to a variable (or drop one here from the sheet)`}
+                            title={ro ?? `Bind ${paramId} to a variable`}
                             onClick={() => startBind(paramId)}
                           >
                             =

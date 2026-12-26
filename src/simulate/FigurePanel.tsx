@@ -326,9 +326,14 @@ export function FigurePanel({
             />
           ) : (
             <p className="run-says">
-              <span title={runWords(row, now)}>
+              <span title={runWords(row, now) || undefined}>
                 {runWords(row, now)}
-                {state && <span className={state.is}> · {state.says}</span>}
+                {state && (
+                  <span className={state.is}>
+                    {runWords(row, now) && " · "}
+                    {state.says}
+                  </span>
+                )}
               </span>
               <small title={`Simulated in ${row.ms} ms`}>
                 {shortWhen(row.at)} · {fmt(row.stop)} s

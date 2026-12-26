@@ -101,7 +101,9 @@ export type CommandsOf = {
     libraries: () => void;
     runtimes: () => void;
     search: () => void;
-    toggle: (side: Side | "v") => void;
+    toggle: (side: Side) => void;
+    /** The right card, on its Variables side. */
+    variables: () => void;
     console: () => void;
     notch: () => void;
     stage: (s: Stage) => void;
@@ -371,13 +373,14 @@ export function articulaCommands(c: CommandsOf): Command[] {
       run: () => c.on.text("cpp"),
     },
     {
-      id: "sheet",
-      label: "Interface sheet",
+      id: "variables",
+      label: "Variables",
       menu: "view",
-      group: "sheet",
+      group: "variables",
       shortcut: "Alt V",
       chord: { key: "v", alt: true },
-      run: () => c.on.toggle("v"),
+      ...needModel,
+      run: c.on.variables,
     },
     ...THEMES.map(
       (t): Command => ({

@@ -238,3 +238,27 @@ export const acrossIcon = (x: number) => (4 + 0.4 * x) / 48;
 
 /** Ctrl as the page shows it: ⌘ on a Mac (paperboat-ui's describe, articula#265). */
 export const CTRL = process.platform === "darwin" ? "⌘" : "Ctrl";
+
+/** A parameter ticked or unticked in Export station, the only place for it: the export writes it into the model and
+ *  saves, `written` says when that is so, and the station, which nobody here wants, is stopped. */
+export async function tickInExport(page: Page, name: string, written: () => Promise<unknown>) {
+  await page.keyboard.press("ControlOrMeta+e");
+  const dialog = page.getByRole("dialog", { name: "Export" });
+  await dialog.getByRole("option", { name: /^Station/ }).click();
+  await dialog.getByRole("checkbox", { name, exact: true }).click();
+  await dialog.getByRole("button", { name: "Export station" }).click();
+  await written();
+  const stop = dialog.getByRole("button", { name: "Stop" });
+  if (await stop.isVisible()) await stop.click().catch(() => undefined); // it may have ended meanwhile
+  await stop.waitFor({ state: "hidden", timeout: 180_000 });
+  if (await dialog.isVisible()) await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+}
+
+/** Variables' row of a parameter, opened where it isn't: its name, its value and its × show. */
+export async function openVariable(page: Page, name: string) {
+  const field = page.getByLabel(`Value of ${name}`, { exact: true });
+  if (await field.isVisible()) return;
+  await page.locator(".modelvars .var-row-head", { has: page.getByText(name, { exact: true }) }).click();
+  await field.waitFor();
+}

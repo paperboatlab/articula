@@ -40,11 +40,11 @@ test("an input's row shows its start value, and a 0 somebody types is sent", {
       await page.waitForFunction((n) => (window as unknown as Win).runs.length > n, before);
       return page.evaluate(() => (window as unknown as Win).runs.at(-1));
     };
-    await shows("u value", "5");
-    await shows("v value", "1, 2, 3"); // an array's elements, each with its own
-    await shows("w value", "4");
-    await shows("on value", "1");
-    await shows("n value", "0");
+    await shows("u", "5");
+    await shows("v", "1, 2, 3"); // an array's elements, each with its own
+    await shows("w", "4");
+    await shows("on", "1");
+    await shows("n", "0");
     await shot(page, "input-rows");
     assert.deepEqual(await run(), {}, "nobody set one: the run holds each at its start value itself");
 
@@ -54,15 +54,15 @@ test("an input's row shows its start value, and a 0 somebody types is sent", {
       w.held = { ...w.held, u: [7] };
       w.read();
     });
-    await shows("u value", "7");
+    await shows("u", "7");
 
     // typed: a 0 stays a 0, one number is for all of an array, and the model read again leaves them
-    await field("u value").fill("0");
-    await field("v value").fill("42");
+    await field("u").fill("0");
+    await field("v").fill("42");
     await page.evaluate(() => (window as unknown as Win).read());
     assert.deepEqual(await run(), { u: { kind: "constant", k: 0 }, v: { kind: "constant", k: 42 } });
-    await shows("u value", "0");
-    await shows("v value", "42");
+    await shows("u", "0");
+    await shows("v", "42");
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -85,14 +85,14 @@ test("an input that is switched off has no row, and its value is back when it is
         w.off = names;
         w.read();
       }, off);
-    const rows = () => page.locator(".stimulus > .mono").allInnerTexts();
+    const rows = () => page.getByRole("group", { name: "Inputs" }).locator(".val-name").allInnerTexts();
     const run = async () => {
       const before = await page.evaluate(() => (window as unknown as Win).runs.length);
       await page.getByRole("button", { name: "Simulate", exact: true }).click();
       await page.waitForFunction((n) => (window as unknown as Win).runs.length > n, before);
       return page.evaluate(() => (window as unknown as Win).runs.at(-1));
     };
-    const field = page.getByRole("textbox", { name: "u value", exact: true });
+    const field = page.getByRole("textbox", { name: "u", exact: true });
     await field.fill("3");
     assert.deepEqual(await rows(), ["u", "v", "w", "on", "n"]);
 
@@ -108,7 +108,7 @@ test("an input that is switched off has no row, and its value is back when it is
     assert.deepEqual(await run(), { u: { kind: "constant", k: 3 } });
 
     await switchOff(["u", "v", "w", "on", "n"]);
-    await page.getByRole("group", { name: "Input stimuli" }).waitFor({ state: "detached" });
+    await page.getByRole("group", { name: "Inputs" }).waitFor({ state: "detached" });
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

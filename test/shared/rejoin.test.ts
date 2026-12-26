@@ -20,7 +20,7 @@ const stopKey = (page: Page) => page.getByRole("button", { name: "Stop", exact: 
 const completes = async (page: Page, n: number, what: string) => {
   await ended(page, n, 90_000).catch(() => undefined);
   const [newest] = await cards(page);
-  assert.match(newest ?? "no run", new RegExp(`^Run ${n} · (Ada · |Ben · )?as the model$`), what);
+  assert.match(newest ?? "no run", new RegExp(`^Run ${n}( · (Ada|Ben))?$`), what);
 };
 const offline = (page: Page, off: boolean) => page.context().setOffline(off);
 const banner = (page: Page) => page.getByRole("status").filter({ hasText: "No connection · You can keep typing" });

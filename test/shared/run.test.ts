@@ -135,7 +135,9 @@ test("two people at two files' models of one name each see their own file's run"
     assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("twice")), "typing reaches the file");
     await ada.page.getByRole("radio", { name: "Diagram" }).click();
     await ada.page.waitForTimeout(3000);
-    await ada.page.locator(".var-row-head", { hasText: "A" }).getByText("2", { exact: true }).waitFor();
+    const amplitude = ada.page.getByRole("textbox", { name: "A", exact: true });
+    const theirs = async () => (await amplitude.inputValue()) === "2";
+    assert.ok(await until(theirs, 30_000), "Ada's window has the model's A");
     assert.equal(fs.readFileSync(path.join(root, "two/Tank.mo"), "utf8"), tank(5));
     assert.deepEqual([...ada.errors, ...ben.errors], []);
   } finally {

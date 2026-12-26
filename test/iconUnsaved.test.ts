@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { CTRL, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, openVariable, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("iconUnsaved.test.ts", { omc: true });
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
@@ -194,7 +194,14 @@ test("a parameter gets another name while the icon that says it is drawn and not
   try {
     const view = (name: string) => page.getByRole("radio", { name, exact: true }).click();
     const layer = page.locator('[aria-label="Layers"] > .item-row').first();
-    const name = (of: string) => page.getByLabel(`Name of ${of}`, { exact: true });
+    // on Variables, which is beside the Diagram
+    const named = (name: string) => page.locator(".modelvars .var-row-name b", { hasText: new RegExp(`^${name}$`) });
+    const rename = async (from: string, to: string) => {
+      await openVariable(page, from);
+      await page.getByLabel(`Name of ${from}`, { exact: true }).fill(to);
+      await page.keyboard.press("Enter");
+      await named(to).waitFor();
+    };
     const save = async () => {
       await page.keyboard.press(`${KEY}+s`);
       await unmarked(page);
@@ -203,29 +210,21 @@ test("a parameter gets another name while the icon that says it is drawn and not
     await view("Icon");
     await layer.click({ timeout: 120_000 });
     await page.getByRole("radio", { name: "stroke: red" }).click();
-    // its sheet covers the layers
-    const variables = (does: "Show" | "Hide") => page.getByRole("button", { name: `${does} Variables` }).click();
-    await variables("Show");
-    await name("k").fill("gain");
-    await page.keyboard.press("Enter");
-    await name("gain").waitFor();
+    await page.keyboard.press("Alt+v");
+    await rename("k", "gain");
     assert.match(await save(), /parameter Real gain = 1;.*textString = "k = %gain"/s);
 
     // and its undo
     await view("Diagram");
-    await name("gain").fill("rate");
-    await page.keyboard.press("Enter");
-    await name("rate").waitFor();
+    await rename("gain", "rate");
     await page.waitForTimeout(700); // the canvas settles into one undo step
-    await variables("Hide");
     await view("Icon");
     await layer.click();
     await page.getByRole("radio", { name: "stroke: blue" }).click();
     await view("Diagram");
     await page.locator(".canvas").focus();
     await page.keyboard.press(`${KEY}+z`);
-    await variables("Show");
-    await name("gain").waitFor();
+    await named("gain").waitFor();
     assert.match(await save(), /parameter Real gain = 1;.*textString = "k = %gain"/s);
   } finally {
     await close();

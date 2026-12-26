@@ -28,6 +28,7 @@ import type { Actions } from "../store/index.tsx";
 import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
+import { type Asked, NOTHING_ASKED, StationAsks, writeAsked } from "./Station.tsx";
 
 /** An export that goes: what it is stopped by, and what it is at. */
 export type Exporting = { job: string; said: string; stopping?: boolean };
@@ -328,6 +329,7 @@ export function ArticulaTransfer({
   run,
   canExport,
   stationWhy,
+  save,
   exporting,
   setExporting,
   onKind,
@@ -355,6 +357,8 @@ export function ArticulaTransfer({
   /** The open class is a model or a block. */
   canExport: boolean;
   stationWhy?: string;
+  /** Saves the model: a station is built from its file. */
+  save: () => Promise<void>;
   /** The export that goes, kept outside: the dialog may close and open again meanwhile. */
   exporting: Exporting | null;
   setExporting: Dispatch<SetStateAction<Exporting | null>>;
@@ -385,6 +389,14 @@ export function ArticulaTransfer({
   });
   const up = (p: Partial<Opts>) => setO((x) => ({ ...x, ...p }));
   const [importing, setImporting] = useState(false);
+  // Station's ticks and pins as answered, kept here while another kind is looked at. In a ref too: Replace runs the
+  // export again from a render before the model took them
+  const [asked, showAsked] = useState<Asked>(NOTHING_ASKED);
+  const answers = useRef(asked);
+  const setAsked = (next: Asked) => {
+    answers.current = next;
+    showAsked(next);
+  };
   // a file there already: ask first (Replace or Cancel), unless a picker just asked about that path
   const [replacing, setReplacing] = useState<Ask | null>(null); // kept as made: AskDialog starts over on a new one
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -467,6 +479,12 @@ export function ArticulaTransfer({
   /** false: a file is there and the user is asked first; the dialog stays. */
   const exportRun = async (k: string, job: string, replace = picked[k] === out(k)) => {
     if (bad) throw new Error(`the operating point takes name = number: ${bad}`);
+    const { passed, pins } = answers.current;
+    if (k === "station" && api && !api.readOnly && Object.keys({ ...passed, ...pins }).length) {
+      await writeAsked(api, answers.current);
+      await save();
+      setAsked(NOTHING_ASKED); // only now: a save that fails leaves them to be asked again
+    }
     const ask = (of?: Of) =>
       omc.op<{ path: string; notes: string[]; exists?: string }>(
         "transfer",
@@ -762,6 +780,7 @@ export function ArticulaTransfer({
         return (
           <>
             {section("Station")}
+            {api && <StationAsks api={api} asked={asked} onAsk={setAsked} />}
             {where(k)}
           </>
         );

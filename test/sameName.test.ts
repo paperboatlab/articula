@@ -131,7 +131,7 @@ test("two files' models of one name each have their own run, and a run lands in 
     await runsOf("three").getByText("starting…").waitFor();
     await release();
     await figure(2).waitFor();
-    assert.deepEqual(await cards(page), ["Run 2 · as the model", "Run 1 · as the model"]);
+    assert.deepEqual(await cards(page), ["Run 2", "Run 1"]);
     assert.equal(await runsOf("one").count(), 0);
   } finally {
     await browser.close();
@@ -297,12 +297,11 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
     await show(one);
     await level.getByText(after(2)).waitFor();
     // the build is the other's by now: a changed value waits for Simulate, which builds the first again
-    const params = page.getByRole("region", { name: "Parameters" });
+    const params = page.getByRole("group", { name: "Parameters" });
     const set = async (value: string) => {
       // a run's toast lies over the rows until it goes
       for (const key of await page.locator(".toasts").getByRole("button", { name: "Dismiss" }).all())
         await key.click({ timeout: 2000 }).catch(() => {}); // gone by itself
-      await params.locator(".var-row-head", { hasText: "A" }).click();
       await page.getByRole("textbox", { name: "A", exact: true }).fill(value);
       await page.keyboard.press("Enter");
       await params.getByText("1 changed").waitFor();

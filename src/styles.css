@@ -1165,19 +1165,37 @@ body.dragging-card .library {
   min-width: 60px;
 }
 
-/* ---- the right card: Simulate, and the figure of its open run ---- */
+/* ---- the right card: Simulate and Variables, by the switch in its head, and the figure of the open run ---- */
 .simside .panel-body {
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
 }
+/* the two sides lie one over the other, so each keeps its scroll and what is typed; each scrolls as one list */
+.simside .panel-sides {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.panel-side {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.panel-side.off {
+  visibility: hidden;
+  content-visibility: hidden;
+}
+.simulate,
+.panel-side > * {
+  flex: none;
+}
 .simulate {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  flex: 1;
-  overflow: hidden;
 }
 .sim-setup {
   display: flex;
@@ -1206,29 +1224,77 @@ body.dragging-card .library {
   color: var(--text-muted);
   white-space: pre-wrap;
 }
-.stimuli {
+/* the inputs and the parameters in the same three columns: name, kind or what it belongs to, value with its unit */
+.vals {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 0 10px 8px;
+  gap: 5px;
+  padding: 2px 14px 8px 22px;
 }
-.stimulus {
-  display: flex;
+.val {
+  display: grid;
+  grid-template-columns: minmax(64px, 1fr) minmax(0, 112px) minmax(0, 112px);
+  gap: 5px 8px;
   align-items: center;
-  gap: 6px;
+  min-height: 28px;
   font-size: var(--size-2xs);
 }
-.stimulus .lbl.mono {
-  min-width: 32px;
+.val-name {
+  display: flex;
+  min-width: 0;
+  font-family: var(--font-mono);
+  white-space: pre;
+}
+.val-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.val-name > span + span {
+  flex: none;
+}
+.val-of,
+.val-was,
+.val-asks {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.val-was s {
   font-family: var(--font-mono);
 }
-.stimulus .well {
-  width: 72px;
-  height: 26px;
+/* what a kind asks beside stands under it */
+.val-asks {
+  grid-column: 2;
+  justify-self: end;
 }
-.stimulus .select-wrap,
-.stimulus .well.select {
-  width: 112px;
+.val .select-wrap,
+.val .well.select {
+  width: 100%;
+  min-width: 0;
+}
+.val-field {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 0;
+  padding-right: 8px;
+}
+.val-field input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+}
+.val-field em {
+  flex: none;
+  font: normal var(--size-3xs) var(--font-mono);
+  color: var(--text-muted);
+}
+.val-field.lit input {
+  color: var(--accent-text);
 }
 /* a run that stopped (articula#124): the kit's message card, its keys, omc's log folded */
 .stop-card {
@@ -1474,12 +1540,8 @@ body.dragging-card .library {
 .vgroup.lost :is(.vn, .vv) {
   color: var(--text-muted);
 }
-/* the runs, a card each: never more than half of the panel, the variables under them */
+/* the runs, a card each, the variables of the open one under them */
 .run-list {
-  flex: 0 1 auto;
-  max-height: 50%;
-  min-height: 0;
-  overflow: auto;
   padding-bottom: 8px;
 }
 .run-list .pb-picture-card + .pb-picture-card {
@@ -1557,8 +1619,6 @@ body.dragging-card .library {
   min-width: 0;
 }
 .vars {
-  flex: 1;
-  min-height: 120px;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
@@ -1577,37 +1637,7 @@ body.dragging-card .library {
   color: var(--text);
 }
 .vars-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
   padding: 2px 6px 8px;
-}
-/* the parameters after a run (articula#109): the kit's VariableRow; a change shows the shown run's value struck through */
-.vars-list .var-group-title {
-  padding: 6px 6px 4px;
-}
-.vars-list .var-row {
-  margin: 0;
-}
-.vars-list .var-row .was {
-  margin-right: 6px;
-  color: var(--text-muted);
-  font-size: var(--size-3xs);
-}
-.vars-list .var-row-body .well {
-  width: 100%;
-  box-sizing: border-box;
-}
-.param-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  font: var(--size-3xs) var(--font-mono);
-  color: var(--text-muted);
-}
-.param-keys > span {
-  margin-right: auto;
 }
 .vars-none {
   margin: auto;
@@ -1987,4 +2017,107 @@ body.dragging-card .library {
 /* a menu is as wide as its items; a note under them wraps, however long (the notch's ⋯, what isn't drawn) */
 .menu .menu-note {
   max-width: 280px;
+}
+
+/* ---- Export station: its ticks and its block's pins ---- */
+.station-asks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0 12px;
+  align-items: start;
+}
+.station-asks .settings-section {
+  max-height: 260px;
+  overflow: auto;
+}
+.station-set {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 27px;
+  font-size: var(--size-2xs);
+}
+.station-set input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.station-set b {
+  font: 500 var(--size-2xs) var(--font-mono);
+}
+.station-set b,
+.station-set small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.station-set small,
+.station-set > span {
+  font-size: var(--size-2xs);
+  color: var(--text-muted);
+}
+.station-set > span {
+  font-family: var(--font-mono);
+}
+.station-plate-bay {
+  display: grid;
+  place-items: center;
+  padding: 30px 0;
+}
+.station-plate {
+  position: relative;
+  width: 208px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+  font-size: var(--size-xs);
+}
+.station-pin {
+  all: unset;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  cursor: grab;
+  touch-action: none;
+  font: var(--size-3xs) var(--font-mono);
+  color: var(--text-muted);
+}
+.station-pin i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--accent);
+  flex: none;
+}
+.station-pin:focus-visible i {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.station-pin[aria-disabled="true"] {
+  cursor: default;
+}
+.station-pin[aria-disabled="true"] i {
+  background: var(--text-muted);
+}
+.station-pin.left {
+  left: -6px;
+  transform: translateY(-50%);
+}
+.station-pin.right {
+  right: -6px;
+  transform: translateY(-50%);
+  flex-direction: row-reverse;
+}
+.station-pin.top {
+  top: -6px;
+  transform: translateX(-50%);
+  flex-direction: column;
+}
+.station-pin.bottom {
+  bottom: -6px;
+  transform: translateX(-50%);
+  flex-direction: column-reverse;
 }

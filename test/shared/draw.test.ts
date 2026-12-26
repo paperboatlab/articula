@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
-import { acrossIcon, launch, tempDir } from "../browser.ts";
+import { acrossIcon, launch, openVariable, tempDir, tickInExport } from "../browser.ts";
 import type { May } from "./app.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
@@ -261,7 +261,8 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a new name of a parameter",
     async (p) => {
-      await p.getByRole("button", { name: "Show Variables" }).click();
+      await p.keyboard.press("Alt+v");
+      await openVariable(p, "arm");
       await p.getByLabel("Name of arm", { exact: true }).fill("reach");
       await p.keyboard.press("Enter");
     },
@@ -270,8 +271,10 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a parameter made private",
     async (p) => {
-      await p.getByRole("radio", { name: "paperboat" }).click();
-      await p.locator(".var-row", { hasText: /^parm/ }).getByRole("button", { name: "passthrough" }).click();
+      // ticked off in Export station; Variables, behind the dialog, says when the model has it
+      await p.keyboard.press("Alt+v");
+      const row = p.locator(".modelvars .var-row-head", { hasText: "arm" });
+      await tickInExport(p, "arm", () => row.filter({ hasText: "protected" }).waitFor());
     },
     /parameter Real mass = 0\.1; \/\/ both\n\nprotected\n {2}final parameter Real arm\(unit="m"\)=0\.2 "its length";\n/,
   ],
@@ -638,10 +641,11 @@ test("a parameter gets another name while an icon that says it is drawn and not 
   const disk = () => fs.readFileSync(path.join(file, "../Sense.mo"), "utf8");
   const layer = (p: Page) => p.locator('[aria-label="Layers"] > .item-row').first();
   const rename = async (p: Page, from: string, to: string) => {
+    await openVariable(p, from);
     await p.getByLabel(`Name of ${from}`, { exact: true }).fill(to);
     await p.keyboard.press("Enter");
     assert.ok(await until(() => disk().includes(`Real ${to}=1`)), disk());
-    await p.getByLabel(`Name of ${to}`, { exact: true }).waitFor();
+    await p.locator(".modelvars .var-row-name b", { hasText: to }).waitFor();
   };
   try {
     const before = disk();
@@ -653,10 +657,10 @@ test("a parameter gets another name while an icon that says it is drawn and not 
     // Ada draws on it, and gives k another name before she saves; then Ben does
     await layer(ada).click();
     await ada.getByRole("radio", { name: "stroke: red" }).click();
-    for (const page of [ada, ben]) await page.getByRole("button", { name: "Show Variables" }).click();
+    for (const page of [ada, ben]) await page.keyboard.press("Alt+v"); // the Diagram, on the panel's Variables side
     await rename(ada, "k", "gain");
     await rename(ben, "gain", "rate");
-    await ada.getByLabel("Name of rate", { exact: true }).waitFor();
+    await ada.locator(".modelvars .var-row-name b", { hasText: "rate" }).waitFor();
     await ada.keyboard.press("ControlOrMeta+s");
     await ada.waitForFunction(() => !document.title.startsWith("● "));
     const now = before.replace("Real k=1", "Real rate=1").replace('"k = %k")', '"k = %rate", textColor={185, 28, 28})');

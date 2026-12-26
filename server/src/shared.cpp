@@ -15,7 +15,6 @@
 
 #include <ixwebsocket/IXHttpClient.h>
 
-#include "articula/trash.hpp"
 #include "guest_list.hpp"
 #include "state.hpp"
 

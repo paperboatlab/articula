@@ -8,7 +8,6 @@
 #include "articula/server.hpp"
 #include "articula/guard.hpp"
 #include "articula/said.hpp"
-#include "articula/trash.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -729,6 +728,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                  : e.reason == "missing"    ? "articula.msg.file-gone"
                  : e.reason == "trash-gone" ? "articula.msg.not-in-trash"
                                             : "articula.msg.file-refused";
+  } catch (const trash::Failed& e) {
+    out["ok"] = false;
+    out["error"] = e.what();
+    out["msg"] =
+        (op == "delete_class" || op == "delete_package") ? "articula.msg.not-trashed" : "articula.msg.server-failed";
   } catch (const OmcAnswerError& e) {
     // omc answered something that can't be read (empty or cut short: an omc the OOM killer took, articula#237): its
     // session is suspect, so the next call starts a new one, with what this one had loaded

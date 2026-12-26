@@ -663,7 +663,7 @@ TEST_CASE("a guest writes nothing in the hub's packages, nor in a hub inside it"
   CHECK(asked("create_class", "file", hub.at("packages-of-mine.mo")).empty());
 
   // the trash: what was in a package comes back by the host's hand only
-  mo::trash::Folder bin(hub.root, hub.root / ".paperboat" / "trash", "Articula");
+  trash::Folder bin(hub.root, hub.root / ".paperboat" / "trash", "Articula");
   const std::string package = bin.put("packages/rig/Gear.mo")["id"], own = bin.put("parts/Arm.mo")["id"];
   CHECK(asked("trash_restore", "entry", package) == "hub-packages");
   CHECK(asked("trash_restore", "entry", own).empty());

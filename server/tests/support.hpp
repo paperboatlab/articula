@@ -6,7 +6,7 @@
 #include <catch2/catch_approx.hpp>
 #include <nlohmann/json.hpp>
 #include "articula/said.hpp"
-#include "articula/trash.hpp"
+#include <paperboat/trash/trash.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -55,6 +55,7 @@
 #include <ixwebsocket/IXWebSocketTransport.h>
 
 namespace mo = articula;
+namespace trash = paperboat::trash;
 namespace fs = std::filesystem;
 using nlohmann::json;
 

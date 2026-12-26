@@ -537,12 +537,14 @@ json op_delete_class(const json& in) {
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   if (file.extension() != ".mo") throw say("articula.msg.delete-mo-only");
   refuse_in_example(file);
+  const FileHold held(file);  // what is written into it by now goes with it, and nothing puts it back
   if (!fs::exists(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   Undo undo;
   if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) {
     // out of the list first: a list that can't be written leaves the class where it is
     order_without(file.parent_path(), name, undo);
   }
+  held.check();
   json out = trash_here().put(in_root(file));  // to the trash: it can come back
   undo.keep();
   out["file"] = file.string();
@@ -571,7 +573,11 @@ json op_delete_package(const json& in) {
 }
 
 // What is in the trash, newest first, and how long it keeps things (ms; null: until emptied).
-json op_trash_list() { return {{"list", trash_here().list()}, {"keep", trash_keep()}}; }
+json op_trash_list() {
+  const Place p = current_place();
+  const auto keep = p.kind == "hub" ? trash::kept_in_hub(p.root) : trash::kept_in_folder;
+  return {{"list", trash_here().list()}, {"keep", keep ? json(keep->count()) : json(nullptr)}};
+}
 
 // Back where it was (beside a newcomer as "name (restored)"), and into its package's package.order again.
 // `entry`: the trash entry's id (never `id`, the message's own: articula#236).
@@ -989,21 +995,6 @@ trash::Folder trash_here() {
   const fs::path root = real_path(p.root);
   return trash::Folder(root, p.kind == "hub" ? root / ".paperboat" / "trash" : root / ".articula" / "trash",
                        "Articula");
-}
-
-json trash_keep() {
-  const Place p = current_place();
-  if (p.kind != "hub") return 30LL * 86400000LL;
-  std::ifstream in(p.root / ".paperboat" / "hub.toml");
-  static const std::regex keep_line(R"re(^\s*keep\s*=\s*"([^"]*)".*)re");
-  std::string k = "always";
-  std::smatch m;
-  for (std::string line; std::getline(in, line);)
-    if (std::regex_match(line, m, keep_line)) {
-      k = m.str(1);
-      break;
-    }
-  return k == "90d" ? json(90LL * 86400000LL) : k == "1y" ? json(365LL * 86400000LL) : json(nullptr);
 }
 
 namespace {

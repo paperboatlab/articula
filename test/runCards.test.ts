@@ -632,12 +632,18 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     // Choose…: the next tick takes the place; Cancel leaves all as it was
     await gone.getByRole("button", { name: "Choose…" }).click();
     await page.getByText("In the place of load.phi").waitFor();
-    assert.equal(await page.getByLabel("Filter variables").inputValue(), "phi");
+    // the filter follows the choosing a frame or two later (an effect of the list's)
+    const filtered = (words: string) =>
+      page.waitForFunction(
+        (w) => document.querySelector<HTMLInputElement>('[aria-label="Filter variables"]')?.value === w,
+        words,
+      );
+    await filtered("phi");
     assert.equal(await list.locator("input:checked").count(), 0);
     await shot(page, "run-cards-gone-choose");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await lost.waitFor();
-    assert.equal(await page.getByLabel("Filter variables").inputValue(), "");
+    await filtered("");
     await gone.getByRole("button", { name: "Choose…" }).click();
     await list.locator('label[title^="fan.phi"] input').click();
     await lost.waitFor({ state: "detached" });

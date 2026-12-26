@@ -225,6 +225,8 @@ class Omc {
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc
   // holds unsaved (a shared hub, before each job: the live text writes files omc knows nothing of).
   void read_again();
+  // Reads the package whose outermost package.mo is `package` again, unless omc holds something of it unsaved.
+  void read_package_again(const std::filesystem::path& package);
   // Asked before the window moves or deletes files, and told after: what it took away itself isn't kept unsaved.
   std::vector<std::filesystem::path> read_files();
   void took_away(const std::vector<std::filesystem::path>& before);
@@ -331,9 +333,9 @@ std::filesystem::path package_of(const std::filesystem::path& file);
 void load_packages(Omc& omc, const std::filesystem::path& file, bool force = false);
 // load_packages, then `file` itself (reloading the package once if omc restarted). Throws OmcError.
 void load_class_file(Omc& omc, const std::filesystem::path& file);
-// Loads the classes that the open folder's loaded files name and omc doesn't hold, each from the file of the folder that
-// declares it, and those that these name in turn. Of two files that declare one, the one beside the file that names it is
-// meant, or neither. No other file is loaded, one that omc can't read is left out, and nothing outside the folder is
+// Loads the classes that came into the open folder's packages after omc read them, and those that its loaded files name
+// and omc doesn't hold, each from the file of the folder that declares it, and those that these name in turn. Of two
+// files that declare one, the one beside the file that names it is meant, or neither. No other file is loaded, one that omc can't read is left out, and nothing outside the folder is
 // looked at, a link's target neither. The files it loaded.
 // `also`: a name about to be written in the file `in`, which counts as one there.
 std::vector<std::filesystem::path> load_named(Omc& omc, const std::filesystem::path& in = {},

@@ -493,6 +493,57 @@ TEST_CASE("a class in another file of the folder is found, and only what is name
   fs::remove_all(top);
 }
 
+// Another program's file in a package that omc has read: the package's name is known by then, so nothing looks for it.
+TEST_CASE("a class that comes into a package after it was read is found", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path top = fs::temp_directory_path() / "articula-newcomer", dir = top / "Lab";
+  fs::remove_all(top);
+  fs::create_directories(dir / "Parts");
+  const auto put = [](const fs::path& file, const std::string& text) { std::ofstream(file) << text; };
+  put(dir / "package.mo", "package Lab\nend Lab;\n");
+  put(dir / "package.order", "Robot\nMotor\nParts\n");
+  put(dir / "Robot.mo", "within Lab;\nmodel Robot\n  extends Arm;\n  Parts.Gear gear;\nend Robot;\n");
+  put(dir / "Rig.mo", "within Lab;\nmodel Rig\n  Tools.Hand hand;\nend Rig;\n");
+  put(dir / "Motor.mo", "within Lab;\nmodel Motor\n  parameter Real k = 1;\nend Motor;\n");
+  put(dir / "Parts" / "package.mo", "within Lab;\npackage Parts\nend Parts;\n");
+
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "close_workspace"}})["ok"] == true);  // one that a test before left
+  const auto check = [&](const char* model) {
+    return op(omc, {{"id", 2}, {"op", "check_model"}, {"model", model}})["result"]["messages"];
+  };
+  const json opened = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Robot.mo").string()}});
+  INFO(opened.dump());
+  REQUIRE(opened["ok"] == true);
+  CHECK(check("Lab.Robot").dump().find("Base class Arm not found") != std::string::npos);
+  // what a window changed and didn't save stays
+  REQUIRE(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "setParameterValue(Lab.Motor, k, 5)"}})["ok"] == true);
+  const auto motor = [&] { return omc.call("getParameterValue(Lab.Motor, \"k\")"); };
+
+  put(dir / "Arm.mo", "within Lab;\nmodel Arm\n  Real x = 1;\nend Arm;\n");
+  put(dir / "Motor copy.mo", "within Lab;\nmodel Motor\n  parameter Real k = 7;\nend Motor;\n");  // somebody's own
+  put(dir / "Parts" / "Gear.mo", "within Lab.Parts;\nmodel Gear\n  Real n = 2;\nend Gear;\n");
+  json said = check("Lab.Robot");
+  INFO(said.dump());
+  CHECK(said.empty());
+  CHECK(motor() == "\"5\"");
+
+  // a package of its own comes in with all of Lab, so once nothing there is unsaved
+  fs::remove(dir / "Motor copy.mo");  // omc reads no package with a file of another name than its class
+  fs::create_directories(dir / "Tools");
+  put(dir / "Tools" / "package.mo", "within Lab;\npackage Tools\nend Tools;\n");
+  put(dir / "Tools" / "Hand.mo", "within Lab.Tools;\nmodel Hand\n  Real y = 3;\nend Hand;\n");
+  CHECK_FALSE(check("Lab.Rig").empty());
+  CHECK(motor() == "\"5\"");
+  REQUIRE(op(omc, {{"id", 4}, {"op", "save"}, {"model", "Lab.Motor"}, {"file", (dir / "Motor.mo").string()}})["ok"] ==
+          true);
+  said = check("Lab.Rig");
+  INFO(said.dump());
+  CHECK(said.empty());
+  CHECK(motor() == "\"5\"");
+  fs::remove_all(top);
+}
+
 TEST_CASE("check_model, messages and the flat model answer over handle", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "paperboat-squero-messages";

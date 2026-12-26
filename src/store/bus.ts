@@ -1,9 +1,9 @@
 // A signal joins a bus (an expandable connector) under a name: connect(k.y, bus.speed). Which signals a bus has, and
 // what a name would be there.
 
-import { connectError, type WireEnd } from "@paperboatlab/ui/canvas";
+import { type WireEnd } from "@paperboatlab/ui/canvas";
 import type { StudioModel } from "../model/types.ts";
-import { endOf, pathOf, portOf } from "./wires.ts";
+import { endOf, joinError, pathOf, portOf } from "./wires.ts";
 
 /** A word of the language, which names nothing. */
 const WORD =
@@ -15,11 +15,20 @@ function isBus(model: StudioModel, path: string) {
   return !!found && pathOf(found.part, found.port.id) === path && endOf(model, path)?.kind === "expandable";
 }
 
+/** What a bus has of the signal it has by name at the path (`bus.speed`, `s.controlBus.speed`). Undefined for a port,
+ *  and for a bus in a bus. */
+function inItsBus(model: StudioModel, path: string): InBus | undefined {
+  if (isBus(model, path) || endOf(model, path)?.kind !== "expandable") return;
+  const dot = path.lastIndexOf(".");
+  const there = signalsIn(model, path.slice(0, dot)).get(path.slice(dot + 1).replace(/\[[^\]]*\]$/, ""));
+  return there?.bus ? undefined : there;
+}
+
 /** The signal and the bus of a wire between the two, which needs a name in the bus. Null for any other wire. */
 export function intoBus(model: StudioModel, a: string, b: string): { signal: string; bus: string } | null {
   const [signal, bus] = isBus(model, b) ? [a, b] : [b, a];
   const kind = endOf(model, signal)?.kind;
-  return isBus(model, bus) && kind && kind !== "expandable" ? { signal, bus } : null;
+  return isBus(model, bus) && kind && (kind !== "expandable" || inItsBus(model, signal)) ? { signal, bus } : null;
 }
 
 /** Each wire from either end. */
@@ -69,6 +78,20 @@ export function signalsIn(model: StudioModel, bus: string): Map<string, InBus> {
 /** Whether the signal comes out of this end: a part's output, or the model's own input. */
 const gives = (end: WireEnd) => end.kind === (end.inside ? "input" : "output");
 
+/** What a signal of a bus comes from, where the diagram or a part says it, also under its name in another bus. */
+function sourceOf(model: StudioModel, { from, ends }: InBus, seen = new Set<string>()): string | undefined {
+  if (from) return from;
+  for (const path of ends) {
+    const end = endOf(model, path);
+    if (end && gives(end)) return path;
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const other = inItsBus(model, path);
+    const its = other && sourceOf(model, other, seen);
+    if (its) return its;
+  }
+}
+
 /** The ends of the wire that names it, in the order the signal goes: out of the bus where the other end takes it. */
 export function namedEnds(model: StudioModel, { signal, bus }: { signal: string; bus: string }, name: string) {
   const end = endOf(model, signal);
@@ -91,16 +114,20 @@ export function nameIn(
   const there = signalsIn(model, bus).get(name);
   if (!there) return {};
   if (there.bus) return { why: `${name} is a bus of its own in it` };
-  if (there.ends.includes(signal)) return { why: `${signal} is ${name} in it already` };
+  // by the same name in a bus that is one with this one, too
+  if (there.ends.includes(signal) || busesAt(model, bus).some((one) => signalOf(signal, one)?.name === name))
+    return { why: `${signal} is ${name} in it already` };
   const own = endOf(model, signal);
-  let from = there.from;
   for (const path of there.ends) {
     const other = endOf(model, path);
-    if (!own || !other || other.kind === "expandable") continue;
+    if (!own || !other || own.kind === "expandable" || other.kind === "expandable") continue;
     if (own.kind === "acausal" || other.kind === "acausal") {
-      const why = connectError(own, other);
+      const why = joinError(model.connectors, own, other);
       if (why) return { why: `${name} is ${path}: ${why}` };
-    } else if (gives(other)) from ??= path;
+    }
   }
-  return own && gives(own) && from ? { why: `${name} comes from ${from} already` } : { joins: there.ends };
+  const mine = inItsBus(model, signal);
+  const fed = mine ? sourceOf(model, mine) : own && gives(own);
+  const from = sourceOf(model, there);
+  return fed && from ? { why: `${name} comes from ${from} already` } : { joins: there.ends };
 }

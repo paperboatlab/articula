@@ -1,6 +1,6 @@
 # Watch a model in 3D
 
-When a model is built from the **MultiBody** parts of the Modelica Standard Library, Articula draws its bodies in space and plays the last run. You see at once whether a joint turns the right way or a body hangs where it should.
+When a model is built from the **MultiBody** parts of the Modelica Standard Library, Articula draws its bodies in space and plays the last run, or the run whose card you press. You see at once whether a joint turns the right way or a body hangs where it should.
 
 ![A double pendulum in 3D with a transport bar and a view cube.](../../shots/articula-view-in-3d-pendulum-light.webp)
 
@@ -22,7 +22,7 @@ Drag to turn the view, drag with the right button to move it, and turn the wheel
 
 ## What is drawn
 
-Each part tells what it looks like: a `BodyBox` is a box, a `BodyCylinder` a cylinder, a joint a short cylinder around its axis. Their sizes and colours are parameters of the part, under **Animation** in its dialog. Pipes, gears and springs are drawn as cylinders, and shapes from a CAD file as a box of their size.
+Each part tells what it looks like: a `BodyBox` is a box, a `BodyCylinder` a cylinder, a joint a short cylinder around its axis. Their sizes and colours are parameters of the part, under **Animation** in its dialog. Pipes, gears and springs are drawn as cylinders. A shape that names a 3D file is drawn from that file: [[guides/see-results/shape-from-a-file|Give a part a shape from a file]].
 
 [[tutorials/pendulum|Build a pendulum in 3D]] starts from an empty model. When you export a model as a [[guides/share/export-a-station|station]], its bodies move in the 3D scene of Simplicial too.
 
@@ -37,4 +37,4 @@ Each part tells what it looks like: a `BodyBox` is a box, a `BodyCylinder` a cyl
 ## See also
 
 - **Tutorials:** [[tutorials/pendulum|Build a pendulum in 3D]]
-- **Topics:** [[guides/see-results/plot-results|Plot results]], [[guides/see-results/take-a-screenshot|Take a screenshot]]
+- **Topics:** [[guides/see-results/shape-from-a-file|Give a part a shape from a file]], [[guides/see-results/plot-results|Plot results]], [[guides/see-results/take-a-screenshot|Take a screenshot]]

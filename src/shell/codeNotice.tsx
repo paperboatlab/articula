@@ -95,7 +95,7 @@ export function CodeNotice({
       ) : !theirs ? (
         <>
           <b>This hub has code that can run a program.</b> {at}
-          {at && ". "}The host hasn't allowed running code in this hub.
+          {at && ". "}The host hasn't let you run code in this hub. Ask the host to allow it.
         </>
       ) : !code.key ? (
         <>
@@ -104,7 +104,7 @@ export function CodeNotice({
       ) : code.changed ? (
         <>
           <b>The code you allowed has changed.</b> {at}
-          {at && ", changed outside Articula."}
+          {at && (code.shared ? "." : ", changed outside Articula.")}
         </>
       ) : (
         <>

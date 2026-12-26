@@ -1,14 +1,14 @@
 # Fix a stopped run
 
-A run can end before its stop time, or not start at all. A card above the plot then says when and why. If the run had begun, the curves show what happened until then. Most stopped runs have one of three causes: a limit that the model sets itself, a value that an equation can't take, or a start that doesn't fit. This page shows an example of each, and one of a run that never ends.
+A run can end before its stop time, or not start at all. Its card then says so, for example *failed at 30.2 s*, and its figure says why, above the plots. If the run had begun, the curves show what happened until then. Most stopped runs have one of three causes: a limit that the model sets itself, a value that an equation can't take, or a start that doesn't fit. This page shows an example of each, and one of a run that never ends.
 
-![A card that says that the simulation stopped, with the message of the model and three keys.](../../shots/articula-fix-a-stopped-run-card-light.webp)
+![A figure that says that the simulation stopped, with the message of the model, three keys and a rising line.](../../shots/articula-fix-a-stopped-run-card-light.webp)
 
-*The card says when the run stopped and why. Its first key plots the variables of the condition.*
+*The figure says when the run stopped and why. Its first key plots the variables of the condition.*
 
-## Read the card
+## Read the message
 
-The head of the card says when the run stopped, and the text below it what OpenModelica or the model has to say. Its keys take you to the cause:
+The line at the head of the figure says when the run stopped, and the box below it what OpenModelica or the model has to say. The keys below the box take you to the cause:
 
 | Key | What it does |
 | --- | --- |
@@ -32,7 +32,7 @@ equation
 end Tank;
 ```
 
-Run it to 100 seconds. The card says *Simulation stopped at t = 30.2 s: The tank overflows*. The words are those of the `assert` in the last equation. An assert states a condition under which the model is valid, and stops the run when it isn't met. So nothing is wrong with the solver: the model tells you that its tank is too small, or that it has no drain. Give it a drain, one parameter and one term in the equation:
+Run it to 100 seconds. The figure says *Simulation stopped at t = 30.2 s: The tank overflows*. The words are those of the `assert` in the last equation. An assert states a condition under which the model is valid, and stops the run when it isn't met. So nothing is wrong with the solver: the model tells you that its tank is too small, or that it has no drain. Give it a drain, one parameter and one term in the equation:
 
 ```modelica
   parameter Real k = 0.04 "Size of the drain";
@@ -58,7 +58,7 @@ equation
 end Drain;
 ```
 
-Run it to 100 seconds too. It stops at 50, when the last water leaves, and the card has the reason: *Argument of sqrt(h) was … should be >= 0*. The solver tried a step past the end, met a level a little below zero, and there is no square root of that. It tried shorter and shorter steps, and gave up.
+Run it to 100 seconds too. It stops at 50, when the last water leaves, and the figure has the reason: *Argument of sqrt(h) was … should be >= 0*. The solver tried a step past the end, met a level a little below zero, and there is no square root of that. It tried shorter and shorter steps, and gave up.
 
 The equation holds only while there is water. Say what happens without it:
 
@@ -70,7 +70,7 @@ Now the level reaches zero at 50 seconds and stays there until the stop time. Lo
 
 ## A start that doesn't fit
 
-*Initialization failed* means that OpenModelica found no state in which all equations hold at the start time. Give the first tank `start = -0.5`, and its drain can't compute a flow. The card says *Initialization failed: Model error: Argument of sqrt(h) was -0.5 should be >= 0*, and there are no curves.
+*Initialization failed* means that OpenModelica found no state in which all equations hold at the start time. Give the first tank `start = -0.5`, and its drain can't compute a flow. The card says *failed at 0 s*, the figure says *Initialization failed: Model error: Argument of sqrt(h) was -0.5 should be >= 0*, and there are no curves.
 
 Check the start values of the variables that have a `der()`. Each of them needs one value to start from, with `fixed = true`. Two parts that are joined share one: two warm bodies in contact have the same temperature, so only one of them can fix it. When both do, OpenModelica refuses the model with *alias variables with conflicting fixed start values*.
 
@@ -87,7 +87,7 @@ equation
 end Thermostat;
 ```
 
-Run it to 60 seconds, and the line above the plot says *simulating…* for as long as you wait. Below it stands what the model says: *Chattering detected around time 10.000000008..10.000001592 …*, and at the end of the line the condition that switches, *The zero-crossing was: T < 20.0*. The room reaches 20 degrees after ten seconds. There the heater goes off, the room is colder at once, the heater goes on again. The solver stops at each switch, and gets no further. Press **Stop**; the line stays, and {menu}`Model > Messages` has it too.
+Run it to 60 seconds. The card counts how far the run is, and stays a little past 10 of 60 seconds for as long as you wait. Meanwhile the top of the **Simulate** panel shows what the model says: *Chattering detected around time 10.000000008..10.000001592 …*, and at its end the condition that switches, *The zero-crossing was: T < 20.0*. The room reaches 20 degrees after ten seconds. There the heater goes off, the room is colder at once, the heater goes on again. The solver stops at each switch, and gets no further. Press **Stop** in the notch. The card says *stopping…* and after a while *stopped at 10.029 s*, and its figure has the curves up to there. The message stays in {menu}`Model > Messages`.
 
 Leave a gap between the two switches:
 
@@ -99,7 +99,7 @@ equation
 
 `pre(on)` is the value just before. Now the heater goes off at 20.5 degrees and on again at 19.5, and the run is done in a moment.
 
-## When the card doesn't say enough
+## When the message doesn't say enough
 
 Open {menu}`Model > Simulation setup…`, choose **Initialization**, **Solver steps** or **Nonlinear systems** under **Log** on the last tab, and run again. The log then says which variable the solver worked on when it gave up.
 

@@ -34,7 +34,7 @@ const writes = (a: Actions): [string, () => Promise<unknown>][] => [
   ["New class", () => a.createClass({ file: "/ex/New.mo", name: "New", kind: "model", within: "" })],
   ["New package", () => a.newPackage("/ex", "P", "")],
   ["Duplicate", () => a.duplicateClass({ file: "/ex/Plant.mo", name: "Plant", newName: "Plant2", within: "" })],
-  ["Rename", () => a.renameClass({ file: "/ex/Plant.mo", name: "Plant", newName: "Tank", within: "" })],
+  ["Rename", () => a.renameClass({ file: "/ex/Plant.mo", name: "Plant", newName: "Tank", within: "", leave: [] })],
   ["Delete", () => a.deleteClass({ file: "/ex/Plant.mo", name: "Plant" })],
   ["Delete package", () => a.deletePackage({ dir: "/ex/Basics", root: "/ex" })],
   ["Move (drag in the rail)", () => a.moveClass({ file: "/ex/Plant.mo", targetDir: "/ex/Basics", within: "Basics" })],

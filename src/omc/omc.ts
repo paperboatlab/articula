@@ -1,6 +1,7 @@
 // The page's line to Articula's server: articula/0 over its WebSocket. One call is one omc expression; the server checks it
 // against its allow-list and answers in order. Status pushes drive the top-bar chip.
 
+import type { BoardNews } from "@paperboatlab/ui/board";
 import { heardServer, serverReplaced, watchServer, type ServerHello } from "@paperboatlab/ui/workspace";
 import { say } from "../messages.ts";
 import { docsUrl } from "../shell/docs.ts";
@@ -151,6 +152,16 @@ export type OpArgs = Record<string, unknown> & { id?: never };
 /** The two calls the store makes; tests give it a fake. */
 export type OmcCalls = Pick<OmcClient, "call" | "op">;
 
+/** A reply that refuses, as an error. `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused:
+ *  paperboat-ui#205); `msg`: its message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn
+ *  more opens. */
+const refusal = (msg: Reply) =>
+  Object.assign(
+    new Error(msg.error ?? "omc call failed"),
+    msg.reason ? { reason: msg.reason } : {},
+    msg.msg ? { id: msg.msg, help: docsUrl(msg.msg) } : {},
+  );
+
 /** `calls` for a class that is read over several requests: each that names it names its file as well, as another window
  *  may have its own file's class of that name loaded in between. `other`: the refusal that said so, also one that whoever
  *  asked took for an answer that is missing. */
@@ -211,6 +222,7 @@ export class OmcClient {
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
+  private readonly boardListeners = new Set<BoardNews>();
   private readonly keptListeners = new Set<(of: string, kept: KeptRuns) => void>();
   /** The run that goes, for a listener that comes after it was said. */
   private going: SharedRun | undefined;
@@ -303,6 +315,26 @@ export class OmcClient {
     );
   }
 
+  /** Whether the line to the server is lost just now (a shared hub's page, which dials again). */
+  get down(): boolean {
+    return this.cut;
+  }
+
+  /** Resolves at once while the line is up, else as it comes back, at the latest after `ms`: the host's change of
+   *  somebody's right cuts it for a moment, and what they draw then waits for it. */
+  line(ms = 10_000): Promise<void> {
+    if (!this.cut) return Promise.resolve();
+    return new Promise((done) => {
+      const end = () => {
+        clearTimeout(timer);
+        stop();
+        done();
+      };
+      const stop = this.onLine((up) => up && end());
+      const timer = setTimeout(end, ms);
+    });
+  }
+
   /** A shared hub's page: `fn` with false as the line to the server is lost, and with true once the same server is
    *  back and has said what goes on; returns stop. */
   onLine(fn: (up: boolean) => void): () => void {
@@ -356,6 +388,12 @@ export class OmcClient {
   onKept(fn: (of: string, kept: KeptRuns) => void): () => void {
     this.keptListeners.add(fn);
     return () => void this.keptListeners.delete(fn);
+  }
+
+  /** `news` with what the server says of the Boards: one changed, or one couldn't be written; returns stop. */
+  onBoards(news: BoardNews): () => void {
+    this.boardListeners.add(news);
+    return () => void this.boardListeners.delete(news);
   }
 
   /** `fn` with the server's open folder or hub while it isn't this window's (another window switched), and with null
@@ -495,6 +533,24 @@ export class OmcClient {
     return (reply?.ok ? reply.result : await this.send(asked)) as T;
   }
 
+  /** An op that writes or reads the disk alone, asked aside so that it is answered while omc works; undefined where it
+   *  wasn't answered or was refused. */
+  async beside<T>(op: string, args: OpArgs = {}, within?: number): Promise<T | undefined> {
+    const reply = await this.aside({ op, ...args, workspace: this.on }, within);
+    return reply?.ok ? (reply.result as T) : undefined;
+  }
+
+  /** An op that changes the disk: asked once, and waited for however long it takes, as asking again would say or do
+   *  it a second time. While omc works on a call it is asked aside. */
+  async once<T>(op: string, args: OpArgs = {}): Promise<T> {
+    const asked = { op, ...args };
+    if (!this.waiting.size) return (await this.send(asked)) as T;
+    const reply = await this.aside({ ...asked, workspace: this.on }, 600_000);
+    if (!reply) throw new Error(GONE);
+    if (!reply.ok) throw refusal(reply);
+    return reply.result as T;
+  }
+
   /**
    * Has omc read a library, where it hasn't yet: the Modelica Standard Library, with the server listing its parts, or
    * another of yours, at `version` or else its newest. Aside, as that takes seconds in which this window asks for other
@@ -619,6 +675,15 @@ export class OmcClient {
       for (const l of this.keptListeners) l(file, { model, runs, next });
       return;
     }
+    if (msg.op === "boards" && msg.id === undefined) {
+      for (const l of this.boardListeners) l.changed();
+      return;
+    }
+    if (msg.op === "board_write" && msg.id === undefined) {
+      const { file, name, error } = msg as unknown as { file: string; name: string; error: string | null };
+      for (const l of this.boardListeners) l.write(file, name, error);
+      return;
+    }
     if (msg.op === "runtime" && msg.id === undefined) {
       // the engine's news (paperboat#663), also each line of the machine being made
       const event = (msg as { event?: unknown }).event;
@@ -656,16 +721,7 @@ export class OmcClient {
     if (refused || (msg.ok && (ALLOWS.has(waiter.op) || this.held.has(waiter.what))))
       for (const fn of this.codeListeners) fn(refused);
     if (msg.ok) waiter.resolve(msg.result ?? "");
-    // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its
-    // message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn more opens
-    else
-      waiter.reject(
-        Object.assign(
-          new Error(msg.error ?? "omc call failed"),
-          msg.reason ? { reason: msg.reason } : {},
-          msg.msg ? { id: msg.msg, help: docsUrl(msg.msg) } : {},
-        ),
-      );
+    else waiter.reject(refusal(msg));
   }
 
   // Every omc call flips the server's state to checking and back: say "checking" only for a call that

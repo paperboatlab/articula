@@ -20,13 +20,10 @@ sleep = 8
 press = "Control+r"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
-
-[[step]]
-click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
 
 [[step]]
 click = { label = "New plot" }
@@ -41,7 +38,7 @@ click = { text = "x\u2013y", in = { css = "[aria-label=\"Plot kind\"].seg" } }
 sleep = 1
 
 [[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { help = "articula.panel.simulate" } }
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
 
 [[step]]
 press = "Control+a"
@@ -53,7 +50,7 @@ type = "x"
 click = { css = "label[title=\"x\"] input" }
 
 [[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { help = "articula.panel.simulate" } }
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
 
 [[step]]
 press = "Control+a"
@@ -65,7 +62,7 @@ type = "v"
 click = { css = "label[title=\"v\"] input" }
 
 [[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { help = "articula.panel.simulate" } }
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
 
 [[step]]
 press = "Control+a"
@@ -86,5 +83,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = { css = "section.panel.simside" }
+on = { css = "section.panel.figure" }
 pad = 0

@@ -1,6 +1,8 @@
 // Examples: listed, opened, copied, and read-only in place.
 #include "support.hpp"
 
+#include "../src/state.hpp"
+
 #ifndef _WIN32
 
 TEST_CASE("examples: paperboat example list and open, [] without paperboat", "[articula]") {
@@ -149,12 +151,14 @@ TEST_CASE(
       {{"op", "open"}, {"file", (ex / "Dropped.mo").string()}, {"content", "model Dropped end Dropped;"}});  // a drop
   refused({{"op", "open"}, {"file", "Fresh.mo"}, {"new", true}});  // New model: a bare name lands in the workspace
   refused({{"op", "generate"}, {"source", plant}, {"model", "Plant"}, {"out", (ex / "build").string()}});
+  mo::server_state().kept.add(mo::server_state().kept.began(), {.model = "Plant"},
+                              {{"t", {0.0}}, {"series", {{"x", {1.0}}}}, {"names", {"x"}}});
   refused({{"op", "transfer"},
            {"mode", "export"},
            {"kind", "results"},
            {"model", "Plant"},
+           {"run", 1},
            {"out", plant},
-           {"text", "t\n0\n"},
            {"replace", true}});
   refused({{"op", "example_copy"}, {"example", "modelica/01-decay"}, {"to", ex.string()}});
   // the canvas's edits, through the allow-list: none on an example's model
@@ -168,8 +172,8 @@ TEST_CASE(
                                  {"mode", "export"},
                                  {"kind", "results"},
                                  {"model", "Plant"},
-                                 {"out", "runs/plant.csv"},
-                                 {"text", "time,x\n0,1\n"}});
+                                 {"run", 1},
+                                 {"out", "runs/plant.csv"}});
   REQUIRE(exported["ok"] == true);
   CHECK(read_text(exports / "exports" / "01-decay" / "runs" / "plant.csv") == "time,x\n0,1\n");
   CHECK(op(omc, {{"op", "workspace"}})["result"]["example"]["exports"] == (exports / "exports" / "01-decay").string());

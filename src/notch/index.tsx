@@ -139,7 +139,6 @@ export function RunNotch({
     error?: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const exportOff = useGuestWhy("file.export");
   const serveOff = useGuestWhy("station.serve"); // a station answers on the host's own computer
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   // an export's or a station's last word goes to the Console
@@ -391,10 +390,8 @@ export function RunNotch({
     {
       id: "export",
       label: "Export station…",
-      disabled: !!exportOff || blocked || !onExport,
-      why:
-        exportOff ??
-        (!canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words),
+      disabled: blocked || !onExport,
+      why: !canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words,
       run: () => onExport?.(),
     },
     {

@@ -6,6 +6,10 @@ let connect: ((path: string) => Link) | undefined;
 const open = new Map<string, ReturnType<typeof liveText>>();
 /** Files the window showed and shows no more, oldest first. */
 const left: string[] = [];
+const heard = new Set<() => void>();
+const tell = () => {
+  for (const fn of heard) fn();
+};
 /** How many of those stay connected, with their text history: a browser has few streams to one host. */
 const KEPT = 2;
 
@@ -19,6 +23,7 @@ function reach(path: string) {
   if (!live) {
     if (!connect) throw new Error("Only a shared hub has live text");
     live = liveText(path, connect(path));
+    live.subscribe(tell);
     open.set(path, live);
   }
   return live;
@@ -49,8 +54,14 @@ export async function leaveLive(path: string) {
   for (const old of left.slice(0, -KEPT)) if (open.get(old)?.written()) closeLive(old);
 }
 
-/** Whether something typed or drawn in this window isn't in its file yet. */
-export const unwritten = () => [...open.values()].some((live) => !live.written());
+/** The live texts with something of this window's that isn't in its file yet. */
+export const unwritten = () => [...open.values()].filter((live) => live.unsaved());
+
+/** `fn` hears when that may have changed. */
+export function watchUnwritten(fn: () => void) {
+  heard.add(fn);
+  return () => void heard.delete(fn);
+}
 
 /** The hub refuses one of the window's live texts: signed out, or shared again since. */
 export const refused = () => [...open.values()].some((live) => live.revoked());
@@ -65,4 +76,5 @@ export function closeLive(path: string) {
   open.delete(path);
   const at = left.indexOf(path);
   if (at >= 0) left.splice(at, 1);
+  tell();
 }

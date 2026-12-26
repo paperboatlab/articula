@@ -281,11 +281,14 @@ test("files the window left stay connected a few at a time, never one with words
   });
   const a = showLive("A.mo");
   await hub.settle();
-  assert.equal(unwritten(), false);
+  assert.deepEqual(unwritten(), []);
   hub.hush("A.mo");
   a.dispatch({ changes: { from: 0, insert: "// typed\n" } });
   await hub.settle();
-  assert.equal(unwritten(), true);
+  assert.deepEqual(
+    unwritten().map((live) => live.path),
+    ["A.mo"],
+  );
   /** The window shows `to` instead of `from`. */
   const show = async (from: string, to?: string) => {
     if (to) showLive(to);

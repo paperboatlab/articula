@@ -58,7 +58,9 @@ test("the diagram's ? lists Articula's own gestures, and ⋯ counts the inherite
     const said = await help.innerText();
     assert.match(said, /Shift.*-drag a box/s);
     assert.match(said, /Bend a wire/);
-    assert.doesNotMatch(said, /Comment out|bypass|Move a port|Remove a wire|double-click the canvas/);
+    assert.match(said, /Branch a wire/);
+    assert.match(said, /Remove a wire\s+Drag its end off the port/);
+    assert.doesNotMatch(said, /Comment out|bypass|Move a port|double-click the canvas/);
     await shots("canvas-help");
     await page.keyboard.press("Escape");
     await help.waitFor({ state: "hidden" });

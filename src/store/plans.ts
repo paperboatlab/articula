@@ -9,7 +9,7 @@ import { put } from "./diff.ts";
 import * as x from "./exprs.ts";
 import { movedOnIcon, plateExtent } from "./read.ts";
 import { freshName } from "./splice.ts";
-import { endOf, hasWire, portOf, split, wireError } from "./wires.ts";
+import { endOf, hasWire, portOf, split, wireError, without } from "./wires.ts";
 
 /** The names of the model's arrays: `gains` of `parameter Real gains[3]`. */
 export const arraysOf = (model: Pick<StudioModel, "vars">): ReadonlySet<string> =>
@@ -106,20 +106,23 @@ export function removeVariableExprs(model: StudioModel, name: string): string[] 
 export type Grow = { part: string; param: string; n: number };
 
 /** One wire a-b: refused in words (the §4 rules, a wire that is already there), or the one expression.
- *  `grow`: the wire goes to a new element of an array port (+ u[3]), so its size (nu = 3) is set in the same edit. */
+ *  `grow`: the wire goes to a new element of an array port (+ u[3]), so its size (nu = 3) is set in the same edit.
+ *  `instead`: it is that wire, with one end moved. */
 export function connectExprs(
   model: StudioModel,
   a: string,
   b: string,
   grow: Grow[] = [],
+  instead?: Connection,
 ): { error: string } | { exprs: string[] } {
   const why = wireError(model, a, b) ?? (intoBus(model, a, b) ? "a signal joins a bus under a name" : null);
   if (why) return { error: why };
-  if (hasWire(model, a, b)) return { error: "those two are already wired" };
+  if (instead && !x.isNamed(instead)) return { error: unnamedWords(instead, "change") };
+  if (hasWire(without(model, instead), a, b)) return { error: "those two are already wired" };
   return {
     exprs: [
       ...grow.map((g) => x.setModifier(model.name, `${g.part}.${g.param}`, String(g.n))),
-      x.addConnection(model.name, a, b),
+      instead ? x.moveConnection(model.name, instead, a, b) : x.addConnection(model.name, a, b),
     ],
   };
 }

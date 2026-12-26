@@ -1,6 +1,6 @@
 // The workbench of an open folder or hub: the left card (Files and the Library), the stage with its notch, the figure of
-// the open run beside it, the right card (Simulate) on its gutter, the Variables sheet, and the dialogs of a part,
-// Extend… and New class.
+// the open run beside it, the right card (Simulate and Variables) on its gutter, and the dialogs of a part, Extend… and
+// New class.
 import type { KeyBinding } from "@codemirror/view";
 import {
   describe,
@@ -8,6 +8,7 @@ import {
   type MenuEntry,
   type NotchHandle,
   type NotchOwner,
+  SLIM_WIDTH,
   Spinner,
   Split as Gutter,
   type TransferMode,
@@ -17,7 +18,16 @@ import {
 import type { DocStates, EditorSettings } from "@paperboatlab/ui/editor";
 import type { FileHistory } from "@paperboatlab/ui/files";
 import type { SharedHub, SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
-import { type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction, useState } from "react";
+import {
+  type Dispatch,
+  type DragEvent,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+  useState,
+} from "react";
+import type { Dragged } from "../boards/cards.ts";
 import { ComponentDialog } from "../component/ComponentDialog.tsx";
 import { ComponentPopover } from "../component/index.tsx";
 import { IconEditorProvider } from "../icon/editor.tsx";
@@ -26,7 +36,7 @@ import { ExtendDialog } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { RunNotch } from "../notch/index.tsx";
 import type { OmcClient } from "../omc/omc.ts";
-import { SimulatePanel } from "../simulate/SimulatePanel.tsx";
+import { type PanelSide, SimulatePanel } from "../simulate/SimulatePanel.tsx";
 import { stopWords } from "../simulate/StopCard.tsx";
 import type { Dialog, DialogsView } from "../state/dialogs.ts";
 import type { LastCheck } from "../state/messages.ts";
@@ -34,12 +44,11 @@ import type { MessageId, Values } from "../messages.ts";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
-import { InterfaceSheet, SHEET_GAP, SLIM } from "../variables/index.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
 import type { Side, Stage, TextView } from "./commands.ts";
 import { HELP } from "./docs.ts";
 import { type AddedPart, FilesRail } from "./FilesRail.tsx";
-import { FIGURE_MIN, SIMULATE_W, STAGE_MIN } from "./layout.ts";
+import { FIGURE_MIN, GUTTER, SIMULATE_W, STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
@@ -83,13 +92,13 @@ export type WorkbenchProps = {
   figureWidth: () => number;
   fileWords: { say: string; detail: string } | null;
   fit: ReturnType<typeof usePanelFit>;
-  /** Files' width and the sheet's, dragged on their inner edge (shell/layout.ts). */
+  /** Files' width, dragged on its inner edge (shell/layout.ts). */
   filesW: number;
   /** The open folder's or hub's path, while it is this window's; none while another window has another one open. */
   folder: string;
   git: GitState | null;
   keep: (id: string | null) => void;
-  laid: Record<Side | "v" | "f", boolean>;
+  laid: Record<Side | "f", boolean>;
   lastCheck: LastCheck | null;
   libClass: LibTab | null;
   markOf: StageViewProps["markOf"];
@@ -103,6 +112,8 @@ export type WorkbenchProps = {
   notch: RefObject<NotchHandle | null>;
   notes: ReturnType<typeof useToasts>;
   omc: OmcClient;
+  /** Runs dragged out of the Simulate panel, to a Board. */
+  onDragOut: (what: Dragged, e: DragEvent) => void;
   onRunning: (r: boolean) => void;
   openDialog: (dialog: Dialog) => void;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
@@ -145,7 +156,6 @@ export type WorkbenchProps = {
   setFilesW: (width: number) => void;
   setPopover: Dispatch<SetStateAction<string | null>>;
   setRail: Dispatch<SetStateAction<RailTab>>;
-  setSheetW: (width: number) => void;
   setShapeRun: Dispatch<SetStateAction<ShapeRun | null>>;
   setShownLib: Dispatch<SetStateAction<string | null>>;
   setSimSlot: Dispatch<SetStateAction<HTMLElement | null>>;
@@ -156,10 +166,9 @@ export type WorkbenchProps = {
   sharedHub: SharedHub | undefined;
   shapeRun: ShapeRun | null;
   shared: SharedSettings;
-  sheet: boolean;
-  sheetW: number;
-  /** How wide the sheet may be dragged; undefined: as wide as the kit lets it. */
-  sheetRoom?: number;
+  /** Which side the right card shows. */
+  panelSide: PanelSide;
+  onPanelSide: (side: PanelSide) => void;
   show: ReturnType<typeof useToasts>["show"];
   shown: "light" | "dark";
   shownDocs: Doc[];
@@ -235,6 +244,7 @@ export function Workbench(o: WorkbenchProps) {
     notch,
     notes,
     omc,
+    onDragOut,
     onRunning,
     openDialog,
     openDocument,
@@ -275,7 +285,6 @@ export function Workbench(o: WorkbenchProps) {
     setLastRun,
     setPopover,
     setRail,
-    setSheetW,
     setShapeRun,
     setShownLib,
     setSimSlot,
@@ -286,9 +295,8 @@ export function Workbench(o: WorkbenchProps) {
     sharedHub,
     shapeRun,
     shared,
-    sheet,
-    sheetRoom,
-    sheetW,
+    panelSide,
+    onPanelSide,
     show,
     shown,
     shownDocs,
@@ -388,14 +396,14 @@ export function Workbench(o: WorkbenchProps) {
               defaultSize={SIMULATE_W}
               min={320}
               max={right.roomWidth}
-              otherMin={STAGE_MIN + (figure ? (laid.f ? SLIM : figureW) + SHEET_GAP : 0)}
+              otherMin={STAGE_MIN + (figure ? (laid.f ? SLIM_WIDTH : figureW) + GUTTER : 0)}
               onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))}
               onHidden={() => toggle("r", true)}
             >
               <Gutter
                 label="Figure width"
                 className={`stage-figure${figure ? "" : " away"}${figure && !laid.f ? "" : " fixed"}`}
-                size={!figure ? 0 : laid.f ? SLIM : figureW}
+                size={!figure ? 0 : laid.f ? SLIM_WIDTH : figureW}
                 defaultSize={figureWidth()}
                 min={FIGURE_MIN}
                 max={fit.panel("f").roomWidth}
@@ -493,11 +501,14 @@ export function Workbench(o: WorkbenchProps) {
                   actions,
                   api,
                   figureSlot,
+                  side: panelSide,
+                  onSide: onPanelSide,
                   figureW: figure ? figureW : 0,
                   fit,
                   folder,
                   icon: iconShown,
                   model,
+                  onDragOut,
                   onRunning,
                   onWatch: setWatched,
                   openStop,
@@ -527,19 +538,6 @@ export function Workbench(o: WorkbenchProps) {
               onClose={() => setEditing(null)}
             />
           )}
-          <InterfaceSheet
-            open={sheet}
-            hidden={laid.v}
-            overlay={fit.overlay === "v"}
-            onFold={() => fit.fold("v")}
-            onOpen={() => fit.set("v", false)}
-            onClose={() => fit.set("v", true)}
-            canExport={canExport}
-            slot={laid.v ? SLIM : laid.r ? sheetW : Math.max(SLIM, sheetW - SHEET_GAP - simWidth)}
-            width={sheetW}
-            roomWidth={sheetRoom}
-            onWidth={setSheetW}
-          />
         </>
       )}
       {extending && (

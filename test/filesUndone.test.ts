@@ -63,8 +63,8 @@ test("after Undo and Redo of a move and a rename, the window has the class under
     await row("Pump.mo").click({ button: "right" });
     await page.getByRole("menuitem", { name: /Rename/ }).click();
     await page.getByLabel("New class name").fill("Pomp");
-    await page.keyboard.press("Enter");
-    await toast("Done: rename of Pump", "Undo");
+    await page.getByRole("button", { name: "Rename", exact: true }).click(); // once it knows what uses the class
+    await toast("Renamed Pump to Pomp", "Undo");
     await row("Pump.mo").waitFor({ timeout: 60_000 });
     await edits("Pump.mo", "6");
     await toast("Undone: rename of Pump", "Redo");

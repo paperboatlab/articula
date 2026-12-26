@@ -7,6 +7,8 @@ export const GESTURES: [string, string][] = [
   ["Select", "Click a part · `Ctrl`-click adds · `Shift`-drag a box"],
   ["Parameters", "Click a part · double-click for all of them"],
   ["Wire", "Drag from a port to a port"],
+  ["Branch a wire", "`Ctrl`-drag or right-drag it to a port · or drag again from its port"],
+  ["Remove a wire", "Drag its end off the port"],
   ["Bend a wire", "Select it, then drag a stretch of it"],
   ["Rotate", "`R` turns clockwise · `Shift R` counter-clockwise"],
   ["Flip", "`F` mirrors left to right · `Alt F` top to bottom"],

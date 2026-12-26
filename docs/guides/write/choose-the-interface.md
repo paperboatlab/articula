@@ -58,11 +58,13 @@ Pass on what describes the thing, such as its size or its mass. Keep what holds 
 
 Under **Paperboat block** you see the block as others see it. Each pin has a side and a position along it, from 0 to 100. Choose them so that flows run from left to right, and press **Save pins**. The places are kept in the model's icon, so the class looks the same on your own diagrams.
 
+Inputs and outputs that the model inherits are listed with the others. Their place is set in the class that declares them, and pointing at it says so.
+
 ## Troubleshooting
 
 | Problem | Cause and fix |
 | --- | --- |
-| *No pins yet* | The model itself declares no input and no output. Add one first. Those that it inherits are pins of the station, though they don't show here. |
+| *No pins yet* | The model has no input and no output, neither its own nor inherited ones. Add one first. |
 | A variable has a dash instead of a key | Only parameters can become properties. To give out the value of a variable, declare a `RealOutput` for it. |
 | The sheet has no tab **paperboat** | The class can't be exported, for example a connector or a package. |
 

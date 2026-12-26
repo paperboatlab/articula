@@ -12,7 +12,8 @@ import type { LiveRoute } from "@paperboatlab/collab/session";
 import { readWithin, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { WebSocketServer } from "ws";
 
-export type Person = { session: string; actor: string; name: string; color: number };
+/** `may`: what the host lets this person do, from a Paperboat that says it for each person (0.18.0 on). */
+export type Person = { session: string; actor: string; name: string; color: number; may?: "edit" | "run" };
 
 /** How long holds stand if the server never says it has finished. */
 const HOLD_MS = 120_000;
@@ -20,9 +21,9 @@ const HOLD_MS = 120_000;
 const digestOf = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 const hashOf = (text: string) => digestOf(text).slice(0, 32);
 
-/** A write of the live text, as the server is told of it: the file from the hub's folder, and what it held before and
- *  holds after, by digest. */
-export type Wrote = { file: string; from: string; to: string };
+/** A write of the live text, as the server is told of it: the file from the hub's folder, what it held before and holds
+ *  after, by digest, and whether all that was typed into it is from people who may run code. */
+export type Wrote = { file: string; from: string; to: string; run: boolean };
 
 /** Where a model of the hub that may be edited live is: a .mo file of the hub's own. */
 function model(root: string, file: string) {
@@ -69,7 +70,8 @@ async function json(req: IncomingMessage) {
 
 export function liveModels(
   root: string,
-  execute: boolean,
+  /** Whether this person may run code. */
+  mayRun: (person: Person) => boolean,
   authenticate: (req: IncomingMessage) => Person | undefined,
   /** Told of each write just before it is made. */
   wrote?: (write: Wrote) => void,
@@ -81,9 +83,12 @@ export function liveModels(
     clearTimeout(givenUp);
     holds = 0;
   }
+  // who may run code, by session: collab asks `may` with the person as it hands their request to a file
+  const runs = new Map<string, boolean>();
   const live = serveLive<Person>({
     workspace: root,
-    may(_who, file) {
+    may(who, file) {
+      runs.set(who.session, mayRun(who));
       try {
         return !!model(root, file);
       } catch {
@@ -92,6 +97,8 @@ export function liveModels(
     },
     open(file, allowed, emit) {
       const abs = model(root, file);
+      // whether the text holds what somebody who may only edit typed and the file doesn't have yet
+      let theirs = false;
       const document = liveFile({
         workspace: root,
         path: file,
@@ -103,7 +110,7 @@ export function liveModels(
             unchanged();
             // before the file changes, so that whoever reads it after has been told
             const name = path.relative(fs.realpathSync(root), at).split(path.sep).join("/");
-            wrote?.({ file: name, from: digestOf(bytesOf(root, file)), to: digestOf(text) });
+            wrote?.({ file: name, from: digestOf(bytesOf(root, file)), to: digestOf(text), run: !theirs });
           };
           writeWhole(at, text, { within: root, check });
         },
@@ -126,18 +133,30 @@ export function liveModels(
       });
       return {
         ...document,
-        handle: (scope, route, body) =>
-          holds && !(route === "leave" && !body.flush)
-            ? { status: 409, body: { busy: true } }
-            : document.handle(scope, route, body),
+        handle: (scope, route, body) => {
+          if (holds && !(route === "leave" && !body.flush)) return { status: 409, body: { busy: true } };
+          const [was, version] = [theirs, document.head().version];
+          if (route === "steps" && !runs.get(scope.actor)) theirs = true;
+          const answer = document.handle(scope, route, body);
+          if (document.head().saved) theirs = false;
+          else if (document.head().version === version) theirs = was; // nothing of theirs was taken
+          return answer;
+        },
         refresh: () => {
-          if (!holds) document.refresh();
+          if (holds) return;
+          document.refresh();
+          if (document.head().saved) theirs = false;
         },
       };
     },
     sockets: new WebSocketServer({ noServer: true, maxPayload: 1 << 20 }),
   });
-  const who = (person: Person) => ({ name: person.name, actor: person.actor, color: person.color, execute });
+  const who = (person: Person) => ({
+    name: person.name,
+    actor: person.actor,
+    color: person.color,
+    execute: mayRun(person),
+  });
 
   return {
     /** Who `person` is, as the gateway and a page ask it. */

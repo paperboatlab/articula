@@ -16,8 +16,8 @@
 
 #include <filesystem>
 #include <functional>
-#include <optional>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -102,15 +102,18 @@ std::string torn_solver_cpp();
 std::string chain_solver_cpp();
 
 // For tests: the ODE path's domain C++ for a back-end DAE as dumpXMLDAE writes it (no props from the class itself), with
-// the initial equations of `flat`, the model as instantiateModel prints it (none when empty).
-std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat = {});
+// the initial equations of `flat`, the model as instantiateModel prints it (none when empty). `numbers`: what model.json
+// would have of them, which the code reads through register_model()'s About.
+std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat = {},
+                         std::map<std::string, double>* numbers = nullptr);
 // What `flat` asserts and that station doesn't check, each with why: "assert(…): a station shows no warnings".
 std::vector<std::string> ode_left_out(std::string_view xml, const std::string& model, std::string_view flat);
 // The line of a class's `source` with an assert of the flat model, found by its message; 0 when it isn't there.
 std::size_t assert_line(std::string_view source, std::string_view text);
 // The same with MultiBody shapes (F5, articula#185): `shapes` as visual_shapes() reads omc's _visual.xml, crefs left as
 // names, in JSON.
-std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& model, std::string_view shapes);
+std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& model, std::string_view shapes,
+                                     std::map<std::string, double>* numbers = nullptr);
 
 // For tests: the files under domain/ the same DAE's external functions need (F4, articula#184), their C not looked for:
 // externals/<id>_externals.c, each called function's wrapper after its C function's prototype.

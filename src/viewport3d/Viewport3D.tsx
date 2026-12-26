@@ -2,11 +2,13 @@
 // against the run's time with a scrubber. Orbit with the left button, pan with the right, zoom on wheel.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Key, Select } from "@paperboatlab/ui";
+import { Key, type Message, Select } from "@paperboatlab/ui";
 import { AXIS_COLORS, SceneView, type Entity, type View } from "@paperboatlab/ui/stage";
 import { coloured, type Say, useShapeFiles } from "./shapeFiles.ts";
+import { say as words } from "../messages.ts";
 import {
   entityMatrix,
+  farLarger,
   inFile,
   KIT_SIZE,
   kitShape,
@@ -33,8 +35,19 @@ const AXES = [
   ["z", [0, 0, 1], AXIS_COLORS.z],
 ] as const;
 
-/** `say`: a line for the Console, for a mesh that can't be drawn. */
-export function Viewport3D({ run, theme, say }: { run: ShapeRun; theme: string; say?: Say }) {
+/** `say`: a line for the Console, for a mesh that can't be drawn. `onMessages`: what there is to say of the run's meshes
+ *  once they are read, for its messages. */
+export function Viewport3D({
+  run,
+  theme,
+  say,
+  onMessages,
+}: {
+  run: ShapeRun;
+  theme: string;
+  say?: Say;
+  onMessages?: (messages: Message[]) => void;
+}) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
@@ -55,6 +68,17 @@ export function Viewport3D({ run, theme, say }: { run: ShapeRun; theme: string; 
   useEffect(() => {
     if (settled && files.size && !turned.current) setFits((n) => n + 1);
   }, [settled, files]);
+  // in a file in millimetres an arm is hundreds of metres long: all else is a speck beside it
+  useEffect(() => {
+    if (!settled) return;
+    const large = farLarger(shapes, run, (s) => files.get(s.file ?? "")?.bounds);
+    onMessages?.(
+      large.map(({ shape, size }) => {
+        const said = { file: shape.type.split("/").pop() ?? "", size: String(Number(size.toPrecision(3))) };
+        return { level: "warning", text: words("articula.msg.shape-large", said).title };
+      }),
+    );
+  }, [settled, files]); // eslint-disable-line react-hooks/exhaustive-deps
   // the view: fitted to the shapes over the whole run, the floor under them
   const { view, reach } = useMemo(() => {
     const [lo, hi] = runBounds(shapes, run.t, run.series, (s) => files.get(s.file ?? "")?.bounds);

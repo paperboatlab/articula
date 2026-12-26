@@ -47,6 +47,8 @@ const w = window as unknown as {
   icon: (shown: boolean) => void;
   tab: (model: string) => void;
   release: () => void;
+  /** Runs whose results file is gone, when they are deleted. */
+  lost?: number[];
   folded: () => { simulate: boolean; figure: boolean };
   simulate: () => void;
   /** What keys did to the diagram. */
@@ -193,6 +195,7 @@ const actions = {
       model,
       all[model].runs.filter((r) => !numbers.includes(r.run)),
     );
+    return w.lost ?? [];
   },
 } as unknown as Actions;
 const gone: KeptRun[] = [];

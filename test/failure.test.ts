@@ -55,7 +55,7 @@ test("A run that stops (#124): a message card with when, why and the line, not o
       /^Simulation stopped at t = 0\.6 s: the tank overflowed: h went past hmax$/,
     );
     assert.equal(await card.locator(".msg-source").innerText(), "Tank.mo:7:3");
-    assert.deepEqual(await cards(page), ["Run 1 · as the model · failed at 0.6 s"]);
+    assert.deepEqual(await cards(page), ["Run 1 · failed at 0.6 s"]);
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "Stopped at 0.6 s", null, {
       timeout: 30_000,
     });
@@ -69,7 +69,8 @@ test("A run that stops (#124): a message card with when, why and the line, not o
 
     // the partial result, plotted with the condition's variable to the stop
     await card.getByRole("button", { name: "Plot h to 0.6 s" }).click();
-    await page.locator(".sim-plot").getByText("h", { exact: true }).waitFor();
+    await page.locator(".figure .chips .chip b", { hasText: /^h$/ }).waitFor();
+    await page.locator(".figure .sim-plot canvas").waitFor();
     // the log, folded
     await card.getByRole("button", { name: /^Show the log/ }).click();
     assert.match(await card.locator(".stop-log").innerText(), /LOG_ASSERT/);
@@ -86,7 +87,6 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     await page.getByRole("radio", { name: "Diagram" }).click();
     await card.getByRole("button", { name: /^Hide the log/ }).click();
     await dismissToasts(page);
-    await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "hmax" }).click();
     await page.getByRole("textbox", { name: "hmax", exact: true }).fill("0.3");
     await page.keyboard.press("Enter");
     await openNotch(page);
@@ -106,8 +106,6 @@ test("A run that stops (#124): a message card with when, why and the line, not o
     await page.getByRole("radio", { name: "Diagram" }).click();
     const hmax = page.getByRole("textbox", { name: "hmax", exact: true });
     await dismissToasts(page);
-    if (!(await hmax.isVisible()))
-      await page.getByRole("region", { name: "Parameters" }).locator(".var-row-head", { hasText: "hmax" }).click();
     await hmax.fill("2");
     await page.keyboard.press("Enter");
     await openNotch(page); // it may have opened on the change already

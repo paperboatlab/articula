@@ -42,7 +42,7 @@ What goes wrong most often in Articula, and what to do. When Articula shows a me
 | Problem | Cause and fix |
 | --- | --- |
 | *Initialization failed* | OpenModelica found no state in which all equations hold at the start. Check the start values: [[guides/run/fix-a-stopped-run#a-start-that-doesn-t-fit\|A start that doesn't fit]]. |
-| *Simulation stopped at t = 30.2 s* | A limit in the model was reached, or an equation has no solution any more. The card above the plot says which: [[guides/run/fix-a-stopped-run\|Fix a stopped run]]. |
+| *Simulation stopped at t = 30.2 s* | A limit in the model was reached, or an equation has no solution any more. The figure of the run says which: [[guides/run/fix-a-stopped-run\|Fix a stopped run]]. |
 | The curve has corners | The result has too few points. Raise the output intervals: [[guides/run/set-up-a-simulation\|Set up a simulation]]. |
 | A changed value has no effect | The message *… ran without …* names it, with the reason. Press **Keep in model** and run again: [[guides/run/change-parameters\|Run again with other values]]. |
 | **Re-simulate** builds the program again | Something else than the value of a parameter has changed, such as the text or the stop time. It takes longer, and the result is right. |

@@ -2,9 +2,12 @@
 // recent.json, settings.json, the hub's other apps.
 
 #include "articula/allow.hpp"
+#include "articula/guard.hpp"
 #include "articula/posix.hpp"
+#include "articula/splice.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
+#include "shared.hpp"
 #include "state.hpp"
 
 #include <algorithm>
@@ -488,8 +491,13 @@ json work_in(Omc& omc, const Place& given) {
     server_state().workspace.place = next;
   }
   if (other) {  // the runs were of the folder that was open; those pinned in this one are there
+    clear_prepared();
     if (next.kind.empty() || next.example) server_state().kept.clear();
-    else server_state().kept.open(pins_of(next), next.root);
+    else {
+      // those pinned before the folder was a hub come along
+      if (next.kind == "hub") pins_of(next).take_in(real_path(next.root) / ".articula" / "runs");
+      server_state().kept.open(pins_of(next), next.root);
+    }
   }
   server_state().boards.open(boards_of(next));
   omc.set_project(next.root, !next.example);
@@ -608,12 +616,18 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     } catch (const std::runtime_error&) {
       if (new_model || !in.value("unread", false)) throw;
       const std::string text = as_read(as_utf8(read_whole(file)));
+      const auto turn = omc.alone();  // what omc says of the text is read by a second call
+      omc.errors();
       const std::string classes = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
       if (!parse_value(classes).items.empty()) throw;  // the fault is elsewhere: in another file of its package, say
       unread = messages_json(omc.messages());
       model = (file.filename() == "package.mo" ? file.parent_path().filename() : file.stem()).string();
-      for (char& c : model)
-        if (std::string_view(" ;(){}\"").find(c) != std::string_view::npos) c = '_';  // no name of a class (user_model)
+      // no name of a class: one is made of it, so that the window's requests for this text are taken (user_model)
+      if (parts_of(model).empty() || model.starts_with('.')) {
+        for (char& c : model)
+          if (!word_byte(c)) c = '_';
+        if (parts_of(model).empty()) model.insert(0, "_");  // it starts with a digit, or is a word of the language
+      }
     }
   } catch (...) {
     std::error_code ec;
@@ -646,7 +660,7 @@ json op_about() {
   const std::string version = paperboat_version();
   const auto& shared = server_state().shared;
   return json{{"paperboat", version.empty() ? json(nullptr) : json(version)},
-              {"shared", shared ? json{{"execute", shared->run}} : json(nullptr)}};
+              {"shared", shared ? json{{"execute", guests_may_run()}} : json(nullptr)}};
 }
 
 json op_apps() { return cli_list("app list"); }

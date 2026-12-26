@@ -6,7 +6,7 @@ Worked examples, from an empty folder to a result, and finished models to open a
 
 Each tutorial builds one model step by step and shows what you see on the way. Start with any of them after [[getting-started|Getting started with Articula]].
 
-| ![The diagram of a circuit: a source, a resistor, a capacitor and a ground in a loop.](../shots/articula-rc-circuit-diagram-light.webp) | ![A plot of the height of a bouncing ball for two runs, the earlier one dashed.](../shots/articula-bouncing-ball-plot-light.webp) | ![The diagram of two tanks joined by a pipe.](../shots/articula-two-tanks-diagram-light.webp) |
+| ![The diagram of a circuit: a source, a resistor, a capacitor and a ground in a loop.](../shots/articula-rc-circuit-diagram-light.webp) | ![A plot of the height of a bouncing ball for two runs in two colours.](../shots/articula-bouncing-ball-plot-light.webp) | ![The diagram of two tanks joined by a pipe.](../shots/articula-two-tanks-diagram-light.webp) |
 | --- | --- | --- |
 | **[[tutorials/rc-circuit\|Build an RC circuit from parts]]** | **[[tutorials/bouncing-ball\|Write a bouncing ball]]** | **[[tutorials/two-tanks\|Make two tanks and a pipe]]** |
 | Place four parts, wire them, and plot how the capacitor charges. | Write a model as text, with an event at each bounce, and compare two balls. | Write a connector, a tank and a pipe, draw their icons, and use them in a diagram. |

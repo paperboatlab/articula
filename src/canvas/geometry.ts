@@ -2,7 +2,6 @@
 // a port sits on the plate's edge, `at` percent along it.
 
 import { plateSize } from "@paperboatlab/ui/canvas";
-import { Position } from "@xyflow/react";
 import type { ComponentInst } from "../model/types.ts";
 import { rotateIcon } from "./rotate.ts";
 
@@ -24,7 +23,3 @@ export function centreFor(part: ComponentInst, position: { x: number; y: number 
   const { w, h } = plateOf(part);
   return [position.x + w / 2, position.y + h / 2];
 }
-
-/** A handle's side as the kit's routes name it. */
-export const sideOf = (p: Position) =>
-  p === Position.Left ? "left" : p === Position.Top ? "top" : p === Position.Bottom ? "bottom" : "right";

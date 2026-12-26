@@ -150,6 +150,43 @@ export function bounds(
       ];
 }
 
+/** How much larger than all else a mesh is that was probably meant in millimetres. */
+const FAR_LARGER = 50;
+/** `s` as the point it hangs from. */
+const point = (s: Shape): Shape => ({
+  ...s,
+  type: "box",
+  file: undefined,
+  why: undefined,
+  length: 0,
+  width: 0,
+  height: 0,
+});
+
+/**
+ * The meshes whose numbers count as metres (`extra` 0) and that are far larger than everything else in the scene: each
+ * file once, by its first shape, with its longest side in metres. All else: the other shapes and the places where the
+ * meshes hang, over the whole run; with nothing of any size there, no mesh is too large.
+ */
+export function farLarger(
+  shapes: Shape[],
+  { t, series }: { t: number[]; series: Record<string, (number | null)[]> },
+  box: (s: Shape) => { min: Vec; max: Vec } | undefined,
+): { shape: Shape; size: number }[] {
+  const first = (v: Value) => (typeof v === "number" ? v : (series[v]?.[0] ?? 0));
+  const side = (lo: Vec, hi: Vec) => Math.max(...lo.map((n, k) => hi[k] - n));
+  const inMetres = shapes.filter((s) => inFile(s) && !first(s.extra));
+  const others = shapes.filter((s) => !inMetres.includes(s));
+  const rest = side(...runBounds([...others, ...shapes.map(point)], t, series, box));
+  const files = new Set<string | undefined>();
+  return inMetres.flatMap((shape) => {
+    const b = box(shape);
+    if (!b || !rest || side(b.min, b.max) <= FAR_LARGER * rest || files.has(shape.file)) return [];
+    files.add(shape.file);
+    return [{ shape, size: side(b.min, b.max) }];
+  });
+}
+
 /** The box around the shapes over the whole run: the view is fitted to where they go, not only where they start. `box`:
  *  as in bounds(). */
 export function runBounds(

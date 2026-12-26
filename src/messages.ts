@@ -505,6 +505,17 @@ export const MESSAGES = msg([
     fix: "Save the file as an STL, OBJ, PLY, GLB or glTF, and write that one's address as the shapeType.",
   },
   {
+    id: "articula.msg.shape-large",
+    level: "warning",
+    from: "page",
+    title:
+      "{file} is {size} m long: its numbers count as metres. With extra = 1 they are multiplied by length, width and height.",
+    params: { file: "the mesh's file", size: "its longest side, in metres" },
+    meaning:
+      "The mesh is far larger than everything else in the 3D view, more than fifty times, so little else can be seen. Its file is probably in millimetres.",
+    fix: "Set the shape's extra to 1, and its length, width and height to 0.001 for a file in millimetres. Or save the file in metres. A mesh that is meant to be that large, such as a landscape, needs nothing.",
+  },
+  {
     id: "articula.msg.values-unused",
     level: "warning",
     from: "page",
@@ -828,6 +839,34 @@ export const MESSAGES = msg([
     fix: "Move or rename what is in the way, then undo again.",
   },
   {
+    id: "articula.msg.rename-left",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: {file} can't be changed, as {why}",
+    params: { file: "a model that uses the class", why: "it is read-only, has a mistake, or stands in an example" },
+    meaning:
+      "A rename changes the class's name in every model that uses it, all of them or none; this one can't be changed now.",
+    fix: "Mend the file or make it writable, then rename again: the question names what can't be changed.",
+  },
+  {
+    id: "articula.msg.rename-too-many",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: there are more than 20,000 model files here, too many to look through",
+    meaning:
+      "A rename looks through every .mo file of the folder or hub for uses of the class, and changes none rather than leave some out.",
+    fix: "Open the folder or hub that holds the models you work on, and rename there.",
+  },
+  {
+    id: "articula.msg.rename-taken",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: {name} is already used in {file}",
+    params: { name: "the new name", file: "the model where it does" },
+    meaning: "A class, a part or an import there has that name, so the renamed class couldn't be told from it.",
+    fix: "Choose another name.",
+  },
+  {
     id: "articula.msg.not-in-trash",
     level: "error",
     from: "server",
@@ -867,7 +906,7 @@ export const MESSAGES = msg([
     id: "articula.msg.names-identifiers",
     level: "error",
     from: "server",
-    title: "both names must be Modelica identifiers",
+    title: "both names must be Modelica identifiers, and none of Modelica's own words",
     meaning: "A duplicate or a rename needs a class name that is an identifier.",
     fix: "Change the new name: letters, digits and _, starting with a letter.",
   },
@@ -1025,8 +1064,8 @@ export const MESSAGES = msg([
     from: "server",
     title: "not done: it would run this folder's code, which runs or writes something on this computer",
     meaning:
-      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export.",
-    fix: "If you trust where the folder came from, allow its code, or run Simulate.",
+      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export. In a shared hub, what somebody typed who may only edit waits until it is allowed.",
+    fix: "If you trust where the code came from, allow it.",
   },
   {
     id: "articula.msg.code-changed",
@@ -1611,9 +1650,10 @@ export const MESSAGES = msg([
     id: "articula.msg.needs-run",
     level: "error",
     from: "server",
-    title: "running code isn't allowed in this shared hub",
-    meaning: "Simulate, check, generate and export run code on the host's computer, which the host hasn't allowed.",
-    fix: "Ask the host to share the hub again with --run-code.",
+    title: "the host hasn't let you run code in this hub",
+    meaning:
+      "Simulate, check, generate and export run code on the computer that shares the hub. The host says for each person whether they may.",
+    fix: "Ask the host to allow it.",
   },
   {
     id: "articula.msg.run-busy",

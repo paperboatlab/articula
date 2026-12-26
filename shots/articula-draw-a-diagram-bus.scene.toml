@@ -1,0 +1,39 @@
+version = 1
+app = "articula"
+name = "articula-draw-a-diagram-bus"
+size = [1440, 800]
+[open]
+launch = "articula"
+folder = "drive"
+wait = { label = "Folder: drive \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Drive", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+eval = "(async () => { const s = () => new Promise((ok) => setTimeout(ok, 200)); const at = (q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return [e, { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, button: 0, buttons: 1, bubbles: true, cancelable: true, view: window }]; }; const [from, a] = at('.react-flow__handle.source[data-nodeid=\"bus\"]'); const [to, b] = at('.react-flow__handle[data-nodeid=\"error\"][data-handleid=\"u2\"]'); from.dispatchEvent(new MouseEvent('mousedown', a)); await s(); for (const k of [0.3, 0.7, 1]) { document.dispatchEvent(new MouseEvent('mousemove', { ...a, clientX: a.clientX + (b.clientX - a.clientX) * k, clientY: a.clientY + (b.clientY - a.clientY) * k })); await s(); } document.dispatchEvent(new MouseEvent('mouseup', { ...b, buttons: 0 })); })()"
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { text = "speed", in = { css = ".menu-note" } }
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+sleep = 1
+
+[shots.crop]
+on = [{ css = '.react-flow__node[data-id="load"]', pad = [20, 30] }, { css = "div:has(> label.ask)", pad = [3, 20] }]
+pad = 0

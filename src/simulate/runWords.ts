@@ -23,26 +23,22 @@ export const overWords = (over: KeptRun["over"]) =>
 export type Now = Record<string, number | boolean | string | null>;
 
 /** What a run had otherwise than the model says `now`, its own parameters by name; as the run was told where the model
- *  in front is another. A value of none of those (a part's, or where a variable starts) stays as the run took it.
- *  `unsure`: whether one of the model's can't be compared. */
+ *  in front is another. A value of none of those (a part's, or where a variable starts) stays as the run took it, and so
+ *  does one of the model's that can't be compared. */
 const against = ({ over, values }: Pick<KeptRun, "over" | "values">, now?: Now) => {
-  if (!now || !values) return { over, unsure: false };
-  const all = Object.entries(now);
-  return {
-    over: Object.fromEntries([
-      ...Object.entries(over).filter(([k]) => now[k] === undefined || now[k] === null),
-      ...all.flatMap(([k, v]) => (v === null || values[k] === undefined || values[k] === v ? [] : [[k, values[k]!]])),
-    ]),
-    unsure: all.some(([, v]) => v === null),
-  };
+  if (!now || !values) return over;
+  return Object.fromEntries([
+    ...Object.entries(over).filter(([k]) => now[k] === undefined || now[k] === null),
+    ...Object.entries(now).flatMap(([k, v]) =>
+      v === null || values[k] === undefined || values[k] === v ? [] : [[k, values[k]!]],
+    ),
+  ]);
 };
 
-/** What tells a run from the others: somebody else's name first, then its parameters. */
-export const runWords = (run: Pick<KeptRun, "over" | "values" | "who" | "mine">, now?: Now) => {
-  const { over, unsure } = against(run, now);
-  const had = overWords(over) || (unsure ? "" : "as the model"); // what can't be known isn't said
-  return [run.mine === false && run.who?.name, had].filter(Boolean).join(" · ");
-};
+/** What tells a run from the others: somebody else's name first, then its parameters. Nothing for one that was changed
+ *  in nothing, which its number and time tell. */
+export const runWords = (run: Pick<KeptRun, "over" | "values" | "who" | "mine">, now?: Now) =>
+  [run.mine === false && run.who?.name, overWords(against(run, now))].filter(Boolean).join(" · ");
 
 /** The colour of a run among those compared, by its place (plots.ts), as a style; none for a run that isn't one of them. */
 export const runColour = (place: number | undefined) =>

@@ -10,7 +10,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { people } from "@paperboatlab/collab/presence";
 import { sendSignInPage } from "@paperboatlab/ui/sign-in-server";
-import { mountArticula, type Person } from "./app.ts";
+import { type May, mountArticula, type Person } from "./app.ts";
 
 const hub = "furuta";
 const base = `/h/${hub}`;
@@ -24,14 +24,25 @@ export interface Front {
   url: string;
   /** This run's developer code. */
   code: string;
+  /** The host says what `name` may do, while they are in: what they have open ends at once, as paperboat's gateway ends
+   *  it, and for `away` ms nothing of theirs gets through. */
+  say(name: string, may: May, away?: number): void;
+  /** Articula's own port behind the front, and the headers the gateway gives a request of `name`'s: for a test that
+   *  speaks to it directly. */
+  behind(name: string): { port: number; headers: Record<string, string> };
   close(): Promise<void>;
 }
 
 const pick = (headers: IncomingHttpHeaders, keys: string[]) =>
   Object.fromEntries(keys.flatMap((key) => (headers[key] === undefined ? [] : [[key, headers[key]]])));
 
-/** Someone signed in: `ends` closes what they have open through the front, `windows` is the file each of theirs shows. */
-type Signed = Person & { ends: Set<() => void>; windows: Map<string, { path: string | null; seen: number }> };
+/** Someone signed in: `ends` closes what they have open through the front, `windows` is the file each of theirs shows,
+ *  `back` the time until which nothing of theirs gets through. */
+type Signed = Person & {
+  ends: Set<() => void>;
+  windows: Map<string, { path: string | null; seen: number }>;
+  back?: number;
+};
 
 /** Resolves when the server has answered a question only omc can, whatever the answer. `headers` are a signed-in
  *  person's, as the gateway gives them. */
@@ -54,8 +65,12 @@ async function omcAnswers(port: number, headers: Record<string, string>) {
   }
 }
 
-/** The hub `root` shared as "Furuta Lab". Only in a sandbox: the app reads this computer's Paperboat data. */
-export async function startFront(root: string, { execute = false, port = 0 } = {}): Promise<Front> {
+/** The hub `root` shared as "Furuta Lab". Only in a sandbox: the app reads this computer's Paperboat data. `execute` is
+ *  the share's one word for everybody; `may` what each person may, as a newer Paperboat says it (else it says nothing). */
+export async function startFront(
+  root: string,
+  { execute = false, port = 0, may = (_name: string): May | undefined => undefined } = {},
+): Promise<Front> {
   if (spawnSync(path.join(process.cwd(), "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
     throw new Error("not in a sandbox: run scripts/test-shared.sh");
   const token = randomBytes(32).toString("hex");
@@ -67,8 +82,8 @@ export async function startFront(root: string, { execute = false, port = 0 } = {
   const share = await mountArticula(root, { execute }, (req) => {
     const id = req.headers["x-paperboat-session-id"];
     if (req.headers["x-paperboat-gateway"] !== token || req.headers["x-paperboat-hub-id"] !== hub) return;
-    for (const { session, actor, name, color } of sessions.values())
-      if (session === id) return { session, actor, name, color };
+    for (const { session, actor, name, color, may } of sessions.values())
+      if (session === id) return { session, actor, name, color, may };
   });
   const open = await fetch(`http://${host}:${share.port}/access`, { redirect: "manual" });
   await open.body?.cancel();
@@ -146,7 +161,8 @@ export async function startFront(root: string, { execute = false, port = 0 } = {
       signOut(key);
       const fresh = randomBytes(32).toString("hex");
       const [session, actor] = [randomBytes(32).toString("hex"), randomBytes(32).toString("hex")];
-      sessions.set(fresh, { session, actor, name, color: 1 + (colors++ % 5), ends: new Set(), windows: new Map() });
+      const color = 1 + (colors++ % 5);
+      sessions.set(fresh, { session, actor, name, color, may: may(name), ends: new Set(), windows: new Map() });
       setCookie(fresh);
       return void res.writeHead(303, { location: toApp(form.get("next")) }).end();
     }
@@ -159,6 +175,7 @@ export async function startFront(root: string, { execute = false, port = 0 } = {
       if (!read || !req.headers.accept?.includes("text/html")) return void res.writeHead(401).end();
       return signInPage(res, toApp(url.pathname + url.search));
     }
+    if ((person.back ?? 0) > Date.now()) return void res.destroy();
     // where each window is, and who else is in the hub
     if (url.pathname === `${base}/auth/workspace` && req.method === "POST") {
       let body = "";
@@ -252,6 +269,7 @@ export async function startFront(root: string, { execute = false, port = 0 } = {
     const inApp = req.url?.startsWith(`${app}/`) ? req.url.slice(app.length) : "";
     const forwarded = inApp === "/" || /^\/live\/socket\?window=[a-f0-9-]{36}$/.test(inApp);
     if (!person || !forwarded || req.headers.host !== at || req.headers.origin !== origin) return void socket.destroy();
+    if ((person.back ?? 0) > Date.now()) return void socket.destroy();
     const upstream = http.request({
       host,
       port: share.port,
@@ -289,10 +307,27 @@ export async function startFront(root: string, { execute = false, port = 0 } = {
 
   server.on("request", (req, res) => void handle(req, res).catch(() => res.destroy()));
   server.on("upgrade", upgrade);
+  const named = (name: string) => [...sessions.values()].filter((p) => p.name === name);
   return {
     origin,
     url: `${origin}${app}/`,
     code,
+    say(name, may, away = 0) {
+      for (const person of named(name)) {
+        person.may = may;
+        person.back = Date.now() + away;
+        for (const end of [...person.ends]) end();
+      }
+    },
+    behind(name) {
+      const [person] = named(name);
+      const headers = {
+        "X-Paperboat-Gateway": token,
+        "X-Paperboat-Hub-Id": hub,
+        "X-Paperboat-Session-Id": person!.session,
+      };
+      return { port: share.port, headers };
+    },
     async close() {
       for (const key of [...sessions.keys()]) signOut(key);
       server.closeAllConnections();

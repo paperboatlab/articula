@@ -67,7 +67,7 @@ export async function commitParamValue(
   await api.setParam(`${componentName}.${paramId}`, String(value));
 }
 
-/** A variable dragged from the sheet onto a parameter field. */
+/** A variable dragged onto a parameter field. */
 export const VAR_DRAG = "application/x-articula-variable";
 
 /**

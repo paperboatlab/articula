@@ -12,10 +12,10 @@ Every command of Articula, as its menus have them, and the commands for a termin
 | **Model › Load a library…** | Loads a library by its name or its `package.mo`, for this window: [[guides/organise/manage-libraries\|Install Modelica libraries]] |
 | **Model › Export as** | Opens the export dialog on one of its kinds: [[guides/share/index\|Export and share models]] |
 | **Model › Import** | Brings in **Parameters**, a **Data table** or **A, B, C, D matrices**: [[guides/share/import-data\|Import parameters and data]] |
-| **Model › Show the flat model** | Shows all equations of the model at the right: [[guides/see-results/read-the-flat-model\|Read the flat model]] |
+| **Model › Show the flat model** | Shows all equations of the model in the **Text** view: [[guides/see-results/read-the-flat-model\|Read the flat model]] |
 | **Model › Messages** | Shows what the last check and the last run said |
 | **View › Simulate and check** | Opens the notch, with the keys for a check and a run |
-| **View › Causal ODE (C++)** | Shows the program that a station is made of |
+| **View › C++** | Shows the program that a station is made of, in the **Text** view |
 | **View › Interface sheet** | Shows the inputs, outputs and parameters: [[guides/write/choose-the-interface\|Choose inputs and outputs]] |
 | **View › Light**, **Dark**, **System** | Choose the colours of all Paperboat apps |
 | **Make a package from these…** | Puts the files that you have selected into a package: [[guides/organise/make-a-package\|Make a package]] |

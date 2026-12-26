@@ -14,6 +14,8 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-check-a-model-notch.scene.toml` | `check/tank` | guides/run/check-a-model.md |
 | `articula-choose-the-interface-pins.scene.toml` | `tank` | guides/write/choose-the-interface.md |
 | `articula-choose-the-interface-sheet.scene.toml` | `tank` | guides/write/choose-the-interface.md, reference/interface.md |
+| `articula-compare-runs-figure.scene.toml` | `spring` | guides/see-results/compare-runs.md |
+| `articula-draw-a-diagram-bus.scene.toml` | `drive` | guides/write/draw-a-diagram.md |
 | `articula-draw-a-diagram-canvas.scene.toml` | `circuits` | guides/write/draw-a-diagram.md, reference/interface.md |
 | `articula-draw-a-diagram-quick-add.scene.toml` | `circuits` | guides/write/draw-a-diagram.md |
 | `articula-draw-an-icon-view.scene.toml` | `water` | guides/write/draw-an-icon.md |
@@ -44,12 +46,14 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-plot-results-xy.scene.toml` | `spring` | guides/see-results/plot-results.md |
 | `articula-rc-circuit-diagram.scene.toml` | `circuits` | index.md, tutorials/index.md, tutorials/rc-circuit.md |
 | `articula-rc-circuit-plot.scene.toml` | `circuits` | tutorials/rc-circuit.md |
+| `articula-read-the-flat-model-view.scene.toml` | `circuits` | guides/see-results/read-the-flat-model.md |
 | `articula-run-result.scene.toml` | `spring` | guides/run/index.md, tutorials/index.md |
 | `articula-see-results-plot.scene.toml` | `speed` | guides/see-results/index.md, tutorials/index.md |
 | `articula-set-parameters-dialog.scene.toml` | `motor` | guides/write/set-parameters.md, reference/interface.md |
 | `articula-set-parameters-popover.scene.toml` | `motor` | guides/write/set-parameters.md |
 | `articula-set-up-a-simulation-dialog.scene.toml` | `spring` | guides/run/set-up-a-simulation.md, reference/interface.md |
 | `articula-set-up-openmodelica-runtime-key.scene.toml` | `motor` | guides/run/set-up-openmodelica.md |
+| `articula-shape-from-a-file-arm.scene.toml` | `lab` | guides/see-results/shape-from-a-file.md |
 | `articula-simulate-done.scene.toml` | `spring` | guides/run/simulate.md, reference/interface.md |
 | `articula-station-for-simplicial-flow.mjs` | `tank` | index.md, tutorials/index.md, tutorials/station-for-simplicial.md |
 | `articula-tutorials-dc-drive-station.scene.toml` | `articula-examples` | tutorials/index.md |
@@ -61,5 +65,5 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-two-tanks-plot.scene.toml` | `water` | tutorials/two-tanks.md |
 | `articula-use-a-library-class-card.scene.toml` | `motor` | guides/write/use-a-library-class.md, reference/interface.md |
 | `articula-view-in-3d-pendulum.scene.toml` | `pendulum` | guides/see-results/view-in-3d.md |
-| `articula-work-in-a-shared-hub-text.mjs` | `Furuta Lab` | guides/share/work-in-a-shared-hub.md |
+| `articula-work-in-a-shared-hub.mjs` | `Furuta Lab` | guides/share/work-in-a-shared-hub.md |
 | `articula-write-diagram.scene.toml` | `circuits` | guides/write/index.md |

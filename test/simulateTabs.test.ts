@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { buildPage, launch, skipPage } from "./browser.ts";
+import { openPlotVars } from "./run-cards.ts";
 
 test("each model's tab shows its own run and failure card (#146)", {
   skip: skipPage,
@@ -19,19 +20,19 @@ test("each model's tab shows its own run and failure card (#146)", {
     await page.goto(url);
     const figure = (name: string) => page.getByRole("region", { name });
     const first = (name: string) => page.locator(".pb-picture-group b").first().getByText(name).waitFor();
-    const filter = page.getByLabel("Filter variables");
     const show = (name: string) =>
       page.evaluate((n) => (window as unknown as { show: (n: string) => void }).show(n), name);
     const simulate = () => page.getByRole("button", { name: "Simulate", exact: true }).click();
 
     await simulate();
     await figure("Run 1").waitFor();
-    assert.equal(await filter.getAttribute("placeholder"), "Filter 1 variables");
+    let picker = await openPlotVars(page);
+    assert.equal(await picker.getByLabel("Filter variables").getAttribute("placeholder"), "Filter 1 variables");
+    await page.keyboard.press("Escape");
 
     await show("Tank");
     await figure("Run 1").waitFor({ state: "hidden" }); // Tank has none to show
-    await page.getByText("to see the variables").waitFor();
-    assert.equal(await filter.count(), 0, "Motor's variables on Tank's tab");
+    assert.equal(await page.locator(".run-plot [data-add]").count(), 0, "Motor's variables on Tank's tab");
     // Tank's run ends while Motor's tab is up: its failure stays Tank's, off Motor's notch and Messages
     await simulate();
     await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
@@ -54,9 +55,15 @@ test("each model's tab shows its own run and failure card (#146)", {
 
     await show("Motor");
     await first("Motor");
-    await figure("Run 1").getByText("as the model").waitFor();
+    await figure("Run 1").waitFor();
     assert.equal(await page.getByText("Initialization failed").count(), 0, "Tank's failure card on Motor's tab");
-    assert.equal(await filter.getAttribute("placeholder"), "Filter 1 variables", "Motor's run is kept");
+    picker = await openPlotVars(page);
+    assert.equal(
+      await picker.getByLabel("Filter variables").getAttribute("placeholder"),
+      "Filter 1 variables",
+      "Motor's run is kept",
+    );
+    await page.keyboard.press("Escape");
     await show("Tank");
     await page.getByText("Initialization failed").first().waitFor();
     // the Messages list follows each switch: Tank's failure, none for Motor, Tank's again

@@ -1,9 +1,9 @@
 // rotate.test.ts's page: the diagram (Canvas) on an RC circuit, R1 upright and C1 wired to it, with a model that
 // only moves parts. window.setPlacement puts C1 anywhere, turned and flipped; R, Shift+R, F and Shift+F turn and flip
 // the selected part as on the real canvas (they go to actions.move).
+import "@xyflow/react/dist/style.css";
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
-import "@xyflow/react/dist/style.css";
 import "../../src/styles.css";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useState } from "react";

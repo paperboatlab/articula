@@ -36,12 +36,12 @@ Articula finds out by itself which of the two is needed.
 
 ## What is kept
 
-Articula keeps the last six runs of a model for as long as the window is open, each with the values that were changed for it. They aren't in the file of the model. To keep the numbers, [[guides/share/export-results|export the results]].
+Articula keeps the newest 20 runs of a model until you open another folder or close Articula, each with its curves and the values that were changed for it. A run that you pin stays with the folder. No run is part of the model's file. [[guides/see-results/compare-runs|Compare runs]] shows how to work with them, and [[guides/share/export-results|Export results]] how to take the numbers elsewhere.
 
 The same model with the same setup gives the same curves again. For this, the setup can be kept in the model: with **Keep in the model** on, the stop time, the tolerance and the solver are written into its text, and everybody who opens the file runs it in the same way.
 
 ## See also
 
-- **Topics:** [[guides/run/simulate|Simulate a model]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/fix-a-stopped-run|Fix a stopped run]]
+- **Topics:** [[guides/run/simulate|Simulate a model]], [[guides/see-results/compare-runs|Compare runs]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/fix-a-stopped-run|Fix a stopped run]]
 - **Concepts:** [[concepts/openmodelica|OpenModelica and Articula]]
 - **Reference:** [[reference/simulation-settings|Simulation settings]]

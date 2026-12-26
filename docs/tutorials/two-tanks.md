@@ -105,9 +105,9 @@ The notch says **balanced**, with 10 equations for 10 unknowns.
 
 1. Point at the notch and type `300` in the **stop** field.
 2. Press {kbd}`Ctrl R`.
-3. The plot has the two levels and a pressure, `P1.a.p`, which is thousands of times larger. In the list below, open `P1` and untick `a.p`.
+3. The plot has the two levels and a pressure, `P1.a.p`, which is thousands of times larger. In the list under the cards, open `P1` and untick `a.p`.
 
-![A plot of two levels that meet.](../shots/articula-two-tanks-plot-light.webp)
+![A figure with two water levels that meet, beside two tanks joined by a pipe.](../shots/articula-two-tanks-plot-light.webp)
 
 *The water runs from the fuller tank to the other until the levels are equal.*
 

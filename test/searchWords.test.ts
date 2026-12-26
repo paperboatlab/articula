@@ -25,6 +25,7 @@ const commandsOf = (model: boolean, more: Partial<CommandsOf> = {}): Command[] =
       label: value === "3d" ? "3D" : value[0].toUpperCase() + value.slice(1),
       hint: "",
     })),
+    board: { on: false, onToggle: none },
     ...{ focusMode: { on: false, onToggle: none }, examples: [], tabs: { current: null, preview: null } },
     on: new Proxy({}, { get: () => none }),
     ...more,
@@ -144,14 +145,14 @@ test("what Ctrl K starts with, with a model open and with none; a part that can'
     "Modelica.Electrical.Analog.Basic.Resistor",
     "simulate",
     "libraries",
-    "help",
+    "help.docs",
   ]);
   const off = partItems(classes, none, { why: "open a model first", first: "file.new" });
   assert.deepEqual(startWith([...commandRows(commandsOf(false)), ...off]), [
     "file.new",
     "file.open",
     "libraries",
-    "help",
+    "help.docs",
   ]);
   const resistor = off.find((r) => r.label === "Resistor")!;
   assert.deepEqual(

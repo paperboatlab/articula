@@ -65,12 +65,13 @@ test("a guest of a shared hub who may run code allows it as at their own desk; o
     words: `${at}Until you allow it, the diagram is drawn without the values it computes.`,
     keys: ["Show code", "Allow"],
   });
+  // in a hub it may have changed by the hand of somebody who may only edit, in Articula
   assert.equal(
     said({ shared: true, changed: true }).words,
-    "The code you allowed has changed. readProbe in Greenhouse/package.mo, changed outside Articula.",
+    "The code you allowed has changed. readProbe in Greenhouse/package.mo.",
   );
   assert.deepEqual(said({ shared: true, may_run: false }), {
-    words: `${at}The host hasn't allowed running code in this hub.`,
+    words: `${at}The host hasn't let you run code in this hub. Ask the host to allow it.`,
     keys: ["Show code"],
   });
   assert.deepEqual(said({ shared: true, may_run: false, path: "", inside: false }).keys, []);

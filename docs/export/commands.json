@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-commands/1",
   "app": "articula",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "commands": [
     {
       "id": "file.new",
@@ -574,6 +574,26 @@
       "first": "file.open"
     },
     {
+      "id": "board",
+      "label": "Board",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Alt B"
+      ],
+      "when": "a folder or hub is open",
+      "description": "Shows your folder's Boards, with the runs you put on them.",
+      "alias": [
+        "dashboard",
+        "canvas of runs",
+        "pin a run",
+        "overview",
+        "compare runs"
+      ],
+      "first": "file.openFolder"
+    },
+    {
       "id": "stage-diagram",
       "label": "Diagram",
       "menu": [
@@ -672,21 +692,23 @@
       "first": "file.open"
     },
     {
-      "id": "sheet",
-      "label": "Interface sheet",
+      "id": "variables",
+      "label": "Variables",
       "menu": [
         "View"
       ],
       "keys": [
         "Alt V"
       ],
+      "when": "a model is open",
       "description": "The model's inputs, outputs and parameters.",
       "alias": [
         "ports",
         "connectors",
         "inputs and outputs",
         "signature"
-      ]
+      ],
+      "first": "file.open"
     },
     {
       "id": "theme-light",
@@ -735,16 +757,36 @@
       ]
     },
     {
-      "id": "help",
-      "label": "Help…",
+      "id": "help.docs",
+      "label": "Articula docs",
       "menu": [
         "Help"
       ],
       "keys": [
         "F1"
       ],
-      "description": "The guide of this app, and every class's documentation.",
+      "description": "Articula's guide and reference, in a window over your work.",
       "alias": [
+        "docs",
+        "manual",
+        "documentation",
+        "tutorial",
+        "guide"
+      ]
+    },
+    {
+      "id": "help",
+      "label": "Help…",
+      "menu": [
+        "Help"
+      ],
+      "keys": [],
+      "description": "Every class's documentation, and the gestures of the canvas.",
+      "alias": [
+        "class docs",
+        "class help",
+        "docstring",
+        "reference",
         "docs",
         "manual",
         "documentation",

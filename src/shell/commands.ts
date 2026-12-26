@@ -38,6 +38,9 @@ const MODEL = "a model is open",
   PLACE = "a folder or hub is open";
 
 /** What the page has open, and what each command does. */
+/** The Board key's shortcut: the Board used last, and pressed again, back to the model. */
+export const BOARD_KEYS = "Alt B";
+
 export type CommandsOf = {
   place: Workspace | null;
   model: boolean;
@@ -70,6 +73,8 @@ export type CommandsOf = {
   text: TextView;
   shown: (side: Side) => boolean;
   focusMode: { on: boolean; onToggle: () => void };
+  /** The Board shows in place of the model (the Board key). */
+  board: { on: boolean; onToggle: () => void };
   theme: Theme;
   examples: Example[];
   tabs: { current: string | null; preview: string | null };
@@ -101,12 +106,16 @@ export type CommandsOf = {
     libraries: () => void;
     runtimes: () => void;
     search: () => void;
-    toggle: (side: Side | "v") => void;
+    toggle: (side: Side) => void;
+    /** The right card, on its Variables side. */
+    variables: () => void;
     console: () => void;
     notch: () => void;
     stage: (s: Stage) => void;
     text: (v: TextView) => void;
     setTheme: (t: Theme) => void;
+    /** The docs window, shown where it was (the first time at its start page). */
+    docs: () => void;
     help: () => void;
     shortcuts: () => void;
     about: () => void;
@@ -339,6 +348,21 @@ export function articulaCommands(c: CommandsOf): Command[] {
       ...needModel,
       run: c.on.notch,
     },
+    {
+      id: "board",
+      label: "Board",
+      menu: "view",
+      group: "board",
+      shortcut: BOARD_KEYS,
+      chord: { key: "b", alt: true },
+      icon: "a-board",
+      checked: c.board.on,
+      enabled: !!c.place,
+      why: "no folder open",
+      first: "file.openFolder",
+      when: PLACE,
+      run: c.board.onToggle,
+    },
     ...c.stages.map(
       (o): Command => ({
         id: `stage-${o.value}`,
@@ -369,13 +393,14 @@ export function articulaCommands(c: CommandsOf): Command[] {
       run: () => c.on.text("cpp"),
     },
     {
-      id: "sheet",
-      label: "Interface sheet",
+      id: "variables",
+      label: "Variables",
       menu: "view",
-      group: "sheet",
+      group: "variables",
       shortcut: "Alt V",
       chord: { key: "v", alt: true },
-      run: () => c.on.toggle("v"),
+      ...needModel,
+      run: c.on.variables,
     },
     ...THEMES.map(
       (t): Command => ({
@@ -388,9 +413,20 @@ export function articulaCommands(c: CommandsOf): Command[] {
       }),
     ),
     searchCommand(c.on.search), // Search…, the first entry of Help
-    // Help…: F1 is the window's own key (App: the docs' page of the focused panel or dialog, else Help), so the
-    // command has the key's words but no chord of its own
-    { ...helpCommand(c.on.help), chord: undefined, keyDoes: F1_DOES, menu: "help" },
+    // F1 is the window's own key (studioCommands: the docs window at the page of what has the focus, or a class's
+    // documentation), so the entry says the key and its words but has no chord of its own
+    {
+      id: "help.docs",
+      label: "Articula docs",
+      menu: "help",
+      group: "help",
+      icon: "book",
+      shortcut: "F1",
+      keyDoes: F1_DOES,
+      run: c.on.docs,
+    },
+    // Help…: the guides' pages, the canvas's words and every class's documentation
+    { ...helpCommand(c.on.help), chord: undefined, shortcut: undefined, keyDoes: undefined, menu: "help" },
     // Ctrl / in the text editor is its toggle comment: the key opens Settings only from outside it
     {
       id: "help.shortcuts",

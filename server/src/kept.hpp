@@ -6,10 +6,14 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -20,6 +24,7 @@
 #include <nlohmann/json.hpp>
 
 #include "articula/server.hpp"
+#include "columns.hpp"
 #include "pins.hpp"
 
 namespace articula {
@@ -30,7 +35,11 @@ class Kept {
   static constexpr std::uintmax_t kBytes = std::uintmax_t{2} << 30;
 
   // `most`: the bytes on disk of all the runs together. The oldest go for a new one, which stays whatever its size.
-  explicit Kept(std::uintmax_t most = kBytes) : most_(most) {}
+  // `undo`: how long a deleted run waits its turn, to be brought back, before it is the first that goes. `room`: the
+  // bytes that the disk of a folder still takes, as a test has them; else the disk is asked.
+  using Room = std::function<std::optional<std::uintmax_t>(const std::filesystem::path&)>;
+  explicit Kept(std::uintmax_t most = kBytes, std::chrono::milliseconds undo = std::chrono::minutes(1), Room room = {})
+      : most_(most), undo_(undo), room_(std::move(room)) {}
   ~Kept() { clear(); }
   Kept(const Kept&) = delete;
   Kept& operator=(const Kept&) = delete;
@@ -61,8 +70,8 @@ class Kept {
   void moved(const std::string& from, const std::string& to, const std::string& model);
   // Keeps a run that `began`, with what `simulate` answers of it, under the next number of its model. Its row
   // of the list; null when another folder was opened meanwhile. One that is `unchanged` and like the last of its model
-  // is that one over again: its row, and none is added.
-  nlohmann::json add(const Began& began, About about, const nlohmann::json& result);
+  // is that one over again: its row, and none is added. `values`: its curves, when the `result` holds none itself.
+  nlohmann::json add(const Began& began, About about, const nlohmann::json& result, const Values* values = nullptr);
   // The runs of a model, the oldest first, as the page of `person` hears them, and the number that its next one gets:
   // {file, model?, runs: [{run, at, ms, start, stop, rows, over, values?, hand?, pinned?, version?,
   // failure?: {kind, time?}, who?, mine?}], next},
@@ -73,11 +82,19 @@ class Kept {
   nlohmann::json lists(const Person& person) const;
   // What `simulate` answered of a run, with its row as `kept`; only `t` and the `series` of `vars` when those are named,
   // and of their rows only what a small picture shows, `points` across. A name the run lacks is left out. `about`: all of
-  // its `names`, its `parameters` and the `units` with those. Throws run-gone.
+  // its `names`, its `parameters` and the `units` with those. Without `points`, a long run has every k-th row and says
+  // its `rows`; `all`: every one (requires non-empty `vars`). Throws run-gone.
   nlohmann::json result(const std::string& of, int run, const Person& person, const nlohmann::json& vars = nullptr,
-                        int points = 0, bool about = false);
-  // Deletes some of a model's runs, or brings those back that were: a deleted one is the first to make room.
-  void remove(const std::string& of, const std::vector<int>& runs, bool back = false);
+                        int points = 0, bool about = false, bool all = false);
+  // Every row of a run's time and of the curves of `vars` that it has (or every variable when `vars` is not an array),
+  // and their names, as a CSV heads them.
+  std::pair<std::vector<std::string>, Values> values(const std::string& of, int run, const nlohmann::json& vars);
+  // Deletes some of a model's runs, or brings those back that were; a deleted one doesn't count among the newest
+  // `kRuns`, and once its minute is over it goes with the next that is kept or deleted. A pinned one leaves the folder
+  // as the two files it is, and comes back as those; when they can't go back it isn't pinned: not-pinned. Returns the
+  // pinned ones whose results file was gone and whose numbers weren't here either: there is nothing to bring back.
+  // Brought back, one that made room meanwhile: run-gone.
+  std::vector<int> remove(const std::string& of, const std::vector<int>& runs, bool back = false);
   // Pins a run, which writes it into the folder, or unpins it: it is one of the others again.
   void pin(const std::string& of, int run, bool on);
   // Another folder is opened: none of the last one's is kept, and those pinned in this one are there.
@@ -97,28 +114,43 @@ class Kept {
     nlohmann::json failure = {};  // null: it ran to its end
     std::filesystem::path file = {};
     std::uintmax_t bytes = 0;
-    std::uint64_t order = 0;         // among all models' runs
-    bool gone = false;               // deleted, and still here to bring back
+    std::uint64_t order = 0;  // among all models' runs
+    bool gone = false;        // deleted, and still here to bring back
+    std::chrono::steady_clock::time_point deleted = {};
     std::filesystem::path pin = {};  // where the folder has it, when pinned: `file` can then be empty until it is read
     nlohmann::json more = {};        // of a pinned one, what its file here has beside the curves
-    bool was_pinned = false;         // when it was deleted
-    bool busy = false;               // being pinned or unpinned: it makes no room meanwhile
-    // whether it makes room before `other`
-    bool goes_before(const Run& other) const { return gone != other.gone ? gone : order < other.order; }
+    bool busy = false;               // being pinned, unpinned or put back: it makes no room meanwhile
+    bool held = false;               // unpinned without a `file`: its two files wait at taken(), and are read there
   };
   static nlohmann::json row(const Run& run, const Person& person);
+  // A run's file, open, and its row of the list; one of another day is read first. Throws run-gone.
+  std::shared_ptr<std::ifstream> open_file_of(const std::string& of, int run, const Person& person,
+                                              nlohmann::json* kept);
   nlohmann::json listed(const std::string& of, const Person& person) const;
   Run* find(const std::string& of, int run);
   void drop(std::vector<Run>& runs, std::size_t at);
-  std::set<std::string> make_room(std::uint64_t order);
+  // The run whose file goes first, but for that of `order`: a copy of what the folder has, then one deleted a while
+  // ago, then the oldest; `copies`: of the first kind alone. Null: none can go.
+  const Run* first_to_go(std::uint64_t order, bool copies = false) const;
+  void let_go(const Run& run, std::set<std::string>& told);
+  std::set<std::string> make_room(std::uint64_t order, bool copies = false);
+  std::optional<std::uintmax_t> room() const;  // on the disk of the runs' files; none: it can't be told
+  void take_out(const std::string& of, const std::vector<int>& runs, std::vector<int>& lost);
+  std::exception_ptr put_back(const std::string& of, int run);
+  std::exception_ptr give_back(const std::string& of, int run);
+  void forget_copies(const Run& run);
+  void sweep();
   bool bring(const std::string& of, int run);
-  void set_pin(const std::string& of, int run, bool on, bool deleting = false);
+  void set_pin(const std::string& of, int run, bool on);
   void forget();
   std::string in_folder(const std::string& file) const;
   std::string file_there(const nlohmann::json& about) const;
   std::filesystem::path place();
+  std::filesystem::path taken(const Run& run);  // where a deleted pinned run's two files wait, but for their endings
 
   const std::uintmax_t most_;
+  const std::chrono::milliseconds undo_;
+  const Room room_;
   mutable std::mutex mutex_;
   std::mutex pinning_, bringing_;  // one at a time; taken before mutex_, pinning_ first
   std::optional<Pins> pins_;       // of the open folder, when it can have some

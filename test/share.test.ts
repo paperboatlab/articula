@@ -83,13 +83,21 @@ test("a signed-in person's requests go on with who they are, and with nothing th
   assert.deepEqual(access, { name: "Ada Ågren", actor: "ada", color: 2, execute: false });
   assert.deepEqual(await (await fetch(`${at}/live/access`, { headers: { "x-who": "ada" } })).json(), access);
   const reply = await fetch(`${at}/api/file?path=a.mo`, {
-    headers: { "x-who": "ada", "x-articula-shared": "guess", "x-articula-person": "host", cookie: "pb=1" },
+    headers: {
+      "x-who": "ada",
+      "x-articula-shared": "guess",
+      "x-articula-person": "host",
+      "x-articula-may": "run",
+      cookie: "pb=1",
+    },
   });
   const sent = await reply.json();
   assert.equal(sent.url, "/api/file?path=a.mo");
   assert.equal(sent.root, "/hubs/Furuta Lab");
   assert.equal(sent.run, "0");
-  assert.equal(sent.writes, "");
+  // kept also where the share's one word is no: a newer Paperboat may let a person run code all the same
+  assert.match(sent.writes, /writes$/);
+  assert.equal(sent.headers["x-articula-may"], "edit");
   assert.equal(sent.headers["x-articula-shared"], sent.token);
   assert.equal(sent.headers["x-articula-person"], "ada");
   assert.equal(decodeURIComponent(sent.headers["x-articula-name"]), "Ada Ågren");
@@ -126,6 +134,24 @@ test("the host's permission to run code reaches the server", { skip }, async (t)
   const { at } = await shared(t, true);
   const sent = await (await fetch(at, { headers: { "x-who": "ada" } })).json();
   assert.equal(sent.run, "1");
+});
+
+test("a waiting run is asked about any session of its person that is still signed in", { skip }, async (t) => {
+  const { sessions, at } = await shared(t);
+  sessions.set("laptop", { ...ada, session: "s1", may: "run" });
+  sessions.set("phone", { ...ada, session: "s2", may: "run" });
+  await fetch(`${at}/access`, { headers: { "x-who": "phone" } });
+  const sent = await (await fetch(at, { headers: { "x-who": "laptop" } })).json(); // the laptop asked last
+  const may = async () =>
+    (await fetch(sent.hold, { method: "POST", headers: { "x-articula-shared": sent.token }, body: '{"may":"ada"}' }))
+      .status;
+  assert.equal(await may(), 200);
+  sessions.delete("laptop");
+  assert.equal(await may(), 200);
+  sessions.set("phone", { ...ada, session: "s2", may: "edit" });
+  assert.equal(await may(), 403);
+  sessions.delete("phone");
+  assert.equal(await may(), 403);
 });
 
 test("the socket is passed on, and closed when the person is signed out", { skip }, async (t) => {
@@ -249,7 +275,7 @@ test("where guests may run code, the server is told what each write found and le
   const told = fs.readFileSync(sent.writes, "utf8").trim().split("\n");
   assert.deepEqual(
     told.map((line) => JSON.parse(line)),
-    [{ file: "Models/Pendulum.mo", from: digest(model), to: digest(hub.disk("Models/Pendulum.mo")) }],
+    [{ file: "Models/Pendulum.mo", from: digest(model), to: digest(hub.disk("Models/Pendulum.mo")), run: true }],
   );
   hub.share.close();
   assert.equal(fs.existsSync(path.dirname(sent.writes)), false);

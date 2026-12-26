@@ -129,7 +129,7 @@ json op_board_put(const json& in, const Session& session);
 json op_board_rename(const json& in, const Session& session);
 json op_board_remove(const json& in, const Session& session);
 json op_board_pin(const json& in);
-json op_board_keep_pin(const json& in);
+json op_board_keep_pin(const json& in, const Session& session);
 json op_board_forget_pin(const json& in);
 
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
@@ -153,7 +153,8 @@ json tree_of(const fs::path& root);
 json op_create_class(const json& in);
 json op_new_package(const json& in);
 json op_duplicate_class(const json& in);
-json op_rename_class(const json& in);
+json op_class_uses(Omc& omc, const json& in);
+json op_rename_class(Omc& omc, const json& in);
 json op_delete_class(const json& in);
 json op_delete_package(const json& in);
 json op_trash_list();
@@ -164,6 +165,10 @@ json op_config();
 json op_read_file(Omc& omc, const json& in);
 json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
+json op_prepare_save(Omc& omc, const json& in);
+json op_save_prepared(const json& in);
+json op_saved_prepared(Omc& omc, const json& in);
+void clear_prepared();
 json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
 json op_screenshots();
@@ -219,10 +224,11 @@ std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
 json op_inputs(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
-json op_runs(const json& in, const Session& session);        // the kept runs of every model (kept.hpp)
-json op_run_result(const json& in, const Session& session);  // what one of them answered, or some of its curves
-json op_runs_remove(const json& in);                         // some of them deleted, or brought back
-json op_run_pin(const json& in);                             // one pinned, or unpinned
+json op_runs(const json& in, const Session& session);                  // the kept runs of every model (kept.hpp)
+json op_run_result(Omc& omc, const json& in, const Session& session);  // what one of them answered, or some curves
+json op_runs_remove(const json& in);                                   // some of them deleted, or brought back
+json op_run_pin(const json& in);                                       // one pinned, or unpinned
+bool omc_own(std::string_view name);       // a variable that OpenModelica made for itself ($cse9, $DER.x, …)
 json run_failure(const std::string& log);  // a stopped run, from omc's log: its kind, time, words and place
 // Which of the values `given` to a build the run goes without: [{name, value, why}], `why` in a few words. `init`: the
 // build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused.

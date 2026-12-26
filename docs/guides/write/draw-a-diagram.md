@@ -34,7 +34,7 @@ Click a wire to select it (3). It gets a small square on each of its stretches: 
 
 ## Put a part into a wire
 
-![A search box over a diagram with a list of parts.](../../shots/articula-draw-a-diagram-quick-add-light.webp)
+![A search box under a wire of a diagram, with a list of parts.](../../shots/articula-draw-a-diagram-quick-add-light.webp)
 
 *With a wire selected, the part goes into the wire.*
 
@@ -107,6 +107,10 @@ To use the signal, drag a wire between the bus and an input. The card lists what
 connect(sensor.w, bus.speed);
 connect(bus.speed, error.u2);
 ```
+
+![A card on a diagram that asks for the name of a signal in a bus.](../../shots/articula-draw-a-diagram-bus-light.webp)
+
+*The card lists what the bus carries.*
 
 {kbd}`Esc`, or a click beside the card, takes the wire back. Later, one {kbd}`Ctrl Z` takes the wire and the name together.
 

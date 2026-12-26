@@ -227,6 +227,39 @@ test("Ctrl Z never changes a line that somebody else has changed since: that ste
     assert.doesNotMatch(after, /mine/);
     assert.match(after, /theirs/);
 
+    // a whole line of theirs that came in within what a step would take stays a line of its own
+    const lines = async () => (await code.innerText()).split("\n").map((l) => l.trim());
+    for (const [above, their] of [
+      ["Real x;", "// note by them"],
+      ["Real x; // the state", "Real theirs;"],
+    ]) {
+      await fresh();
+      if (above !== "Real x;") await type(2, above.slice("Real x;".length));
+      await type(2, "\nReal mine;");
+      await save("Real mine;");
+      await theirs("  Real mine;", `  ${their}\n  Real mine;`);
+      await undo();
+      assert.deepEqual((await lines()).slice(1, 3), [above, their]);
+    }
+
+    // and so for Ctrl Shift Z: a line of one's own taken out, back again, and theirs just above it
+    await fresh();
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+End");
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => !window.disk["/w/A.mo"].includes("Real x;"));
+    await undo();
+    await save("Real x;");
+    await theirs("  Real x;", "  // note by them\n  Real x;");
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await page.waitForTimeout(300);
+    assert.deepEqual((await lines()).slice(0, 2), ["model A", "// note by them"]);
+
     // "Load from disk" drops one's own words, and the steps with them
     await fresh();
     await type(3, " // older");

@@ -29,7 +29,7 @@ const commands = articulaCommands({
   undo: { files: false, undo: "Undo", redo: "Redo", canUndo: false, canRedo: false },
   editor: DEFAULT_EDITOR_SETTINGS, setEditor: none, messages: 0, consoleShown: false, messagesShown: false, running: false,
   stages: [{ value: "diagram", label: "Diagram", hint: "" }, { value: "icon", label: "Icon", hint: "" }, { value: "3d", label: "3D", hint: "" }, { value: "text", label: "Text", hint: "" }],
-  stage: "diagram", text: "model", shown: () => true, focusMode: { on: false, onToggle: none }, theme: "system", examples: [],
+  stage: "diagram", text: "model", shown: () => true, focusMode: { on: false, onToggle: none }, board: { on: false, onToggle: none }, theme: "system", examples: [],
   tabs: { current: null, preview: null }, on,
 }); // docsExport adds the kit's own (Screenshot and annotate's), as App.tsx gets them
 export const files = docsExport({ app: APP, version, commands, menus: MENUS, ids: [...INTERFACE],

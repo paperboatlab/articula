@@ -53,6 +53,11 @@ bool opens_a_class(std::string_view word) {
   return std::ranges::find(words, word) != words.end();
 }
 
+bool class_prefix(std::string_view word) {
+  return word == "final" || word == "encapsulated" || word == "partial" || word == "expandable" || word == "pure" ||
+         word == "impure";
+}
+
 bool keyword(std::string_view word) {
   static const std::set<std::string_view> words = {
       "algorithm",    "and",           "annotation",  "block",     "break",      "class",     "connect",  "connector",
@@ -74,11 +79,6 @@ struct Class {
   std::size_t begin, end;
 };
 
-bool prefix(std::string_view word) {
-  return word == "final" || word == "encapsulated" || word == "partial" || word == "expandable" || word == "pure" ||
-         word == "impure";
-}
-
 // nullopt: the file isn't `within` lines and classes, one after another
 std::optional<std::vector<Class>> classes(const std::vector<Token>& code) {
   const auto at = [&](std::size_t i) { return i < code.size() ? code[i].text : std::string_view(); };
@@ -90,7 +90,7 @@ std::optional<std::vector<Class>> classes(const std::vector<Token>& code) {
     }
     const std::size_t begin = code[i].at;
     bool keyword = false;
-    for (; prefix(at(i)) || opens_a_class(at(i)); ++i) keyword = keyword || opens_a_class(at(i));
+    for (; class_prefix(at(i)) || opens_a_class(at(i)); ++i) keyword = keyword || opens_a_class(at(i));
     if (at(i) == "extends") ++i;
     const std::string_view name = at(i++);
     if (!keyword || name.empty()) return std::nullopt;
@@ -130,16 +130,6 @@ std::array<std::map<std::string, int>, 2> comments_of(const Lexed& text, const C
 }
 
 }  // namespace
-
-std::size_t closing(const std::vector<Token>& code, std::size_t open) {
-  int depth = 0;
-  for (std::size_t i = open; i < code.size(); ++i) {
-    const std::string_view t = code[i].text;
-    if (t == "(" || t == "{" || t == "[") ++depth;
-    else if ((t == ")" || t == "}" || t == "]") && --depth == 0) return i;
-  }
-  return code.size();
-}
 
 std::optional<std::vector<Graphic>> list_items(std::string_view text, std::size_t open) {
   const std::optional<Lexed> lexed = lex(text);

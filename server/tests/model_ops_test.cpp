@@ -1,6 +1,8 @@
 // A model's ops over handle: icon, generate, simulate, check, the flat model, shapes, graphics.
 #include "support.hpp"
 
+#include <regex>
+
 #include "../src/stops.hpp"
 #include "../src/state.hpp"
 #include "articula/posix.hpp"
@@ -37,7 +39,7 @@ end Decay;
       op(omc, {{"id", 2}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session);
   REQUIRE(icon["ok"] == true);
   CHECK(icon["result"]["icon"]["ports"].size() == 3);  // p, n and the conditional heatPort
-  CHECK(icon["result"]["connectors"].contains("PositivePin"));
+  CHECK(icon["result"]["connectors"].contains("Modelica.Electrical.Analog.Interfaces.PositivePin"));
   CHECK(op(omc, {{"id", 3}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session) ==
         json{{"id", 3}, {"ok", true}, {"result", icon["result"]}});  // the cached answer is the same
   // and kept on disk for the next launch (#97)
@@ -55,7 +57,7 @@ end Decay;
   INFO(dry.dump());
   REQUIRE(dry["ok"] == true);
   CHECK(dry["result"]["path"] == "ode");
-  CHECK(dry["result"]["files"].contains("domain/decay.cpp"));
+  CHECK(dry["result"]["files"].contains("domain/model.cpp"));
   CHECK_FALSE(fs::exists("decay-cpp"));
   CHECK_FALSE(fs::exists(dir / "decay-cpp"));
   REQUIRE_FALSE(pushed.empty());
@@ -446,6 +448,9 @@ TEST_CASE("a class in another file of the folder is found, and only what is name
   put(dir / "parts" / "Again.mo", "model Twice\nend Twice;\n");
 
   mo::Omc omc(in_tmp());
+  // The open folder is the server's, so a test before may have left one. Where that holds `dir`, opening a file there
+  // keeps it, and all of it is searched, whatever `Pump.mo` lies in it.
+  REQUIRE(op(omc, {{"op", "close_workspace"}})["ok"] == true);
   const auto open = [&](const char* file) {
     const json r = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / file).string()}});
     INFO(r.dump());
@@ -487,6 +492,57 @@ TEST_CASE("a class in another file of the folder is found, and only what is name
   INFO(said.dump());
   CHECK(said["messages"].empty());
   CHECK(said["equations"] == 1);
+  fs::remove_all(top);
+}
+
+// Another program's file in a package that omc has read: the package's name is known by then, so nothing looks for it.
+TEST_CASE("a class that comes into a package after it was read is found", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path top = fs::temp_directory_path() / "articula-newcomer", dir = top / "Lab";
+  fs::remove_all(top);
+  fs::create_directories(dir / "Parts");
+  const auto put = [](const fs::path& file, const std::string& text) { std::ofstream(file) << text; };
+  put(dir / "package.mo", "package Lab\nend Lab;\n");
+  put(dir / "package.order", "Robot\nMotor\nParts\n");
+  put(dir / "Robot.mo", "within Lab;\nmodel Robot\n  extends Arm;\n  Parts.Gear gear;\nend Robot;\n");
+  put(dir / "Rig.mo", "within Lab;\nmodel Rig\n  Tools.Hand hand;\nend Rig;\n");
+  put(dir / "Motor.mo", "within Lab;\nmodel Motor\n  parameter Real k = 1;\nend Motor;\n");
+  put(dir / "Parts" / "package.mo", "within Lab;\npackage Parts\nend Parts;\n");
+
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "close_workspace"}})["ok"] == true);  // one that a test before left
+  const auto check = [&](const char* model) {
+    return op(omc, {{"id", 2}, {"op", "check_model"}, {"model", model}})["result"]["messages"];
+  };
+  const json opened = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / "Robot.mo").string()}});
+  INFO(opened.dump());
+  REQUIRE(opened["ok"] == true);
+  CHECK(check("Lab.Robot").dump().find("Base class Arm not found") != std::string::npos);
+  // what a window changed and didn't save stays
+  REQUIRE(op(omc, {{"id", 3}, {"op", "omc"}, {"expr", "setParameterValue(Lab.Motor, k, 5)"}})["ok"] == true);
+  const auto motor = [&] { return omc.call("getParameterValue(Lab.Motor, \"k\")"); };
+
+  put(dir / "Arm.mo", "within Lab;\nmodel Arm\n  Real x = 1;\nend Arm;\n");
+  put(dir / "Motor copy.mo", "within Lab;\nmodel Motor\n  parameter Real k = 7;\nend Motor;\n");  // somebody's own
+  put(dir / "Parts" / "Gear.mo", "within Lab.Parts;\nmodel Gear\n  Real n = 2;\nend Gear;\n");
+  json said = check("Lab.Robot");
+  INFO(said.dump());
+  CHECK(said.empty());
+  CHECK(motor() == "\"5\"");
+
+  // a package of its own comes in with all of Lab, so once nothing there is unsaved
+  fs::remove(dir / "Motor copy.mo");  // omc reads no package with a file of another name than its class
+  fs::create_directories(dir / "Tools");
+  put(dir / "Tools" / "package.mo", "within Lab;\npackage Tools\nend Tools;\n");
+  put(dir / "Tools" / "Hand.mo", "within Lab.Tools;\nmodel Hand\n  Real y = 3;\nend Hand;\n");
+  CHECK_FALSE(check("Lab.Rig").empty());
+  CHECK(motor() == "\"5\"");
+  REQUIRE(op(omc, {{"id", 4}, {"op", "save"}, {"model", "Lab.Motor"}, {"file", (dir / "Motor.mo").string()}})["ok"] ==
+          true);
+  said = check("Lab.Rig");
+  INFO(said.dump());
+  CHECK(said.empty());
+  CHECK(motor() == "\"5\"");
   fs::remove_all(top);
 }
 
@@ -550,6 +606,55 @@ end Bad;
   const json again = op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "getErrorString()"}});
   CHECK(again["result"].get<std::string>().find("Bad.mo") != std::string::npos);
   CHECK(op(omc, {{"id", 7}, {"op", "omc"}, {"expr", "getErrorString()"}})["result"] == "");
+
+  fs::remove_all(dir);
+}
+
+// omc's reason for a refusal is read by a second call. Another request that came in between read it instead, so that the
+// check answered with none, or a later one with another's.
+TEST_CASE("each check says its own reason while other requests go on beside it", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-reasons";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // each of the two lacks a variable of its own
+  for (const auto& [model, lacks] : {std::pair{"One", "yy"}, std::pair{"Two", "zz"}}) {
+    const fs::path file = dir / (std::string(model) + ".mo");
+    std::ofstream(file) << "model " << model << "\n  Real x;\nequation\n  x = " << lacks << ";\nend " << model << ";\n";
+    REQUIRE(op(omc, {{"id", 1}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote(file.string()) + ")"}})["ok"] == true);
+  }
+
+  // an answer's errors, where they aren't its own
+  std::mutex mutex;
+  std::vector<std::string> wrong;
+  const auto ask = [&](const json& request, const std::string& own, const std::string& others) {
+    const json answer = op(omc, request);
+    std::string said;
+    for (const json& message : answer["result"]["messages"])
+      if (message["level"] == "error") said += message["text"].get<std::string>() + "\n";
+    if (said.find(own) != std::string::npos && said.find(others) == std::string::npos) return;
+    const std::lock_guard lock(mutex);
+    wrong.push_back(request["op"].get<std::string>() + " of " + request.value("model", "a text") + ": " + said);
+  };
+  const json unparsed{{"id", 4}, {"op", "parse_text"}, {"text", "model Three Real w = ; end Three;"}};
+  {
+    std::jthread lookups([&](const std::stop_token& stop) {  // a request that ends reads what omc has said
+      while (!stop.stop_requested()) op(omc, {{"id", 2}, {"op", "omc"}, {"expr", "getClassNames()"}});
+    });
+    std::jthread second([&](const std::stop_token& stop) {
+      while (!stop.stop_requested()) {
+        ask({{"id", 3}, {"op", "check_model"}, {"model", "Two"}}, "Variable zz not found", "yy");
+        ask(unparsed, "near token", "not found");
+      }
+    });
+    for (int round = 0; round < 40; ++round) {
+      ask({{"id", 5}, {"op", "check_model"}, {"model", "One"}}, "Variable yy not found", "zz");
+      ask({{"id", 6}, {"op", "instantiate_model"}, {"model", "One"}}, "Variable yy not found", "zz");
+    }
+  }
+  INFO(wrong.size() << " answers without their own reason, the first: " << (wrong.empty() ? "" : wrong.front()));
+  CHECK(wrong.empty());
 
   fs::remove_all(dir);
 }
@@ -1283,7 +1388,12 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   const mo::Session session{.push =
                                 [&](const std::string& told) {
                                   const std::lock_guard lock(said);
-                                  stages.push_back(json::parse(told).value("stage", ""));
+                                  const std::string stage = json::parse(told).value("stage", "");
+                                  // a last line of the program's, which the server hears only once the run is over
+                                  if (stage == "reading" && std::ranges::find(stages, stage) == stages.end())
+                                    std::ofstream(fs::path(omc.workdir()) / "Quick.log", std::ios::app)
+                                        << "LOG_STATS        | info    | one more\n";
+                                  stages.push_back(stage);
                                 },
                             .file = file};
   REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
@@ -1307,7 +1417,14 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   CHECK_FALSE(ended["result"].contains("failure"));
   CHECK(ended["result"]["kept"]["run"] == 1);
   CHECK(ended["result"]["version"].is_string());
-  CHECK(std::ranges::find(stages, "reading") != stages.end());  // the page is told that there is nothing to stop
+  // the page is told that there is nothing to stop, and stays told as it hears what the program wrote last
+  const json heard = ended["result"].value("said", json::array());
+  REQUIRE_FALSE(heard.empty());
+  CHECK(heard.back()["text"] == "one more");
+  const auto reading = std::ranges::find(stages, "reading");
+  REQUIRE(reading != stages.end());
+  CHECK(std::vector<std::string>(reading, stages.end()) ==
+        std::vector<std::string>(static_cast<std::size_t>(stages.end() - reading), "reading"));
   fs::remove_all(dir);
 }
 
@@ -1693,4 +1810,84 @@ TEST_CASE("a model exports as a linear one with the setup that it keeps", "[arti
   CHECK(linear(five, {{"k", "2"}}) == Catch::Approx(-8).epsilon(1e-4));
   CHECK(linear(R"(override = "k=5")", at) == Catch::Approx(-30).epsilon(1e-4));
   CHECK(linear(R"(override = "on=true")", at) == Catch::Approx(0).margin(1e-9));
+}
+
+// A page's name of a class goes into a call to omc, so what is no Modelica name goes into none.
+TEST_CASE("what is no Modelica name is refused before omc sees it, by every op", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  // the table of ops(), as server.cpp has it (as the guest's table is checked, shared_test.cpp)
+  const std::string server = read_text(fs::path(ARTICULA_TEST_DATA) / ".." / ".." / "src" / "server.cpp");
+  static const std::regex row(R"re(\{"([a-z_]+)", \{\.run)re");
+  std::vector<std::string> table;
+  for (std::sregex_iterator it(server.begin(), server.end(), row), end; it != end; ++it) table.push_back((*it)[1]);
+  REQUIRE(table.size() > 60);  // the reading of server.cpp still finds them
+  const std::set<std::string> take_a_class{"build_fresh", "catch_up", "check_model",       "components", "diagram",
+                                           "draw",        "export",   "generate",          "icon",       "inputs",
+                                           "parts",       "put_back", "instantiate_model", "save",       "set_graphic",
+                                           "set_icon",    "simulate", "transfer",          "uses"};
+  const SetEnv none("PAPERBOAT_BIN", "/nonexistent/paperboat");  // no op starts a program
+  const fs::path dir = fs::temp_directory_path() / ("articula-names-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Names.mo";
+  std::ofstream(file) << "package Names\n  model 'Odd name'\n    Real x = 1;\n  end 'Odd name';\nend Names;\n";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  // what a new session of omc would not have: a class that comes from no file
+  REQUIRE(omc.call("loadString(\"model Marker end Marker;\")") == "true");
+  const auto same_session = [&] { return omc.call("getClassRestriction(Marker)") == "\"model\""; };
+
+  for (const std::string name : {"Plain,Acts", "Names) list(Names", "end", "Names.model", "A B", "'a\tb'", "'é'"}) {
+    for (const std::string& each : table) {
+      if (each == "close_workspace") continue;  // it takes no name, and ends the session itself
+      json request{{"id", 2}, {"op", each}, {"mode", "serve"}, {"source", file.string()}, {"dry", true}};
+      for (const char* key : {"model", "class", "package", "name", "newName", "within", "base"}) request[key] = name;
+      const json said = op(omc, request, session);
+      INFO(each << " " << name << " " << said.dump().substr(0, 300));
+      if (take_a_class.contains(each)) CHECK(said.value("msg", "") == "articula.msg.bad-request");
+      CHECK(said.value("msg", "") != "articula.msg.omc-restarts");
+      REQUIRE(same_session());
+    }
+  }
+  // the omc op: the class an edit names goes into calls of the server's own
+  for (const std::string name : {"end", "Names.model", "A B", "'é'"}) {
+    for (const std::string& expr : {"setParameterValue(" + name + ", k, 1)", "deleteComponent(x, " + name + ")",
+                                    "setElementAnnotation(" + name + ".x, $Code(Dialog()))"}) {
+      const json said = op(omc, {{"id", 3}, {"op", "omc"}, {"expr", expr}}, session);
+      INFO(expr << " " << said.dump().substr(0, 300));
+      CHECK(said.value("msg", "") == "articula.msg.bad-request");
+      REQUIRE(same_session());
+    }
+    // a part asked for by a name that is none is omc's to answer, as it stands
+    for (const std::string& expr :
+         {"getElementAnnotation(" + name + ".x)", "getElementAnnotation(Names." + name + ")"}) {
+      const json said = op(omc, {{"id", 4}, {"op", "omc"}, {"expr", expr}}, session);
+      INFO(expr << " " << said.dump().substr(0, 300));
+      CHECK(said.value("msg", "") != "articula.msg.omc-restarts");
+      REQUIRE(same_session());
+    }
+  }
+  // what is a name still gets through: a quoted one, and one from the top
+  for (const json& request :
+       {json{{"op", "components"}, {"class", "Names.'Odd name'"}},
+        json{{"op", "diagram"}, {"class", "Names.'Odd name'"}}, json{{"op", "parts"}, {"package", "Names"}},
+        json{{"op", "icon"}, {"class", ".Modelica.Blocks.Math.Gain"}}}) {
+    const json said = op(omc, request, session);
+    INFO(request.dump() << " " << said.dump().substr(0, 300));
+    CHECK(said["ok"] == true);
+  }
+  // a file that can't be read, with a name of no class, is shown under one that is: the window's requests are taken
+  const fs::path odd = dir / "2-my tank.mo";
+  std::ofstream(odd) << "model Tank Real x = ; end Tank;\n";
+  const json opened = op(omc, {{"id", 5}, {"op", "open"}, {"file", odd.string()}, {"unread", true}}, session);
+  INFO(opened.dump().substr(0, 400));
+  REQUIRE(opened["ok"] == true);
+  CHECK(opened["result"]["model"] == "_2_my_tank");
+  const json drawn =
+      op(omc, {{"id", 6}, {"op", "draw"}, {"model", opened["result"]["model"]}, {"text", ""}, {"edit", json::object()}},
+         session);
+  CHECK(drawn["error"].get<std::string>().find("not a model Articula may edit") == std::string::npos);
+  REQUIRE(same_session());
+  fs::remove_all(dir);
 }

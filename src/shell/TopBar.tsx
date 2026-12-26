@@ -36,6 +36,7 @@ import type { AppHub } from "./place.tsx";
 
 export type TopBarProps = {
   bar: (bar: HTMLElement | null) => void;
+  board?: { on: boolean; onToggle: () => void };
   checking: boolean;
   closePlace: () => void;
   commands: Command[];
@@ -68,6 +69,7 @@ export type TopBarProps = {
 export function TopBar(o: TopBarProps) {
   const {
     bar,
+    board,
     checking,
     closePlace,
     commands,
@@ -118,6 +120,7 @@ export function TopBar(o: TopBarProps) {
       )}
       <BarKeys
         people={sharedHub && <HubPeople hub={sharedHub} open={openInHub} />}
+        board={board}
         modelOpen={!!model}
         checking={checking}
         onCheck={() => void runCheck()}

@@ -14,7 +14,7 @@ The example is the tank of [[guides/write/choose-the-interface|Choose inputs and
 2. Choose **Station** under **For Paperboat**.
 3. Press **Export station**.
 
-Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. Then a message names the file, `stations/tank.pst` in your folder, and says which parameters of the model [[reference/export-station#what-arrives-in-simplicial|became no property]], if there are any. **Stop** in the dialog ends an export that you don't want to wait for.
+Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. [[guides/see-results/shape-from-a-file|Shapes from files]] go into the station too. Then a message names the file, `stations/tank.pst` in your folder, and says which parameters of the model [[reference/export-station#what-arrives-in-simplicial|became no property]], if there are any. **Stop** in the dialog ends an export that you don't want to wait for.
 
 To open it, click the file in **Files** and press **Open in Simplicial**. The window turns into Simplicial, in the same folder. There, press **New blank flow**. The flow starts with a test that is ready to run: a Step on the input `q_in`, the tank, and a Graph of its level `h`.
 

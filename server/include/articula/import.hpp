@@ -51,7 +51,7 @@ struct ConnectorDef {
 
 struct IconPort {
   std::string id = {};
-  std::string class_name = {};  // short Modelica connector class name (key in `connectors`)
+  std::string class_name = {};  // Modelica connector class, named in full (key in `connectors`)
   std::string side = "left";    // "left" | "right" | "top" | "bottom"
   int at = 50;                  // 0..100 along the edge, multiple of 5
   std::string variant = {};     // "" | "hollow" | "filled"
@@ -69,8 +69,7 @@ struct IconExtent {
 // Unquantised port extracted from Modelica components + Placement annotations.
 struct RawPort {
   std::string id = {};
-  std::string class_name = {};  // short connector class name
-  std::string full_class = {};  // fully-qualified connector class name
+  std::string class_name = {};  // connector class, named in full
   std::string kind = "acausal";
   std::string variant = {};
   std::string array = {};

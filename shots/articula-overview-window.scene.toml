@@ -23,16 +23,13 @@ sleep = 3
 press = "Control+r"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 8
 
 [[step]]
-click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
-
-[[step]]
-eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const panel = document.querySelector('[data-help=\"articula.panel.simulate\"]') || document; const input = panel.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const shown = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...shown])]) { await set(n); const box = document.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); const now = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); if (now.sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['revolute1.phi', 'revolute2.phi'])"
+eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const panel = document.querySelector('section.panel.simside'); const input = panel.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const shown = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...shown])]) { await set(n); const box = document.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); const now = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); if (now.sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['revolute1.phi', 'revolute2.phi'])"
 
 [[step]]
 sleep = 3

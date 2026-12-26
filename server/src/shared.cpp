@@ -12,6 +12,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 
 #include <ixwebsocket/IXHttpClient.h>
 
@@ -235,16 +236,18 @@ bool reads(const Shared&, const json&) { return false; }
 bool host(const Shared&, const json&) { throw say("articula.msg.host-only"); }
 bool use_draw(const Shared&, const json&) { throw say("articula.msg.use-draw"); }
 
+// What the front says of who asks, for this thread (Asking); none: the share's one word.
+thread_local std::optional<bool> asking;
+
+bool may_run(const Shared& shared) { return asking.value_or(shared.run); }
+
 bool runs(const Shared& shared, const json&) {
-  if (!shared.run) throw say("articula.msg.needs-run");
+  if (!may_run(shared)) throw say("articula.msg.needs-run");
   return false;
 }
 
-// the host's word, or that of a guest who may run code, kept for this share
-bool allows(const Shared& shared, const json&) {
-  if (!shared.run) throw say("articula.msg.host-only");
-  return false;
-}
+// the word of a guest who may run code, kept for this share
+bool allows(const Shared& shared, const json& in) { return runs(shared, in); }
 
 // The hub's Boards are everybody's, as its models are, and no .mo file.
 bool boards(const Shared&, const json&) { return false; }
@@ -404,7 +407,7 @@ const std::map<std::string, Rule>& rules() {
     for (const char* op :
          {"about",    "build_fresh",  "cancel",      "catch_up",   "code",  "components", "config",     "diagram",
           "examples", "get_messages", "icon",        "parse_text", "parts", "recent",     "run_result", "runs",
-          "settings", "trash_delete", "trash_empty", "trash_list", "tree",  "uses",       "workspace"})
+          "settings", "trash_delete", "trash_empty", "trash_list", "tree",  "uses",       "workspace",  "class_uses"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
@@ -434,8 +437,11 @@ const std::map<std::string, Rule>& rules() {
                            "package_make",  // making and packing: as Julix and Malachite answer a guest
                            "package_pack",
                            "package_plan",
+                           "prepare_save",  // no shared hub saves: its live text has every edit
                            "recent_forget",
                            "results_app",
+                           "save_prepared",
+                           "saved_prepared",
                            "sessions",
                            "settings_write"})
       rows.emplace(op, host);
@@ -460,6 +466,10 @@ bool tell_writer(const Shared& shared, const json& said) {
 }
 
 }  // namespace
+
+bool still_may_run(const Shared& shared, const std::string& id) {
+  return shared.hold_url.empty() || id.empty() || tell_writer(shared, {{"may", id}});
+}
 
 std::optional<Shared> shared_from_env(const fs::path& root) {
   const auto env = [](const char* name) {
@@ -594,9 +604,12 @@ json guest_paths(const Shared& shared, json message, std::string_view op) {
 
 bool shared_server() { return server_state().shared.has_value(); }
 
+Asking::Asking(std::optional<bool> may) : before_(std::exchange(asking, may)) {}
+Asking::~Asking() { asking = before_; }
+
 bool guests_may_run() {
   const auto& shared = server_state().shared;
-  return shared && shared->run;
+  return shared && may_run(*shared);
 }
 
 std::string live_writes_path() {
@@ -606,7 +619,7 @@ std::string live_writes_path() {
 
 bool guests_may_not_run() {
   const auto& shared = server_state().shared;  // the environment no longer says once the server runs
-  return shared && !shared->run;
+  return shared && !may_run(*shared);
 }
 
 bool token_matches(const Shared& shared, std::string_view given) {
@@ -624,6 +637,15 @@ bool guest_op(const Shared& shared, const json& request) {
   if (const auto from = request.find("from"); from != request.end() && from->is_string())
     hub_model(shared, from->get<std::string>());
   return writes;
+}
+
+bool only_the_hosts(const Shared& shared, const fs::path& at) {
+  try {
+    refuse_hosts_place(shared, at);
+  } catch (const Said&) {
+    return true;
+  }
+  return false;
 }
 
 std::vector<std::string> guest_rows() {

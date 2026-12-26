@@ -41,9 +41,9 @@ The notch says **balanced**, with 2 equations for 2 unknowns.
 
 An input needs a signal before the model can run by itself.
 
-1. Above the plot, choose **step** for `q_in`. Type `0.01` as the **height** and `50` after **at t**.
+1. At the top of the **Simulate** panel, choose **step** for `q_in`. Type `0.01` as the **height** and `50` after **at t**.
 2. Point at the notch, type `600` in the **stop** field and press {kbd}`Enter`.
-3. In the list below the plot, leave only `h` ticked.
+3. In the list under the cards, leave only `h` ticked.
 
 ![[data/tank-constant.csv]]
 

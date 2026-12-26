@@ -3,7 +3,7 @@
 // left; the model's views in the middle (diagram, icon, 3D, text) with the run notch in their foot (Simulate, the
 // check, the station: articula#100); the source and Simulate's plots at the right; the Console a window (Ctrl `).
 // Without a workspace, the Start page in the bay (the one file workflow: plans/2026-11-26_11-05_one_file_workflow.md).
-// Provides StudioContext; the popover opens on a component click, the interface sheet on Alt V. Studio holds what the
+// Provides StudioContext; the popover opens on a component click, the right card's Variables side on Alt V. Studio holds what the
 // window's parts share and hands it to them: the hooks in shell/, check/ and transfer/, the page's state in state/,
 // the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
@@ -21,6 +21,7 @@ import {
   useTheme,
   writeStored,
 } from "@paperboatlab/ui";
+import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import {
   type LoadedSettings,
@@ -35,8 +36,12 @@ import {
   useSharedHub,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
+import { BoardSwitch } from "@paperboatlab/ui/board";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { BoardPane, type BoardSide } from "./boards/BoardPane.tsx";
+import { useBoards } from "./boards/useBoards.ts";
 import { useCheck } from "./check/useCheck.ts";
 import { useClassIndex } from "./library/classIndex.ts";
 import { omcMake } from "./library/make.ts";
@@ -49,7 +54,7 @@ import { useFollowTree } from "./shell/followTree.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Stage, TextView } from "./shell/commands.ts";
-import { docsAt, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
+import { docsAt, docsWindow, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import type { AddedPart } from "./shell/FilesRail.tsx";
 import { useGit } from "./shell/git.ts";
@@ -71,9 +76,10 @@ import { useStudioCommands } from "./shell/studioCommands.ts";
 import { useSwitcher } from "./shell/switcher.tsx";
 import { useStrip } from "./shell/tabs.ts";
 import { TopBar } from "./shell/TopBar.tsx";
+import { useUnsaved } from "./shell/unsaved.ts";
 import { WindowDialogs } from "./shell/WindowDialogs.tsx";
 import { Workbench } from "./shell/Workbench.tsx";
-import { type Doc, openDoc, type Workspace } from "./shell/workspace.ts";
+import { type Doc, openDoc, type Workspace, workspaceName } from "./shell/workspace.ts";
 import { moved } from "./simulate/kept.ts";
 import { stopCard } from "./simulate/StopCard.tsx";
 import type { ConsoleTab } from "./state/console.ts";
@@ -158,16 +164,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     filesW,
     focusMode,
     laid,
+    panelSide,
+    setPanelSide,
     setFigure,
     setFigureW,
     setFilesW,
     setHidden,
-    setSheetW,
     setSide,
     setSimWidth,
-    sheet,
-    sheetRoom,
-    sheetW,
     side,
     simWidth,
     toggle,
@@ -213,14 +217,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const onRunning = useCallback((r: boolean) => {
     setRunning(r);
     if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+    if (r) setPanelSide("simulate"); // where the run's card is
     // a run started on the Icon tab is watched on the diagram, beside the plots; the drawing is kept
     if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
   }, []);
   // the model's messages (state/messages.ts): Check's, the text's, the last run's and a stopped run's card
-  const { checked, parsed, ranSaid, lastCheck, stopped, selected: selectedMessage } = state.messages;
+  const { checked, parsed, ranSaid, drawn, lastCheck, stopped, selected: selectedMessage } = state.messages;
   const messages = useMemo(
-    () => listed({ stopped, parsed, checked, ranSaid }, stopCard),
-    [stopped, parsed, checked, ranSaid],
+    () => listed({ stopped, parsed, checked, ranSaid, drawn }, stopCard),
+    [stopped, parsed, checked, ranSaid, drawn],
   );
   const textWaits = parseWaits(state.messages);
   const [checking, setChecking] = useState(false);
@@ -228,7 +233,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [textDirty, setTextDirty] = useState(false);
   const editorHandle = useRef<TextEditorHandle | null>(null);
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
-  const leaving = useRef(false);
+  const [leaving, setLeaving] = useState(false);
   const leftAt = useRef(0);
   const { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
     actions,
@@ -320,6 +325,27 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     [omc],
   );
   const hub = place?.kind === "hub" ? hubs?.find((h) => h.id === place.hub) : undefined;
+  // The Board (articula#653): in place of the model with its panels, which are slim bars at its sides then. Both stay
+  // laid out, one over the other (the kit's BoardSwitch), so going back finds everything as it was.
+  const {
+    boards,
+    runs: runLists,
+    read: readCurves,
+    startDrag,
+    changePlot,
+    pinTick,
+    retryPin,
+  } = useBoards({
+    omc,
+    root: place?.root ?? null,
+    show: notes.show,
+    fail: (e) => fail(e as Error),
+  });
+  const boardsNow = useRef(boards);
+  boardsNow.current = boards;
+  // another model or view was opened, or focus mode turned on or off: the model shows
+  const { close: leaveBoard } = boards;
+  useEffect(leaveBoard, [model?.file, shownLib, stageView, textView, focusMode.on, leaveBoard]);
   const { canExport, exportWhy, markOf, stageOptions } = useClassViews({
     model,
     omc,
@@ -394,20 +420,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   );
   const workingFile = model?.file ? model.file.slice(model.file.lastIndexOf("/") + 1) : model?.name;
   const fileDirty = actions.unsaved || textDirty;
+  const unsaved = fileDirty || boards.unsent();
   // Text edits the file, so what another view changed goes into it first: saved from Text, the file alone would lose
   // that change, and Text would show the model as it was (#418)
   useEffect(() => {
     if (stageView === "text" && actions.dirty) void actions.save().catch((e) => fail(e, "articula.msg.not-saved"));
   }, [stageView, actions.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
-  useEffect(() => {
-    if (!fileDirty) return;
-    const ask = (e: BeforeUnloadEvent) => {
-      if (!leaving.current) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [fileDirty]);
+  useUnsaved(
+    fileDirty && !leaving ? workingFile : undefined,
+    actions,
+    editorHandle,
+    leaving ? undefined : () => boardsNow.current,
+  );
   useEffect(() => {
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";
   }, [workingFile, fileDirty]);
@@ -452,7 +477,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     fileDirty,
     guest: !!guest,
     home,
-    leaving,
     leftAt,
     malachite,
     model,
@@ -470,6 +494,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setFileOpen,
     setLibs,
     setPinned,
+    setLeaving,
     setPlace,
     setShownLib,
     setWorkspaceTick,
@@ -530,7 +555,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [elsewhere, setElsewhere] = useState<OpenPlace | null>(null);
   useEffect(() => omc.onElsewhere(setElsewhere), [omc]);
   const loadOpen = () => {
-    leaving.current = true;
     const url = new URL(location.href);
     for (const key of ["open", "example", "name", "to"]) url.searchParams.delete(key);
     url.hash = "";
@@ -540,13 +564,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => {
     if (elsewhere) {
       wasElsewhere.current = true;
-      if (!fileDirty) loadOpen();
+      if (!unsaved) loadOpen();
     } else if (wasElsewhere.current) {
       wasElsewhere.current = false;
       void actions.again().catch((e: Error) => fail(e, "articula.msg.model-not-opened"));
       refreshWorkspace();
+      boards.resume();
     }
-  }, [elsewhere, fileDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [elsewhere, unsaved]); // eslint-disable-line react-hooks/exhaustive-deps
   // a shared hub's server is back after a dropped connection: what others changed meanwhile is asked for (the shown
   // model by the store, a run that goes by the server itself)
   const rejoined = useRef(() => {});
@@ -554,6 +579,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     refreshWorkspace();
     setLibraries((n) => n + 1);
     recheckNeeds.current();
+    boards.resume();
   };
   useEffect(() => omc.onLine((up) => up && rejoined.current()), [omc]);
   // another page made, renamed, moved or removed a class: Files shows it here too, and the shown model hears of its own
@@ -678,6 +704,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const { commands, helpProvider, searchItems, shot, textKeys } = useStudioCommands({
     actions,
     api,
+    boards,
     chosenFiles,
     classes,
     closeDocuments,
@@ -727,6 +754,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     saveCurrent,
     setEditor,
     setSide,
+    // Alt V: the right card on its Variables side; the icon tools have no sides
+    showVariables: () => {
+      setStageView((s) => (s === "icon" ? "diagram" : s));
+      setPanelSide("variables");
+      fit.set("r", false);
+    },
     setStageView,
     setTheme,
     showFiles,
@@ -757,6 +790,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     stay,
     went,
   });
+  // what the model has beside it, as slim bars at the Board's sides: each goes back with its panel open
+  const classCount = workspace?.entries.filter((e) => e.kind === "class").length;
+  const boardSides = useMemo<BoardSide[]>(() => {
+    const open = (id: BoardSide["id"]) => () => (leaveBoard(), toggle(id, false));
+    return [
+      { id: "l", name: workspaceName(workspace), count: classCount, onOpen: open("l") },
+      ...(model ? [{ id: "r" as const, name: "Simulate", onOpen: open("r") }] : []),
+    ];
+  }, [workspace?.root, classCount, !!model, leaveBoard, toggle]); // eslint-disable-line react-hooks/exhaustive-deps
   const live = running || status.state === "checking";
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();
@@ -784,14 +826,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 {ended ? ENDED : "No connection · You can keep typing"}
               </Banner>
             )}
-            {elsewhere && fileDirty && (
+            {elsewhere && unsaved && (
               <Elsewhere
                 open={elsewhere}
                 own={place}
-                file={workingFile ?? "the model"}
+                file={fileDirty ? (workingFile ?? "the model") : (boards.shown?.board.name ?? "a Board")}
                 back={() => omc.op("open_folder", { path: place?.root })}
-                discard={loadOpen}
-                text={() => (textDirty ? editorHandle.current?.text() : actions.changedText()) ?? null}
+                discard={() => {
+                  flushSync(() => setLeaving(true)); // given up: the page doesn't ask about it
+                  loadOpen();
+                }}
+                text={() =>
+                  (!fileDirty ? null : textDirty ? editorHandle.current?.text() : actions.changedText()) ?? null
+                }
                 copy={(text) => void notes.copy(text, "Text")}
               />
             )}
@@ -799,6 +846,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           <TopBar
             {...{
               bar,
+              board: place ? { on: boards.on, onToggle: boards.toggle } : undefined,
               checking,
               closePlace,
               commands,
@@ -820,9 +868,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               runCheck,
               running: simulating,
               sharedHub,
-              showFiles,
+              showFiles: () => (leaveBoard(), showFiles()),
               status,
-              toggle,
+              toggle: (id, hide) => (leaveBoard(), toggle(id, hide)),
             }}
           />
           {!booted ? (
@@ -860,162 +908,183 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               </div>
             </main>
           ) : (
-            <Workbench
-              {...{
-                actions,
-                added,
-                api,
-                banner: (
-                  <>
-                    {actions.gone && (
-                      <Banner
-                        keys={
-                          <>
-                            {actions.gone.entry && (
-                              <Key
-                                size="sm"
-                                onClick={() => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))}
-                              >
-                                Restore
+            <BoardSwitch
+              showBoard={boards.on}
+              board={
+                (boards.on || boards.list.length > 0 || boards.dragging) &&
+                boards.shown && (
+                  <BoardPane
+                    boards={boards}
+                    runs={runLists}
+                    read={readCurves}
+                    root={place.root ?? ""}
+                    hub={place.kind === "hub"}
+                    home={home}
+                    backTo={model?.name ?? "the model"}
+                    sides={boardSides}
+                    onPlot={changePlot}
+                    pinTick={pinTick}
+                    retryPin={retryPin}
+                  />
+                )
+              }
+            >
+              <Workbench
+                {...{
+                  actions,
+                  added,
+                  api,
+                  banner: (
+                    <>
+                      {actions.gone && (
+                        <Banner
+                          keys={
+                            <>
+                              {actions.gone.entry && (
+                                <Key
+                                  size="sm"
+                                  onClick={() => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))}
+                                >
+                                  Restore
+                                </Key>
+                              )}
+                              <Key size="sm" onClick={saveAs}>
+                                Save as…
                               </Key>
-                            )}
-                            <Key size="sm" onClick={saveAs}>
-                              Save as…
-                            </Key>
-                            <Key size="sm" onClick={downloadCopy}>
-                              Download copy
-                            </Key>
-                          </>
-                        }
-                      >
-                        {goneTitle(actions.gone)}
-                      </Banner>
-                    )}
-                    {banner}
-                    {held}
-                  </>
-                ),
-                canExport,
-                changed,
-                checkAll,
-                checkMarks,
-                checkable,
-                checking,
-                classes,
-                closeDialog,
-                closeDocuments,
-                coming,
-                createNewClass,
-                current,
-                dialogs,
-                docMenu,
-                docStates,
-                docs,
-                duplicate,
-                editing,
-                editor,
-                editorHandle,
-                exportWhy,
-                fail,
-                extending,
-                figure,
-                figureW,
-                figureWidth,
-                fileSteps,
-                fileWords,
-                fit,
-                folder: elsewhere ? "" : place.root,
-                git,
-                keep,
-                laid,
-                lastCheck,
-                libClass,
-                markOf,
-                libraries,
-                model,
-                moveEntry,
-                switchFile,
-                needs,
-                nested,
-                newPackage,
-                notch,
-                notes,
-                omc,
-                onRunning,
-                openDialog,
-                openDocument,
-                openFile,
-                openHelp,
-                openLib,
-                openNewClass,
-                openStop,
-                openTransfer,
-                pinned,
-                place,
-                popover,
-                preview,
-                qualified,
-                rail,
-                railHidden,
-                revealed,
-                readOnly,
-                removeClass,
-                removePackage,
-                removeMany,
-                rename,
-                runCheck,
-                running: simulating,
-                watched,
-                setWatched,
-                saveAs,
-                saveCurrent,
-                say,
-                bringFigure,
-                setChanged,
-                setChosenFiles,
-                setEditing,
-                setExtending,
-                setFigure,
-                setFigureW,
-                setFilesW,
-                setLastRun,
-                setPopover,
-                setRail,
-                setSheetW,
-                setShapeRun,
-                setShownLib,
-                setSimSlot,
-                setSimWidth,
-                setStageView,
-                setTextDirty,
-                setTextView,
-                sharedHub,
-                shapeRun,
-                shared,
-                sheet,
-                sheetRoom,
-                sheetW,
-                show,
-                shown,
-                shownDocs,
-                simSlot,
-                simWidth,
-                sourceLine,
-                filesW,
-                spinning,
-                stageOptions,
-                stageView,
-                stopped,
-                strip,
-                textDirty,
-                textKeys,
-                textWaits,
-                toggle,
-                trash,
-                textView,
-                workspace,
-              }}
-            />
+                              <Key size="sm" onClick={downloadCopy}>
+                                Download copy
+                              </Key>
+                            </>
+                          }
+                        >
+                          {goneTitle(actions.gone)}
+                        </Banner>
+                      )}
+                      {banner}
+                      {held}
+                    </>
+                  ),
+                  canExport,
+                  changed,
+                  checkAll,
+                  checkMarks,
+                  checkable,
+                  checking,
+                  classes,
+                  closeDialog,
+                  closeDocuments,
+                  coming,
+                  createNewClass,
+                  current,
+                  dialogs,
+                  docMenu,
+                  docStates,
+                  docs,
+                  duplicate,
+                  editing,
+                  editor,
+                  editorHandle,
+                  exportWhy,
+                  fail,
+                  extending,
+                  figure,
+                  figureW,
+                  figureWidth,
+                  fileSteps,
+                  fileWords,
+                  fit,
+                  folder: elsewhere ? "" : place.root,
+                  git,
+                  keep,
+                  laid,
+                  lastCheck,
+                  libClass,
+                  markOf,
+                  libraries,
+                  model,
+                  moveEntry,
+                  switchFile,
+                  needs,
+                  nested,
+                  newPackage,
+                  notch,
+                  notes,
+                  omc,
+                  onDragOut: startDrag,
+                  onRunning,
+                  openDialog,
+                  openDocument,
+                  openFile,
+                  openHelp,
+                  openLib,
+                  openNewClass,
+                  openStop,
+                  openTransfer,
+                  pinned,
+                  place,
+                  popover,
+                  preview,
+                  qualified,
+                  rail,
+                  railHidden,
+                  revealed,
+                  readOnly,
+                  removeClass,
+                  removePackage,
+                  removeMany,
+                  rename,
+                  runCheck,
+                  running: simulating,
+                  watched,
+                  setWatched,
+                  saveAs,
+                  saveCurrent,
+                  say,
+                  bringFigure,
+                  setChanged,
+                  setChosenFiles,
+                  setEditing,
+                  setExtending,
+                  setFigure,
+                  setFigureW,
+                  setFilesW,
+                  setLastRun,
+                  setPopover,
+                  setRail,
+                  setShapeRun,
+                  setShownLib,
+                  setSimSlot,
+                  setSimWidth,
+                  setStageView,
+                  setTextDirty,
+                  setTextView,
+                  sharedHub,
+                  shapeRun,
+                  shared,
+                  show,
+                  shown,
+                  shownDocs,
+                  panelSide,
+                  onPanelSide: setPanelSide,
+                  simSlot,
+                  simWidth,
+                  sourceLine,
+                  filesW,
+                  spinning,
+                  stageOptions,
+                  stageView,
+                  stopped,
+                  strip,
+                  textDirty,
+                  textKeys,
+                  textWaits,
+                  toggle,
+                  trash,
+                  textView,
+                  workspace,
+                }}
+              />
+            </BoardSwitch>
           )}
           <OpenDialogs
             {...{
@@ -1111,6 +1180,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             }}
           />
           {fileWindow}
+          {/* F1's window: the guide, on the docs the build made (dist/docs) */}
+          <DocsWindow docs={docsWindow} shortcuts={() => openSettings("shortcuts")} />
         </div>
       </DocsScope>
     </StudioContext.Provider>

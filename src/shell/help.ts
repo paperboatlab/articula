@@ -1,21 +1,12 @@
-// OM's side of the shared Help window: its manual and Paperboat's (paperboatlab.github.io), the
-// canvas gestures, and every Modelica class omc has loaded, with its documentation annotation
-// (Documentation(info=…)).
-import {
-  combineHelp,
-  docsHelp,
-  DOCS_URL,
-  loadDocs,
-  matches,
-  type HelpItem,
-  type HelpPage,
-  type HelpProvider,
-} from "@paperboatlab/ui";
+// OM's side of the shared Help window: the pages of the guides (Articula's open in the docs window; the other apps'
+// come from paperboatlab.org when somebody types), the canvas gestures, and every Modelica class omc has loaded, with
+// its documentation annotation (Documentation(info=…)).
+import { combineHelp, matches, type HelpItem, type HelpPage, type HelpProvider } from "@paperboatlab/ui";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { flat, search } from "../library/classes.ts";
 import { GESTURES } from "../canvas/gestures.ts";
-import { keyWords } from "./docs.ts";
+import { guideHelp, keyWords } from "./docs.ts";
 
 const GUIDES: (HelpItem & { text: string })[] = [
   {
@@ -30,22 +21,17 @@ const GUIDES: (HelpItem & { text: string })[] = [
     title: "Class documentation",
     kind: "guide",
     summary: "F1 on a part, or type a class name",
-    text: `Select a part on the canvas and press \`F1\` to read its class's documentation.
+    text: `Press \`F1\` on a part of the diagram, a class in the Library or a name in the text to read the class's documentation.
 
 Type a class name (\`Resistor\`) or a full path (\`Modelica.Blocks.Continuous.PID\`) to look one up. The pages are the library's own Documentation annotations.`,
   },
 ];
 
-/** The org's docs site. */
-const DOCS: string = DOCS_URL;
-/** OM's manual and the engine's, fetched on Help's first look. */
-const omDocs = () => docsHelp(() => loadDocs((s) => s.site === "apps/articula" || s.site === "paperboat", DOCS), DOCS);
-
 const CLASS = "class:";
 const NAME = /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/;
 
-/** The Help provider: the manuals, the guides, then loaded classes found by short name or path. */
-export function omHelp(omc: OmcCalls, docs: HelpProvider = omDocs()): HelpProvider {
+/** The Help provider: the guides' pages, the canvas's words, then loaded classes found by short name or path. */
+export function omHelp(omc: OmcCalls, docs: HelpProvider = guideHelp()): HelpProvider {
   return combineHelp(docs, classHelp(omc));
 }
 

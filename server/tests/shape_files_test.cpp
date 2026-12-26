@@ -211,21 +211,21 @@ end )" + name + ";\n");
   CHECK_FALSE(fs::exists(out / "secret.mtl"));  // beside the mesh's folder: not its own
   CHECK_FALSE(fs::exists(out / "meshes" / "other.png"));
 
-  const std::string code = read_text(out / "domain" / "rig.cpp");
+  const std::string code = read_text(out / "domain" / "model.cpp");
   INFO(code);
-  CHECK(code.find("Look{\"arm\", 3, \"#ff0000\", \"meshes/arm.stl\"}") != std::string::npos);
-  CHECK(code.find("Look{\"again\", 3, \"#ff0000\", \"meshes/arm.stl\"}") != std::string::npos);
-  CHECK(code.find("Look{\"left\", 3, \"#ff0000\", \"meshes/2/Arm.stl\"}") != std::string::npos);
-  CHECK(code.find("Look{\"part\", 0, \"#ff0000\"}") != std::string::npos);
-  // the three sizes scale a mesh whose `extra` says so; another's numbers are metres as they are
-  const auto row = [&](const std::string& name) {
-    const auto end = code.find("},  // " + name + "\n");
-    REQUIRE(end != std::string::npos);
-    return code.substr(code.rfind('{', end), end - code.rfind('{', end));
-  };
-  CHECK(row("arm").ends_with("0.002, 0.003, 0.004"));
-  CHECK(row("again").ends_with("1.0, 1.0, 1.0"));
-  CHECK(row("part").ends_with("0.002, 0.003, 0.004"));
+  // the three sizes scale a mesh whose `extra` says so (3); another's numbers are metres as they are (4)
+  CHECK(code.find("Look{\"arm\", 3, \"color arm\", \"meshes/arm.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"again\", 4, \"color again\", \"meshes/arm.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"left\", 4, \"color left\", \"meshes/2/Arm.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"part\", 0, \"color part\"}") != std::string::npos);
+  // every mesh keeps its sizes, which frame the camera
+  const json numbers = json::parse(read_text(out / "model.json"))["numbers"];
+  CHECK(numbers["color arm"] == 0xff0000);
+  for (const char* name : {"arm", "again", "part"}) {
+    CHECK(numbers[std::string("shape ") + name + " 21"] == 0.002);
+    CHECK(numbers[std::string("shape ") + name + " 22"] == 0.003);
+    CHECK(numbers[std::string("shape ") + name + " 23"] == 0.004);
+  }
   CHECK(std::ranges::any_of(r.notices, [](const std::string& n) { return n.starts_with("part is drawn as a box"); }));
 
   const std::string lost = lab.address("Resources/lost.stl");

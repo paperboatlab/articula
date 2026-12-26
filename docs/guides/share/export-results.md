@@ -1,18 +1,18 @@
 # Export results
 
-Take the numbers of a run into a script, a spreadsheet or a report. There are two ways: the curves of one plot, or everything the run computed.
+Take the numbers of a run into a script, a spreadsheet or a report. There are two ways: the curves of a figure, or everything a run computed.
 
-## Save the curves of a plot
+## Save the curves of a figure
 
-Press **CSV** above a plot. For each run you see, the file has a column with the time and one for each curve. The names say which run it was and what was changed for it, for example `time (run 1)`, `T (run 1)`, `time (run 2 · tau=1800)`, `T (run 2 · tau=1800)`. Take this file to compare runs.
+Press **Save the plotted curves (CSV)** at the head of the figure. It saves the plot that is open. For each run in the figure, the file has a column with the time and one for each curve. The names say which run it was and what was changed for it, for example `time (run 1)`, `T (run 1)`, `time (run 2 · tau=1800)`, `T (run 2 · tau=1800)`. Take this file to compare runs.
 
 ## Save everything
 
-1. Press {kbd}`Ctrl E` after a run.
-2. Choose **Results**.
+1. Press the card of the run you want. With no figure open, Articula takes the newest run.
+2. Press {kbd}`Ctrl E` and choose **Results**. The dialog says which run it writes, as in *From Run 3*.
 3. Press **Export results**.
 
-The file `run.csv` holds the last run: the time in the first column, then every variable of the model and its parts. It goes into a folder of its own, such as `runs/2026-03-14_coffee`, so the next export doesn't write over it. The date is that of UTC, the time in London without summer time.
+The file `run.csv` holds that run: the time in the first column, then every variable of the model and its parts. It goes into a folder of its own, such as `runs/2026-03-14_coffee`, so the next export doesn't write over it. The date is that of UTC, the time in London without summer time.
 
 ## Read it in Python
 
@@ -35,11 +35,11 @@ The file also goes back into a model, as a signal that plays the run: [[guides/s
 
 | Problem | Cause and fix |
 | --- | --- |
-| **Results** is grey | The model hasn't run since you opened it. Press {kbd}`Ctrl R` first. |
+| **Results** is grey: *simulate first* | The model has no run. Press {kbd}`Ctrl R` first. |
 | A parameter isn't in the file | The file has what changes during the run. Parameters stay the same, and the model holds them. |
 | A cell is empty | The variable had no number at that moment, for example the result of a division by zero. |
 
 ## See also
 
-- **Topics:** [[guides/see-results/plot-results|Plot results]], [[guides/share/import-data|Import parameters and data]]
+- **Topics:** [[guides/see-results/compare-runs|Compare runs]], [[guides/see-results/plot-results|Plot results]], [[guides/share/import-data|Import parameters and data]]
 - **Reference:** [[reference/results|Results]]

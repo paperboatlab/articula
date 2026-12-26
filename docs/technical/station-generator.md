@@ -28,7 +28,7 @@ Vars eval(double t, const State& x, const Values& in, const Params& p_) {
 }
 ```
 
-`x` holds the states, `in` the inputs and `p_` the parameters. The derivatives, the outputs, the events and the shapes all come from what `eval` returns. {menu}`View > Causal ODE (C++)` shows this file for the open model.
+`x` holds the states, `in` the inputs and `p_` the parameters. The derivatives, the outputs, the events and the shapes all come from what `eval` returns. {menu}`View > C++` shows this file for the open model.
 
 ## From the model to the files
 
@@ -101,7 +101,7 @@ OpenModelica hands them over as one *torn set*. The program solves the set each 
 
 The size counts as 1 for an unknown close to 0. A step that doesn't make the largest error smaller is halved, up to ten times. When a full step of 1e-8 or less doesn't make it smaller either, only the rounding of the computer is left, and the search is done. An error that isn't a number never counts as smaller. The limit for a pivot is measured in each equation by itself, so one with small units isn't taken for a singular one.
 
-The search begins at the `start` values at every pass, and not at the last solution. So the same time, state, inputs and parameters always give the same result to the last digit, whatever was computed before. The price is that a start value far from the solution can fail where a better one works, as in OpenModelica.
+Outside closed chains of bodies, the search begins at the `start` values at every pass, and not at the last solution. So the same time, state, inputs and parameters always give the same result to the last digit, whatever was computed before. The price is that a start value far from the solution can fail where a better one works, as in OpenModelica.
 
 When a set fails, the run stops, and its log says one of these:
 
@@ -112,6 +112,10 @@ in 50 iterations (|r| = 0.12)
 ```
 
 A nonlinear set that calls a function the generator can't differentiate stops the export.
+
+### Closed chains of bodies
+
+In a closed chain of bodies, such as a linkage of four bars, some sets only say where the parts are, and they hold for more than one way to lie. So the station goes on from the last place that it had the chain in. That place belongs to its discrete state, and a saved state gives the same run again. Each step from the place is halved until no unknown moves further than 0.5 rad or m. When even the smallest step is too far, or the chain lies flat, the run stops and names the chain by its joints.
 
 ## The start
 

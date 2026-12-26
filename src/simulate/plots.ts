@@ -14,6 +14,8 @@ export type Plot = {
   /** What takes the place of a variable in the runs that lack it: a part was given another name, and old and new runs are
    *  in one plot. */
   also?: Record<string, string[]>;
+  /** Filled by itself, no person's choice yet: it takes what the open run has, and nothing is said of the rest. */
+  auto?: boolean;
 };
 
 /** Curves of a run, over its time. */
@@ -46,7 +48,7 @@ export const nameIn = (run: Pick<Kept, "names" | "series">, plot: Plot, name: st
 
 /** The variables of a plot that some of these runs lack, and which runs. One that isn't read yet lacks none. */
 export const missing = (plot: Plot, runs: Kept[]): { name: string; runs: number[] }[] =>
-  plot.picks
+  (plot.auto ? [] : plot.picks)
     .filter(Boolean)
     .map((name) => ({ name, runs: runs.filter((r) => r.names && !nameIn(r, plot, name)).map((r) => r.id) }))
     .filter((m) => m.runs.length);
@@ -54,6 +56,19 @@ export const missing = (plot: Plot, runs: Kept[]): { name: string; runs: number[
 /** "arm.load.w" is "w", as "der(load.w)" is. */
 export const lastName = (n: string) => n.slice(n.lastIndexOf(".") + 1).replace(/\)$/, "");
 const isRate = (n: string) => n.startsWith("der(");
+/** Where a variable lives: its first path segment groups it ("R1.v" under R1; "time" alone). */
+const innerOf = (n: string) => (isRate(n) && n.endsWith(")") ? n.slice(4, -1) : n);
+export const groupOf = (n: string) => {
+  const i = innerOf(n);
+  return i.includes(".") ? i.slice(0, i.indexOf(".")) : "";
+};
+/** A variable's name under its group: "R1.v" is "v", "der(load.w)" is "der(w)". */
+export function leafOf(n: string): string {
+  const i = innerOf(n);
+  const g = groupOf(n);
+  const rest = g ? i.slice(g.length + 1) : i;
+  return i === n ? rest : `der(${rest})`;
+}
 
 /** What `name` likely is called in the run `lacks`: the only variable of the same last name that the runs with `name`
  *  didn't have. None when there are two, or no run that had it to tell by. */
@@ -82,6 +97,14 @@ export const putFor = (plot: Plot, name: string, by: string): Plot =>
         picks: plot.picks.filter((n) => n !== by),
         also: { ...plot.also, [name]: [...(plot.also?.[name] ?? []).filter((n) => n !== by), by] },
       };
+
+/** A variable that OpenModelica made for itself ($cse9, $DER.x): a `$` outside a quoted name, which nobody can write.
+ *  The server names none; a plot kept in this browser from before may. */
+const omcOwn = (n: string) => n.replace(/'(\\.|[^'\\])*'/g, "").includes("$");
+
+/** Plots as they were kept, without those. */
+export const withoutOmcOwn = (plots: Plot[]): Plot[] =>
+  plots.map((p) => (p.picks.some(omcOwn) ? { ...p, picks: p.picks.filter((n) => !omcOwn(n)) } : p));
 
 /** All the names a plot goes by. */
 export const allNames = (plot: Plot): string[] => plot.picks.flatMap((n) => [n, ...(plot.also?.[n] ?? [])]);

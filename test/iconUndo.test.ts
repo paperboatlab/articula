@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { acrossIcon, skipServer, startApp, tempDir } from "./browser.ts";
+import { acrossIcon, openVariable, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("iconUndo.test.ts", { omc: true });
 
@@ -148,9 +148,11 @@ test("Ctrl Z on the Icon tab takes back the last change of the icon, and Redo br
     await press("z", looks[4]!, "back");
 
     // a parameter's new name stays, whatever step is taken back
-    await page.getByRole("button", { name: "Show Variables" }).click();
+    await page.keyboard.press("Alt+v"); // the Diagram, the panel on its Variables side
+    await openVariable(page, "k");
     await page.getByLabel("Name of k", { exact: true }).fill("gain");
     await page.keyboard.press("Enter");
+    await page.getByRole("radio", { name: "Icon", exact: true }).click();
     const now = (i: number) => looks[i]!.replace("k = k", "k = gain").replace("{k}", "{gain}");
     await until(async () => (await look()) === now(4), `the icon says the new name: ${await look()}`);
     await page
@@ -224,7 +226,7 @@ test("Ctrl Z on the Icon tab takes back the last change of the icon, and Redo br
     await page.waitForTimeout(700);
     await page.locator(".canvas").focus();
     await page.keyboard.press("ControlOrMeta+z");
-    await page.getByLabel("Name of k", { exact: true }).waitFor();
+    await page.locator(".modelvars .var-row-name b", { hasText: /^k$/ }).waitFor();
     await page.keyboard.press("ControlOrMeta+z");
     await page.keyboard.press("ControlOrMeta+s");
     await until(async () => /g\(k ?= ?1\)/.test(read()) && !(await marked()), "the value is taken back");
@@ -263,7 +265,6 @@ test("Ctrl Z on the Icon tab takes back the last change of the icon, and Redo br
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
     await until(marked, "the diagram changed");
-    await page.getByRole("button", { name: /^Hide Variables/ }).click(); // it covers the icon's tools
     await view("Icon");
     const [was, drew] = await drawing("ellipse", [60, 60], [80, 80]);
     fs.writeFileSync(

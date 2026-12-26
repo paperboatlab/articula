@@ -627,6 +627,81 @@ std::vector<Declared> declared_in(Omc& omc, const std::string& cls) {
   }
 }
 
+// The connector class `full_type`: its kind, variables and look. `causality` is that of the component declared of it.
+static BuiltinMatch describe_connector(ResolverState& st, const std::string& full_type, const std::string& causality) {
+  std::set<std::string> c_vis;
+  std::vector<std::string> c_order;
+  st.hierarchy_dfs(full_type, c_vis, c_order);
+
+  std::string kind = "acausal";
+  if (st.restriction(full_type) == "expandable connector") {
+    kind = "expandable";
+  } else if (causality == "input" || causality == "output") {
+    kind = causality;
+  } else {
+    // Check short class definition (`connector RealInput = input Real`) across connector hierarchy.
+    for (auto it = c_order.rbegin(); it != c_order.rend(); ++it) {
+      const std::string src = unquote_all(parse_value(st.omc.call("list(" + *it + ")")).atom);
+      if (src.find("= input ") != std::string::npos || src.find("=input ") != std::string::npos) {
+        kind = "input";
+        break;
+      }
+      if (src.find("= output ") != std::string::npos || src.find("=output ") != std::string::npos) {
+        kind = "output";
+        break;
+      }
+    }
+  }
+
+  std::vector<VarUnit> potential;
+  std::vector<VarUnit> flow;
+  std::vector<VarUnit> stream;
+  std::set<std::string> seen_vars;
+  bool all_input = true;
+  bool all_output = true;
+  bool any_var = false;
+
+  for (const auto& base_conn : c_order) {
+    const OmValue sub_comps = parse_value(st.omc.call("getComponents(" + base_conn + ")"));
+    for (const auto& sc : sub_comps.items) {
+      if (!sc.is_list || sc.size() < 11) continue;
+      const std::string v_vis = sc[3].atom;
+      const std::string v_var = sc[8].atom;
+      if (v_vis == "protected" || v_var == "parameter" || v_var == "constant") continue;
+      const std::string v_id = sc[1].atom;
+      if (v_id.empty() || !seen_vars.insert(v_id).second) continue;
+
+      const std::string v_type = st.resolve_type(base_conn, sc[0].atom);
+      const bool is_flow = (sc[5].atom == "true");
+      const bool is_stream = (sc[6].atom == "true");
+      const std::string v_caus = sc[10].atom;
+
+      any_var = true;
+      if (is_flow || is_stream || v_caus != "input") all_input = false;
+      if (is_flow || is_stream || v_caus != "output") all_output = false;
+
+      const std::string u = st.unit_for_component(full_type, base_conn, v_id, v_type);
+      if (is_stream) stream.push_back({.id = v_id, .unit = u});
+      else if (is_flow) flow.push_back({.id = v_id, .unit = u});
+      else potential.push_back({.id = v_id, .unit = u});
+    }
+  }
+
+  if (kind == "acausal" && any_var && flow.empty() && stream.empty()) {
+    if (all_input) kind = "input";
+    else if (all_output) kind = "output";
+  }
+
+  BuiltinMatch bm = match_builtin_connector(full_type, short_name(full_type), kind, potential, flow, stream);
+  if (!full_type.starts_with("Modelica.")) bm.def.color = connector_color(st.omc, full_type);
+  if (bm.def.kind == "acausal") {
+    bm.def.potential = std::move(potential);
+    bm.def.flow = std::move(flow);
+    bm.def.stream = std::move(stream);
+  }
+  return bm;
+}
+
 void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPort>& out_ports,
                         std::map<std::string, ConnectorDef>& out_connectors, ImportNotice& notice) {
   ResolverState st{omc};
@@ -659,91 +734,18 @@ void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPo
       if (!st.is_connector(full_type)) continue;
       seen_port_ids.insert(comp_id);
 
-      const std::string sname = short_name(full_type);
-
       auto conn_it = resolved_conns.find(full_type);
       if (conn_it == resolved_conns.end()) {
-        std::set<std::string> c_vis;
-        std::vector<std::string> c_order;
-        st.hierarchy_dfs(full_type, c_vis, c_order);
-
-        std::string kind = "acausal";
-        if (st.restriction(full_type) == "expandable connector") {
-          kind = "expandable";
-        } else if (comp_causality == "input" || comp_causality == "output") {
-          kind = comp_causality;
-        } else {
-          // Check short class definition (`connector RealInput = input Real`) across connector hierarchy.
-          for (auto it = c_order.rbegin(); it != c_order.rend(); ++it) {
-            const std::string src = unquote_all(parse_value(omc.call("list(" + *it + ")")).atom);
-            if (src.find("= input ") != std::string::npos || src.find("=input ") != std::string::npos) {
-              kind = "input";
-              break;
-            }
-            if (src.find("= output ") != std::string::npos || src.find("=output ") != std::string::npos) {
-              kind = "output";
-              break;
-            }
-          }
-        }
-
-        std::vector<VarUnit> potential;
-        std::vector<VarUnit> flow;
-        std::vector<VarUnit> stream;
-        std::set<std::string> seen_vars;
-        bool all_input = true;
-        bool all_output = true;
-        bool any_var = false;
-
-        for (const auto& base_conn : c_order) {
-          const OmValue sub_comps = parse_value(omc.call("getComponents(" + base_conn + ")"));
-          for (const auto& sc : sub_comps.items) {
-            if (!sc.is_list || sc.size() < 11) continue;
-            const std::string v_vis = sc[3].atom;
-            const std::string v_var = sc[8].atom;
-            if (v_vis == "protected" || v_var == "parameter" || v_var == "constant") continue;
-            const std::string v_id = sc[1].atom;
-            if (v_id.empty() || !seen_vars.insert(v_id).second) continue;
-
-            const std::string v_type = st.resolve_type(base_conn, sc[0].atom);
-            const bool is_flow = (sc[5].atom == "true");
-            const bool is_stream = (sc[6].atom == "true");
-            const std::string v_caus = sc[10].atom;
-
-            any_var = true;
-            if (is_flow || is_stream || v_caus != "input") all_input = false;
-            if (is_flow || is_stream || v_caus != "output") all_output = false;
-
-            const std::string u = st.unit_for_component(full_type, base_conn, v_id, v_type);
-            if (is_stream) stream.push_back({.id = v_id, .unit = u});
-            else if (is_flow) flow.push_back({.id = v_id, .unit = u});
-            else potential.push_back({.id = v_id, .unit = u});
-          }
-        }
-
-        if (kind == "acausal" && any_var && flow.empty() && stream.empty()) {
-          if (all_input) kind = "input";
-          else if (all_output) kind = "output";
-        }
-
-        BuiltinMatch bm = match_builtin_connector(full_type, sname, kind, potential, flow, stream);
-        if (!bm.matched) ++notice.simplified;
-        if (!full_type.starts_with("Modelica.")) bm.def.color = connector_color(omc, full_type);
-        if (bm.def.kind == "acausal") {
-          bm.def.potential = std::move(potential);
-          bm.def.flow = std::move(flow);
-          bm.def.stream = std::move(stream);
-        }
-        conn_it = resolved_conns.emplace(full_type, std::move(bm)).first;
+        conn_it = resolved_conns.emplace(full_type, describe_connector(st, full_type, comp_causality)).first;
+        if (!conn_it->second.matched) ++notice.simplified;
       }
 
       const BuiltinMatch& bm = conn_it->second;
-      out_connectors[sname] = bm.def;
+      out_connectors[full_type] = bm.def;
 
       RawPort rp;
       rp.id = comp_id;
-      rp.class_name = sname;
-      rp.full_class = full_type;
+      rp.class_name = full_type;
       rp.kind = bm.def.kind;
       rp.variant = bm.port_variant;
 
@@ -763,6 +765,8 @@ void resolve_connectors(Omc& omc, std::string_view class_name, std::vector<RawPo
       out_ports.push_back(std::move(rp));
     }
   }
+  // A connector class itself (a model's own flange, drawn as its plate) too, so its wires are judged by what it holds.
+  if (st.is_connector(root)) out_connectors.try_emplace(root, describe_connector(st, root, "").def);
 }
 
 // A user-defined connector's own fill, so its port keeps the design the library gave it.

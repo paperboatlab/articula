@@ -1,6 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-simulate-done"
+size = [1512, 720]
 
 [open]
 launch = "articula"
@@ -20,10 +21,16 @@ click = { text = "Text", in = { css = "[aria-label=\"View\"].seg" } }
 sleep = 8
 
 [[step]]
+click = { label = "Hide spring" }
+
+[[step]]
+sleep = 1
+
+[[step]]
 press = "Control+r"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
@@ -40,9 +47,12 @@ hover = { css = ".notch-content .sep" }
 [[step]]
 sleep = 2
 
+[shots]
+max_kb = 120
+
 [shots.crop]
-on = [{ css = ".notch-full" }, { css = ".sim-status" }, { css = ".plot-bar" }, { css = ".sim-plot" }, { css = ".pb-plot2d-foot" }]
-pad = 14
+on = [{ help = "articula.panel.stage" }, { css = ".notch-full" }, { css = "section.panel.figure" }, { css = "section.panel.simside" }]
+pad = 4
 
 [[mark]]
 kind = "number"

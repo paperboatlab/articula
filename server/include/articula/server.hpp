@@ -92,8 +92,10 @@
 //                                                  run gets; pushed to every page as {op: "runs", file, model, runs,
 //                                                  next} when a model's change
 //   run_result {file, run, vars?, points?,      → what simulate answered of one of them; {t, series} alone for `vars`,
-//               about?}                            of their rows what a picture `points` across shows; with `about` the
-//                                                  run's {names, parameters, units} too
+//               about?, all?}                      of their rows what a picture `points` across shows; without `points`
+//                                                  or `all` (requires non-empty `vars`), a run over 10,001 rows carries
+//                                                  every k-th row and `rows`; with `about` the run's {names, parameters,
+//                                                  units} too
 //   runs_remove {file, runs, back?}             → {}  deletes those of these numbers, or brings them back while there is
 //                                                  room for them
 //   run_pin   {file, run, pinned}               → {}  writes one into the folder or hub, where it stays (src/pins.hpp),
@@ -126,11 +128,12 @@
 
 namespace articula {
 
-// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`): only to say whose
-// a run is.
+// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`, `-May`): whose a
+// run is, and whether they may run code.
 struct Person {
   std::string id, name;
   int color = 0;
+  std::optional<bool> may_run = {};  // none: as the share's one word says (ARTICULA_SHARED_RUN)
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo
@@ -143,6 +146,8 @@ struct Session {
   std::function<void(const std::string&)> tell = {};
   std::stop_token stop = {};
   std::function<bool()> there = {};
+  // said by an export that goes on for long with no more use for omc (a shared hub's holds it until then)
+  std::function<void()> done_with_omc = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).

@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-keys/1",
   "app": "articula",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "keys": [
     {
       "keys": "Ctrl N",
@@ -156,10 +156,18 @@
       "where": "window"
     },
     {
+      "keys": "Alt B",
+      "mac": "Option B",
+      "command": "board",
+      "label": "Board",
+      "menu": "View",
+      "where": "window"
+    },
+    {
       "keys": "Alt V",
       "mac": "Option V",
-      "command": "sheet",
-      "label": "Interface sheet",
+      "command": "variables",
+      "label": "Variables",
       "menu": "View",
       "where": "window"
     },
@@ -175,12 +183,11 @@
     {
       "keys": "F1",
       "mac": "F1",
-      "command": "help",
-      "label": "Help…",
-      "does": "On the model (its diagram or text): Help with the class's documentation. On a panel or dialog: its page in the Interface reference. Elsewhere: Help",
+      "command": "help.docs",
+      "label": "Articula docs",
+      "does": "On a part of the diagram, a class in the Library or a name in the text: the class's documentation. On a panel or dialog: the docs window at its page. With nothing focused: shows or hides the docs",
       "menu": "Help",
-      "where": "window",
-      "from": "kit"
+      "where": "window"
     },
     {
       "keys": "Ctrl /",

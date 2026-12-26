@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { launch, tempDir } from "../browser.ts";
-import { cards, ended } from "../run-cards.ts";
+import { cards, ended, openPlotVars } from "../run-cards.ts";
 import { startFront } from "./front.ts";
 import { furutaLab } from "./hub.ts";
 import { needs } from "./needs.ts";
@@ -111,12 +111,15 @@ test("two people at two files' models of one name each see their own file's run"
       assert.ok(await until(async () => (await textSeen(page)).includes(`A = ${A} `), 60_000), `${folder}'s text`);
       await page.getByRole("radio", { name: "Diagram" }).click();
     };
-    const level = ({ page }: typeof ada) => page.locator(".vars-list .var", { hasText: /^h/ }).locator(".vv");
+    const level = async ({ page }: typeof ada) => {
+      const picker = await openPlotVars(page);
+      return picker.locator(".var", { hasText: /^h/ }).locator(".vv");
+    };
     const run = async (who: typeof ada) => {
       await who.page.keyboard.press("ControlOrMeta+r");
       await ended(who.page, 1, 120_000);
       await who.page.getByRole("region", { name: "Run 1", exact: true }).waitFor();
-      return level(who).innerText();
+      return (await level(who)).innerText();
     };
     await open(ada, "one", 2);
     await open(ben, "two", 5); // the one OpenModelica has from here on
@@ -126,7 +129,7 @@ test("two people at two files' models of one name each see their own file's run"
     assert.deepEqual(await cards(ben.page), [], "Ada's run at Ben's file");
     assert.equal(await run(ben), "0.81");
     await ada.page.waitForTimeout(2000);
-    assert.equal(await level(ada).innerText(), "0.5625", "Ben's run at Ada's file");
+    assert.equal(await (await level(ada)).innerText(), "0.5625", "Ben's run at Ada's file");
 
     // Ada's file changes while OpenModelica has Ben's class: what she sees is read from hers
     await ada.page.getByRole("radio", { name: "Text" }).click();
@@ -135,7 +138,9 @@ test("two people at two files' models of one name each see their own file's run"
     assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("twice")), "typing reaches the file");
     await ada.page.getByRole("radio", { name: "Diagram" }).click();
     await ada.page.waitForTimeout(3000);
-    await ada.page.locator(".var-row-head", { hasText: "A" }).getByText("2", { exact: true }).waitFor();
+    const amplitude = ada.page.getByRole("textbox", { name: "A", exact: true });
+    const theirs = async () => (await amplitude.inputValue()) === "2";
+    assert.ok(await until(theirs, 30_000), "Ada's window has the model's A");
     assert.equal(fs.readFileSync(path.join(root, "two/Tank.mo"), "utf8"), tank(5));
     assert.deepEqual([...ada.errors, ...ben.errors], []);
   } finally {

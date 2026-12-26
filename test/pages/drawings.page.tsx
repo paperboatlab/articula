@@ -1,8 +1,8 @@
 // drawings.test.ts's page: the diagram (Canvas) of a model with one part and graphics of its own, and a model that
 // takes their changes as the store does. window.graphics says what the model has by now.
+import "@xyflow/react/dist/style.css";
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
-import "@xyflow/react/dist/style.css";
 import "../../src/styles.css";
 import { commandKey } from "@paperboatlab/ui";
 import { ReactFlowProvider } from "@xyflow/react";

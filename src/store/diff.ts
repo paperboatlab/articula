@@ -2,6 +2,7 @@
 // going back to one means making omc's model equal to it. This turns "model now" and "model then"
 // into the omc expressions that get from one to the other, wires out first and in last.
 
+import type { IconPort } from "@paperboatlab/ui/canvas";
 import type { Placement } from "../model/types.ts";
 import * as x from "./exprs.ts";
 import type { Change, GraphicEdit } from "./journal.ts";
@@ -10,6 +11,8 @@ export type PartSnap = { class: string; params: Record<string, string>; placemen
 export type WireSnap = { a: string; b: string; points?: [number, number][] };
 /** A parameter of the model itself, with its value as it is written ("": none). */
 export type ParamSnap = { class: string; value: string; private: boolean };
+/** An own pin's side and place on the model's block icon. */
+export type PinSnap = { side: IconPort["side"]; at: number };
 type Parts = { components: { name: string; placement: Placement }[] };
 /** `drawn`: the words of each graphic of the diagram, in their order; none known without it. */
 export type Graph = {
@@ -17,6 +20,7 @@ export type Graph = {
   wires: WireSnap[];
   params: Record<string, ParamSnap>;
   drawn?: string[];
+  pins?: Record<string, PinSnap>;
 };
 
 /** An edit of this window, for its undo (#538): the class's text before it and after it, as omc lists it, what the class
@@ -36,12 +40,18 @@ export type Back = { of: Edited; changes: Change[]; parts: string[]; wires: [str
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, a graphic of
  *  the diagram, or what an edit took. `free`: it changes nothing, but in a shared hub the edit is refused as taken where
  *  somebody has wired one of these signals of a bus meanwhile. */
-export type Edit = string | Move | Back | { graphic: GraphicEdit } | { free: string[] };
-/** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves, Deletes and
- *  their undo. */
+export type Edit =
+  | string
+  | Move
+  | Back
+  | { graphic: GraphicEdit }
+  | { pin: string; side: IconPort["side"]; at: number }
+  | { free: string[] };
+/** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves of a part,
+ *  Deletes and their undo. */
 export const isAnew = (one: Edit) =>
   typeof one === "string"
-    ? !/^(update|delete)/.test(one)
+    ? !/^(update(?!ConnectionNames)|delete)/.test(one)
     : "graphic" in one
       ? !("now" in one.graphic && one.graphic.now === null)
       : "of" in one && !one.parts.length && !one.wires.length;
@@ -114,6 +124,7 @@ const sameParam = (p?: ParamSnap, q?: ParamSnap) =>
 export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
   const parts = { ...step.parts };
   const params = { ...step.params };
+  const pins = { ...step.pins };
   const wires = new Map(step.wires.map((w) => [key(w), w]));
   let drawn = step.drawn ?? [];
   for (const { from, to } of theirs) {
@@ -164,6 +175,12 @@ export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
         };
       else if (!sameParam(was, is)) params[name] = is;
     }
+    for (const name of Object.keys({ ...from.pins, ...to.pins })) {
+      const [was, is] = [from.pins?.[name], to.pins?.[name]];
+      if (was?.side === is?.side && was?.at === is?.at) continue;
+      if (!is) delete pins[name];
+      else pins[name] = is;
+    }
   }
   // a parameter that this window has added since then, and that somebody else's change reads: it stays
   const last = Object.entries(theirs.at(-1)?.to.params ?? {});
@@ -176,7 +193,13 @@ export function withTheirs(step: Graph, theirs: Theirs[]): Graph {
   };
   for (const p of Object.values(parts)) Object.values(p.params).forEach(keep);
   for (const p of Object.values(params)) keep(p.value);
-  return { parts, wires: [...wires.values()], params, ...(step.drawn ? { drawn } : {}) };
+  return {
+    parts,
+    wires: [...wires.values()],
+    params,
+    ...(step.drawn ? { drawn } : {}),
+    ...(step.pins || Object.keys(pins).length ? { pins } : {}),
+  };
 }
 
 /** A modifier as it is to be written: `each` (R[3](each R = 10)), or plain where it was `each` before (a merge at its
@@ -276,6 +299,10 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
     if (!before || bends(before) !== bends(w)) out.push(x.addConnection(model, w.a, w.b, w.points));
   }
   for (const graphic of redrawn(now.drawn ?? [], then.drawn ?? [])) out.push({ graphic });
+  for (const [pin, p] of Object.entries(then.pins ?? {})) {
+    const was = now.pins?.[pin];
+    if (was && (was.side !== p.side || was.at !== p.at)) out.push({ pin, side: p.side, at: p.at });
+  }
   return out;
 }
 

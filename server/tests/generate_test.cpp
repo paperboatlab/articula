@@ -152,7 +152,7 @@ end Tank;
 )";
   mo::Omc omc(in_tmp());
   const auto r = mo::generate(omc, {.source = dir / "Tank.mo", .out = dir / "tank-cpp", .dry = true});
-  const std::string& code = r.files.at("domain/tank.cpp");
+  const std::string& code = r.files.at("domain/model.cpp");
   INFO(code);
   CHECK(code.find("end_run(t, std::string(\"the tank overflows\"))") != std::string::npos);
   CHECK(code.find("throw std::runtime_error(std::string(\"the area must be positive\"))") != std::string::npos);
@@ -206,21 +206,27 @@ end Bounce;
   CHECK(r.path == "ode");
   CHECK(r.name == "decay");
   const std::string domain = [&] {
-    std::ifstream in(dir / "decay-cpp" / "domain" / "decay.cpp");
+    std::ifstream in(dir / "decay-cpp" / "domain" / "model.cpp");
     return std::string(std::istreambuf_iterator<char>(in), {});
   }();
-  CHECK(domain.find("class Decay final : public paperboat::Model") != std::string::npos);
-  CHECK(domain.find(R"({.id = "k", .default_value = 2.0, .unit = "1/s"})") != std::string::npos);
-  CHECK(domain.find(R"({.id = "x_start", .default_value = 1.0, .unit = "m"})") != std::string::npos);
+  CHECK(domain.find("class Station final : public paperboat::Model") != std::string::npos);
+  // the values are model.json's, the code reads them by name
+  const auto about = nlohmann::json::parse(read_text(dir / "decay-cpp" / "model.json"));
+  CHECK(about["name"] == "decay");
+  CHECK(about["numbers"]["prop k"] == 2.0);
+  CHECK(about["numbers"]["prop x_start"] == 1.0);
+  CHECK(about["numbers"]["g"] == 1.0);
+  CHECK(domain.find(R"({.id = "k", .default_value = of("prop k"), .unit = "1/s"})") != std::string::npos);
+  CHECK(domain.find(R"({.id = "x_start", .default_value = of("prop x_start"), .unit = "m"})") != std::string::npos);
   CHECK(domain.find(R"({.id = "g")") == std::string::npos);
   // of the class it extends: the public one is a prop, the private one isn't
   CHECK(domain.find(R"({.id = "b")") != std::string::npos);
   CHECK(domain.find(R"({.id = "c")") == std::string::npos);
-  CHECK(domain.find("p_.g = 1.0;") != std::string::npos);
+  CHECK(domain.find(R"(p_.g = of("g");)") != std::string::npos);
   CHECK(domain.find(R"(.outputs = {{"y", "signal", "m"}, {"rate", "signal", ""}})") != std::string::npos);
   CHECK(domain.find(".view = {.icon = nlohmann::json::parse(") != std::string::npos);
-  CHECK(domain.find("registry.add_connector(\"decay\", \"RealInput\"") != std::string::npos);
-  CHECK(domain.find("registry.add_connector(\"decay\", \"RealOutput\"") != std::string::npos);
+  CHECK(about["connectors"].contains("RealInput"));
+  CHECK(about["connectors"].contains("RealOutput"));
   CHECK(fs::is_regular_file(dir / "decay-cpp" / "descriptor.toml"));
   CHECK(fs::is_regular_file(dir / "decay-cpp" / "modelica" / "Decay.mo"));
   const auto desc = toml::parse_file((dir / "decay-cpp" / "descriptor.toml").string());
@@ -237,12 +243,11 @@ end Bounce;
   const auto station = toml::parse_file((dir / "decay-cpp" / "station.toml").string());
   const auto name = station["station"]["name"].value<std::string>();
   REQUIRE(name == "decay");
-  CHECK(read_text(dir / "decay-cpp" / "main.cpp").find("paperboat::main({.engine = \"" + *name + "\",") !=
-        std::string::npos);
+  CHECK(read_text(dir / "decay-cpp" / "main.cpp").find("paperboat::main({.engine = about.name,") != std::string::npos);
 
   // a when-clause takes the ODE path (F3b, #183): its reinit, among omc's simple equations, from the flat model
   const auto bounce = mo::generate(omc, {.source = dir / "Bounce.mo", .out = dir / "bounce-cpp", .dry = true});
-  CHECK(bounce.files.at("domain/bounce.cpp").find("xr[1] = ") != std::string::npos);
+  CHECK(bounce.files.at("domain/model.cpp").find("xr[1] = ") != std::string::npos);
   CHECK(mo::check(omc, dir / "Bounce.mo", "Bounce").ok);
   fs::remove_all(dir);
 }
@@ -320,9 +325,10 @@ end Clamp;
   mo::Omc omc(in_tmp());
   const auto r = mo::generate(omc, {.source = dir / "Clamp.mo", .out = dir / "clamp-cpp"});
   CHECK(r.path == "ode");
-  const std::string domain = read_text(dir / "clamp-cpp" / "domain" / "clamp.cpp");
+  const std::string domain = read_text(dir / "clamp-cpp" / "domain" / "model.cpp");
   INFO(domain);
-  CHECK(domain.find(R"({.id = "umax", .default_value = 24.0, .unit = "V"})") != std::string::npos);  // modifiers kept
+  CHECK(domain.find(R"({.id = "umax", .default_value = of("prop umax"), .unit = "V"})") !=
+        std::string::npos);  // modifiers kept
   CHECK(domain.find("p_.umax = get_or(in, \"umax\");") != std::string::npos);
   CHECK(domain.find("p_.lim = p_.umax;") != std::string::npos);  // not the folded 24.0
   CHECK(domain.find(R"({.id = "r")") == std::string::npos);
@@ -586,5 +592,28 @@ end Ends;
   CHECK_THAT(toml, !Catch::Matchers::ContainsSubstring("native ="));
   CHECK_THAT(toml, Catch::Matchers::ContainsSubstring("port = 51399 # my port"));
   CHECK_FALSE(fs::exists(dir / "decay" / "fmu"));
+  fs::remove_all(dir);
+}
+
+// Up to 0.12 the two files under domain/ had the station's name. Exporting again removes those an earlier export of this
+// station wrote, and nothing else: least of all a copy of one that a person renamed and edited (#836's review).
+TEST_CASE("exporting a station again removes only the files its earlier export wrote", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-old-files-test";
+  fs::remove_all(dir);
+  const fs::path domain = dir / "out" / "domain";
+  fs::create_directories(domain);
+  std::ofstream(dir / "Coasting.mo") << "model Coasting\n  Real x(start = 1, fixed = true);\n"
+                                        "  output Real y = x;\nequation\n  der(x) = -x;\nend Coasting;\n";
+  for (const char* name : {"coasting.hpp", "coasting.cpp", "coasting_mine.cpp", "gear.cpp"})
+    std::ofstream(domain / name)
+        << "// Generated by `articula generate` from modelica/Coasting.mo (path: ode).\n// edited since\n";
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Coasting.mo", .model = "Coasting", .out = dir / "out"});
+  CHECK_FALSE(fs::exists(domain / "coasting.hpp"));
+  CHECK_FALSE(fs::exists(domain / "coasting.cpp"));
+  CHECK(fs::exists(domain / "coasting_mine.cpp"));
+  CHECK(fs::exists(domain / "gear.cpp"));
+  CHECK(fs::exists(domain / "model.cpp"));
   fs::remove_all(dir);
 }

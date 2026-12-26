@@ -1,15 +1,14 @@
-// The Variables tree: every top-level variable, then each component and its parameters. Edit mode
-// is OMEdit's variable browser; passthrough mode is Paperboat's: a top-level parameter with its
-// checkbox on becomes a Station property the runtime can set.
+// The right card's Variables side (Alt V): the model's own variables, by what they are, each a row of the kit's that
+// opens to be edited, and under them every part with its variables (OMEdit's browser). What is changed here is written
+// into the model.
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { Icon, NumberField, RemoveKey } from "@paperboatlab/ui";
+import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { NumberField, PictureCardGroup, RemoveKey, typeLine, VariableGroup, VariableRow } from "@paperboatlab/ui";
 import type { OmcClient } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
-import type { ComponentInst, ModelVar, Param, StudioModel } from "../model/types.ts";
+import type { ComponentInst, EntryPoint, ModelVar, Param } from "../model/types.ts";
 import { useStudio } from "../model/types.ts";
-
-type Mode = "edit" | "passthrough";
+import "./variables.css";
 
 const shortName = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
 const PRIMITIVE = new Set(["Real", "Integer", "Boolean", "String"]);
@@ -73,55 +72,36 @@ function loadClassVars(omc: OmcClient, cls: string): Promise<ClassVar[]> {
   return got;
 }
 
-function kindOf(v: ModelVar): string {
+function kindOf(v: Pick<ModelVar, "causality" | "variability">): string {
   if (v.causality === "input" || v.causality === "output") return v.causality;
   if (v.variability && v.variability !== "unspecified") return v.variability;
   return "variable";
 }
 
-function VarIcon({ v }: { v: ModelVar }) {
-  const kind = kindOf(v);
-  return (
-    <span className={`var-kind var-kind-${kind}`} title={kind}>
-      {kind === "input" ? "→" : kind === "output" ? "←" : kind === "parameter" ? "p" : kind === "constant" ? "c" : "x"}
-    </span>
-  );
-}
+/** A variable's type as the rows of every app say it: the units of Modelica's SI are numbers. */
+const typeOf = (type: string): "number" | "boolean" | "text" =>
+  type === "Boolean" ? "boolean" : type === "String" ? "text" : "number";
 
-function Value({
-  param,
-  value,
-  mode,
-  onError,
-}: {
-  param?: Param;
-  value?: string;
-  mode: Mode;
-  onError: (words: string) => void;
-}) {
+const GROUPS = ["Parameters", "Inputs", "Outputs", "Variables"] as const;
+const groupOf = (v: ModelVar): (typeof GROUPS)[number] =>
+  v.causality === "input"
+    ? "Inputs"
+    : v.causality === "output"
+      ? "Outputs"
+      : v.variability === "parameter"
+        ? "Parameters"
+        : "Variables";
+
+/** The field that changes a parameter's value: written as it is left, or Enter. */
+function Value({ param, onError }: { param: Param; onError: (words: string) => void }) {
   const api = useStudio();
   const ro = api.readOnly; // an example: the value shows, it doesn't change
   const [draft, setDraft] = useState<string | null>(null);
-  if (!param || mode === "passthrough") return <span className="var-value">{value ?? "—"}</span>;
-  const shown = draft ?? String(param.default);
   const commit = (next: string) => {
     setDraft(null);
     if (next === String(param.default)) return;
     void api.setParam(param.id, next).catch((e: Error) => onError(e.message));
   };
-  if (param.type === "number") {
-    return (
-      <NumberField
-        className="var-value-input"
-        aria-label={`Value of ${param.id}`}
-        readOnly={!!ro}
-        title={ro}
-        value={Number(param.default)}
-        onChange={(v) => setDraft(String(v))}
-        onBlur={() => draft !== null && commit(draft)}
-      />
-    );
-  }
   if (param.type === "boolean") {
     return (
       <input
@@ -136,43 +116,44 @@ function Value({
       />
     );
   }
+  if (param.type === "number") {
+    return (
+      <label className="well sm var-edit-value">
+        <NumberField
+          aria-label={`Value of ${param.id}`}
+          readOnly={!!ro}
+          title={ro}
+          value={Number(param.default)}
+          onChange={(v) => setDraft(String(v))}
+          onBlur={() => draft !== null && commit(draft)}
+        />
+        {param.unit && <em>{param.unit}</em>}
+      </label>
+    );
+  }
   return (
-    <input
-      className={`var-value-input${ro ? " read-only" : ""}`}
-      aria-label={`Value of ${param.id}`}
-      readOnly={!!ro}
-      title={ro}
-      value={shown}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft !== null && commit(draft)}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-    />
+    <label className="well sm var-edit-value">
+      <input
+        aria-label={`Value of ${param.id}`}
+        readOnly={!!ro}
+        title={ro}
+        value={draft ?? String(param.default)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => draft !== null && commit(draft)}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+    </label>
   );
 }
 
-/** A parameter from a class the model extends that its station has as a property. */
-const passed = (v: ModelVar) => !!v.inherited && v.variability === "parameter" && v.visibility === "public";
-
-function VarRow({
-  v,
-  param,
-  mode,
-  onError,
-}: {
-  v: ModelVar;
-  param?: Param;
-  mode: Mode;
-  onError: (words: string) => void;
-}) {
+/** What an open row of a parameter shows: its name, its value and its ×. */
+function Edit({ param, onError }: { param: Param; onError: (words: string) => void }) {
   const api = useStudio();
   const ro = api.readOnly;
-  const kind = kindOf(v);
   return (
-    <div className={`var-row${v.visibility === "protected" ? " protected" : ""}`} role="treeitem">
-      <VarIcon v={v} />
-      {mode === "edit" && param ? (
+    <div className="var-edit">
+      <label className="well sm">
         <input
-          className={`var-name-input${ro ? " read-only" : ""}`}
           aria-label={`Name of ${param.id}`}
           readOnly={!!ro}
           title={ro}
@@ -186,68 +167,20 @@ function VarRow({
             else e.currentTarget.value = param.id;
           }}
         />
-      ) : (
-        <span
-          className="var-name"
-          title={v.inherited ? `${v.comment ?? v.name} (from ${v.inherited})` : (v.comment ?? v.name)}
-        >
-          {v.name}
-        </span>
-      )}
-      <span className="var-type" title={v.type}>
-        {v.type}
-      </span>
-      <span className={`var-tag ${kind}`}>{kind}</span>
-      {v.visibility === "protected" && <span className="var-tag protected">protected</span>}
-      <Value param={param} value={v.value} mode={mode} onError={onError} />
-      {mode === "passthrough" ? (
-        param ? (
-          <button
-            type="button"
-            className={`var-pass${param.private ? "" : " on"}`}
-            aria-pressed={!param.private}
-            disabled={!!ro}
-            title={
-              ro ??
-              (param.private
-                ? "Not passed to Paperboat. Click to expose it as a Station property."
-                : "Passed to Paperboat as a Station property at run time. Click to keep it inside the model.")
-            }
-            onClick={() => void api.setPrivate(param.id, !param.private).catch((e: Error) => onError(e.message))}
-          >
-            {param.private ? "off" : "passthrough"}
-          </button>
-        ) : passed(v) ? (
-          <button
-            type="button"
-            className="var-pass on"
-            aria-pressed
-            disabled
-            title={`Passed to Paperboat as a Station property at run time. It comes from ${v.inherited}: change it there.`}
-          >
-            passthrough
-          </button>
-        ) : (
-          <span
-            className="var-pass-na"
-            title="Only parameters can be passed; states and inputs are computed by the model."
-          >
-            —
-          </span>
-        )
-      ) : param ? (
-        <RemoveKey
-          label={`Remove ${param.id}`}
-          disabled={!!ro}
-          title={ro}
-          onClick={() => void api.removeVariable(param.id).catch((e: Error) => onError(e.message))}
-        />
-      ) : null}
+      </label>
+      <Value param={param} onError={onError} />
+      <RemoveKey
+        label={`Remove ${param.id}`}
+        disabled={!!ro}
+        title={ro}
+        onClick={() => void api.removeVariable(param.id).catch((e: Error) => onError(e.message))}
+      />
     </div>
   );
 }
 
-function ComponentRows({ component, mode }: { component: ComponentInst; mode: Mode }) {
+/** A part's variables, a line each: a parameter with its value, any other with what it is. */
+function PartRows({ component, needle }: { component: ComponentInst; needle: string }) {
   const api = useStudio();
   const [vars, setVars] = useState<ClassVar[] | null>(null);
   useEffect(() => {
@@ -257,47 +190,50 @@ function ComponentRows({ component, mode }: { component: ComponentInst; mode: Mo
       live = false;
     };
   }, [api.omc, component.class]);
-  const value = (name: string) => component.params[name] ?? component.defaults?.[name] ?? "—";
-  if (!vars) return <p className="var-empty">reading {shortName(component.class)}…</p>;
-  if (!vars.length) return <p className="var-empty">No variables in {shortName(component.class)}.</p>;
+  if (!vars) return <p className="vars-none">reading {shortName(component.class)}…</p>;
+  if (!vars.length) return <p className="vars-none">No variables in {shortName(component.class)}.</p>;
+  // a part that is looked for by one of its values shows that line; one looked for by its name, all of them
+  const hits = needle && !`${component.name} ${component.class}`.toLowerCase().includes(needle);
   return (
-    <>
-      {vars.map((v) => {
-        const kind = kindOf(v as ModelVar);
-        const has = v.variability === "parameter" || v.variability === "constant";
-        return (
-          <div className="var-row component-row" key={v.name} role="treeitem">
-            <span className={`var-kind var-kind-${kind}`} title={kind}>
-              {kind === "input" ? "→" : kind === "output" ? "←" : has ? "p" : "x"}
-            </span>
-            <span className="var-name" title={v.comment ?? v.name}>
-              {v.name}
-            </span>
-            <span className="var-type" title={v.type}>
-              {v.type}
-            </span>
-            <span className={`var-tag ${kind}`}>{kind}</span>
-            {v.visibility === "protected" && <span className="var-tag protected">protected</span>}
-            <span className="var-value">{has ? value(v.name) : "—"}</span>
-            {mode === "passthrough" ? (
-              <span
-                className="var-pass-na"
-                title="Nested variables stay inside the model; passthrough is for the model's own top-level parameters."
-              >
-                —
+    <div className="vals">
+      {vars
+        .filter(
+          (v) =>
+            !hits ||
+            `${v.name} ${component.params[v.name] ?? component.defaults?.[v.name] ?? ""}`
+              .toLowerCase()
+              .includes(needle),
+        )
+        .map((v) => {
+          const has = v.variability === "parameter" || v.variability === "constant";
+          return (
+            <div
+              className="val two"
+              key={v.name}
+              title={[v.comment, v.type, kindOf(v), v.visibility === "protected" && "protected"]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              <span className="val-name">
+                <span>{v.name}</span>
               </span>
-            ) : null}
-          </div>
-        );
-      })}
-    </>
+              <span className={has ? "val-value" : "val-of"}>
+                {has ? (component.params[v.name] ?? component.defaults?.[v.name] ?? "—") : kindOf(v)}
+              </span>
+            </div>
+          );
+        })}
+    </div>
   );
 }
 
-export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode }) {
+export function VariablesTree() {
   const api = useStudio();
+  const model = api.model;
+  const ro = api.readOnly;
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useState<string | null>(null);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState("");
   const needle = useDeferredValue(query.trim().toLowerCase());
   const params = useMemo(() => new Map(model.params.map((p) => [p.id, p])), [model.params]);
@@ -316,129 +252,152 @@ export function VariablesTree({ model, mode }: { model: StudioModel; mode: Mode 
       ),
     [model.vars, model.params],
   );
-  const shownVars = useMemo(
-    () =>
-      vars.filter((v) => {
-        // of the values from a class it extends, a station has the public parameters
-        if (mode === "passthrough" && v.inherited && !passed(v)) return false;
-        if (!needle) return true;
-        const p = params.get(v.name);
-        return `${v.name} ${v.type} ${kindOf(v)} ${v.comment ?? ""} ${p ? String(p.default) : (v.value ?? "")}`
-          .toLowerCase()
-          .includes(needle);
-      }),
-    [vars, params, needle, mode],
+  const shownVars = vars.filter((v) => {
+    if (!needle) return true;
+    const p = params.get(v.name);
+    return `${v.name} ${v.type} ${kindOf(v)} ${v.comment ?? ""} ${p ? String(p.default) : (v.value ?? "")}`
+      .toLowerCase()
+      .includes(needle);
+  });
+  // the connectors of the model that are its inputs and outputs: what drives it and what it gives
+  const entries = model.entries.filter(
+    (e) => !needle || `${e.name} ${e.kind} ${e.target}`.toLowerCase().includes(needle),
   );
-  const shownComponents = useMemo(
-    () =>
-      model.components.filter((c) => {
-        if (!needle) return true;
-        const values = Object.entries({ ...c.defaults, ...c.params })
-          .map(([k, v]) => `${k} ${v}`)
-          .join(" ");
-        return `${c.name} ${c.class} ${values}`.toLowerCase().includes(needle);
-      }),
-    [model.components, needle],
-  );
-  const toggle = (id: string) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const parts = model.components.filter((c) => {
+    if (!needle) return true;
+    const values = Object.entries({ ...c.defaults, ...c.params })
+      .map(([k, v]) => `${k} ${v}`)
+      .join(" ");
+    return `${c.name} ${c.class} ${values}`.toLowerCase().includes(needle);
+  });
+  const row = (id: string) => ({
+    open: open === id,
+    onOpen: () => setOpen((o) => (o === id ? null : id)),
+    onDismiss: () => setOpen(null),
+  });
+  const variable = (v: ModelVar) => {
+    const param = params.get(v.name);
+    const valued = v.variability === "parameter" || v.variability === "constant";
+    return (
+      <VariableRow
+        key={v.name}
+        name={v.name}
+        type={[
+          typeLine({ type: typeOf(v.type), unit: param?.type === "number" ? param.unit : undefined }),
+          v.variability === "constant" && "constant",
+          v.visibility === "protected" && "protected",
+          v.inherited && `from ${shortName(v.inherited)}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        value={valued ? String(param?.default ?? v.value ?? "–") : undefined}
+        why={v.comment}
+        {...(param ? row(v.name) : {})}
+      >
+        {param && <Edit param={param} onError={setError} />}
+      </VariableRow>
+    );
+  };
+  const entry = (e: EntryPoint) => {
+    const cls = model.components.find((c) => c.name === e.name)?.class ?? "";
+    return (
+      <VariableRow
+        key={e.name}
+        name={e.name}
+        type={typeLine({
+          type: typeOf(shortName(cls).replace(/(Input|Output)$/, "")),
+          unit: e.unit,
+        })}
+        why={e.target ? `wired to ${e.target}` : "wired to nothing"}
+        {...row(e.name)}
+      >
+        <div className="var-edit">
+          <span>{e.target ? `wired to ${e.target}` : "wired to nothing"}</span>
+          <RemoveKey
+            label={`Remove ${e.name}`}
+            disabled={!!ro}
+            title={ro}
+            onClick={() => void api.removeEntry(e.name).catch((err: Error) => setError(err.message))}
+          />
+        </div>
+      </VariableRow>
+    );
+  };
 
   return (
-    <section className="var-tree" aria-label="Variables">
-      <div className="var-tree-head">
-        <input
-          className="var-filter well"
-          type="search"
-          placeholder="Filter variables…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Filter variables"
-        />
-        {mode === "edit" && (
-          <button
-            type="button"
-            className="key sm"
-            disabled={!!api.readOnly}
-            title={api.readOnly}
-            onClick={() => {
-              const taken = new Set([...vars, ...model.components].map((x) => x.name));
-              let n = 1;
-              while (taken.has(`var${n}`)) n++;
-              void api.addVariable(`var${n}`, "0", false).catch((e: Error) => setError(e.message));
-            }}
-          >
-            + variable
-          </button>
-        )}
-      </div>
-      <div className="var-tree-body" role="tree" aria-label="Model variables">
+    <div className="modelvars">
+      <div className="modelvars-head">
+        <label className="well vars-find">
+          <input
+            type="search"
+            placeholder="Filter variables"
+            aria-label="Filter variables"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
         <button
           type="button"
-          className="var-group"
-          aria-expanded={!collapsed.has("model")}
-          onClick={() => toggle("model")}
+          className="key sm"
+          disabled={!!ro}
+          title={ro}
+          onClick={() => {
+            const taken = new Set([...vars, ...model.components].map((x) => x.name));
+            let n = 1;
+            while (taken.has(`var${n}`)) n++;
+            void api.addVariable(`var${n}`, "0", false).catch((e: Error) => setError(e.message));
+          }}
         >
-          <Icon className="caret" name={collapsed.has("model") ? "chevron-right" : "chevron-down"} />
-          model variables
-          <span className="lbl">{shownVars.length}</span>
+          + variable
         </button>
-        {!collapsed.has("model") &&
-          (shownVars.length ? (
-            shownVars.map((v) => (
-              <VarRow key={v.name} v={v} param={params.get(v.name)} mode={mode} onError={setError} />
-            ))
-          ) : (
-            <p className="var-empty">{vars.length ? "No variables match." : "No top-level variables."}</p>
-          ))}
-
-        <button
-          type="button"
-          className="var-group"
-          aria-expanded={!collapsed.has("components")}
-          onClick={() => toggle("components")}
-        >
-          <Icon className="caret" name={collapsed.has("components") ? "chevron-right" : "chevron-down"} />
-          components
-          <span className="lbl">{shownComponents.length}</span>
-        </button>
-        {!collapsed.has("components") && (
-          <p className="var-empty">
-            {mode === "passthrough"
-              ? "Nested variables stay inside the model."
-              : "Component variables; edit a parameter on the canvas."}
-          </p>
-        )}
-        {!collapsed.has("components") &&
-          (shownComponents.length ? (
-            shownComponents.map((c) => (
-              <div className="var-component" key={c.name}>
-                <button
-                  type="button"
-                  className="var-component-head"
-                  aria-expanded={!collapsed.has(c.name)}
-                  onClick={() => toggle(c.name)}
-                >
-                  <Icon className="caret" name={collapsed.has(c.name) ? "chevron-right" : "chevron-down"} />
-                  {c.name}
-                  <span className="var-type">{shortName(c.class)}</span>
-                </button>
-                {!collapsed.has(c.name) && <ComponentRows component={c} mode={mode} />}
-              </div>
-            ))
-          ) : (
-            <p className="var-empty">No components match.</p>
-          ))}
       </div>
       {error && (
         <p className="studio-var-error" role="alert">
           {error}
         </p>
       )}
-    </section>
+      {GROUPS.map((title) => {
+        const own = shownVars.filter((v) => groupOf(v) === title);
+        const ins = entries.filter((e) => title === (e.kind === "input" ? "Inputs" : "Outputs"));
+        if (!own.length && !ins.length) return null;
+        return (
+          <VariableGroup key={title} title={title} detail={own.length + ins.length}>
+            {ins.map(entry)}
+            {own.map(variable)}
+          </VariableGroup>
+        );
+      })}
+      {parts.length > 0 && (
+        <>
+          <h3 className="var-group-title" title="Each part's variables; edit a part's parameter on the diagram">
+            Components<span>{parts.length}</span>
+          </h3>
+          {parts.map((c) => {
+            const shown = !!needle || unfolded.has(c.name);
+            return (
+              <Fragment key={c.name}>
+                <PictureCardGroup
+                  name={c.name}
+                  count={shortName(c.class)}
+                  open={shown}
+                  onFold={() =>
+                    setUnfolded((was) => {
+                      const next = new Set(was);
+                      if (!next.delete(c.name)) next.add(c.name);
+                      return next;
+                    })
+                  }
+                >
+                  <PartRows component={c} needle={needle} />
+                </PictureCardGroup>
+              </Fragment>
+            );
+          })}
+        </>
+      )}
+      {!shownVars.length && !entries.length && !parts.length && (
+        <p className="vars-none">{needle ? "No variables match." : "No variables."}</p>
+      )}
+    </div>
   );
 }

@@ -110,7 +110,7 @@ test("the Icon tab's tools are in the right panel, and Simulate comes back as it
     await onCanvas.waitFor();
     await page.keyboard.press(`${KEY}+Shift+F`);
     await onCanvas.waitFor({ state: "detached" });
-    await page.setViewportSize({ width: 900, height: 700 });
+    await page.setViewportSize({ width: 820, height: 700 }); // too narrow for the stage and the panel
     await onCanvas.waitFor();
     const bar = (await onCanvas.boundingBox())!;
     const canvas = (await page.locator(".icon-view").boundingBox())!;

@@ -8,6 +8,7 @@ import type { ComponentInst, Placement, StudioModel } from "../src/model/types.t
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
+import { createFileQueue } from "../src/store/queue.ts";
 import {
   asWritten,
   goBack,
@@ -40,7 +41,7 @@ import { classLook } from "../src/store/looks.ts";
 import { bendsOf, forgetClasses, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { nameIn, signalsIn } from "../src/store/bus.ts";
-import { wireError } from "../src/store/wires.ts";
+import { wireError, without } from "../src/store/wires.ts";
 
 const part = (name: string, cls: string, icon: ComponentInst["icon"], px: number, py = 0): ComponentInst => ({
   name,
@@ -227,6 +228,23 @@ test("two arrays with no element are not wired whole, and each may be grown in t
       "addConnection(source.ports[1], tank.ports[1], Circuit)",
     ],
   });
+});
+
+test("the wire whose end is moved holds nothing: not an element, not the whole array, not its own ends", () => {
+  const m = model();
+  m.components.push(withArray("vo", "u", "RealOutput", "nout", 2), withArray("vi", "u", "RealInput", "nin", 2));
+  const whole = { a: "vo.u", b: "vi.u" };
+  m.connections.push(whole);
+  assert.equal(wholeVectors(arrayEnd(m, "vo.u"), arrayEnd(m, "vi.u")), false, "the wire is in the way of a second");
+  const moving = without(m, whole);
+  assert.deepEqual(arrayEnd(moving, "vo.u"), { part: "vo", param: "nout", n: 2, taken: {}, feeds: true });
+  assert.deepEqual(arrayEnd(moving, "vi.u"), { part: "vi", param: "nin", n: 2, taken: {} });
+  assert.equal(wholeVectors(arrayEnd(moving, "vo.u"), arrayEnd(moving, "vi.u")), true);
+  // one element's wire: it is free for that wire, the others stay taken
+  const one = { a: "S1.y", b: "vi.u[1]" };
+  m.connections.splice(m.connections.indexOf(whole), 1, one, { a: "S2.y", b: "vi.u[2]" });
+  assert.deepEqual(arrayEnd(without(m, one), "vi.u")!.taken, { 2: "S2.y" });
+  assert.equal(without(m), m, "no wire is moved: the model as it is");
 });
 
 test("an output's element says what it feeds and takes another wire; an input's does not (#683)", () => {
@@ -1113,8 +1131,8 @@ test("a connector standing in a model has one port, its own: a bus (an expandabl
     op: async () => ({ icon: { g: [] }, connectors: {} }),
   } as unknown as OmcCalls;
   const bus = await classLook(omc, new Map(), "Lab.Bus", "bus");
-  assert.deepEqual(bus.icon?.ports, [{ id: "bus", class: "Bus", side: "right", at: 50 }]);
-  assert.equal(bus.connectors.Bus?.kind, "expandable");
+  assert.deepEqual(bus.icon?.ports, [{ id: "bus", class: "Lab.Bus", side: "right", at: 50 }]);
+  assert.equal(bus.connectors["Lab.Bus"]?.kind, "expandable");
   assert.equal((await classLook(omc, new Map(), "Lab.Tank", "tank")).icon?.ports, undefined);
 });
 
@@ -1303,4 +1321,66 @@ test("a parameter with another name is known by its place among the others", () 
   assert.deepEqual([...newNames(has("k", "j"), has("gain", "j"))], [["k", "gain"]]);
   for (const now of [has("j", "k"), has("k", "j", "i"), has("j"), has("k", "j")])
     assert.equal(newNames(has("k", "j"), now).size, 0);
+});
+
+test("an early save never drops a wait on a later queued file-changing job (#597)", async () => {
+  const q = createFileQueue();
+  let finishChange = () => {};
+  let savedEarly = () => {};
+  let finishLater = () => {};
+  let resolveEarly: (written: boolean) => void = () => {};
+  const changeDone = new Promise<void>((done) => (finishChange = done));
+  const earlyRead = new Promise<void>((done) => (savedEarly = done));
+  const earlyWritten = new Promise<boolean>((done) => (resolveEarly = done));
+  const laterDone = new Promise<void>((done) => (finishLater = done));
+
+  void q.change(() => changeDone, earlyRead);
+  let laterRan = false;
+  void q.enqueue(async () => {
+    laterRan = true;
+    await laterDone;
+  });
+  void q.fallback(async () => {}, earlyWritten);
+
+  let waited = false;
+  const reading = q.waitChanges().then(() => (waited = true));
+  savedEarly();
+  resolveEarly(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(waited, false, "waitChanges must still wait for the later queued job");
+  assert.equal(laterRan, false, "the later job still waits behind the running change");
+
+  finishChange();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(laterRan, true);
+  assert.equal(waited, false, "waitChanges must wait until the later job finishes");
+
+  finishLater();
+  await reading;
+  assert.equal(waited, true);
+
+  // when an early save falls back (false), waitChanges waits for the fallback save too
+  let finishSlow = () => {};
+  let finishFallback = () => {};
+  let resolveFallback: (written: boolean) => void = () => {};
+  const slowDone = new Promise<void>((done) => (finishSlow = done));
+  const fallbackDone = new Promise<void>((done) => (finishFallback = done));
+  void q.change(() => slowDone, new Promise<void>(() => {}));
+  const fb = new Promise<boolean>((done) => (resolveFallback = done));
+  let fbDone = false;
+  void q.fallback(async () => {
+    await fallbackDone;
+    fbDone = true;
+  }, fb);
+  let waitedFb = false;
+  const readingFb = q.waitChanges().then(() => (waitedFb = true));
+  resolveFallback(false);
+  finishSlow();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(waitedFb, false);
+  assert.equal(fbDone, false);
+  finishFallback();
+  await readingFb;
+  assert.equal(waitedFb, true);
+  assert.equal(fbDone, true);
 });

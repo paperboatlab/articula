@@ -177,7 +177,7 @@ test("an imported data table exports on the ODE path (#257)", { skip: skipOmc, t
       r.stdout,
       /\(ODE: its events on the Model's discrete state; its external functions compiled from their C sources\)/,
     );
-    assert.ok(fs.existsSync(path.join(dir, "out", "domain", "played.cpp")));
+    assert.ok(fs.existsSync(path.join(dir, "out", "domain", "model.cpp")));
     assert.ok(!fs.existsSync(path.join(dir, "out", "fmu")));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

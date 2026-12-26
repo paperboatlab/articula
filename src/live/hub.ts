@@ -66,14 +66,22 @@ async function reach(omc: OmcCalls) {
       resume: c.resume,
     };
   });
-  window.addEventListener("beforeunload", (e) => {
-    if (unwritten()) e.preventDefault();
-  });
   return root ?? "";
 }
 
 /** What a page says once the hub lets it in no more. */
 export const ENDED = "Access ended. Copy what you need, then sign in again.";
+
+/** Writes each file that has something of this window's to write; rejects with why one isn't written. */
+export async function saveUnwritten() {
+  for (const live of unwritten()) {
+    const { saved, movedOn, why } = await live.save();
+    // moved on: the hub has this window's words, and somebody's newer ones are on their way to the file
+    if (!saved && !movedOn) throw new Error(live.revoked() ? ENDED : (why ?? "the shared hub doesn't answer"));
+    // words the file couldn't take are in this window alone
+    if (live.recovery.size) throw new Error("Not saved: what you typed is still here");
+  }
+}
 
 /** Whether the hub lets this page in no more: signed out, or shared again since. The live text of the shown file hears of
  *  it; while the line to the server is lost (`cut`) the page asks for itself, as it may show no such file. */

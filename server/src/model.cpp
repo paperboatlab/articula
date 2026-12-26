@@ -151,6 +151,10 @@ std::pair<int, int> balance_of(const std::string& text) {
 
 json op_check_model(Omc& omc, const json& in) {
   const std::string model = user_model(in);
+  // What omc says is read by a second call: no other request's call, or its reading, comes between the two, and nothing
+  // that an earlier one left unread is taken for this one's.
+  const auto turn = omc.alone();
+  omc.errors();
   const std::string reply = text_of(omc.call("checkModel(" + model + ")"));
   const auto [equations, unknowns] = balance_of(reply);
   return {
@@ -159,6 +163,8 @@ json op_check_model(Omc& omc, const json& in) {
 
 json op_instantiate_model(Omc& omc, const json& in) {
   const std::string model = user_model(in);
+  const auto turn = omc.alone();  // what omc says of this one, and nothing else (op_check_model)
+  omc.errors();
   const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
   return {{"model", model}, {"text", text}, {"messages", messages_json(omc.messages())}};
 }
@@ -168,6 +174,8 @@ json op_instantiate_model(Omc& omc, const json& in) {
 json op_parse_text(Omc& omc, const json& in) {
   if (!in.contains("text") || !in["text"].is_string())
     throw say("articula.msg.bad-request", {{"why", "parse_text needs the text"}});
+  const auto turn = omc.alone();  // what omc says of this one, and nothing else (op_check_model)
+  omc.errors();
   omc.call("parseString(" + quote(in["text"].get<std::string>()) + ", " + quote(in.value("file", "<text>")) + ")");
   return {{"messages", messages_json(omc.messages())}};
 }
@@ -440,6 +448,7 @@ std::optional<std::string> read_with(Omc& omc, const std::string& source, const 
 
 // Makes omc's class `cls`, of the file `source`, what `text` says. Answers its listing.
 std::string load(Omc& omc, const std::string& cls, const std::string& source, const std::string& text) {
+  const auto turn = omc.alone();  // a refusal's reason is read by a second call
   if (omc.call("loadString(" + quote(text) + ", " + quote(source) + ", \"UTF-8\", false)") != "true")
     throw say("articula.msg.draw-failed", {{"omc", omc.errors()}});
   omc.holds_unsaved(source);
@@ -469,7 +478,8 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 // undone (goes_in_text); and in a class that goes back to `public` its calls would move the other parts' declarations
 // too (#545). So is a parameter made private or public: omc's call takes the other names of its statement along and
 // leaves them there as well, and drops `final`, `inner` and `outer` (#591). And a new name: omc's call leaves the old
-// one in modifiers, `x(start = k)`, and in the icon's texts (#592).
+// one in modifiers, `x(start = k)`, and in the icon's texts (#592). And a wire's end moved to another port: omc's call
+// keeps its Line, which was drawn to the port left.
 std::string page_call(Omc& omc, const std::string& expr) {
   const std::string_view call = called(expr);
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
@@ -479,7 +489,7 @@ std::string page_call(Omc& omc, const std::string& expr) {
     hold(omc, model, text.substr(within(model).size()), read_with(omc, source, edits));
     return "true";
   };
-  if (call == "setComponentProperties" || call == "renameComponentInClass") {
+  if (call == "setComponentProperties" || call == "renameComponentInClass" || call == "updateConnectionNames") {
     const std::string model = edited_class(expr);
     return in_text(model, drawn(within(model) + listing(omc, model), model, {expr}));
   }

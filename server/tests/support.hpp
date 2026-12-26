@@ -58,6 +58,12 @@ namespace mo = articula;
 namespace fs = std::filesystem;
 using nlohmann::json;
 
+#ifndef _WIN32
+// A stand-in may answer a peer that has just closed: its write fails then, and the test program goes on (SIGPIPE ended
+// it, by chance). A handler and not SIG_IGN, so that a program the tests start has the default again.
+inline void (*const on_broken_pipe)(int) = std::signal(SIGPIPE, [](int) {});
+#endif
+
 // For a test whose Cancel signals processes: this test case again in user, PID and mount namespaces of its own, where
 // /proc shows, and kill reaches, only what it started. `tag` names the case alone. True: it ran there and its result is
 // checked here, so return. False: this is that run (`isolated()`), or the system makes no such namespaces.

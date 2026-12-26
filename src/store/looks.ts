@@ -12,9 +12,11 @@ type Look = { icon?: IconDef; art?: ArtLayer[]; connectors: Connectors; inner?: 
 export type ClassLook = Look & { connector?: boolean };
 export type IconCache = Map<string, Promise<Look & { connector: boolean }>>;
 
-const short = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
+/** A class by its own name, for showing: a connector class is named in full everywhere else, a rotational and a
+ *  translational flange being both `Flange_a`. */
+export const short = (cls = "") => cls.slice(cls.lastIndexOf(".") + 1);
 
-/** The built-in table of connector domains, for a connector class the importer didn't describe. */
+/** The built-in table of connector domains by short name, for a connector class the importer didn't describe. */
 export const BUILTIN: Connectors = {
   Pin: { kind: "acausal", handle: "square", size: 8, weight: 1.2 },
   PositivePin: { kind: "acausal", handle: "square", alt: "filled", size: 8, weight: 1.2 },
@@ -56,7 +58,7 @@ export async function classLook(
       // no answer, or a class omc doesn't know (yet): asked again the next time
       if (!got || !restriction) cache.delete(cls);
       const { icon, art, connectors = {}, inner } = got ?? {};
-      if (restriction === "expandable connector") connectors[short(cls)] = EXPANDABLE;
+      if (restriction === "expandable connector") connectors[cls] = EXPANDABLE;
       return { icon, art, connectors, inner, connector: restriction.endsWith("connector") };
     })();
     cache.set(cls, entry);
@@ -64,10 +66,10 @@ export async function classLook(
   const { icon, art, connectors, inner, connector } = await entry;
   const merged: Connectors = { ...connectors };
   const name = short(cls);
-  if (!merged[name] && BUILTIN[name]) merged[name] = BUILTIN[name];
+  if (!merged[cls] && BUILTIN[name]) merged[cls] = BUILTIN[name];
   if (connector) {
-    const kind = merged[name]?.kind;
-    const port: IconPort = { id, class: name, side: kind === "output" ? "left" : "right", at: 50 };
+    const kind = merged[cls]?.kind;
+    const port: IconPort = { id, class: cls, side: kind === "output" ? "left" : "right", at: 50 };
     return { icon: { ...(icon ?? { g: [] }), ports: [port] }, art, connectors: merged, connector: true };
   }
   // A class without an Icon annotation is drawn as its name, so a part is never an empty plate.

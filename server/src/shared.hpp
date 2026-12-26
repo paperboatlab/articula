@@ -18,13 +18,12 @@ namespace articula {
 inline constexpr const char* kSharedHeader = "X-Articula-Shared";
 
 struct Shared {
-  std::string token;     // ARTICULA_SHARED_TOKEN
-  bool run = false;      // ARTICULA_SHARED_RUN=1: the host allows running code (`--run-code`)
+  std::string token;  // ARTICULA_SHARED_TOKEN
+  bool run = false;   // ARTICULA_SHARED_RUN=1: the host allows running code; the front's word on each person goes first
   std::string hold_url;  // ARTICULA_HOLD_URL: where the writer of the live text is told to wait
   fs::path root;         // the hub's folder as the disk has it: the workspace for as long as the server runs
   std::vector<std::string> home = {};  // the host's home, each way it is written
-  // ARTICULA_LIVE_WRITES: where the writer of the live text says what it wrote, one JSON line each; none where guests
-  // may not run code
+  // ARTICULA_LIVE_WRITES: where the writer of the live text says what it wrote, one JSON line each
   std::string live_writes = {};
 };
 
@@ -34,11 +33,28 @@ std::optional<Shared> shared_from_env(const fs::path& root);
 // Whether this server is a shared one: everybody who asks it is a guest.
 bool shared_server();
 
-// Whether this start is a shared one whose guests may not run code.
+// While one is in scope, this thread answers somebody who may run code in the hub (true) or may only edit it (false);
+// none: as the share's one word says (Shared::run). handle() makes one of Person::may_run.
+class Asking {
+ public:
+  explicit Asking(std::optional<bool> may_run);
+  ~Asking();
+  Asking(const Asking&) = delete;
+  Asking& operator=(const Asking&) = delete;
+
+ private:
+  std::optional<bool> before_;
+};
+
+// Whether this server is shared and who this thread answers may not run code.
 bool guests_may_not_run();
 
-// Whether this start is a shared one whose guests may run code: what they allow is kept for the share.
+// Whether this server is shared and who this thread answers may run code: what they allow is kept for the share.
 bool guests_may_run();
+
+// Whether the share's front still says that the person `id` may run code, asked as their run's turn comes: the right may
+// have been taken away while it waited. True where there is no front to ask.
+bool still_may_run(const Shared& shared, const std::string& id);
 
 // Where the writer of the live text says what it wrote (Shared::live_writes); "" on the desktop.
 std::string live_writes_path();

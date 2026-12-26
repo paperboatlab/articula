@@ -43,7 +43,7 @@ Julix also runs a station, for example a hundred times with a hundred sizes of t
 
 ## Keep the model in a note
 
-In a note in Malachite, the line `![[Tank.mo]]` shows the model as a card with its name, its description and the key **Open in Articula**. **CSV** at a plot saves its curves as `Tank-plot1.csv`. Put that file into the folder, and `![[Tank-plot1.csv]]` draws them in the note. A note shows each file as it is now, so it follows when you change the model or save new curves.
+In a note in Malachite, the line `![[Tank.mo]]` shows the model as a card with its name, its description and the key **Open in Articula**. The key **Save the plotted curves (CSV)** at the head of a figure saves its curves, for example as `Tank-run1-plot1.csv`. Put that file into the folder, and `![[Tank-run1-plot1.csv]]` draws them in the note. A note shows each file as it is now, so it follows when you change the model or save new curves.
 
 If the folder is a hub, Malachite also keeps its history: [go back to an earlier version](pb:paperboat/guides/hubs/history) of a model as you would with a note. A hub has one trash for all apps.
 
@@ -54,7 +54,7 @@ If the folder is a hub, Malachite also keeps its history: [go back to an earlier
 | `Tank.mo` | Articula | A note in Malachite |
 | `stations/tank.pst` | **Station** in the export | A flow in Simplicial, a script in Julix |
 | `out/Pendulum-lin.jl` | **Linear model** in the export | A script in Julix |
-| `Tank-plot1.csv`, `run.csv` | **CSV** at a plot, **Results** in the export | A note in Malachite, a script in Julix |
+| `Tank-run1-plot1.csv`, `run.csv` | **Save the plotted curves (CSV)** at a figure, **Results** in the export | A note in Malachite, a script in Julix |
 | `gain.toml` | A script in Julix | {menu}`Model > Import > Linear model…` |
 | `measured.toml` | A script, or typed by hand | {menu}`Model > Import > Parameters…` |
 | `inflow.csv` | A measurement, or a script | {menu}`Model > Import > Data table…` |

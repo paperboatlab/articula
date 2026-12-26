@@ -7,6 +7,7 @@ import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { OmcClient } from "../omc/omc.ts";
 import { IconArt } from "../icon/art.tsx";
+import { short } from "../store/looks.ts";
 import { type ClassIndex, indexWords } from "./classIndex.ts";
 import { libRange, MSL, versionFor } from "./needs.ts";
 import type { ArtLayer } from "../model/types.ts";
@@ -101,8 +102,8 @@ export function Thumb({
 /** Summarizes connector ports: causal inputs -> outputs or acausal pins/flanges. */
 export function PortSummary({ ports }: { ports?: ComponentPortSummary[] }) {
   if (!ports || ports.length === 0) return null;
-  const ins = ports.filter((p) => p.kind === "input" || p.class?.includes("Input"));
-  const outs = ports.filter((p) => p.kind === "output" || p.class?.includes("Output"));
+  const ins = ports.filter((p) => p.kind === "input" || short(p.class ?? "").includes("Input"));
+  const outs = ports.filter((p) => p.kind === "output" || short(p.class ?? "").includes("Output"));
   const isCausal = ins.length > 0 || outs.length > 0;
 
   if (isCausal) {
@@ -140,7 +141,7 @@ export function PortSummary({ ports }: { ports?: ComponentPortSummary[] }) {
   return (
     <div className="card-connectors">
       {ports.slice(0, 5).map((p) => (
-        <span key={p.id} className="connector-pill" title={`${p.id} (${p.class ?? "port"})`}>
+        <span key={p.id} className="connector-pill" title={`${p.id} (${short(p.class ?? "port")})`}>
           <span className="pin-dot" />
           {p.id}
         </span>
@@ -172,7 +173,7 @@ export function ComponentCard({
           id: p.id,
           side: p.side,
           class: p.class,
-          kind: p.class?.includes("Input") ? "input" : p.class?.includes("Output") ? "output" : "acausal",
+          kind: short(p.class).includes("Input") ? "input" : short(p.class).includes("Output") ? "output" : "acausal",
         })),
       );
     }
@@ -193,6 +194,7 @@ export function ComponentCard({
   return (
     <div
       className="card library-card"
+      data-f1-class={item.full}
       draggable
       tabIndex={0}
       title={`Drag onto canvas, or double-click to place\n${item.full}${item.comment ? `\n\n${item.comment}` : ""}`}
@@ -303,6 +305,7 @@ function TreeNode({
         aria-selected={chosen === node.full}
         className={`tree-row${chosen === node.full ? " on" : ""}${hits.has(node.full) ? " hit" : ""}`}
         style={{ paddingLeft: 8 + depth * 12 }}
+        data-f1-class={node.full === PROJECT ? undefined : node.full}
       >
         <button type="button" className="tree-caret" tabIndex={-1} aria-hidden="true" onClick={toggle}>
           {!leaf && <Icon name={open ? "chevron-down" : "chevron-right"} />}

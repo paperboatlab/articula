@@ -11,7 +11,7 @@ Both files go beside the model. **Equations** needs a model or a block, and **Fl
 
 ## The flat model
 
-It is what **Flat model** in the Simulate panel shows: every parameter and variable with its full name, then every equation. [[guides/see-results/read-the-flat-model|Read the flat model]] explains a page of it. The names contain dots, such as `C1.v`, so OpenModelica doesn't open the file as a model.
+It is what **Flat model** in the **Text** view shows: every parameter and variable with its full name, then every equation. [[guides/see-results/read-the-flat-model|Read the flat model]] explains a page of it. The names contain dots, such as `C1.v`, so OpenModelica doesn't open the file as a model.
 
 ## The stage of the equations
 

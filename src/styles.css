@@ -200,6 +200,13 @@ body {
   border-bottom: 1px solid var(--line);
   min-height: var(--panel-head-height);
 }
+/* a text that isn't for this guest: the switch keeps it, greyed, its reason on it */
+.seg-off {
+  opacity: 0.45;
+}
+.seg button:has(> .seg-off) {
+  cursor: default;
+}
 .stage-text .code-head .spacer {
   flex: 1;
 }
@@ -1031,6 +1038,20 @@ body.dragging-card .library {
 .canvas .react-flow__handle.ip-filled,
 .canvas .react-flow__handle.ip-triangle {
   background: var(--ip-color, var(--ink, var(--line-ink)));
+}
+/* a signal's triangle is its wire's arrow, whichever side of its block it stands on: into a part that takes the signal,
+   out of the model's own input. On the left of the one and the right of the other it is the kit's */
+.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-right,
+.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-left {
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-top,
+.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-bottom {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-bottom,
+.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-top {
+  clip-path: polygon(0 100%, 50% 0, 100% 100%);
 }
 .canvas .react-flow__handle.ip-ring2 {
   box-shadow:

@@ -32,6 +32,7 @@ import { ENDED } from "../live/hub.ts";
 import type { LiveFile } from "../live/types.ts";
 import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
 import type { TextView } from "../shell/commands.ts";
+import { useGuestWhy } from "../shell/guest.ts";
 import type { Coming } from "../shell/hubs.ts";
 import { CopyKey, type Generated, useGenerated } from "../source/generated.tsx";
 
@@ -179,13 +180,26 @@ function Head(o: {
   children?: ReactNode;
 }) {
   const { model, made, coming } = o;
+  // making the C++ runs code: a guest who may not finds it greyed, with the reason
+  const cppOff = useGuestWhy("cpp");
+  const texts = cppOff
+    ? TEXTS.map((t) =>
+        t.value === "cpp" ? { ...t, label: <span className="seg-off">{t.label}</span>, hint: cppOff } : t,
+      )
+    : TEXTS;
   return (
     <header className="code-head">
       <b>{coming ?? made?.name ?? fileOf(model)}</b>
       {!coming && <span className="lbl">· {made ? "read-only" : model.name}</span>}
       <span className="spacer" />
       {!coming && o.status}
-      <Segmented<TextView> label="Text of the model" size="sm" value={o.view} onChange={o.onView} options={TEXTS} />
+      <Segmented<TextView>
+        label="Text of the model"
+        size="sm"
+        value={o.view}
+        onChange={(v) => (v === "cpp" && cppOff ? undefined : o.onView(v))}
+        options={texts}
+      />
       {!coming && (made ? <CopyKey text={made.copy} /> : o.children)}
     </header>
   );

@@ -3,6 +3,7 @@ import { useReactFlow, useViewport } from "@xyflow/react";
 import { NumberField, Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
+import { short } from "../store/looks.ts";
 import { arraysOf, arrayValued } from "../store/plans.ts";
 import {
   bindParamToTopLevel,
@@ -147,6 +148,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
       aria-label={`${comp.name} parameters`}
       style={{ left: spot?.left ?? 0, top: spot?.top ?? 0, visibility: spot ? "visible" : "hidden" }}
       data-own-keys
+      data-f1-class={comp.class}
     >
       <header className="studio-popover-head">
         <span className="studio-popover-name">
@@ -392,7 +394,9 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
               <div key={port.id} className="studio-port-row">
                 <span className="studio-port-info">
                   <span className="studio-port-name">{port.id}</span>
-                  <span className="studio-port-class">{port.class}</span>
+                  <span className="studio-port-class" title={port.class}>
+                    {short(port.class)}
+                  </span>
                   {action.unit && <span className="studio-unit">{action.unit}</span>}
                 </span>
                 {action.existingEntry ? (

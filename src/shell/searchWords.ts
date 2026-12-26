@@ -124,7 +124,21 @@ export const COMMAND_WORDS: Readonly<Record<string, Words>> = {
   "theme-light": words("The light theme, in every app.", "theme", "light mode", "bright", "white"),
   "theme-dark": words("The dark theme, in every app.", "theme", "dark mode", "night mode", "black", "colors"),
   "theme-system": words("Light or dark, as the computer is.", "theme", "automatic theme", "default", "follow"),
-  help: words("The guide of this app, and every class's documentation.", "docs", "manual", "documentation", "tutorial"),
+  "help.docs": words(
+    "Articula's guide and reference, in a window over your work.",
+    "docs",
+    "manual",
+    "documentation",
+    "tutorial",
+    "guide",
+  ),
+  help: words(
+    "Every class's documentation, and the gestures of the canvas.",
+    "class docs",
+    "class help",
+    "docstring",
+    "reference",
+  ),
   "help.shortcuts": words("Every key of this app, in a list.", "hotkeys", "keys", "key bindings", "shortcut list"),
   about: words("The version, the license and the people.", "version", "license", "credits", "info"),
   "package.make": words(

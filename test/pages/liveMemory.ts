@@ -1,7 +1,7 @@
 // A shared hub's live text in memory, for tests of src/live and of what draws into it: one ordered session per file, and
 // each `window()` a page's connection to it. `await hub.settle()` delivers what is on the way.
 import { FileTextSession } from "@paperboatlab/collab/client";
-import { type Batch, OrderedSession } from "@paperboatlab/collab/core";
+import { type Batch, matchesPosition, OrderedSession } from "@paperboatlab/collab/core";
 import { TextPresenceRelay } from "@paperboatlab/collab/presence";
 import type { Ask } from "@paperboatlab/collab/session";
 import { fileText } from "@paperboatlab/collab/text";
@@ -22,6 +22,8 @@ export function memoryHub(files: Record<string, string>) {
   const windows: { id: string; path: string; event(e: Frame): void; heard: Set<(frame?: Frame) => void> }[] = [];
   const jobs: (() => void)[] = [];
   const hushed = new Set<string>();
+  const refused = new Map<string, string>();
+  const before = new Map<string, () => Promise<void>>();
 
   // the host's own relay of carets and pointers
   const presence = new TextPresenceRelay((scope, event) => say(scope.document, event, scope.window));
@@ -55,7 +57,15 @@ export function memoryHub(files: Record<string, string>) {
       const ask: Ask = async (route, body) => {
         const at = () => ({ ...doc.order.position });
         if (route === "join") return { status: 200, body: { ...at(), text: fileText.write(doc.state), saved: true } };
-        if (route === "save") return { status: 200, body: { ...at(), saved: true } };
+        if (route === "save") {
+          const first = before.get(path);
+          before.delete(path);
+          await first?.();
+          // as the real host: a save of a version it is past isn't taken
+          if (!matchesPosition(doc.order.position, body as Frame)) return { status: 409, body: {} };
+        }
+        const why = refused.get(path);
+        if (route === "save") return { status: 200, body: { ...at(), saved: !why, ...(why ? { why } : {}) } };
         if (route !== "steps") return { status: 200, body: { saved: true, kept: true } };
         if (hushed.has(path)) return new Promise<never>(() => {});
         const request = JSON.parse(JSON.stringify(body)) as Batch<unknown>;
@@ -105,6 +115,13 @@ export function memoryHub(files: Record<string, string>) {
     },
     /** What is typed into `path` from now on gets no answer: it waits in its window. */
     hush: (path: string) => void hushed.add(path),
+    /** The next save of `path` is answered once `first` is done. */
+    beforeSave: (path: string, first: () => Promise<void>) => void before.set(path, first),
+    /** A save of `path` from now on fails for `why`; without one it goes through again. */
+    refuse(path: string, why?: string) {
+      if (why) refused.set(path, why);
+      else refused.delete(path);
+    },
     /** Delivers every request and event on the way. */
     async settle() {
       for (let i = 0; i < 100; i++) {

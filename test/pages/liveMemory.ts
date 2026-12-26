@@ -23,6 +23,7 @@ export function memoryHub(files: Record<string, string>) {
   const jobs: (() => void)[] = [];
   const hushed = new Set<string>();
   const refused = new Map<string, string>();
+  const before = new Map<string, () => Promise<void>>();
 
   // the host's own relay of carets and pointers
   const presence = new TextPresenceRelay((scope, event) => say(scope.document, event, scope.window));
@@ -56,6 +57,11 @@ export function memoryHub(files: Record<string, string>) {
       const ask: Ask = async (route, body) => {
         const at = () => ({ ...doc.order.position });
         if (route === "join") return { status: 200, body: { ...at(), text: fileText.write(doc.state), saved: true } };
+        if (route === "save") {
+          const first = before.get(path);
+          before.delete(path);
+          await first?.();
+        }
         const why = refused.get(path);
         if (route === "save") return { status: 200, body: { ...at(), saved: !why, ...(why ? { why } : {}) } };
         if (route !== "steps") return { status: 200, body: { saved: true, kept: true } };
@@ -107,6 +113,8 @@ export function memoryHub(files: Record<string, string>) {
     },
     /** What is typed into `path` from now on gets no answer: it waits in its window. */
     hush: (path: string) => void hushed.add(path),
+    /** The next save of `path` is answered once `first` is done. */
+    beforeSave: (path: string, first: () => Promise<void>) => void before.set(path, first),
     /** A save of `path` from now on fails for `why`; without one it goes through again. */
     refuse(path: string, why?: string) {
       if (why) refused.set(path, why);

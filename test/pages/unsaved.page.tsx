@@ -37,6 +37,13 @@ const page = {
     await hub.settle();
     peers[path].dispatch({ changes: { from: 0, insert: words } });
   },
+  /** Somebody else's words reach the hub while the next save of `path` is on its way. */
+  overtake(path: string, words: string) {
+    hub.beforeSave(path, async () => {
+      await page.peer(path, words);
+      await hub.settle();
+    });
+  },
 };
 export type UnsavedPage = typeof page;
 

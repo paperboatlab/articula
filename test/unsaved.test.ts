@@ -192,3 +192,30 @@ test("a shared hub's window names every file it wrote in that the host hasn't wr
   assert.equal(await textOf("plant/Pipe.mo"), "// mine\nmodel M\nend M;\n");
   assert.equal(await textOf("Tank.mo"), "// mine too\nmodel M\nend M;\n");
 });
+
+test("a shared hub's window saves although somebody else's words reach the hub while its own are on their way", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(await buildPage("unsaved", tempDir("articula-unsaved-")));
+  await page.waitForFunction(() => "unsavedPage" in window);
+  await page.evaluate(async () => {
+    const { unsavedPage } = window as unknown as Shared;
+    unsavedPage.join("Tank.mo");
+    await unsavedPage.hub.settle();
+    unsavedPage.type("Tank.mo", "// mine\n");
+    unsavedPage.overtake("Tank.mo", "// Jonas\n");
+  });
+  await told(page, ["Tank.mo"]);
+  assert.equal(await save(page), ""); // the hub has this window's words: the newer ones are no failure
+  const text = await page.evaluate(async () => {
+    const { hub } = (window as unknown as Shared).unsavedPage;
+    await hub.settle();
+    return hub.text("Tank.mo");
+  });
+  assert.match(text, /\/\/ mine/);
+  assert.match(text, /\/\/ Jonas/);
+});

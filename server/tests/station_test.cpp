@@ -3296,3 +3296,39 @@ end TornIn;
   CHECK(tin.find("bool feedthrough() const override { return true; }") != std::string::npos);
   fs::remove_all(dir);
 }
+
+// The camera is worked out in main() from the shapes at the start. A model that fails there has none, and its station
+// still opens, so that the value it fails at can be changed (#836's review).
+TEST_CASE("a station whose model fails at its start values opens, without a camera", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-light-rig-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Light.mo") << R"(model Light
+  inner Modelica.Mechanics.MultiBody.World world;
+  parameter Real m = 1;
+  Modelica.Mechanics.MultiBody.Joints.Revolute rev(phi(fixed = true, start = 0.5), w(fixed = true));
+  Modelica.Mechanics.MultiBody.Parts.Body b(m = m, r_CM = {0.5, 0, 0});
+  output Real angle = rev.phi;
+equation
+  assert(m > 2, "the body is too light");
+  connect(world.frame_b, rev.frame_a);
+  connect(rev.frame_b, b.frame_a);
+end Light;
+)";
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Light.mo", .model = "Light", .out = dir / "built"});
+  const std::string q = "'" + (dir / "built").string() + "'";
+  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja >" + q + "/cmake.log 2>&1 && cmake --build " +
+                       q + "/build -j2 >>" + q + "/cmake.log 2>&1")
+                          .c_str()) == 0);
+  CHECK(std::system((q + "/build/paperboat-light --catalog >" + q + "/catalog.log 2>&1").c_str()) == 0);
+  CHECK(std::system((q + "/build/paperboat-light --run --duration 0.1 >" + q + "/run.jsonl 2>&1").c_str()) != 0);
+  const std::string said = read_text(dir / "built" / "run.jsonl");
+  CHECK(said.find("the body is too light") != std::string::npos);
+  CHECK(said.find("\"view\":") == std::string::npos);
+  fs::remove_all(dir);
+}

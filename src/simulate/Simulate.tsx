@@ -1494,8 +1494,7 @@ export function Simulate({
           onDrag={
             onDragOut &&
             // the figure's open plot; else the one that the cards' pictures are of
-            ((m, runs, e) =>
-              onDragOut({ ...named(m), runs, plot: m !== view ? plotsOf(m)[0] : figureShown ? plot : plots[0] }, e))
+            ((m, runs, e) => onDragOut({ ...named(m), runs, plot: m !== view ? plotOf(m) : plot }, e))
           }
           onPin={mayRun && mayPin ? pin : undefined}
           onRemove={mayRun ? remove : undefined}

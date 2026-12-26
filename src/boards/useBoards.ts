@@ -5,7 +5,7 @@ import { commandKey, dialogOpen } from "@paperboatlab/ui";
 import { type FolderBoardsOptions, textBoards, useFolderBoards } from "@paperboatlab/ui/board";
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeptRuns, OmcClient } from "../omc/omc.ts";
-import type { Curves } from "../simulate/plots.ts";
+import type { About, Curves, Plot } from "../simulate/plots.ts";
 import {
   type BoardCard,
   BOARDS,
@@ -18,14 +18,15 @@ import {
   newestOf,
   type PinnedRuns,
   pinnedTo,
+  plotFields,
   type RunLists,
   readPinned,
   runsOf,
 } from "./cards.ts";
 import { boardTexts } from "./store.ts";
 
-/** The curves that a card shows of a run, of the runs kept under `of`. */
-export type ReadCurves = (card: BoardCard, of: string, run: number) => Promise<Curves>;
+/** The curves (and optionally full variable metadata) that a card shows of a run, of the runs kept under `of`. */
+export type ReadCurves = (card: BoardCard, of: string, run: number, about?: boolean) => Promise<Curves & About>;
 
 /** A curve has the least and the greatest value of each of so many stretches: more than a card is pixels wide. */
 const POINTS = 800;
@@ -86,10 +87,16 @@ export function useBoards({
 >) {
   const runs = useRunLists(omc, root);
   const read = useCallback<ReadCurves>(
-    (card, of, run) => omc.read("run_result", { file: of, run, vars: needs(card), points: POINTS }),
+    (card, of, run, about = false) =>
+      omc.read("run_result", { file: of, run, vars: needs(card), points: POINTS, ...(about ? { about: true } : {}) }),
     [omc],
   );
-  const store = useMemo(() => textBoards(boardTexts(omc), BOARDS, readPinned), [omc]);
+  const texts = useMemo(() => boardTexts(omc), [omc]);
+  const store = useMemo(() => textBoards(texts, BOARDS, readPinned), [texts]);
+  // Bumped whenever the server pushes a Board change (including op_board_keep_pin finishing a peer's pin copy), so a
+  // card that raced ahead of op_board_keep_pin and received null re-reads instead of staying permanently "gone".
+  const [pinTick, setPinTick] = useState(0);
+  useEffect(() => texts.listen({ changed: () => setPinTick((n) => n + 1), write: () => undefined }), [texts]);
   const boards = useFolderBoards<BoardCard, Dragged, PinnedRuns>({
     app: "Articula",
     root,
@@ -111,6 +118,51 @@ export function useBoards({
     fail,
   });
   useBoardUndo(boards.on, boards.undo);
+
+  /** Updates a card's plotted variables (`vars`, `xy`, `also`). For a pinned card whose runs are still kept by the
+   *  server, refreshes its pinned copy so newly picked variables survive server restarts. */
+  const changePlot = useCallback(
+    (card: BoardCard, plot: Plot) => {
+      const file = boards.shown?.file;
+      if (!file) return;
+      const next = plotFields(plot);
+      boards.change(file, (b) => ({
+        ...b,
+        cards: b.cards.map((c) => {
+          if (c.id !== card.id) return c;
+          const { xy: _xy, also: _also, ...rest } = c;
+          return { ...rest, ...next };
+        }),
+      }));
+      if (!card.pinned) return;
+      const updatedCard: BoardCard = { ...card, ...next };
+      const of = keyOf(updatedCard, runs ?? {}, root ?? "");
+      const list = runs?.[of]?.runs;
+      const ids = runsOf(card.pinned);
+      const rows = ids.flatMap(({ run, at }) => list?.find((r) => r.run === run && r.at === at) ?? []);
+      if (rows.length < ids.length) return;
+      void Promise.all(rows.map(async (row) => copyOf(row, await read(updatedCard, of, row.run))))
+        .then((kept) => boards.pins.keep(file, card.id, card.pinned!, { runs: kept }))
+        .catch(() => undefined);
+    },
+    [boards, read, root, runs],
+  );
+
+  /** Re-reads a pinned card's copy after a Board push (recovers from racing ahead of op_board_keep_pin). */
+  const retryPin = useCallback(
+    async (file: string, card: BoardCard) => {
+      if (!card.pinned) return;
+      try {
+        const raw = await texts.pin(file, card.id);
+        if (raw == null) return;
+        boards.pins.took(file, card.id, card.pinned, readPinned(raw));
+      } catch {
+        // still missing or unreadable: keep showing the gone message
+      }
+    },
+    [boards.pins, texts],
+  );
+
   // a card names the model's file from the folder's top, so the Board's file says nothing of where the folder is
   const { startDrag: drag } = boards;
   const startDrag = useCallback(
@@ -118,6 +170,6 @@ export function useBoards({
       drag({ ...what, file: root && file?.startsWith(`${root}/`) ? file.slice(root.length + 1) : undefined }, e),
     [drag, root],
   );
-  return { boards, runs, read, startDrag };
+  return { boards, runs, read, startDrag, changePlot, pinTick, retryPin };
 }
 export type Boards = ReturnType<typeof useBoards>["boards"];

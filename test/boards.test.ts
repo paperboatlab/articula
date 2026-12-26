@@ -31,7 +31,7 @@ async function onPage(query: string, run: (page: Page) => Promise<void>) {
 const board = (page: Page) => page.locator(".board-layer-board");
 const key = (page: Page) => page.getByRole("button", { name: "Board", exact: true });
 const card = (page: Page, name: string) =>
-  board(page).locator(".board-cell", { has: page.getByText(name, { exact: true }) });
+  board(page).locator(".board-cell", { has: page.locator("figcaption b", { hasText: new RegExp(`^${name}$`) }) });
 const run = (page: Page, n: number) => page.locator(".run-list .pb-picture-card-face", { hasText: `Run ${n}` });
 /** The captions of the Board's cards, in the page's order: "Run 2 | J = 0.3 | 14:24". */
 const captions = (page: Page) =>
@@ -69,7 +69,9 @@ test("the Board takes the model's place, its cards as they were kept, and goes b
       "Run 3 | J = 0.3 · d = 0.2 | 14:27",
     ]);
     const legend = card(page, "Runs 1, 2").locator(".pb-plot2d-legend-btn");
-    assert.deepEqual(await legend.allInnerTexts(), ["Run 1 · as the model", "Run 2 · J = 0.3"]);
+    assert.deepEqual(await legend.allInnerTexts(), ["Run 1", "Run 2"]);
+    // each card uses RunPlot's chips over the plot (+ opens the picker)
+    assert.deepEqual(await card(page, "Run 3").locator(".chips .chip b").allInnerTexts(), ["load.w"]);
     // the plot's tools lie over its foot while the pointer is there
     const tools = card(page, "Run 3").locator(".pb-plot2d-foot");
     assert.equal(await tools.evaluate((e) => getComputedStyle(e).opacity), "0");
@@ -212,6 +214,51 @@ test("a card that is unpinned follows its model's newest run; pinned again, it k
       (await captions(page)).map((c) => c.split(" | ")[0]),
       ["Runs 1, 2", "Run 2", "Run 4"],
     );
+  }),
+);
+
+test("a Board card's chips add and remove variables with + and × and persist to the Board file", options, () =>
+  onPage("?kept", async (page) => {
+    await key(page).click();
+    const c3 = card(page, "Run 3");
+    await c3.locator(".pb-plot2d canvas").waitFor();
+    assert.deepEqual(await c3.locator(".chips .chip b").allInnerTexts(), ["load.w"]);
+    await c3.locator("[data-add]").click();
+    const picker = page.getByRole("dialog", { name: "Variables of the plot" });
+    await picker.waitFor();
+    await picker.locator('.var[title="motor.i"] input').check();
+    await page.waitForTimeout(200);
+    await shot(page, "board-runplot-picker");
+    await page.keyboard.press("Escape");
+    await picker.waitFor({ state: "detached" });
+    assert.deepEqual(await c3.locator(".chips .chip b").allInnerTexts(), ["load.w", "motor.i"]);
+    await written(page, 'text("heavier-load.toml").includes("motor.i")');
+    await c3.getByRole("button", { name: "Take load.w out" }).click();
+    assert.deepEqual(await c3.locator(".chips .chip b").allInnerTexts(), ["motor.i"]);
+    await written(page, 'text("heavier-load.toml").includes(\'vars = ["motor.i"]\')');
+    await page.waitForTimeout(300);
+    await shot(page, "board-runplot");
+  }),
+);
+
+test("a pinned card that saw null before its copy landed recovers when Boards broadcasts", options, () =>
+  onPage("?kept&lost", async (page) => {
+    await key(page).click();
+    await card(page, "Run 2")
+      .getByText(
+        "Its pinned copy is gone (.articula/boards/heavier-load/c2.json): unpin it to show the newest run of Drive",
+      )
+      .waitFor();
+    // op_board_keep_pin finishes writing the pin file and pushes `boards`
+    await page.evaluate(() =>
+      (window as unknown as { landPin: (b: string, c: string, runs: number[]) => void }).landPin(
+        "heavier-load",
+        "c2",
+        [2],
+      ),
+    );
+    await card(page, "Run 2").locator(".pb-plot2d canvas").waitFor();
+    assert.equal((await captions(page))[1], "Run 2 | J = 0.3 | 14:24");
   }),
 );
 

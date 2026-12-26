@@ -1,9 +1,10 @@
-// The Board in place of the model (articula#653): one Board of the folder's, drawn by the kit (FolderBoard), with Files,
-// Simulate and Variables as slim bars at its sides, each of which goes back to the model with its panel open. Articula's
+// The Board in place of the model (articula#653): one Board of the folder's, drawn by the kit (FolderBoard), with Files
+// and the right panel as slim bars at its sides, each of which goes back to the model with its panel open. Articula's
 // own are what a card shows (RunFace.tsx) and the words of its pin.
 import { Panel } from "@paperboatlab/ui";
 import { FolderBoard } from "@paperboatlab/ui/board";
 import { memo } from "react";
+import type { Plot } from "../simulate/plots.ts";
 import { HELP } from "../shell/docs.ts";
 import { type BoardCard, keyOf, newestOf, type RunLists } from "./cards.ts";
 import { RunFace } from "./RunFace.tsx";
@@ -12,7 +13,6 @@ import type { Boards, ReadCurves } from "./useBoards.ts";
 const SIDES = {
   l: { side: "left", icon: "folder" },
   r: { side: "right", icon: "play" },
-  v: { side: "right", icon: "a-variables" },
 } as const;
 export type BoardSide = { id: keyof typeof SIDES; name: string; count?: number; onOpen: () => void };
 
@@ -24,8 +24,10 @@ export const BoardPane = memo(function BoardPane({
   hub,
   home,
   backTo,
-  theme,
   sides,
+  onPlot,
+  pinTick = 0,
+  retryPin,
 }: {
   boards: Boards;
   runs: RunLists | undefined;
@@ -37,9 +39,13 @@ export const BoardPane = memo(function BoardPane({
   home: string | undefined;
   /** What going back shows: the model's name. */
   backTo: string;
-  theme: string;
   /** The panels that the model has beside it. */
   sides: BoardSide[];
+  /** Called when a card's plotted variables, kind, or replacements change. */
+  onPlot?: (card: BoardCard, plot: Plot) => void;
+  /** Bumped on server Board pushes so a card that saw null before op_board_keep_pin finished can retry. */
+  pinTick?: number;
+  retryPin?: (file: string, card: BoardCard) => Promise<void>;
 }) {
   const keptIn = hub ? ".paperboat/articula/boards" : ".articula/boards";
   const file = boards.shown?.file ?? "";
@@ -63,13 +69,16 @@ export const BoardPane = memo(function BoardPane({
             <RunFace
               card={card}
               name={name}
+              file={file}
               pin={pin}
               runs={runs}
               root={root}
               read={read}
               copyAt={`${keptIn}/${file}/${card.id}.json`}
               person={mine?.who?.name}
-              theme={theme}
+              onPlot={onPlot ? (plot) => onPlot(card, plot) : undefined}
+              pinTick={pinTick}
+              retryPin={retryPin ? () => void retryPin(file, card) : undefined}
             />
           )}
           canPin={(c) => !!runs && !!newest(c)}

@@ -163,13 +163,13 @@ test("one run: its number's colour, and what it had otherwise; several variables
   assert.deepEqual(looks(drawnOn(card, [copy(9)], color).plots), [[undefined, "load.w c2"]]);
   const two = drawnOn({ ...card, vars: ["load.w", "tau"] }, [copy(3, {}, ["load.w", "tau"])], color);
   assert.deepEqual(looks(two.plots), [[undefined, "load.w c0", "tau c1"]]);
-  assert.equal(two.detail, "as the model");
+  assert.equal(two.detail, "");
 });
 
 test("several runs: a plot for each variable, a colour for each run, which the legend tells apart", () => {
   const runs = [copy(1, {}, ["load.w", "tau"]), copy(2, { J: 0.3 }, ["load.w", "tau"])];
   const { plots, detail } = drawnOn({ model: "Drive", vars: ["load.w", "tau"] }, runs, color);
-  const both = ["Run 1 · as the model c0", "Run 2 · J = 0.3 c1"];
+  const both = ["Run 1 c0", "Run 2 · J = 0.3 c1"];
   assert.deepEqual(looks(plots), [
     ["load.w", ...both],
     ["tau", ...both],
@@ -182,8 +182,8 @@ test("several runs: a plot for each variable, a colour for each run, which the l
 test("a run that failed says when; one of somebody else says whose, but not to them", () => {
   const ada = { who: { name: "Ada", color: 1 }, failure: { kind: "assert", time: 1.2 } };
   const card = { model: "Drive", vars: ["load.w"] };
-  assert.equal(drawnOn(card, [copy(4, {}, ["load.w"], ada)], color).detail, "Ada · as the model · failed at 1.2 s");
-  assert.equal(drawnOn(card, [copy(4, {}, ["load.w"], ada)], color, "Ada").detail, "as the model · failed at 1.2 s");
+  assert.equal(drawnOn(card, [copy(4, {}, ["load.w"], ada)], color).detail, "Ada · failed at 1.2 s");
+  assert.equal(drawnOn(card, [copy(4, {}, ["load.w"], ada)], color, "Ada").detail, "failed at 1.2 s");
 });
 
 test("a variable that a run lacks is said; the others are drawn, also under the name that takes its place", () => {

@@ -68,6 +68,13 @@ body {
   color: var(--text);
   --focus: var(--line-ink);
 }
+.board-run .run-plot {
+  flex: 1;
+  min-height: 0;
+}
+.board-run .chips {
+  padding: 6px 8px 0;
+}
 .board-run .fig-plots {
   padding-top: 4px;
 }

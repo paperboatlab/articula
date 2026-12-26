@@ -20,6 +20,8 @@ type Win = {
   drop: (run: number) => void;
   /** The Boards' files: "heavier-load.toml", and beside them what their pinned cards keep. */
   disk: Record<string, string>;
+  /** Writes a pin copy that landed after board_put and pushes `boards` as op_board_keep_pin does. */
+  landPin: (board: string, card: string, runs: number[]) => void;
   toast: Omit<Toast, "id">;
 };
 const w = window as unknown as Win;
@@ -103,15 +105,23 @@ const disk = async (op: string, a: { board: string; to: string; card: string; te
   if (op === "board_forget_pin") delete w.disk[pin];
   return {};
 };
+const boardNews = new Set<BoardNews>();
+w.landPin = (board, card, runs) => {
+  const kept = runs.map((n) => copyOf(all[DRIVE].runs.find((r) => r.run === n)!, curves(n, ["load.w"])));
+  w.disk[`${board}/${card}.json`] = JSON.stringify({ runs: kept });
+  for (const l of boardNews) l.changed();
+};
 const listen = () => () => undefined;
 const omc = {
   away: false,
   once: disk,
-  onBoards: (_: BoardNews) => () => undefined,
+  onBoards: (news: BoardNews) => (boardNews.add(news), () => void boardNews.delete(news)),
   onLine: listen,
   onKept: (fn: (of: string, kept: KeptRuns) => void) => (heard.add(fn), () => void heard.delete(fn)),
-  read: async (op: string, a: { run: number; vars: string[] }) =>
-    op === "runs" ? Object.entries(all).map(([file, kept]) => ({ file, ...kept })) : curves(a.run, a.vars),
+  read: async (op: string, a: { run: number; vars: string[]; about?: boolean }) =>
+    op === "runs"
+      ? Object.entries(all).map(([file, kept]) => ({ file, ...kept }))
+      : { ...curves(a.run, a.vars), ...(a.about ? { names: NAMES } : {}) },
 } as unknown as OmcClient;
 
 const actions = {
@@ -133,7 +143,7 @@ const model = { name: "Drive", file: DRIVE, entries: [], params: [], components:
 
 function Window() {
   const notes = useToasts();
-  const { boards, runs, read, startDrag } = useBoards({
+  const { boards, runs, read, startDrag, changePlot, pinTick, retryPin } = useBoards({
     omc,
     root: ROOT,
     show: (t) => ((w.toast = t), void notes.show(t)),
@@ -157,12 +167,13 @@ function Window() {
             hub={false}
             home="/home/ada"
             backTo="Drive"
-            theme="light"
             sides={[
               { id: "l", name: "Furuta Lab", count: 2, onOpen: boards.close },
               { id: "r", name: "Simulate", onOpen: boards.close },
-              { id: "v", name: "Variables", count: 4, onOpen: boards.close },
             ]}
+            onPlot={changePlot}
+            pinTick={pinTick}
+            retryPin={retryPin}
           />
         }
       >

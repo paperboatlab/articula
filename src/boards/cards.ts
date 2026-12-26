@@ -87,7 +87,7 @@ export function keyOf({ model, file }: Pick<BoardCard, "model" | "file">, lists:
   return named.length === 1 ? named[0] : own;
 }
 
-const plotFields = ({ kind, picks, also }: Plot): Pick<BoardCard, "vars" | "xy" | "also"> => {
+export const plotFields = ({ kind, picks, also }: Plot): Pick<BoardCard, "vars" | "xy" | "also"> => {
   const vars = picks.filter(Boolean);
   const instead = vars.flatMap((v) => (also?.[v] ?? []).map((by) => `${v} = ${by}`));
   return { vars, ...(kind === "xy" ? { xy: true } : {}), ...(instead.length ? { also: instead } : {}) };
@@ -214,7 +214,7 @@ export function drawnOn(
   const words = (r: RunCopy) =>
     runWords({ over: r.over, ...(r.by && r.by !== person ? { mine: false, who: { name: r.by, color: 0 } } : {}) });
   const ended = (r: RunCopy) => [words(r), runState(r)?.says].filter(Boolean).join(" · ");
-  const label = new Map(runs.map((r) => [`Run ${r.run}`, `Run ${r.run} · ${ended(r)}`]));
+  const label = new Map(runs.map((r) => [`Run ${r.run}`, [`Run ${r.run}`, ended(r)].filter(Boolean).join(" · ")]));
   // one of several variables has a colour for each, as in the figure
   const one = !several && plot.picks.length === 1 ? (runs[0].run - 1) % COLOURS : 0;
   const figure = choose(

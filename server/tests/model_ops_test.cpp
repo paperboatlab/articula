@@ -446,6 +446,9 @@ TEST_CASE("a class in another file of the folder is found, and only what is name
   put(dir / "parts" / "Again.mo", "model Twice\nend Twice;\n");
 
   mo::Omc omc(in_tmp());
+  // The open folder is the server's, so a test before may have left one. Where that holds `dir`, opening a file there
+  // keeps it, and all of it is searched, whatever `Pump.mo` lies in it.
+  REQUIRE(op(omc, {{"op", "close_workspace"}})["ok"] == true);
   const auto open = [&](const char* file) {
     const json r = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / file).string()}});
     INFO(r.dump());

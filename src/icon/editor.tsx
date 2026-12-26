@@ -15,7 +15,7 @@ import {
   useState,
 } from "react";
 import type { IconDef, IconPort, Prim } from "@paperboatlab/ui/canvas";
-import { commandKey, dialogOpen, moveItems } from "@paperboatlab/ui";
+import { commandKey, dialogOpen, moveItems, usePanelShown } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import {
   movePrims,
@@ -171,8 +171,9 @@ export function IconEditorProvider({
     }
   };
 
+  const shown = usePanelShown(); // not under a Board
   useEffect(() => {
-    if (!active) return;
+    if (!active || !shown) return;
     const onKey = (e: KeyboardEvent) => {
       // behind a dialog the keys are the dialog's; one the panel or a list has taken (Esc folding it) is done
       if (e.defaultPrevented || dialogOpen()) return;

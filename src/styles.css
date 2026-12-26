@@ -46,6 +46,59 @@ body {
 .frame .ws {
   gap: 0;
 }
+/* the model with its panels and the Board, one over the other (the kit's BoardSwitch; boards/) */
+.board-switch {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.board-layer > .ws {
+  flex: 1;
+}
+/* a run's card on a Board: its plot on the figure's paper; the tools lie over its foot while the pointer is on it */
+.board-view .instrument.board-run > .screen {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  color: var(--text);
+  --focus: var(--line-ink);
+}
+.board-run .fig-plots {
+  padding-top: 4px;
+}
+.board-run .fig-name {
+  margin-block: 0;
+}
+.board-run .fig-one > .sim-plot {
+  flex-basis: 72px;
+  padding-block: 0;
+}
+.board-run .fig-one:last-child > .sim-plot {
+  flex-basis: 102px;
+}
+.board-run .pb-plot2d {
+  position: relative;
+}
+.board-run .pb-plot2d-foot {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  background: var(--surface-raised);
+  opacity: 0;
+  transition: opacity var(--motion);
+}
+.board-run .pb-plot2d:is(:hover, :focus-within) .pb-plot2d-foot {
+  opacity: 1;
+}
+/* what of the plot a run has nothing of */
+.run-lacks {
+  flex: none;
+  margin: 0 8px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--size-2xs);
+  color: var(--text-muted);
+}
 /* no workspace: the Start page in the bay's one card */
 .start-bay {
   margin-inline: var(--gutter);

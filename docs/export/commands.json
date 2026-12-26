@@ -574,6 +574,26 @@
       "first": "file.open"
     },
     {
+      "id": "board",
+      "label": "Board",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Alt B"
+      ],
+      "when": "a folder or hub is open",
+      "description": "Shows your folder's Boards, with the runs you put on them.",
+      "alias": [
+        "dashboard",
+        "canvas of runs",
+        "pin a run",
+        "overview",
+        "compare runs"
+      ],
+      "first": "file.openFolder"
+    },
+    {
       "id": "stage-diagram",
       "label": "Diagram",
       "menu": [

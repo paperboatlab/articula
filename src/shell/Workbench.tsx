@@ -18,7 +18,16 @@ import {
 import type { DocStates, EditorSettings } from "@paperboatlab/ui/editor";
 import type { FileHistory } from "@paperboatlab/ui/files";
 import type { SharedHub, SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
-import { type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction, useState } from "react";
+import {
+  type Dispatch,
+  type DragEvent,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+  useState,
+} from "react";
+import type { Dragged } from "../boards/cards.ts";
 import { ComponentDialog } from "../component/ComponentDialog.tsx";
 import { ComponentPopover } from "../component/index.tsx";
 import { IconEditorProvider } from "../icon/editor.tsx";
@@ -103,6 +112,8 @@ export type WorkbenchProps = {
   notch: RefObject<NotchHandle | null>;
   notes: ReturnType<typeof useToasts>;
   omc: OmcClient;
+  /** Runs dragged out of the Simulate panel, to a Board. */
+  onDragOut: (what: Dragged, e: DragEvent) => void;
   onRunning: (r: boolean) => void;
   openDialog: (dialog: Dialog) => void;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
@@ -233,6 +244,7 @@ export function Workbench(o: WorkbenchProps) {
     notch,
     notes,
     omc,
+    onDragOut,
     onRunning,
     openDialog,
     openDocument,
@@ -496,6 +508,7 @@ export function Workbench(o: WorkbenchProps) {
                   folder,
                   icon: iconShown,
                   model,
+                  onDragOut,
                   onRunning,
                   onWatch: setWatched,
                   openStop,

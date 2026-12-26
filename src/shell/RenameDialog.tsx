@@ -1,10 +1,10 @@
 // Rename a class (#631): the new name, and under it the models that use the class, which are renamed along; those that
 // can't be changed stand apart, with why. It opens at once, and Rename waits for the list.
 import { Dialog, Key } from "@paperboatlab/ui";
-import { FileIcon } from "@paperboatlab/ui/files";
 import { useEffect, useRef, useState } from "react";
 import { type ClassUse, type ClassUses, WHY_LEFT } from "../rename.ts";
 import type { RenameAsk } from "../state/workflow.ts";
+import { Glyph } from "./Rail.tsx";
 
 const Models = ({ say, models }: { say: string; models: ClassUse[] }) =>
   models.length ? (
@@ -13,7 +13,8 @@ const Models = ({ say, models }: { say: string; models: ClassUse[] }) =>
       <ul className="rename-models">
         {models.map((m) => (
           <li key={m.file}>
-            <FileIcon name={`${m.name}.mo`} kind="file" className="ws-glyph" />
+            {/* the mark Files gives it */}
+            <Glyph entry={m} />
             {m.name}
           </li>
         ))}

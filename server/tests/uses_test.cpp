@@ -2,6 +2,7 @@
 
 #include "support.hpp"
 
+#include <random>
 #include <regex>
 
 #include "articula/uses.hpp"
@@ -183,6 +184,157 @@ TEST_CASE("a rename that would make a name mean something else is told (#631)", 
   CHECK(taken == std::set<std::string>{"Rig/Far.mo", "Rig/Loop.mo"});
 }
 
+TEST_CASE("in a drawing, its records and enumerations are Modelica's own, whatever a class is called (#631)",
+          "[articula][uses]") {
+  const std::string drawing =
+      "Icon(coordinateSystem(preserveAspectRatio=false), graphics={Line(points={{-90,0},{90,0}}, "
+      "pattern=LinePattern.Dash, arrow={Arrow.None, Arrow.Open}, smooth=Smooth.Bezier), "
+      "Rectangle(extent={{-1,1},{1,-1}}, fillPattern=FillPattern.Solid, borderPattern=BorderPattern.Raised), "
+      "Ellipse(extent={{-1,1},{1,-1}}, closure=EllipseClosure.Chord), Polygon(points={{0,0},{1,1},{1,0}}), "
+      "Text(textString=\"%name\", textStyle={TextStyle.Bold}, horizontalAlignment=TextAlignment.Left), "
+      "Bitmap(fileName=\"modelica://«Line|Pipe»/x.png\")})";
+  for (const std::string name : {"Line", "Text", "Rectangle", "Ellipse", "Polygon", "Bitmap", "Smooth", "Arrow",
+                                 "LinePattern", "FillPattern", "TextStyle"}) {
+    INFO(name);
+    std::string drawn = drawing;
+    drawn.replace(drawn.find("«Line|Pipe»"), std::string("«Line|Pipe»").size(), "«" + name + "|Pipe»");
+    const std::string cls = "«" + name + "|Pipe»";
+    const Files files = {
+        {name + ".mo", "model " + cls + "\n  constant Real k = 1;\n  annotation(" + drawn +
+                           ", Diagram(graphics={Line(" + "points={{0,0},{1,1}})}));\nend " + cls + ";\n"},
+        // the class's own uses beside and inside a drawing: a part, what a text shows, when a shape is seen
+        {"M.mo", "model M\n  " + cls +
+                     " p annotation(Placement(transformation(extent={{-10,-10},{10,10}})), "
+                     "Dialog(enable=" +
+                     cls + ".k > 0));\n  Real y = " + cls +
+                     ".k;\nequation\n  connect(p.a, p.b) "
+                     "annotation(Line(points={{0,0},{1,1}}, smooth=Smooth.None), Text(extent={{0,0},{1,1}}, "
+                     "textString=\"a\"));\n  annotation(" +
+                     drawn +
+                     ", Diagram(graphics={Text(extent={{0,0},{1,1}}, "
+                     "textString=DynamicSelect(\"0\", String(" +
+                     cls + ".k)), visible=" + cls + ".k > 0)}));\nend M;\n"},
+    };
+    same(renamed(side(files, false), name + ".mo", name, "Pipe"), side(files, true));
+  }
+}
+
+TEST_CASE("what an external function is given is renamed, the other language's own names are not (#631)",
+          "[articula][uses]") {
+  const Files files = {
+      {"Pump.mo", "model «Pump|Impeller»\n  constant Real k = 2;\nend «Pump|Impeller»;\n"},
+      {"g.mo",
+       "function g\n  output Real y;\nexternal \"C\" y = sin(«Pump|Impeller».k) annotation(Include=\"#include "
+       "<math.h>\");\n"
+       "end g;\n"},
+      {"h.mo",
+       "function h\n  output Real y;\nprotected\n  Real z[«Pump|Impeller».k];\n"
+       "external \"C\" Pump(«Pump|Impeller».k, size(z, 1), y);\nend h;\n"},
+  };
+  same(renamed(side(files, false), "Pump.mo", "Pump", "Impeller"), side(files, true));
+}
+
+TEST_CASE("a for's name is its own from the loop's start to its end, and in its array or reduction (#631)",
+          "[articula][uses]") {
+  const Files files = {
+      {"Pump.mo", "model «Pump|Impeller»\n  constant Integer k = 2;\nend «Pump|Impeller»;\n"},
+      {"M.mo",
+       "model M\n  Real x[3], y, z;\n  Real a[2] = {Pump for Pump in 1:«Pump|Impeller».k};\n"
+       "  Real b = sum(Pump * j for Pump in 1:«Pump|Impeller».k, j in 1:Pump) + «Pump|Impeller».k;\n"
+       "  Real c[2] = {«Pump|Impeller».k + i for i in 1:2};\nequation\n"
+       "  for Pump in 1:«Pump|Impeller».k loop\n    x[Pump] = Pump annotation(Line(points={{0,0},{1,1}}));\n"
+       "    x[Pump] = Pump;\n  end for;\n  y = «Pump|Impeller».k;\n"
+       "  for i in 1:3 loop\n    for Pump in 1:i loop\n      z = Pump;\n    end for;\n    z = «Pump|Impeller».k;\n"
+       "  end for;\nalgorithm\n  for Pump loop\n    y := x[Pump];\n  end for;\n  y := «Pump|Impeller».k;\nend M;\n"},
+  };
+  same(renamed(side(files, false), "Pump.mo", "Pump", "Impeller"), side(files, true));
+  // the new name may not be a loop's where the class is used inside it
+  for (const std::string inside :
+       {"equation\n  for i in 1:3 loop\n    x[i] = Pump.k;\n  end for;\n", "  Real y = sum(i * Pump.k for i in 1:3);\n",
+        "  Real y[3] = {Pump.k for i in 1:3};\n"}) {
+    INFO(inside);
+    const Files one = {{"Pump.mo", "model Pump\n  constant Real k = 2;\nend Pump;\n"},
+                       {"Z.mo", "model Z\n  Real x[3];\n" + inside + "end Z;\n"}};
+    std::set<std::string> taken;
+    renamed(one, "Pump.mo", "Pump", "i", {}, &taken);
+    CHECK(taken == std::set<std::string>{"Z.mo"});
+  }
+}
+
+namespace {
+
+// A model of loops and reductions whose names are drawn from the class's, its new one and two others, and what the
+// rename from Pump to Impeller must make of it.
+struct Loops {
+  std::mt19937 rng;
+  std::vector<std::string> own;  // the names that loops hold where the writing stands
+  std::string text;              // each use of the class as «Pump|Impeller»
+  bool taken = false;            // a use of the class stands where Impeller is a loop's
+
+  explicit Loops(unsigned seed) : rng(seed) {
+    text = "model M\n  Real x;\nequation\n";
+    for (int n = 2 + pick(3); n > 0; --n) equation(0);
+    text += "end M;\n";
+  }
+  int pick(int of) { return static_cast<int>(rng() % static_cast<unsigned>(of)); }
+  bool held(const std::string& name) const { return std::ranges::find(own, name) != own.end(); }
+  std::string name() { return std::array{"Pump", "Impeller", "i", "j"}[static_cast<std::size_t>(pick(4))]; }
+  std::string use() {
+    if (held("Pump")) return "Pump";  // the loop's own
+    taken = taken || held("Impeller");
+    return "«Pump|Impeller».k";
+  }
+  std::string term(int depth) {
+    const int which = pick(depth > 2 ? 3 : 5);
+    if (which == 0) return "1";
+    if (which == 1 && !own.empty()) return own[static_cast<std::size_t>(pick(static_cast<int>(own.size())))];
+    if (which <= 2) return use();
+    if (which == 3) return term(depth + 1) + " + " + term(depth + 1);
+    const std::string range = "1:" + use(), it = name();  // the range stands outside
+    own.push_back(it);
+    const std::string body = term(depth + 1);
+    own.pop_back();
+    return "sum(" + body + " for " + it + " in " + range + ")";
+  }
+  void equation(int depth) {
+    if (depth < 3 && pick(3) == 0) {
+      const std::string range = "1:" + use(), it = name();
+      text += "for " + it + " in " + range + " loop\n";
+      own.push_back(it);
+      for (int n = 1 + pick(2); n > 0; --n) equation(depth + 1);
+      own.pop_back();
+      text += "end for;\n";
+    } else {
+      text += "x = " + term(depth) + ";\n";
+    }
+  }
+};
+
+const std::string kCounted = "model «Pump|Impeller»\n  constant Integer k = 2;\nend «Pump|Impeller»;\n";
+
+}  // namespace
+
+TEST_CASE("random loops: each use of the class is renamed and nothing else, or the rename is refused (#631)",
+          "[articula][uses]") {
+  int refused = 0, renamed_to = 0;
+  for (unsigned seed = 0; seed < 2000; ++seed) {
+    const Loops model(seed);
+    INFO("seed " << seed << "\n" << model.text);
+    const Files files = {{"Pump.mo", kCounted}, {"M.mo", model.text}};
+    std::set<std::string> taken;
+    const Files got = renamed(side(files, false), "Pump.mo", "Pump", "Impeller", {}, &taken);
+    REQUIRE(taken.empty() == !model.taken);
+    if (model.taken) {
+      ++refused;
+    } else {
+      ++renamed_to;
+      REQUIRE(got == side(files, true));
+    }
+  }
+  CHECK(refused > 100);
+  CHECK(renamed_to > 100);
+}
+
 namespace {
 
 // A folder with a class and two models that use it.
@@ -215,13 +367,23 @@ struct Rig {
   }
 
   std::string at(const std::string& name) const { return (dir / name).string(); }
-  json rename(const std::string& from, const std::string& to, const json& leave = json::array()) {
+  json rename(const std::string& from, const std::string& to, const json& leave = json::array(),
+              const std::string& back = "") {
     return op(omc, {{"op", "rename_class"},
                     {"file", at("Pkg/" + from + ".mo")},
                     {"name", from},
                     {"newName", to},
                     {"within", "Pkg"},
-                    {"leave", leave}});
+                    {"leave", leave},
+                    {"back", back}});
+  }
+  // Undo or Redo of the rename that `made` answered.
+  json again(const std::string& from, const std::string& to, const json& made) {
+    return rename(from, to, json::array(), made["result"].value("back", ""));
+  }
+  void write(const std::string& name, const std::string& text) {
+    fs::create_directories((dir / name).parent_path());
+    std::ofstream(dir / name, std::ios::binary) << text;
   }
   json uses(const std::string& name) {
     return op(omc, {{"op", "class_uses"}, {"file", at("Pkg/" + name + ".mo")}, {"name", name}});
@@ -247,10 +409,11 @@ TEST_CASE("rename_class renames the class in the models that use it, in one step
   const json used = rig.uses("Pump");
   INFO(used.dump());
   REQUIRE(used["ok"] == true);
-  CHECK(used["result"] == json{{"uses",
-                                {{{"file", "Pkg/CoolingLoop.mo"}, {"name", "CoolingLoop"}},
-                                 {{"file", "Pkg/Plant.mo"}, {"name", "Plant"}}}},
-                               {"left", json::array()}});
+  CHECK(used["result"] ==
+        json{{"uses",
+              {{{"file", "Pkg/CoolingLoop.mo"}, {"name", "CoolingLoop"}, {"kind", "class"}, {"classKind", "model"}},
+               {{"file", "Pkg/Plant.mo"}, {"name", "Plant"}, {"kind", "class"}, {"classKind", "model"}}}},
+             {"left", json::array()}});
   const json made = rig.rename("Pump", "Impeller");
   INFO(made.dump());
   REQUIRE(made["ok"] == true);
@@ -294,8 +457,14 @@ TEST_CASE("a model that can't be changed is left when the question said so, and 
                   fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write, fs::perm_options::remove);
   const json used = rig.uses("Pump");
   INFO(used.dump());
-  CHECK(used["result"]["uses"] == json::array({{{"file", "Pkg/CoolingLoop.mo"}, {"name", "CoolingLoop"}}}));
-  CHECK(used["result"]["left"] == json::array({{{"file", "Pkg/Plant.mo"}, {"name", "Plant"}, {"why", "read-only"}}}));
+  CHECK(used["result"]["uses"] ==
+        json::array(
+            {{{"file", "Pkg/CoolingLoop.mo"}, {"name", "CoolingLoop"}, {"kind", "class"}, {"classKind", "model"}}}));
+  CHECK(used["result"]["left"] == json::array({{{"file", "Pkg/Plant.mo"},
+                                                {"name", "Plant"},
+                                                {"kind", "class"},
+                                                {"classKind", "model"},
+                                                {"why", "read-only"}}}));
 
   const json refused = rig.rename("Pump", "Impeller");
   CHECK(refused["ok"] == false);
@@ -318,7 +487,11 @@ TEST_CASE("a model with a mistake is told apart, and a name that is taken stops 
   std::ofstream(rig.dir / "Pkg" / "Plant.mo", std::ios::binary) << half;
   const json used = rig.uses("Pump");
   INFO(used.dump());
-  CHECK(used["result"]["left"] == json::array({{{"file", "Pkg/Plant.mo"}, {"name", "Plant"}, {"why", "mistake"}}}));
+  CHECK(used["result"]["left"] == json::array({{{"file", "Pkg/Plant.mo"},
+                                                {"name", "Plant"},
+                                                {"kind", "class"},
+                                                {"classKind", "model"},
+                                                {"why", "mistake"}}}));
   const json refused = rig.rename("Pump", "Impeller");
   CHECK(refused["error"] == "Nothing is renamed: Plant can't be changed, as it has a mistake in it");
 
@@ -328,4 +501,116 @@ TEST_CASE("a model with a mistake is told apart, and a name that is taken stops 
   CHECK(taken["error"] == "Nothing is renamed: Impeller already means something else in Plant");
   CHECK(fs::exists(rig.dir / "Pkg" / "Pump.mo"));
   CHECK(read_text(rig.dir / "Pkg" / "CoolingLoop.mo") == side(rig.files.at("Pkg/CoolingLoop.mo"), false));
+}
+
+TEST_CASE("Undo gives every file the text it had; only what was written since is renamed by name (#631)",
+          "[articula][uses]") {
+  Rig rig;
+  // Impeller means nothing yet in these two: the rename goes on, and its undo leaves the person's words alone
+  const std::string both = "within Pkg;\nmodel N\n  Pump p;\n  Impeller x;\nend N;\n",
+                    named = "within Pkg;\nmodel M\n  Impeller x;\nend M;\n";
+  rig.write("Pkg/N.mo", both);
+  rig.write("Pkg/M.mo", named);
+  json made = rig.rename("Pump", "Impeller");
+  INFO(made.dump());
+  REQUIRE(made["ok"] == true);
+  CHECK(read_text(rig.dir / "Pkg" / "N.mo") == "within Pkg;\nmodel N\n  Impeller p;\n  Impeller x;\nend N;\n");
+  CHECK(read_text(rig.dir / "Pkg" / "M.mo") == named);
+  made = rig.again("Impeller", "Pump", made);
+  INFO(made.dump());
+  REQUIRE(made["ok"] == true);
+  rig.is(false);
+  CHECK(read_text(rig.dir / "Pkg" / "N.mo") == both);
+  CHECK(read_text(rig.dir / "Pkg" / "M.mo") == named);
+  // Redo, then somebody writes one of the files: its uses are renamed back by name, the others get their text back
+  made = rig.again("Pump", "Impeller", made);
+  REQUIRE(made["ok"] == true);
+  rig.is(true);
+  rig.write("Pkg/CoolingLoop.mo",
+            "within Pkg;\nmodel CoolingLoop\n  Impeller p;\n  Impeller second;\nend CoolingLoop;\n");
+  made = rig.again("Impeller", "Pump", made);
+  INFO(made.dump());
+  REQUIRE(made["ok"] == true);
+  CHECK(read_text(rig.dir / "Pkg" / "CoolingLoop.mo") ==
+        "within Pkg;\nmodel CoolingLoop\n  Pump p;\n  Pump second;\nend CoolingLoop;\n");
+  CHECK(read_text(rig.dir / "Pkg" / "N.mo") == both);
+  CHECK(read_text(rig.dir / "Pkg" / "M.mo") == named);
+  CHECK(read_text(rig.dir / "Pkg" / "Plant.mo") == side(rig.files.at("Pkg/Plant.mo"), false));
+}
+
+TEST_CASE("Modelica's own words are no new name for a class (#631)", "[articula][uses]") {
+  Rig rig;
+  for (const std::string word : {"Real", "Integer", "Boolean", "String", "time", "model", "end", "der", "initial",
+                                 "size", "StateSelect", "equation", "true"}) {
+    INFO(word);
+    const json refused = rig.rename("Pump", word);
+    CHECK(refused["msg"] == "articula.msg.names-identifiers");
+    rig.is(false);
+  }
+}
+
+TEST_CASE("a folder's results don't count against a rename, and past 20,000 models it changes none (#631)",
+          "[articula][uses]") {
+  Rig rig;
+  fs::create_directories(rig.dir / "results");
+  for (int i = 0; i < 20'001; ++i) std::ofstream(rig.dir / "results" / (std::to_string(i) + ".csv"));
+  for (int i = 0; i < 40; ++i)
+    rig.write("Pkg/sub" + std::to_string(i) + "/Far.mo",
+              "model Far" + std::to_string(i) + "\n  Pkg.Pump p;\nend Far" + std::to_string(i) + ";\n");
+  const json made = rig.rename("Pump", "Impeller");
+  INFO(made.dump());
+  REQUIRE(made["ok"] == true);
+  CHECK(made["result"]["also"].size() == 42);
+  rig.is(true);
+
+  fs::create_directories(rig.dir / "many");
+  for (int i = 0; i < 20'000; ++i) std::ofstream(rig.dir / "many" / ("M" + std::to_string(i) + ".mo"));
+  const json refused = rig.rename("Impeller", "Pump");
+  CHECK(refused["msg"] == "articula.msg.rename-too-many");
+  rig.is(true);
+}
+
+// OpenModelica renames nothing, but it says whether what a rename wrote still checks.
+TEST_CASE("what a rename writes still checks in OpenModelica (#631)", "[articula][uses][omc]") {
+  if (!have_omc()) SKIP("no omc");
+  const fs::path dir = fs::temp_directory_path() / ("articula-uses-check-" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  // whether `cls` of these files checks
+  const auto checks = [&](const Files& files, const std::string& cls) {
+    for (const auto& e : fs::directory_iterator(dir)) fs::remove_all(e.path());
+    omc.call("clear()");
+    for (const auto& [name, text] : files) {
+      std::ofstream(dir / name, std::ios::binary) << text;
+      omc.call("loadFile(\"" + (dir / name).string() + "\")");
+    }
+    return omc.call("checkModel(" + cls + ")").find("completed successfully") != std::string::npos;
+  };
+  int checked = 0;
+  for (unsigned seed = 0; seed < 200 && checked < 25; ++seed) {
+    const Loops model(seed);
+    if (model.taken) continue;
+    INFO("seed " << seed << "\n" << model.text);
+    const Files files = {{"Pump.mo", kCounted}, {"M.mo", model.text}};
+    if (!checks(side(files, false), "M")) continue;  // a shape that OpenModelica doesn't take either way
+    ++checked;
+    Files after = renamed(side(files, false), "Pump.mo", "Pump", "Impeller");
+    after["Impeller.mo"] = after["Pump.mo"];
+    after.erase("Pump.mo");
+    CHECK(checks(after, "M"));
+  }
+  CHECK(checked >= 25);
+  const std::string
+      line =
+          "model Line\n  constant Real k = 2;\n  annotation(Icon(graphics={Line(points={{0,0},{1,1}})}));\n"
+          "end Line;\n",
+      uses =
+          "model M\n  Line l;\n  Real y = sum(Line.k * i for i in 1:3);\n  annotation(Icon(graphics={"
+          "Line(points={{0,0},{1,1}}, smooth=Smooth.Bezier)}));\nend M;\n";
+  REQUIRE(checks({{"Line.mo", line}, {"M.mo", uses}}, "M"));
+  Files after = renamed({{"Line.mo", line}, {"M.mo", uses}}, "Line.mo", "Line", "Pipe");
+  after["Pipe.mo"] = after["Line.mo"];
+  after.erase("Line.mo");
+  CHECK(checks(after, "M"));
+  fs::remove_all(dir);
 }

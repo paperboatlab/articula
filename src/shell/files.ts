@@ -210,9 +210,16 @@ export function useFiles(o: FilesOf) {
       }
   };
   /** A class renamed: its documents, cache and kept text states follow. */
-  const renameTo = async (file: string, name: string, newName: string, within: string, leave: string[]) => {
+  const renameTo = async (
+    file: string,
+    name: string,
+    newName: string,
+    within: string,
+    leave: string[],
+    back?: string,
+  ) => {
     await saveFirst();
-    const made = await actions.renameClass({ file, name, newName, within, leave });
+    const made = await actions.renameClass({ file, name, newName, within, leave, back });
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     for (const other of made.changed) modelCache.current.delete(other);
@@ -304,17 +311,16 @@ export function useFiles(o: FilesOf) {
             // "Tank (restored)" is no name to rename back to
             if (cls !== entry.name) return;
             // a step of Files': undone by renaming it back, with the models that use it (not a file move)
-            let at = made.file;
+            let { file: at, back } = made;
+            const again = async (from: string, to: string) => {
+              ({ file: at, back } = await renameTo(at, from, to, within, leave, back));
+            };
             step({
               kind: "custom",
               label: `rename of ${entry.name}`,
               done,
-              undo: async () => {
-                at = (await renameTo(at, name, entry.name, within, leave)).file;
-              },
-              redo: async () => {
-                at = (await renameTo(at, entry.name, name, within, leave)).file;
-              },
+              undo: () => again(name, entry.name),
+              redo: () => again(entry.name, name),
             });
           } catch (err) {
             fail(err as Error);

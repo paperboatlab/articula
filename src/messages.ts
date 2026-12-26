@@ -838,6 +838,15 @@ export const MESSAGES = msg([
     fix: "Mend the file or make it writable, then rename again: the question names what can't be changed.",
   },
   {
+    id: "articula.msg.rename-too-many",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: there are more than 20,000 model files here, too many to look through",
+    meaning:
+      "A rename looks through every .mo file of the folder or hub for uses of the class, and changes none rather than leave some out.",
+    fix: "Open the folder or hub that holds the models you work on, and rename there.",
+  },
+  {
     id: "articula.msg.rename-taken",
     level: "error",
     from: "server",

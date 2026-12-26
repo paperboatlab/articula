@@ -205,6 +205,11 @@ std::ifstream open_file(const fs::path& file) {
   }
 }
 
+bool no_write_bit(const fs::file_status& status) {
+  constexpr fs::perms writes = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+  return fs::exists(status) && (status.permissions() & writes) == fs::perms::none;
+}
+
 std::string read_whole(const fs::path& file) {
   std::ifstream in = open_file(file);
   std::string text;
@@ -222,9 +227,7 @@ bool put(const fs::path& file, std::string_view bytes, const std::function<bool(
   std::error_code ec;
   const fs::file_status was = fs::status(target, ec);
   if (fs::exists(was) && !fs::is_regular_file(was)) refuse(file, "it isn't a regular file");
-  // no write bit at all is read-only, to the administrator too
-  constexpr fs::perms writes = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
-  if (fs::exists(was) && (was.permissions() & writes) == fs::perms::none) refuse(file, "the file is read-only");
+  if (no_write_bit(was)) refuse(file, "the file is read-only");
   std::optional<FileHold> held;  // from right before the bytes take the file's place, until they have
   const auto ready = [&] {
     if (about_to_replace) about_to_replace(target);

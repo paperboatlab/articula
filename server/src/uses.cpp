@@ -4,6 +4,7 @@
 #include "articula/uses.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <deque>
 #include <memory>
@@ -69,9 +70,10 @@ struct Ref {
   std::size_t file = kLibrary;
   Node* scope = nullptr;  // the class whose text holds it
   std::vector<Part> parts;
-  bool global = false;      // from the top: `.A`, an import, `within`, a link
-  bool base = false;        // after `extends`: not looked up in what it inherits itself
-  bool inherited = false;   // the name a redeclaration declares: of what its class inherits
+  bool global = false;     // from the top: `.A`, an import, `within`, a link
+  bool base = false;       // after `extends`: not looked up in what it inherits itself
+  bool inherited = false;  // the name a redeclaration declares: of what its class inherits
+  bool fixed = false;      // a `for`'s own name there, or a drawing's word of Modelica's: it means nothing of the files
   const Ref* of = nullptr;  // its parts are elements of the class that `of` names: a modification's, `import A.{b}`
 };
 
@@ -111,6 +113,33 @@ struct Node {
 };
 
 // ── Reading ─────────────────────────────────────────────────────────────────
+
+// The annotations that hold a drawing (MLS chapter 18).
+bool draws(std::string_view element) {
+  static constexpr std::array<std::string_view, 7> names = {"Icon", "Diagram", "Placement", "Line",
+                                                            "Text", "IconMap", "DiagramMap"};
+  return std::ranges::find(names, element) != names.end();
+}
+
+// In a drawing, `name` with the words after it: one of its records being made, or a value of one of its enumerations.
+bool drawings_word(std::string_view name, std::string_view next, std::string_view after) {
+  static constexpr std::array<std::string_view, 7> records = {"Line", "Rectangle", "Ellipse",      "Polygon",
+                                                              "Text", "Bitmap",    "DynamicSelect"};
+  static const std::map<std::string_view, std::set<std::string_view>> enumerations = {
+      {"Arrow", {"None", "Open", "Filled", "Half"}},
+      {"BorderPattern", {"None", "Raised", "Sunken", "Engraved"}},
+      {"EllipseClosure", {"None", "Chord", "Radial"}},
+      {"FillPattern",
+       {"None", "Solid", "Horizontal", "Vertical", "Cross", "Forward", "Backward", "CrossDiag", "HorizontalCylinder",
+        "VerticalCylinder", "Sphere"}},
+      {"LinePattern", {"None", "Solid", "Dash", "Dot", "DashDot", "DashDotDot"}},
+      {"Smooth", {"None", "Bezier"}},
+      {"TextAlignment", {"Left", "Center", "Right"}},
+      {"TextStyle", {"Bold", "Italic", "UnderLine"}}};
+  if (next == "(") return std::ranges::find(records, name) != records.end();
+  const auto found = enumerations.find(name);
+  return next == "." && found != enumerations.end() && found->second.contains(after);
+}
 
 // One file's text, as Modelica's grammar has it, as far as names go: what isn't understood is stepped over.
 class Reader {
@@ -155,7 +184,15 @@ class Reader {
   Node& root_;
   std::deque<Ref>& refs_;
   std::string stem_;
-  int depth_ = 0;  // of what nests, so that no text runs the stack out
+  int depth_ = 0;         // of what nests, so that no text runs the stack out
+  bool drawing_ = false;  // inside an annotation that holds a drawing
+  // where a `for`'s name is its own, by the words, and the words that declare one
+  struct Own {
+    std::string_view name;
+    std::size_t from, to;
+  };
+  std::vector<Own> own_;
+  std::set<std::size_t> iterators_;
 
   std::string_view word(std::size_t k = 0) const { return i_ + k < w_.size() ? w_[i_ + k].text : std::string_view(); }
   char kind(std::size_t k = 0) const { return i_ + k < w_.size() ? w_[i_ + k].kind : ' '; }
@@ -194,15 +231,7 @@ class Reader {
   }
 
   // Past the bracket that closes the one at the reading place.
-  std::size_t past(std::size_t k) const {
-    for (int depth = 0; k < w_.size(); ++k) {
-      const std::string_view t = w_[k].text;
-      if (t == "(" || t == "[" || t == "{") ++depth;
-      if (t == ")" || t == "]" || t == "}") --depth;
-      if (depth <= 0) return k + 1;
-    }
-    return k;
-  }
+  std::size_t past(std::size_t k) const { return std::min(closing(w_, k) + 1, w_.size()); }
 
   // A "." at `d` that starts a name from the top, not a part of `a.b`, `a[1].b` or `1.e5`.
   bool global_dot(std::size_t d) const {
@@ -213,12 +242,68 @@ class Reader {
     return before.kind != 'n' || before.at + before.text.size() != w_[d].at;
   }
 
+  static bool opens(std::string_view t) { return t == "(" || t == "[" || t == "{"; }
+  static bool shuts(std::string_view t) { return t == ")" || t == "]" || t == "}"; }
+
+  // Whether the `for` at the word `k` is a loop's, not an array's or a reduction's.
+  bool loops(std::size_t k) const {
+    for (int depth = 0; ++k < w_.size();) {
+      const std::string_view t = w_[k].text;
+      if (opens(t)) ++depth;
+      else if (shuts(t)) {
+        if (depth-- == 0) return false;
+      } else if (depth == 0 && (t == "loop" || t == ";")) return t == "loop";
+    }
+    return false;
+  }
+
+  // The names that the `for` at the word `k` makes its own, and over which words: a loop's to its `end for`, an
+  // array's or a reduction's `… for i in …` within its brackets. Never over its own range, whose names stand outside.
+  void iterators(std::size_t k) {
+    const bool loop = loops(k);
+    std::size_t open = k, close = w_.size(), end = k + 1;
+    if (loop) {
+      for (int inner = 0; end < w_.size(); ++end) {
+        if (w_[end].text == "end" && end + 1 < w_.size() && w_[end + 1].text == "for") {
+          if (inner-- == 0) break;
+          ++end;
+        } else if (w_[end].text == "for" && loops(end)) ++inner;
+      }
+    } else {
+      for (int depth = 0; open > 0;) {
+        const std::string_view t = w_[--open].text;
+        if (shuts(t)) ++depth;
+        else if (opens(t) && depth-- == 0) break;
+      }
+      close = closing(w_, open);
+    }
+    for (std::size_t p = k + 1; p < w_.size() && w_[p].kind == 'i';) {
+      const std::string_view name = w_[p].text;
+      iterators_.insert(p++);
+      if (p < w_.size() && w_[p].text == "in")
+        for (int depth = 0; ++p < w_.size();) {
+          const std::string_view t = w_[p].text;
+          if (opens(t)) ++depth;
+          else if (shuts(t)) {
+            if (depth-- == 0) break;
+          } else if (depth == 0 && (t == "," || t == "loop" || t == ";")) break;
+        }
+      if (loop) {
+        own_.push_back({name, p, end});
+      } else {
+        own_.push_back({name, open + 1, k});  // the expression before `for`
+        own_.push_back({name, p, close});
+      }
+      if (p >= w_.size() || w_[p].text != ",") break;
+      ++p;
+    }
+  }
+
   // The names that the words from `from` to `to` look up: an expression's, equations', statements'.
   void names(std::size_t from, std::size_t to, Node& scope) {
     to = std::min(to, w_.size());
-    std::set<std::string_view> loops;  // `for i in`: i is the loop's own
-    for (std::size_t k = from; k + 1 < to; ++k)
-      if (w_[k].text == "for" && w_[k + 1].kind == 'i') loops.insert(w_[k + 1].text);
+    for (std::size_t k = from; k < to; ++k)
+      if (w_[k].text == "for" && !(k > 0 && w_[k - 1].text == "end")) iterators(k);
     const std::size_t was = i_;
     for (std::size_t k = from; k < to; ++k) {
       if (w_[k].kind != 'i' || (k > 0 && w_[k - 1].text == "." && !global_dot(k - 1))) continue;
@@ -226,10 +311,14 @@ class Reader {
       i_ = start;
       Ref r = ref(scope);
       dotted(r);
+      const std::string_view name = r.parts.front().text;
       // `f(a = 1)` names what f takes, `for i` its loop
       const bool argument = start > 0 && (w_[start - 1].text == "(" || w_[start - 1].text == ",") && at("=");
-      const bool loop = start > 0 && w_[start - 1].text == "for";
-      if (!argument && !loop && !loops.contains(r.parts.front().text)) keep(std::move(r));
+      r.fixed = (!r.global &&
+                 std::ranges::any_of(own_, [&](const Own& o) { return o.name == name && o.from <= k && k < o.to; })) ||
+                (drawing_ && drawings_word(name, k + 1 < w_.size() ? w_[k + 1].text : std::string_view(),
+                                           k + 2 < w_.size() ? w_[k + 2].text : std::string_view()));
+      if (!argument && !iterators_.contains(k)) keep(std::move(r));
       k = i_ - 1;
     }
     i_ = was;
@@ -338,11 +427,14 @@ class Reader {
     Ref path = ref(scope);
     path.of = of;
     if (!dotted(path)) return;
+    const bool drew = drawing_;
+    drawing_ = drawing_ || (annotating && draws(path.parts.front().text));
     const Ref* kept = !annotating && of ? keep(std::move(path)) : nullptr;
     subscripts(scope);
     if (at("(")) arguments(scope, kept, annotating);
     if (accept("=") || accept(":=")) expression(scope);
     description();
+    drawing_ = drew;
   }
 
   void type_prefixes() {
@@ -371,9 +463,7 @@ class Reader {
 
   bool class_starts() const {
     std::size_t k = i_;
-    while (k < w_.size() && (w_[k].text == "encapsulated" || w_[k].text == "partial" || w_[k].text == "expandable" ||
-                             w_[k].text == "pure" || w_[k].text == "impure"))
-      ++k;
+    while (k < w_.size() && class_prefix(w_[k].text)) ++k;
     return k < w_.size() && opens_a_class(w_[k].text);
   }
 
@@ -478,10 +568,7 @@ class Reader {
     while (i_ < w_.size() && !ends(name)) {
       if (accept("public") || accept("protected")) continue;
       if (at("external")) {
-        for (++i_; i_ < w_.size() && !at(";");)
-          if (at("annotation")) annotation(node);
-          else ++i_;
-        accept(";");
+        external(node);
       } else if (section()) {
         code(node, name);
       } else if (at("annotation")) {
@@ -493,6 +580,24 @@ class Reader {
         if (i_ == before) ++i_;
       }
     }
+  }
+
+  // `external "C" y = f(a, b) annotation(…);`: f is the other language's, what stands around it the function's names.
+  void external(Node& node) {
+    ++i_;  // external
+    if (kind() == 's') ++i_;
+    std::size_t from = i_;
+    while (i_ < w_.size() && !at(";") && !at("annotation") && !at("(")) ++i_;
+    if (at("(")) {
+      names(from, i_ - 1, node);
+      const std::size_t end = past(i_);
+      names(i_ + 1, end - 1, node);
+      i_ = end;
+    }
+    while (i_ < w_.size() && !at(";"))
+      if (at("annotation")) annotation(node);
+      else ++i_;
+    accept(";");
   }
 
   // Equations or statements, up to the next section.
@@ -631,6 +736,7 @@ class Tree {
   // What each part of `r` names, as far as it can be told.
   std::vector<Member> resolve(const Ref& r) {
     std::vector<Member> out;
+    if (r.fixed) return out;
     if (++depth_ > 64) {  // a name that leads back to itself
       --depth_;
       return out;
@@ -679,10 +785,12 @@ class Tree {
     if (f != kLibrary) {
       Node& near = roots_[files_[f].place];
       if (const auto it = near.kids.find(name); it != near.kids.end()) return {it->second.get()};
-      std::vector<Node*> found;
-      for (auto& [place, root] : roots_)
-        if (const auto it = root.kids.find(name); it != root.kids.end()) found.push_back(it->second.get());
-      if (!found.empty()) return found.size() == 1 ? Member{found.front()} : Member{};
+      // every place's, listed once: a folder of thousands of plain folders is not gone through for each name
+      if (anywhere_.empty())
+        for (const auto& [place, root] : roots_)
+          for (const auto& [kid, node] : root.kids) anywhere_[kid].push_back(node.get());
+      if (const auto it = anywhere_.find(name); it != anywhere_.end())
+        return it->second.size() == 1 ? Member{it->second.front()} : Member{};
     }
     if (Node* library = installed(name)) return {library};
     return {};
@@ -693,8 +801,10 @@ class Tree {
   const Libraries& libraries_;
   std::optional<std::vector<fs::path>> dirs_;
   std::vector<std::optional<std::vector<Word>>> words_;
-  std::map<fs::path, Node> roots_;  // by place
-  Node library_;                    // the installed libraries' top
+  std::map<fs::path, Node> roots_;                                   // by place
+  std::map<std::string, std::vector<Node*>, std::less<>> anywhere_;  // every place's top classes, by name
+  std::set<std::string, std::less<>> absent_;                        // the names that no library has
+  Node library_;                                                     // the installed libraries' top
   std::deque<Ref> library_refs_;
   std::deque<std::string> library_texts_;
   std::deque<std::vector<Word>> library_words_;
@@ -741,7 +851,7 @@ class Tree {
   // The library `name`, its newest where folders hold several ("Modelica 4.0.0").
   Node* installed(std::string_view name) {
     if (const auto it = library_.kids.find(name); it != library_.kids.end()) return it->second.get();
-    if (screen::builtin(name)) return nullptr;
+    if (screen::builtin(name) || absent_.contains(name)) return nullptr;
     if (!dirs_) dirs_ = libraries_ ? libraries_() : std::vector<fs::path>{};
     const std::string versioned = std::string(name) + " ";
     for (const fs::path& dir : *dirs_) {
@@ -763,6 +873,7 @@ class Tree {
       }
       if (const auto it = library_.kids.find(name); it != library_.kids.end()) return it->second.get();
     }
+    absent_.emplace(name);
     return nullptr;
   }
 

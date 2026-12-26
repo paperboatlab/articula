@@ -1990,7 +1990,3 @@ body.dragging-card .library {
   align-items: center;
   font: 13px var(--font-mono);
 }
-.rename-models .ws-glyph {
-  width: 16px;
-  height: 16px;
-}

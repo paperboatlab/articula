@@ -360,7 +360,14 @@ export type Actions = {
   /** What a rename of the class of `file` would change (#631): asked at once, behind no job of the page's. */
   classUses(spec: { file: string; name: string }): Promise<ClassUses>;
   /** The class renamed, in the models that use it too: all or nothing. `leave`: the files it was told it can't change. */
-  renameClass(spec: { file: string; name: string; newName: string; within: string; leave: string[] }): Promise<Renamed>;
+  renameClass(spec: {
+    file: string;
+    name: string;
+    newName: string;
+    within: string;
+    leave: string[];
+    back?: string;
+  }): Promise<Renamed>;
   /** Delete…: to the trash (it can come back); `path` is the trash's, in the folder or hub. */
   deleteClass(spec: { file: string; name: string }): Promise<Trashed>;
   deletePackage(spec: { dir: string; root: string }): Promise<Trashed>;

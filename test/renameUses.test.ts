@@ -87,9 +87,10 @@ test("a class renamed in Files is renamed in the models that use it, and Ctrl Z 
     const dialog = page.getByRole("dialog", { name: "Rename Pump" });
     await dialog.getByText("Renamed along in the models that use it:").waitFor({ timeout: 60_000 });
     const listed = () => dialog.getByRole("listitem").allInnerTexts();
+    // each with the mark that Files gives it
     assert.deepEqual(
-      (await listed()).map((t) => t.trim()),
-      ["CoolingLoop", "Plant", "Tests", "Reference"],
+      (await listed()).map((t) => t.trim().split(/\s+/)),
+      ["CoolingLoop", "Plant", "Tests", "Reference"].map((name) => ["M", name]),
     );
     await dialog.getByText("Not changed, because the file is read-only:").waitFor();
     await dialog.getByLabel("New class name").fill("Impeller");

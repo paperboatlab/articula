@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -49,10 +50,12 @@
 #include <unistd.h>
 #endif
 
+#include "articula/allow.hpp"
 #include "articula/draw.hpp"
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
 #include "articula/pst.hpp"
+#include "articula/screen.hpp"
 #include "articula/splice.hpp"
 #include "articula/uses.hpp"
 #include "articula/write.hpp"
@@ -510,13 +513,13 @@ namespace {
 // Every .mo file of the open folder or hub, for what uses a class of it (uses.hpp): not those of hidden folders (the
 // trash, the recovery copies), nor those reached through a link.
 std::vector<uses::Source> model_sources() {
-  constexpr std::size_t most = 20000;  // as Files stops, in a folder that is somebody's whole disk
+  constexpr std::size_t most = 20000;  // .mo files: a rename that leaves some out would break what uses them
   std::vector<uses::Source> out;
   std::error_code ec;
   std::size_t seen = 0;
   for (auto it = fs::recursive_directory_iterator(real_path(workspace_root()),
                                                   fs::directory_options::skip_permission_denied, ec);
-       !ec && it != fs::recursive_directory_iterator() && seen < most; it.increment(ec), ++seen) {
+       !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
     const fs::path& path = it->path();
     std::error_code none;
     if (hidden_name(path.filename().string())) {
@@ -524,6 +527,7 @@ std::vector<uses::Source> model_sources() {
       continue;
     }
     if (path.extension() != ".mo" || !fs::is_regular_file(it->symlink_status(none))) continue;
+    if (++seen > most) throw say("articula.msg.rename-too-many");
     const fs::path package = package_of(path);
     try {
       out.push_back(
@@ -538,13 +542,6 @@ std::vector<uses::Source> model_sources() {
 // A file as the rename's words name it, as Files lists it: the class's name, a package's its folder's.
 std::string listed_name(const fs::path& file) {
   return file.filename() == "package.mo" ? file.parent_path().filename().string() : file.stem().string();
-}
-
-bool no_write_bit(const fs::path& path) {
-  std::error_code ec;
-  constexpr fs::perms writes = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
-  const fs::file_status status = fs::status(path, ec);
-  return fs::exists(status) && (status.permissions() & writes) == fs::perms::none;
 }
 
 // Whether omc can't read the file's text.
@@ -563,9 +560,39 @@ bool mistaken(Omc& omc, const uses::Source& source) {
 // Why a rename leaves `source` as it is, "" when it changes it.
 std::string unchangeable(Omc& omc, const uses::Source& source) {
   if (example_at(source.file)) return "example";
-  if (no_write_bit(source.file) || no_write_bit(source.file.parent_path())) return "read-only";
+  std::error_code ec;
+  if (no_write_bit(fs::status(source.file, ec)) || no_write_bit(fs::status(source.file.parent_path(), ec)))
+    return "read-only";
   if (const auto& shared = server_state().shared; shared && only_the_hosts(*shared, source.file)) return "read-only";
   return mistaken(omc, source) ? "mistake" : "";
+}
+
+// What a rename wrote, kept for its Undo (and what that wrote, for Redo): each file it changed, by where it is since,
+// with the text it had and the one it got, and every other .mo file with the digest of the text it was left with.
+struct Written {
+  std::string token;
+  fs::path root;
+  std::map<fs::path, std::pair<std::string, std::string>> changed;  // had, got
+  std::map<fs::path, std::string> left;
+};
+std::mutex written_mutex;
+std::deque<Written> renames;  // the last few, whichever window asked
+
+// Kept, and its token.
+std::string keep_written(Written one) {
+  static std::atomic<unsigned long long> count{0};
+  one.token = std::to_string(++count);
+  const std::lock_guard lock(written_mutex);
+  renames.push_back(std::move(one));
+  if (renames.size() > 16) renames.pop_front();
+  return renames.back().token;
+}
+
+std::optional<Written> written_as(const std::string& token) {
+  const std::lock_guard lock(written_mutex);
+  const auto one = std::ranges::find(renames, token, &Written::token);
+  if (one == renames.end() || one->root != real_path(workspace_root())) return std::nullopt;
+  return *one;
 }
 
 // Where the class `name` of the file `file` is used, and what a rename to `new_name` makes of each of those files.
@@ -576,7 +603,10 @@ struct Renaming {
   std::vector<std::size_t> others;  // the other files that use it, those read badly that say its name among them
 };
 
-Renaming renaming(Omc& omc, const fs::path& file, const std::string& name, const std::string& new_name) {
+// `back`: the rename that this one takes back. A file that still holds what it wrote gets the very text it had, and one
+// that it left and nobody wrote since stays as it is: only what was written since is renamed by name.
+Renaming renaming(Omc& omc, const fs::path& file, const std::string& name, const std::string& new_name,
+                  const std::optional<Written>& back = std::nullopt) {
   Renaming out;
   out.files = model_sources();
   const auto at = std::ranges::find(out.files, file, &uses::Source::file);
@@ -591,11 +621,23 @@ Renaming renaming(Omc& omc, const fs::path& file, const std::string& name, const
       }
     return *libraries;
   });
+  std::set<std::size_t> kept;
+  for (std::size_t f = 0; back && f < out.files.size(); ++f) {
+    const uses::Source& one = out.files[f];
+    if (const auto had = back->changed.find(one.file); had != back->changed.end() && had->second.second == one.text)
+      out.found.texts[f] = had->second.first;
+    else if (const auto left = back->left.find(one.file);
+             left != back->left.end() && left->second == allow::sha256(one.text))
+      out.found.texts.erase(f), kept.insert(f);
+    else continue;
+    // it means again what it meant; the renamed file is still asked whether its new name is there already
+    if (f != out.target) out.found.taken.erase(f);
+  }
   std::set<std::size_t> others;
   for (const auto& [f, text] : out.found.texts) others.insert(f);
   const std::regex word("\\b" + name + "\\b");
   for (const std::size_t f : out.found.unread)
-    if (std::regex_search(out.files[f].text, word)) others.insert(f);
+    if (!kept.contains(f) && std::regex_search(out.files[f].text, word)) others.insert(f);
   others.erase(out.target);
   out.others.assign(others.begin(), others.end());
   std::ranges::sort(out.others, {}, [&](std::size_t f) { return listed_name(out.files[f].file); });
@@ -604,8 +646,9 @@ Renaming renaming(Omc& omc, const fs::path& file, const std::string& name, const
 
 }  // namespace
 
-// What a rename of the class would change, for the question that asks for the new name: {uses: [{file, name}], left:
-// [{file, name, why}]}, `left` the files it can't change (why: "read-only", "mistake", "example"). `file` from the root.
+// What a rename of the class would change, for the question that asks for the new name: {uses: [{file, name, kind,
+// classKind}], left: [{file, name, kind, classKind, why}]}, `left` the files it can't change (why: "read-only",
+// "mistake", "example"). `file` from the root.
 json op_class_uses(Omc& omc, const json& in) {
   const std::string name = in.value("name", "");
   if (!identifier(name)) throw say("articula.msg.names-identifiers");
@@ -613,7 +656,11 @@ json op_class_uses(Omc& omc, const json& in) {
   const Renaming r = renaming(omc, file, name, name);
   json used = json::array(), left = json::array();
   for (const std::size_t f : r.others) {
-    json one{{"file", in_root(r.files[f].file)}, {"name", listed_name(r.files[f].file)}};
+    const fs::path& used_in = r.files[f].file;
+    json one{{"file", in_root(used_in)}, {"name", listed_name(used_in)}, {"kind", "class"}};
+    // as the tree has it: a package's folder, or a file with the kind of its class
+    if (used_in.filename() == "package.mo") one["kind"] = "package";
+    else one["classKind"] = class_kind(used_in);
     const std::string why = unchangeable(omc, r.files[f]);
     if (why.empty()) used.push_back(std::move(one));
     else one["why"] = why, left.push_back(std::move(one));
@@ -624,13 +671,17 @@ json op_class_uses(Omc& omc, const json& in) {
 // Rename a class: the file (Name.mo), its line in package.order (keeping its place), and its name wherever Modelica's
 // lookup finds it, in this file and in every other of the open folder or hub (uses.hpp). All in one step: every file is
 // held and changed, or none is. A file that uses it and can't be changed stops the rename, unless `leave` names it (from
-// the root): the question said so. {file, model, also: [names], changed: [files]}.
+// the root): the question said so. `back`: of the rename that this one takes back (Undo, Redo). {file, model, also:
+// [names], changed: [files], back}.
 json op_rename_class(Omc& omc, const json& in) {
   const std::string file_name = in.value("file", "");
   const std::string name = in.value("name", "");
   const std::string new_name = in.value("newName", "");
   const std::string within = in.value("within", "");
-  if (!identifier(name) || !identifier(new_name)) throw say("articula.msg.names-identifiers");
+  // Modelica's own words are no name for a class either
+  if (!identifier(name) || !identifier(new_name) || keyword(new_name) || screen::builtin(new_name) ||
+      new_name == "time" || new_name == "StateSelect" || new_name == "AssertionLevel" || new_name == "Connections")
+    throw say("articula.msg.names-identifiers");
   // by the file's name: what the trash put beside a newcomer, "Tank (restored).mo", may take its class's name
   if (new_name == fs::path(file_name).stem().string()) throw say("articula.msg.rename-same-name");
   if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "rename_class needs a file"}});
@@ -641,7 +692,7 @@ json op_rename_class(Omc& omc, const json& in) {
     throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   if (fs::exists(target)) throw trash::Refused(target.filename().string() + " is there now", "taken");
 
-  const Renaming r = renaming(omc, file, name, new_name);
+  const Renaming r = renaming(omc, file, name, new_name, written_as(in.value("back", "")));
   if (r.found.unread.contains(r.target))
     throw say("articula.msg.rename-left", {{"file", listed_name(file)}, {"why", "it has a mistake in it"}});
   if (!r.found.taken.empty())
@@ -692,6 +743,12 @@ json op_rename_class(Omc& omc, const json& in) {
     else order_add(file.parent_path(), new_name);
   }
   undo.keep();
+  Written wrote{.token = {}, .root = real_path(workspace_root()), .changed = {}, .left = {}};
+  for (const std::size_t f : changed) wrote.changed[r.files[f].file] = {r.files[f].text, r.found.texts.at(f)};
+  wrote.changed[target] = {r.files[r.target].text, text == r.found.texts.end() ? r.files[r.target].text : text->second};
+  for (std::size_t f = 0; f < r.files.size(); ++f)
+    if (f != r.target && !wrote.changed.contains(r.files[f].file))
+      wrote.left[r.files[f].file] = allow::sha256(r.files[f].text);
   omc.read_again();  // what it had read of these files is what they say now
   // the class under its new name, which the models that use it now name
   if (loaded) try {
@@ -716,7 +773,8 @@ json op_rename_class(Omc& omc, const json& in) {
   return {{"file", target.string()},
           {"model", within.empty() ? new_name : within + "." + new_name},
           {"also", also},
-          {"changed", written}};
+          {"changed", written},
+          {"back", keep_written(std::move(wrote))}};
 }
 
 json op_delete_class(const json& in) {

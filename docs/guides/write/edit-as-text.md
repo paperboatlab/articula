@@ -50,9 +50,8 @@ The line is the one at which OpenModelica stumbled, so the mistake can also be j
 
 | What you choose | What Articula says |
 | --- | --- |
-| **Check**, **Flat model**, **Causal ODE (C++)** | *The text has a mistake: correct it in Text first* |
+| **Check**, **Flat model**, **C++**, **Export…** | *The text has a mistake: correct it in Text first* |
 | **Simulate** | *The text doesn't parse: Simulate waits for it (see the mark in Text)* |
-| **Export…** | *Export failed*, with the line and what OpenModelica expected there |
 
 Correct the text and press {kbd}`Ctrl S`. The diagram, the icon and the check are there at once. When another program corrects the file, they come by themselves after a few seconds.
 

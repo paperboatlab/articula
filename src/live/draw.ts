@@ -6,7 +6,7 @@ import { ChangeSet, Text } from "@codemirror/state";
 import { commandKey, dialogOpen, usePanelShown } from "@paperboatlab/ui";
 import type { IconDef } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import type { OmcCalls } from "../omc/omc.ts";
+import type { OmcCalls, OmcClient } from "../omc/omc.ts";
 import type { GraphicEdit } from "../store/journal.ts";
 import type { LiveFile, LiveText } from "./types.ts";
 
@@ -68,7 +68,7 @@ export type IconEdit = {
  *  others typed while the server answered stays: the drawing moves along with it, or is asked for again where it is on
  *  the same lines. Answers the words of the icon's shapes that have others now. */
 export async function drawLive(
-  omc: OmcCalls,
+  omc: OmcCalls & Partial<Pick<OmcClient, "down" | "line">>,
   live: LiveText,
   file: string,
   model: string,
@@ -79,10 +79,21 @@ export async function drawLive(
     if (!live.status().joined) throw new Error("Nothing changed: the shared hub doesn't answer");
   };
   for (let turn = 0; turn < 3; turn++) {
+    await omc.line?.();
+    if (omc.down) throw new Error("Nothing changed: the shared hub doesn't answer");
     joined();
     const { doc } = live.state();
     const ask = { path: file, model, text: live.text(), edit };
-    const { text, gone = [] } = await omc.op<{ text: string; gone?: string[] }>("draw", ask);
+    let answer: { text: string; gone?: string[] };
+    try {
+      answer = await omc.op("draw", ask);
+    } catch (e) {
+      // the line dropped under it: `draw` saves nothing, so it is asked again, of the text as it is by then
+      if (!omc.down) throw e;
+      turn--;
+      continue;
+    }
+    const { text, gone = [] } = answer;
     joined();
     const drawing = between(doc, Text.of(text.replace(/^\ufeff/, "").split(/\r\n?|\n/)));
     const since = between(doc, live.state().doc);

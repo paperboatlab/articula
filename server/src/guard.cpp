@@ -96,7 +96,7 @@ std::string edited_class(std::string_view expr) {
       {"deleteComponent", 1},           {"deleteConnection", 2},       {"renameComponentInClass", 0},
       {"setComponentModifierValue", 0}, {"setComponentProperties", 0}, {"setElementModifierValue", 0},
       {"setElementAnnotation", 0},      {"setParameterValue", 0},      {"updateComponent", 2},
-      {"updateConnection", 0}};
+      {"updateConnection", 0},          {"updateConnectionNames", 0}};
   const auto edit = edits.find(called(expr));
   if (edit == edits.end()) return "";
   const std::vector<std::string_view> given = between(expr, expr.find('('));
@@ -350,6 +350,7 @@ const std::set<std::string_view>& reading_functions() {
                                                    "setSourceFile",
                                                    "updateComponent",
                                                    "updateConnection",
+                                                   "updateConnectionNames",
                                                    "uriToFilename",
                                                    "val"};
   return names;
@@ -445,11 +446,14 @@ FolderCode folder_code(Omc& omc, const fs::path& project, const std::vector<fs::
   return out;
 }
 
-bool files_would_act(const fs::path& project, const FolderCode& code, const std::set<std::string>& acting) {
-  return std::ranges::any_of(
-             allow::code_files(project, code.outside),
-             [&](const fs::path& file) { return file.extension() == ".mo" && screen::files_act(file, acting); }) ||
-         std::ranges::any_of(code.unsaved, [&](const std::string& text) { return screen::acts(text, acting); });
+bool files_would_act(const fs::path& project, const FolderCode& code, const std::set<std::string>& acting,
+                     bool reading) {
+  return std::ranges::any_of(allow::code_files(project, code.outside),
+                             [&](const fs::path& file) {
+                               return file.extension() == ".mo" && screen::files_act(file, acting, reading);
+                             }) ||
+         std::ranges::any_of(code.unsaved,
+                             [&](const std::string& text) { return screen::acts(text, acting, reading); });
 }
 
 CodeAt code_at(const fs::path& project, const FolderCode& code, const std::set<std::string>& acting, bool reading) {

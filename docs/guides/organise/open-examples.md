@@ -30,7 +30,7 @@ Packages of other people bring examples too. {kbd}`Ctrl K` lists those you don't
 
 | Problem | Cause and fix |
 | --- | --- |
-| No examples in the list | They are in the package `paperboat-examples`. Install it on the **Packages** page of the Launcher, or with `paperboat package install paperboat-examples`. |
+| No examples in the list | Paperboat downloads them once and needs the network for that. Connect, and open the search again. |
 | The copy is refused | The folder already has something with the example's name. Copy to another folder, or rename the one that is there. |
 | You exported something and can't find it | Nothing is written into an example. Its exports go to `paperboat/articula/exports` in your documents folder. |
 

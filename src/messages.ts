@@ -505,6 +505,17 @@ export const MESSAGES = msg([
     fix: "Save the file as an STL, OBJ, PLY, GLB or glTF, and write that one's address as the shapeType.",
   },
   {
+    id: "articula.msg.shape-large",
+    level: "warning",
+    from: "page",
+    title:
+      "{file} is {size} m long: its numbers count as metres. With extra = 1 they are multiplied by length, width and height.",
+    params: { file: "the mesh's file", size: "its longest side, in metres" },
+    meaning:
+      "The mesh is far larger than everything else in the 3D view, more than fifty times, so little else can be seen. Its file is probably in millimetres.",
+    fix: "Set the shape's extra to 1, and its length, width and height to 0.001 for a file in millimetres. Or save the file in metres. A mesh that is meant to be that large, such as a landscape, needs nothing.",
+  },
+  {
     id: "articula.msg.values-unused",
     level: "warning",
     from: "page",
@@ -1025,8 +1036,8 @@ export const MESSAGES = msg([
     from: "server",
     title: "not done: it would run this folder's code, which runs or writes something on this computer",
     meaning:
-      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export.",
-    fix: "If you trust where the folder came from, allow its code, or run Simulate.",
+      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export. In a shared hub, what somebody typed who may only edit waits until it is allowed.",
+    fix: "If you trust where the code came from, allow it.",
   },
   {
     id: "articula.msg.code-changed",
@@ -1611,9 +1622,10 @@ export const MESSAGES = msg([
     id: "articula.msg.needs-run",
     level: "error",
     from: "server",
-    title: "running code isn't allowed in this shared hub",
-    meaning: "Simulate, check, generate and export run code on the host's computer, which the host hasn't allowed.",
-    fix: "Ask the host to share the hub again with --run-code.",
+    title: "the host hasn't let you run code in this hub",
+    meaning:
+      "Simulate, check, generate and export run code on the computer that shares the hub. The host says for each person whether they may.",
+    fix: "Ask the host to allow it.",
   },
   {
     id: "articula.msg.run-busy",

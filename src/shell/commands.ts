@@ -107,6 +107,8 @@ export type CommandsOf = {
     stage: (s: Stage) => void;
     text: (v: TextView) => void;
     setTheme: (t: Theme) => void;
+    /** The docs window, shown where it was (the first time at its start page). */
+    docs: () => void;
     help: () => void;
     shortcuts: () => void;
     about: () => void;
@@ -388,9 +390,20 @@ export function articulaCommands(c: CommandsOf): Command[] {
       }),
     ),
     searchCommand(c.on.search), // Search…, the first entry of Help
-    // Help…: F1 is the window's own key (App: the docs' page of the focused panel or dialog, else Help), so the
-    // command has the key's words but no chord of its own
-    { ...helpCommand(c.on.help), chord: undefined, keyDoes: F1_DOES, menu: "help" },
+    // F1 is the window's own key (studioCommands: the docs window at the page of what has the focus, or a class's
+    // documentation), so the entry says the key and its words but has no chord of its own
+    {
+      id: "help.docs",
+      label: "Articula docs",
+      menu: "help",
+      group: "help",
+      icon: "book",
+      shortcut: "F1",
+      keyDoes: F1_DOES,
+      run: c.on.docs,
+    },
+    // Help…: the guides' pages, the canvas's words and every class's documentation
+    { ...helpCommand(c.on.help), chord: undefined, shortcut: undefined, keyDoes: undefined, menu: "help" },
     // Ctrl / in the text editor is its toggle comment: the key opens Settings only from outside it
     {
       id: "help.shortcuts",

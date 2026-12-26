@@ -500,6 +500,7 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
       {"addConnection", "a.k, added.k, " + m},
       {"deleteConnection", "a.k, added.k, " + m},
       {"updateConnection", m + ", \"a.k\", \"added.k\", annotate=$Code(())"},
+      {"updateConnectionNames", m + ", \"a.k\", \"added.k\", \"a.k\", \"other.k\""},
       {"updateComponent", "added, Guarded.Part, " + m},
       {"getElementAnnotation", m + ".a"},
       {"setElementAnnotation", m + ".a, $Code((Placement(visible=Guarded.Own() > 0)))"},

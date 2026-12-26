@@ -9,10 +9,11 @@ import { test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
 import { acrossIcon, launch, tempDir } from "../browser.ts";
+import type { May } from "./app.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
-import { openText, textSeen, type, typeAfter, until } from "./text.ts";
+import { lineAfter, openText, textSeen, type, typeAfter, until } from "./text.ts";
 
 const skip = needs("share", "guestRules", "liveRoutes", "liveText");
 
@@ -77,8 +78,8 @@ end Part;
   "data/ramp.csv": "time,u,y\n0,0,1\n1,.5,2\n",
 };
 
-/** The hub, with Ada and Ben on the diagram of Rig, whose text is `rig`. */
-async function twoOnRig(rig = HUB["Lab/Rig.mo"]!) {
+/** The hub, with Ada and Ben on the diagram of Rig, whose text is `rig`; `may`: what each of them may do. */
+async function twoOnRig(rig = HUB["Lab/Rig.mo"]!, may?: (name: string) => May) {
   const tmp = tempDir("articula-shared-draw-");
   const root = path.join(tmp, "Furuta Lab");
   for (const [name, text] of Object.entries({ ...HUB, "Lab/Rig.mo": rig })) {
@@ -86,7 +87,7 @@ async function twoOnRig(rig = HUB["Lab/Rig.mo"]!) {
     fs.writeFileSync(path.join(root, name), text);
   }
   const file = path.join(fs.realpathSync(root), "Lab/Rig.mo");
-  const front = await startFront(fs.realpathSync(root));
+  const front = await startFront(fs.realpathSync(root), { may });
   const browser = await launch();
   const close = async () => {
     await browser.close();
@@ -105,7 +106,7 @@ async function twoOnRig(rig = HUB["Lab/Rig.mo"]!) {
     }
     const [ada, ben] = people.map((p) => p.page) as [Page, Page];
     const errors = () => people.flatMap((p) => p.errors.map((e) => `${p.name}'s page: ${e}`));
-    return { ada, ben, close, errors, file, disk: () => fs.readFileSync(file, "utf8") };
+    return { ada, ben, front, close, errors, file, disk: () => fs.readFileSync(file, "utf8") };
   } catch (e) {
     await close();
     throw e;
@@ -171,11 +172,16 @@ async function importInto(page: Page, kind: string, read: string | RegExp, more?
   await dialog.waitFor({ state: "hidden" });
 }
 
+/** A press on the bare diagram, under the parts. */
+async function bare(page: Page) {
+  const [canvas, part] = [await page.locator(".react-flow").boundingBox(), await node(page, "b").boundingBox()];
+  await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
+}
+
 /** One of the diagram's own tools, then a click under the parts. */
 async function graphic(page: Page, tool: string) {
   await page.getByRole("button", { name: tool, exact: true }).click();
-  const [canvas, part] = [await page.locator(".react-flow").boundingBox(), await node(page, "b").boundingBox()];
-  await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
+  await bare(page);
 }
 
 /** The part `cls`, from the Library. */
@@ -193,6 +199,15 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   ],
   ["a turn", (p) => press(p, "b", "r"), /Amp b annotation \(Placement\(transformation\(.*rotation = 270\.0/],
   ["a wire", async (p) => drag(p, await port(p, "b", "y"), await port(p, "c", "u")), /^ {2}connect\(b\.y, c\.u\);$/m],
+  [
+    "a wire's end moved",
+    async (p) => {
+      const end = await p.locator('.react-flow__edge[data-id="a.y|b.u"] .react-flow__edgeupdater-target').boundingBox();
+      await drag(p, { x: end!.x + end!.width / 2, y: end!.y + end!.height / 2 }, await port(p, "c", "u"));
+    },
+    // its statement, where it stood, with the words beside it
+    /a\.u = arm\*time;\n {2}connect\(a\.y, c\.u\); \/\/ one after the other\n/,
+  ],
   ["a part", (p) => add(p, "Lab.Amp"), /^ {2}Lab\.Amp A1 annotation\(/m],
   ["a part that others look for by its name (#643)", (p) => add(p, "Lab.Sky"), /^ {2}inner Lab\.Sky sky annotation\(/m],
   [
@@ -702,12 +717,17 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
     await moves(() => move(ada, "c", 60));
     await moves(() => move(ada, "c", -30));
     await typing;
+    // her page reads the file again a moment after a move, later on a busy machine, and can't once a half line is in
+    // it: what it has read is waited for first. A dragged part stands where it was let go until then; a part chosen and
+    // let be again has each stand where the page has it
+    await node(ada, "a").click({ position: { x: 16, y: 6 } });
+    await bare(ada);
+    assert.ok(await read(), "Ada's diagram has her last move as the file does");
 
     // a line half typed: the diagram takes no change, says why, and is as it was
     await ben.keyboard.press("Enter");
     await type(ben, "Real slow");
     assert.ok(await until(() => disk().includes("Real slow")));
-    assert.ok(await read(), "Ada's diagram has her last move as the file does");
     const [half, shown] = [disk(), await seen(ada)];
     await move(ada, "c", 60);
     await ada.getByRole("alert").filter({ hasText: "Nothing changed: the text has an error" }).waitFor();
@@ -730,6 +750,60 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
   }
 });
 
+test("a move saved while the other types is not said to be unsaved; one the hub doesn't answer is", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  try {
+    const place = () => /(?<=Amp c annotation \()[^;]*/.exec(disk())![0];
+    const unsaved = ada.getByRole("alert").filter({ hasText: "Not in the file yet: the shared hub doesn't answer" });
+    // her window has his words: in its text, which stays behind the diagram
+    const has = (words: string) =>
+      ada.waitForFunction((w) => document.querySelector(".stage-text .cm-content")?.textContent?.includes(w), words);
+    await openText(ben, "Rig.mo");
+    await typeAfter(ben, "// by hand", "// Ben");
+    await has("// Ben");
+
+    /** Her next Save is held, on its way back or there, until he has typed `words`; then answered or lost. */
+    const moveWhileHeTypes = async (way: "answer" | "request", words: string) => {
+      let ask!: () => void, go!: () => void;
+      const asked = new Promise<void>((done) => (ask = done));
+      const typed = new Promise<void>((done) => (go = done));
+      await ada.route(
+        "**/live/save",
+        async (route) => {
+          const response = way === "answer" ? await route.fetch() : undefined;
+          ask();
+          await typed;
+          await (response ? route.fulfill({ response }) : route.abort());
+        },
+        { times: 1 },
+      );
+      await move(ada, "c", 60);
+      await asked;
+      await type(ben, words);
+      await has(words);
+      go();
+    };
+
+    const before = place();
+    await moveWhileHeTypes("answer", " types on");
+    // taken back after the move is done with: what it said has been said by then
+    await ada.locator(".canvas").focus();
+    await ada.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => place() === before), "Ctrl Z takes the move back");
+    assert.equal(await unsaved.count(), 0, "the hub has the move");
+    assert.ok(disk().includes("// Ben types on"));
+    assert.deepEqual(errors(), []);
+
+    await moveWhileHeTypes("request", " and on");
+    await unsaved.waitFor();
+  } finally {
+    await close();
+  }
+});
+
 test("each sees where the other is on the diagram, and what they picked", { skip, timeout: 90_000 }, async () => {
   const { ada, ben, close, errors } = await twoOnRig();
   try {
@@ -742,6 +816,47 @@ test("each sees where the other is on the diagram, and what they picked", { skip
     // in the text she is there, and no more here
     await ada.getByRole("radio", { name: "Text" }).click();
     await ben.locator(".pb-peer").waitFor({ state: "detached" });
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("the host's change of a right reaches a page at once, and nothing that was drawn or typed is lost", {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  const { ada, ben, front, close, errors, disk } = await twoOnRig(undefined, () => "run");
+  try {
+    const simulate = ben.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true });
+    assert.equal(await simulate.isDisabled(), false);
+    const agreed = () => until(async () => (await seen(ada)).join() === (await seen(ben)).join());
+
+    // taken away while a part is dragged, and the part let go while nothing of Ben's gets through
+    const box = (await node(ben, "c").boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + 6 };
+    await ben.mouse.move(at.x, at.y);
+    await ben.mouse.down();
+    await ben.mouse.move(at.x, at.y + 40, { steps: 5 });
+    front.say("Ben", "edit", 3000);
+    await ben.mouse.move(at.x, at.y + 80, { steps: 5 });
+    await ben.mouse.up();
+    const moved = /Amp c annotation \(Placement\(transformation\(extent=\{\{50,-\d+\},\{70,-\d+\}\}/;
+    assert.ok(await until(() => moved.test(disk())), `the move is lost:\n${disk()}`);
+    assert.ok(await until(() => simulate.isDisabled()), "Simulate greys without a reload");
+    assert.ok(await agreed(), "Ada has the move too");
+
+    // given back while half a line is typed
+    await ben.getByRole("radio", { name: "Text" }).click();
+    assert.ok(await until(async () => (await textSeen(ben)) === disk()), "Ben's text");
+    await lineAfter(ben, "a.u = arm*time");
+    await type(ben, "// half a li");
+    front.say("Ben", "run", 3000);
+    await type(ben, "ne, and its end");
+    assert.ok(await until(() => disk().includes("// half a line, and its end")), disk());
+    assert.ok(await until(async () => !(await simulate.isDisabled())), "Simulate is back without a reload");
+    assert.ok(await until(async () => (await textSeen(ben)) === disk()), "Ben sees what the file holds");
+    assert.equal(disk().split("half a li").length, 2, "and once");
     assert.deepEqual(errors(), []);
   } finally {
     await close();

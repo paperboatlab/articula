@@ -24,6 +24,7 @@ import {
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { type Offer, useExamples } from "../library/examples.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
@@ -60,7 +61,7 @@ export type PlaceOf = {
   /** A shared hub's guest: Save as and the examples stay in the hub. */
   guest: boolean;
   home: string | undefined;
-  leaving: RefObject<boolean>;
+  setLeaving: (leaving: boolean) => void;
   leftAt: RefObject<number>;
   malachite: boolean;
   model: StudioModel | undefined;
@@ -98,7 +99,6 @@ export function usePlace(o: PlaceOf) {
     fileDirty,
     guest,
     home,
-    leaving,
     leftAt,
     malachite,
     model,
@@ -114,6 +114,7 @@ export function usePlace(o: PlaceOf) {
     setDocs,
     setExample,
     setFileOpen,
+    setLeaving,
     setLibs,
     setPinned,
     setPlace,
@@ -278,19 +279,18 @@ export function usePlace(o: PlaceOf) {
     new Promise<boolean>((ok) =>
       guard(what, async (autosave) => {
         if (autosave && !(await autosaved())) return ok(false);
-        // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back
-        leaving.current = true;
+        // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back.
+        // Told at once: what comes next may leave before React draws again
+        flushSync(() => setLeaving(true));
         clearTimeout(leftAt.current);
-        leftAt.current = window.setTimeout(() => {
-          leaving.current = false;
-        }, LEAVE_MS);
+        leftAt.current = window.setTimeout(() => setLeaving(false), LEAVE_MS);
         ok(true);
       }),
     );
   /** The window stays here (a New window opened, or the other app's page didn't answer): the page asks again on leaving. */
   const stayed = () => {
     clearTimeout(leftAt.current);
-    leaving.current = false;
+    setLeaving(false);
   };
   const stay = (err: unknown, id: MessageId, params?: Values) => {
     stayed();

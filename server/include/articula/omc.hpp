@@ -132,6 +132,8 @@ class Omc {
   static constexpr std::chrono::milliseconds kToItsEnd = std::chrono::milliseconds::max();
   // Keeps omc for this thread while what it returns lives: no other request's call comes between two of its own.
   std::unique_lock<std::recursive_timed_mutex> alone();
+  // The same when nobody's call holds it, else none, at once: for what a reader can do without.
+  std::unique_lock<std::recursive_timed_mutex> if_free();
 
   // A piece of work that a person can stop: the calls this thread makes while it lives. Once `stop` is asked, none of
   // them is made any more, nor waits for its turn: OmcError "cancelled".
@@ -192,8 +194,12 @@ class Omc {
   void judge();
   // Allows the code as it is, if `key` still names it: false otherwise.
   bool allow_code(const std::string& key);
-  // Allows the code as it is: a person asked to run it.
+  // Allows the code as it is: a person asked to run it. In a shared hub it throws code-not-run instead while the code is
+  // held back and somebody who may only edit has written into it: that takes allow_code(key).
   void allow_code();
+  // In a shared hub, somebody who may only edit wrote into the folder's code: from here on what reads this computer's
+  // files counts as what runs, for everybody, so that theirs is allowed by somebody who may run it first.
+  void wrote_without_run();
   // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
   // `held`: omc's own text goes into `of`, so omc holds what it says if it did before. False when `write` says that it
   // wrote nothing: all is as it was.
@@ -227,6 +233,8 @@ class Omc {
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc
   // holds unsaved (a shared hub, before each job: the live text writes files omc knows nothing of).
   void read_again();
+  // Reads the package whose outermost package.mo is `package` again, unless omc holds something of it unsaved.
+  void read_package_again(const std::filesystem::path& package);
   // Asked before the window moves or deletes files, and told after: what it took away itself isn't kept unsaved.
   std::vector<std::filesystem::path> read_files();
   void took_away(const std::vector<std::filesystem::path>& before);
@@ -333,9 +341,9 @@ std::filesystem::path package_of(const std::filesystem::path& file);
 void load_packages(Omc& omc, const std::filesystem::path& file, bool force = false);
 // load_packages, then `file` itself (reloading the package once if omc restarted). Throws OmcError.
 void load_class_file(Omc& omc, const std::filesystem::path& file);
-// Loads the classes that the open folder's loaded files name and omc doesn't hold, each from the file of the folder that
-// declares it, and those that these name in turn. Of two files that declare one, the one beside the file that names it is
-// meant, or neither. No other file is loaded, one that omc can't read is left out, and nothing outside the folder is
+// Loads the classes that came into the open folder's packages after omc read them, and those that its loaded files name
+// and omc doesn't hold, each from the file of the folder that declares it, and those that these name in turn. Of two
+// files that declare one, the one beside the file that names it is meant, or neither. No other file is loaded, one that omc can't read is left out, and nothing outside the folder is
 // looked at, a link's target neither. The files it loaded.
 // `also`: a name about to be written in the file `in`, which counts as one there.
 std::vector<std::filesystem::path> load_named(Omc& omc, const std::filesystem::path& in = {},

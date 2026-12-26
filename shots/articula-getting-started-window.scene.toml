@@ -1,6 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-getting-started-window"
+size = [1728, 1000]
 
 [open]
 launch = "articula"
@@ -29,10 +30,10 @@ type = "5"
 press = "Enter"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 1000); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { help = "articula.panel.simulate" } }
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
 
 [[step]]
 press = "Control+a"
@@ -44,7 +45,7 @@ type = "C1.i"
 click = { css = "label[title=\"C1.i\"] input" }
 
 [[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { help = "articula.panel.simulate" } }
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
 
 [[step]]
 press = "Control+a"
@@ -56,13 +57,19 @@ type = "R1.i"
 click = { css = "label[title=\"R1.i\"] input" }
 
 [[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { help = "articula.panel.simulate" } }
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
 
 [[step]]
 press = "Control+a"
 
 [[step]]
 press = "Delete"
+
+[[step]]
+click = { label = "Fit to view" }
+
+[[step]]
+sleep = 2
 
 [[step]]
 eval = "document.activeElement.blur()"
@@ -91,8 +98,8 @@ dy = 12
 kind = "number"
 n = 3
 on = { text = "Library", in = { label = "Files and library" } }
-place = "right"
-dx = 17
+place = "bottom"
+dy = 62
 
 [[mark]]
 kind = "number"
@@ -116,8 +123,8 @@ dx = 8
 [[mark]]
 kind = "number"
 n = 7
-on = { text = "Simulate", in = { help = "articula.panel.simulate" }, nth = 1 }
-place = "left"
+on = { css = ".panel-head b", in = { css = "section.panel.simside" } }
+place = "right"
 
 [[mark]]
 kind = "number"

@@ -222,10 +222,10 @@ std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
 json op_inputs(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
-json op_runs(const json& in, const Session& session);        // the kept runs of every model (kept.hpp)
-json op_run_result(const json& in, const Session& session);  // what one of them answered, or some of its curves
-json op_runs_remove(const json& in);                         // some of them deleted, or brought back
-json op_run_pin(const json& in);                             // one pinned, or unpinned
+json op_runs(const json& in, const Session& session);                  // the kept runs of every model (kept.hpp)
+json op_run_result(Omc& omc, const json& in, const Session& session);  // what one of them answered, or some curves
+json op_runs_remove(const json& in);                                   // some of them deleted, or brought back
+json op_run_pin(const json& in);                                       // one pinned, or unpinned
 json run_failure(const std::string& log);  // a stopped run, from omc's log: its kind, time, words and place
 // Which of the values `given` to a build the run goes without: [{name, value, why}], `why` in a few words. `init`: the
 // build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused.

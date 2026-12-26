@@ -93,7 +93,7 @@ import {
   syncPortsWithEntries,
   withTheirsIn,
 } from "../icon/look.ts";
-import { endOf, split } from "./wires.ts";
+import { endOf, split, without } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
 export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number; t0?: number; f?: number };
@@ -187,11 +187,11 @@ export type Actions = {
     items?: { head: string; code: string }[],
   ): Promise<void>;
   /** A wire to an array port's element (sum.u[2]); `grow` sets the sizes of its ends in the same edit (+ u[3]: nu = 3). */
-  wire(a: string, b: string, grow?: Grow[]): Promise<void>;
+  wire(a: string, b: string, grow?: Grow[], instead?: Connection): Promise<void>;
   /** The wire from `a` to `b`, one of them a bus, which takes the other as its signal `name`. `joins`: whoever named it
    *  was told that the bus has that signal. False, with nothing changed, where the name is something else by now: somebody
    *  took it meanwhile, and it is to be asked again. */
-  wireAs(name: string, joins: boolean, a: string, b: string, grow?: Grow[]): Promise<boolean>;
+  wireAs(name: string, joins: boolean, a: string, b: string, grow?: Grow[], instead?: Connection): Promise<boolean>;
   /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. Its place in the
    *  Diagram's list; null when it can't. */
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<number | null>;
@@ -271,7 +271,7 @@ export type Actions = {
   /** A model's, each time they change; returns stop. */
   onKeptRuns(fn: (of: string, kept: KeptRuns) => void): () => void;
   /** Deletes some of a model's runs, by their numbers, or brings those back that were. */
-  removeRuns(of: string, runs: number[], back?: boolean): Promise<void>;
+  removeRuns(of: string, runs: number[], back?: boolean): Promise<number[] | void>;
   /** Writes a run into the folder, where it stays, or takes it out again. */
   pinRun(of: string, run: number, pinned: boolean): Promise<void>;
   /** What `simulate` answered of one of them. */
@@ -1042,9 +1042,10 @@ export function useStudioStore(
       if (live === "outside") throw new Error("Nothing changed: this file is not in the shared hub");
       if (!live || live === "wait") throw new Error("Nothing changed: the shared hub doesn't answer");
       await change(live);
-      const { saved, why } = await live.save();
+      const { saved, movedOn, why } = await live.save();
       await own(refresh);
-      if (!saved) throw new Error(`Not in the file yet: ${why ?? "the shared hub doesn't answer"}`);
+      // moved on: the hub has this change, and somebody's newer words are on their way to the file
+      if (!saved && !movedOn) throw new Error(`Not in the file yet: ${why ?? "the shared hub doesn't answer"}`);
     },
     [live, own, refresh],
   );
@@ -1059,6 +1060,7 @@ export function useStudioStore(
       const due = () => asked.filter((one) => typeof one === "string" || !("part" in one) || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
+        await omc.line?.(); // what is drawn as the line is cut for a moment (a right that changes) waits for it
         const calls: string[] = [];
         const graphics: GraphicEdit[] = [];
         const free: string[] = [];
@@ -1652,18 +1654,18 @@ export function useStudioStore(
         const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims, arraysOf(m));
         if (exprs.length) await edit(exprs);
       },
-      async wire(a, b, grow) {
+      async wire(a, b, grow, instead) {
         const m = current.current;
         if (!m) return;
-        const plan = connectExprs(m, a, b, grow);
+        const plan = connectExprs(m, a, b, grow, instead);
         if ("error" in plan) return say(plan.error, true);
         await edit(plan.exprs).catch(() => undefined);
       },
-      async wireAs(name, joins, a, b, grow) {
+      async wireAs(name, joins, a, b, grow, instead) {
         let again = false;
         /** Whether the name is what the person was told, in the model as it is by now. */
         const asTold = (m: StudioModel, into: { signal: string; bus: string }) => {
-          const now = nameIn(m, into.signal, into.bus, name);
+          const now = nameIn(without(m, instead), into.signal, into.bus, name);
           return !now.why && (joins || !now.joins);
         };
         // two people who name a signal at the same moment (as in `place`): the one the shared hub took second is asked again
@@ -1684,7 +1686,7 @@ export function useStudioStore(
             again = true;
             return [];
           }
-          const plan = connectExprs(m, ...(into ? namedEnds(m, into, name) : ([a, b] as const)), grow);
+          const plan = connectExprs(m, ...(into ? namedEnds(m, into, name) : ([a, b] as const)), grow, instead);
           if ("error" in plan) throw new Error(plan.error);
           return into && !joins
             ? [{ free: busesAt(m, into.bus).map((bus) => `${bus}.${name}`) }, ...plan.exprs]
@@ -1880,8 +1882,9 @@ export function useStudioStore(
       runResult: (file, run) => omc.read("run_result", { file, run }),
       runCurves: (file, run, vars, about) => omc.read("run_result", { file, run, vars, about }),
       runPicture: (file, run, name) => omc.read("run_result", { file, run, vars: [name], points: 54 }),
-      removeRuns: async (file, runs, back) => void (await omc.read("runs_remove", { file, runs, back: !!back })),
-      pinRun: async (file, run, pinned) => void (await omc.read("run_pin", { file, run, pinned })),
+      removeRuns: async (file, runs, back) =>
+        (await omc.once<{ lost: number[] }>("runs_remove", { file, runs, back: !!back })).lost,
+      pinRun: async (file, run, pinned) => void (await omc.once("run_pin", { file, run, pinned })),
       buildFresh: (of) => onFile(of, () => omc.op<{ fresh: boolean }>("build_fresh", of)).then((r) => r.fresh),
       async heldInputs(of) {
         const as = current.current;

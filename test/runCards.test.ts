@@ -367,6 +367,21 @@ test("a run stopped while it is built leaves no run of somebody else under its v
   }
 });
 
+test("deleting a run that leaves nothing to bring back offers no Undo", { skip: skipPage, timeout: 60_000 }, () =>
+  exporting("", async (page) => {
+    const remove = async (run: number) => {
+      const card = page.locator(".run-list .pb-picture-card", { hasText: `Run ${run}` });
+      await card.hover();
+      await card.getByRole("button", { name: `Delete Run ${run}` }).click();
+      await card.waitFor({ state: "detached" });
+      return page.evaluate(() => (window as unknown as Win).toast.actions?.map((a) => a.label) ?? []);
+    };
+    await page.evaluate(() => ((window as unknown as { lost: number[] }).lost = [2]));
+    assert.deepEqual(await remove(2), []);
+    assert.deepEqual(await remove(3), ["Undo"]);
+  }),
+);
+
 test("a run deleted and brought back has its curve again", { skip: skipPage, timeout: 60_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runback-"));
   const browser = await launch();
@@ -559,6 +574,15 @@ test("runs are compared: each has its colour, the table says what differs, every
   }
 });
 
+/** The plot as a person who ticked these left it: only what a person chose is said to be missing. */
+const chosen = async (page: Page, picks: string[]) => {
+  await page.evaluate(
+    (p) => localStorage.setItem("articula.plots:Drive", p),
+    JSON.stringify([{ name: "Plot 1", kind: "time", picks }]),
+  );
+  await page.reload();
+};
+
 test("a chosen variable that a run lacks is said in its plot, and another takes its place there", {
   skip: skipPage,
   timeout: 120_000,
@@ -571,6 +595,7 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     const wrong: string[] = [];
     page.on("pageerror", (e) => wrong.push(String(e)));
     await page.goto(url);
+    await chosen(page, ["load.phi", "load.w", "motor.i"]);
     const face = (name: string) =>
       page.locator(".run-list .pb-picture-card", { hasText: name }).locator("button").first();
     const title = (name: string) => page.getByRole("region", { name, exact: true });
@@ -632,12 +657,18 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     // Choose…: the next tick takes the place; Cancel leaves all as it was
     await gone.getByRole("button", { name: "Choose…" }).click();
     await page.getByText("In the place of load.phi").waitFor();
-    assert.equal(await page.getByLabel("Filter variables").inputValue(), "phi");
+    // the filter follows the choosing a frame or two later (an effect of the list's)
+    const filtered = (words: string) =>
+      page.waitForFunction(
+        (w) => document.querySelector<HTMLInputElement>('[aria-label="Filter variables"]')?.value === w,
+        words,
+      );
+    await filtered("phi");
     assert.equal(await list.locator("input:checked").count(), 0);
     await shot(page, "run-cards-gone-choose");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await lost.waitFor();
-    assert.equal(await page.getByLabel("Filter variables").inputValue(), "");
+    await filtered("");
     await gone.getByRole("button", { name: "Choose…" }).click();
     await list.locator('label[title^="fan.phi"] input').click();
     await lost.waitFor({ state: "detached" });
@@ -682,6 +713,7 @@ test("Choose… lists what the run without the variable has, and its own name st
     const url = await buildPage("runCards", dir);
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.goto(`${url}?renamed`);
+    await chosen(page, ["fan.phi", "motor.i", "rotor.phi"]);
     const face = (name: string) =>
       page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
     const list = page.getByRole("group", { name: "Variables", exact: true });

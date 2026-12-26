@@ -57,6 +57,8 @@ Open the tab **Simulation flags** and type `-maxStepSize=0.1` under **More flags
 
 The **Output** tab matters for large models. **Variable filter** keeps only the variables whose names match a pattern, such as `load.*`, and **Protected variables** adds those that a class keeps to itself. The format **mat** stores the parameters too; **csv** can be read by any program.
 
+A model can bring a filter of its own, as `variableFilter` among its simulation flags. It stands in **Variable filter** then, and **Keep in the model** writes what you type there back into the text. The pattern `.*` keeps everything, so it counts as no filter.
+
 ## Ask OpenModelica for more
 
 The **Simulation flags** tab is for the options of OpenModelica itself. Its **Log** choices make a run say more about its start, its steps or its equations, which helps to [[guides/run/fix-a-stopped-run|find out why it stopped]]. You find what they write in **Messages**.

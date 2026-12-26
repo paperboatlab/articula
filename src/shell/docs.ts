@@ -1,13 +1,15 @@
 // Articula's help ids and its way into the docs (paperboat-ui docs/export.md): every panel, page and dialog has a
-// stable id; F1 with the focus in one opens its page in the docs' Interface reference (on the model itself, the
-// diagram or the text, F1 stays the class's documentation), and a message's Learn more its entry in Messages, both at
-// the docs of the version running (`next` for a build that isn't a release: __DOCS__, scripts/build.ts).
-// `npm run docs:export` writes INTERFACE and the catalogue (src/messages.ts) to docs/export/help-ids.json.
+// stable id. F1 with the focus in one opens the docs window at its page, on the docs the build made of docs/ and the
+// server serves at /docs/ (scripts/build.ts), so it needs no connection; on a part of the diagram, a class in the
+// Library or a name in the text, F1 is the class's documentation (shell/f1.ts). A message's Learn more opens the
+// window at its entry in Messages. `npm run docs:export` writes INTERFACE and the catalogue (src/messages.ts) to
+// docs/export/help-ids.json.
 import { appDocs, describe, type GuidePage, guideItems } from "@paperboatlab/ui";
 import type { HelpEntry } from "@paperboatlab/ui/export";
 import { MESSAGES } from "../messages.ts";
+import { classAt } from "./f1.ts";
 
-declare const __DOCS__: string; // scripts/build.ts: a release's version, else "next"
+declare const __DOCS__: string; // scripts/build.ts: a release's version, else "next" (Learn more's address)
 declare const __GUIDE__: GuidePage[]; // scripts/build.ts: the pages in docs/
 
 /** The app's name in the docs' URLs. */
@@ -59,17 +61,14 @@ export const INTERFACE = [
   { id: "articula.dialog.server-gone", kind: "dialog", title: "Articula stopped" },
 ] as const satisfies readonly HelpEntry[];
 
-/** Where F1 stays the class's documentation (Help on the part or the selected text): the model's diagram and text. */
-export const keepsF1 = (el: Element) => !!el.closest(".stage");
-
 /** What F1 does, for its entry in Settings › Shortcuts and keys.json. */
 export const F1_DOES =
-  "On the model (its diagram or text): Help with the class's documentation. On a panel or dialog: its page in the Interface reference. Elsewhere: Help";
+  "On a part of the diagram, a class in the Library or a name in the text: the class's documentation. On a panel or dialog: the docs window at its page. With nothing focused: shows or hides the docs";
 
-/** The ids by name (`HELP.files`), the docs at this version (a release's own, else "next": __DOCS__, the kit's
- *  docsVersion in scripts/build.ts), a catalogue message as a toast with Learn more (`toast`; `news` for one said
- *  elsewhere; `failed`, which keeps the server's message when the error names one) and F1 (`f1Key(help)`: the docs'
- *  page of the panel or dialog with the focus; on the model, or with nothing focused, `help`): the kit's appDocs. */
+/** The ids by name (`HELP.files`), a catalogue message as a toast with Learn more (`toast`; `news` for one said
+ *  elsewhere; `failed`, which keeps the server's message when the error names one), the docs window (`docsWindow`,
+ *  `openDocs`) and F1 (`f1Key(help)`: the docs window at the page of the panel or dialog with the focus, shown or
+ *  hidden with nothing focused; on a class, `help`): the kit's appDocs. */
 /** Words with their keys as this machine shows them: "Ctrl S" is "⌘ S" on a Mac (the kit's describe). The catalogue,
  *  the Files tree's empty words and Make's why keep the registry's form, which the docs show and node tests read. */
 export const keyWords = (text: string) => text.replace(/\bCtrl\b/g, () => describe("Ctrl"));
@@ -84,9 +83,9 @@ const docs = appDocs({
   version: typeof __DOCS__ === "string" ? __DOCS__ : undefined,
   ids: INTERFACE,
   messages: SHOWN,
-  keep: keepsF1,
+  keep: (el) => classAt(el) !== undefined,
 });
-export const { HELP, docsAt, docsUrl, toast, news, failed, f1Key } = docs;
+export const { HELP, docsAt, docsUrl, toast, news, failed, f1Key, openDocs, docsWindow, guideHelp } = docs;
 
 /** Ctrl K's rows for the guide's pages. */
 export const GUIDE_ITEMS = guideItems(typeof __GUIDE__ === "object" ? __GUIDE__ : [], docs.openPage);

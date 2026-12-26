@@ -15,21 +15,17 @@ const omc = {
 } as unknown as OmcCalls;
 
 test("a signal of a bus goes in at its port, and a bus is wired to a bus", async () => {
-  const look = await classLook(
-    omc,
-    new Map(),
-    "Modelica.Blocks.Examples.BusUsage_Utilities.Interfaces.ControlBus",
-    "bus",
-  );
+  const controlBus = "Modelica.Blocks.Examples.BusUsage_Utilities.Interfaces.ControlBus";
+  const look = await classLook(omc, new Map(), controlBus, "bus");
   assert.equal(look.connector, true);
-  assert.deepEqual(look.icon?.ports, [{ id: "bus", class: "ControlBus", side: "right", at: 50 }]);
-  assert.equal(look.connectors.ControlBus.kind, "expandable");
+  assert.deepEqual(look.icon?.ports, [{ id: "bus", class: controlBus, side: "right", at: 50 }]);
+  assert.equal(look.connectors[controlBus].kind, "expandable");
 
   const port = (id: string, cls: string) => ({ id, class: cls, side: "left" as const, at: 50 });
   const model = {
     components: [
-      { name: "bus", ports: [port("bus", "ControlBus")] },
-      { name: "s", ports: [port("controlBus", "ControlBus"), port("y", "RealOutput")] },
+      { name: "bus", ports: [port("bus", controlBus)] },
+      { name: "s", ports: [port("controlBus", controlBus), port("y", "RealOutput")] },
     ],
     connections: [],
     connectors: { ...look.connectors, RealOutput: { kind: "output", handle: "circle", size: 8, weight: 1.2 } },
@@ -97,4 +93,47 @@ test("what a name would be in a bus: a new signal, one it has, or none, and why"
   for (const name of ["", "2nd", "a b", "a.b", "é"]) assert.match(is("q.y", name).why!, /starts with a letter or _/);
   assert.match(is("q.y", "end").why!, /word of Modelica/);
   for (const name of ["_a", "end1", "End"]) assert.deepEqual(is("q.y", name), {});
+});
+
+test("a signal a bus has by name goes into another bus as any signal does, not as a bus", () => {
+  const port = (id: string, cls: string) => ({ id, class: cls, side: "left" as const, at: 50 });
+  const part = (name: string, id: string, cls: string) => ({ name, ports: [port(id, cls)] });
+  const model = {
+    name: "Rig",
+    components: [
+      ...[part("bus", "bus", "Bus"), part("s", "controlBus", "Bus"), part("two", "two", "Bus")],
+      ...[part("k", "y", "Out"), part("q", "y", "Out"), part("g", "u", "In")],
+    ],
+    connections: [
+      { a: "k.y", b: "bus.speed" },
+      { a: "bus.speed", b: "g.u" },
+      { a: "bus.level", b: "g.u" },
+      { a: "bus.sub.x", b: "g.u" },
+      { a: "s.controlBus.torque", b: "g.u" },
+      { a: "q.y", b: "two.taken" },
+    ],
+    connectors: { Out: { kind: "output" }, In: { kind: "input" }, Bus: { kind: "expandable" } },
+  } as unknown as StudioModel;
+  const is = (m: StudioModel, signal: string, name: string, bus = "two") => nameIn(m, signal, bus, name);
+
+  assert.deepEqual(intoBus(model, "bus.speed", "two"), { signal: "bus.speed", bus: "two" });
+  assert.deepEqual(intoBus(model, "two", "s.controlBus.torque"), { signal: "s.controlBus.torque", bus: "two" });
+  assert.equal(intoBus(model, "bus.sub", "two"), null, "a bus in a bus is a bus");
+  assert.match((connectExprs(model, "bus.speed", "two") as { error: string }).error, /under a name/);
+  assert.deepEqual(connectExprs(model, "bus.speed", "two.speed"), {
+    exprs: ["addConnection(bus.speed, two.speed, Rig)"],
+  });
+  assert.deepEqual(namedEnds(model, { signal: "bus.speed", bus: "two" }, "speed"), ["bus.speed", "two.speed"]);
+
+  assert.deepEqual(is(model, "bus.speed", "speed"), {}, "a new one there");
+  assert.deepEqual(is(model, "bus.speed", "taken"), { why: "taken comes from q.y already" }, "k.y feeds speed");
+  assert.deepEqual(is(model, "bus.level", "taken"), { joins: ["q.y"] }, "nothing feeds level: it may take q.y's");
+
+  // once it is in the second bus, it is fed there by what feeds it here
+  const both = { ...model, connections: [...model.connections, { a: "bus.speed", b: "two.speed" }] };
+  assert.deepEqual(is(both, "q.y", "speed"), { why: "speed comes from k.y already" });
+  assert.deepEqual(is(both, "bus.speed", "speed"), { why: "bus.speed is speed in it already" });
+  // and in a bus that is one with its own
+  const one = { ...model, connections: [...model.connections, { a: "bus", b: "two" }] };
+  assert.deepEqual(is(one, "bus.speed", "speed"), { why: "bus.speed is speed in it already" });
 });

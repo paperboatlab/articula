@@ -166,6 +166,7 @@ json make_station(Omc& omc, const json& in, const Session& session, const fs::pa
 // `pst_path`.
 json pack_station(Omc& omc, const json& in, const Session& session, const fs::path& dir) {
   json out = make_station(omc, in, session, dir);
+  if (session.done_with_omc) session.done_with_omc();  // the build below takes long: the others go on
   const auto tell = [&](const std::string& line) {
     if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
   };
@@ -448,8 +449,11 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const fs::path file = fs::path(omc.workdir()) / (stem + ".mo");
     std::ofstream(file) << linear_class(l, stem, comment);
     const Omc::Undo drop(omc, "deleteClass(" + stem + ")");
-    if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true")
-      throw say("articula.msg.linear-load", {{"omc", omc.errors()}});
+    {
+      const auto turn = omc.alone();  // a refusal's reason is read by a second call
+      if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true")
+        throw say("articula.msg.linear-load", {{"omc", omc.errors()}});
+    }
     json g = in;
     g["model"] = stem;
     g["source"] = file.string();
@@ -490,6 +494,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     copy(built.atom);
   } else if (kind == "flat") {
     stage("flattening");
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
     if (text.empty()) throw say("articula.msg.omc-failed", {{"call", "instantiateModel"}, {"omc", omc.errors()}});
     write(text);
@@ -498,6 +503,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const std::string level = in.value("stage", "backEnd");
     if (level != "flat" && level != "optimiser" && level != "backEnd")
       throw say("articula.msg.bad-request", {{"why", "the stage is flat, optimiser or backEnd"}});
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const OmValue dump = parse_value(omc.call("dumpXMLDAE(" + model + ", translationLevel=" + quote(level) +
                                                   ", addMathMLCode=" + (in.value("mathml", false) ? "true" : "false") +
                                                   ", addSolvingInfo=" + (in.value("solving", true) ? "true" : "false") +
@@ -585,9 +591,12 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
     return out_names;
   };
   const std::set<std::string> before = names("getClassNames()");
-  if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
-    throw say("articula.msg.pst-source-unloaded",
-              {{"source", sources[0]}, {"path", from.string()}, {"omc", omc.errors()}});
+  {
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
+    if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
+      throw say("articula.msg.pst-source-unloaded",
+                {{"source", sources[0]}, {"path", from.string()}, {"omc", omc.errors()}});
+  }
   std::vector<std::string> found;
   for (const auto& top : names("getClassNames()")) {
     if (before.contains(top)) continue;

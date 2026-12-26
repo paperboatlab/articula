@@ -55,7 +55,7 @@ end Decay;
   INFO(dry.dump());
   REQUIRE(dry["ok"] == true);
   CHECK(dry["result"]["path"] == "ode");
-  CHECK(dry["result"]["files"].contains("domain/decay.cpp"));
+  CHECK(dry["result"]["files"].contains("domain/model.cpp"));
   CHECK_FALSE(fs::exists("decay-cpp"));
   CHECK_FALSE(fs::exists(dir / "decay-cpp"));
   REQUIRE_FALSE(pushed.empty());
@@ -446,6 +446,9 @@ TEST_CASE("a class in another file of the folder is found, and only what is name
   put(dir / "parts" / "Again.mo", "model Twice\nend Twice;\n");
 
   mo::Omc omc(in_tmp());
+  // The open folder is the server's, so a test before may have left one. Where that holds `dir`, opening a file there
+  // keeps it, and all of it is searched, whatever `Pump.mo` lies in it.
+  REQUIRE(op(omc, {{"op", "close_workspace"}})["ok"] == true);
   const auto open = [&](const char* file) {
     const json r = op(omc, {{"id", 1}, {"op", "open"}, {"file", (dir / file).string()}});
     INFO(r.dump());
@@ -550,6 +553,55 @@ end Bad;
   const json again = op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "getErrorString()"}});
   CHECK(again["result"].get<std::string>().find("Bad.mo") != std::string::npos);
   CHECK(op(omc, {{"id", 7}, {"op", "omc"}, {"expr", "getErrorString()"}})["result"] == "");
+
+  fs::remove_all(dir);
+}
+
+// omc's reason for a refusal is read by a second call. Another request that came in between read it instead, so that the
+// check answered with none, or a later one with another's.
+TEST_CASE("each check says its own reason while other requests go on beside it", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-reasons";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // each of the two lacks a variable of its own
+  for (const auto& [model, lacks] : {std::pair{"One", "yy"}, std::pair{"Two", "zz"}}) {
+    const fs::path file = dir / (std::string(model) + ".mo");
+    std::ofstream(file) << "model " << model << "\n  Real x;\nequation\n  x = " << lacks << ";\nend " << model << ";\n";
+    REQUIRE(op(omc, {{"id", 1}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote(file.string()) + ")"}})["ok"] == true);
+  }
+
+  // an answer's errors, where they aren't its own
+  std::mutex mutex;
+  std::vector<std::string> wrong;
+  const auto ask = [&](const json& request, const std::string& own, const std::string& others) {
+    const json answer = op(omc, request);
+    std::string said;
+    for (const json& message : answer["result"]["messages"])
+      if (message["level"] == "error") said += message["text"].get<std::string>() + "\n";
+    if (said.find(own) != std::string::npos && said.find(others) == std::string::npos) return;
+    const std::lock_guard lock(mutex);
+    wrong.push_back(request["op"].get<std::string>() + " of " + request.value("model", "a text") + ": " + said);
+  };
+  const json unparsed{{"id", 4}, {"op", "parse_text"}, {"text", "model Three Real w = ; end Three;"}};
+  {
+    std::jthread lookups([&](const std::stop_token& stop) {  // a request that ends reads what omc has said
+      while (!stop.stop_requested()) op(omc, {{"id", 2}, {"op", "omc"}, {"expr", "getClassNames()"}});
+    });
+    std::jthread second([&](const std::stop_token& stop) {
+      while (!stop.stop_requested()) {
+        ask({{"id", 3}, {"op", "check_model"}, {"model", "Two"}}, "Variable zz not found", "yy");
+        ask(unparsed, "near token", "not found");
+      }
+    });
+    for (int round = 0; round < 40; ++round) {
+      ask({{"id", 5}, {"op", "check_model"}, {"model", "One"}}, "Variable yy not found", "zz");
+      ask({{"id", 6}, {"op", "instantiate_model"}, {"model", "One"}}, "Variable yy not found", "zz");
+    }
+  }
+  INFO(wrong.size() << " answers without their own reason, the first: " << (wrong.empty() ? "" : wrong.front()));
+  CHECK(wrong.empty());
 
   fs::remove_all(dir);
 }
@@ -1283,7 +1335,12 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   const mo::Session session{.push =
                                 [&](const std::string& told) {
                                   const std::lock_guard lock(said);
-                                  stages.push_back(json::parse(told).value("stage", ""));
+                                  const std::string stage = json::parse(told).value("stage", "");
+                                  // a last line of the program's, which the server hears only once the run is over
+                                  if (stage == "reading" && std::ranges::find(stages, stage) == stages.end())
+                                    std::ofstream(fs::path(omc.workdir()) / "Quick.log", std::ios::app)
+                                        << "LOG_STATS        | info    | one more\n";
+                                  stages.push_back(stage);
                                 },
                             .file = file};
   REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
@@ -1307,7 +1364,14 @@ TEST_CASE("a Stop after a run's end changes nothing: the run is kept and answere
   CHECK_FALSE(ended["result"].contains("failure"));
   CHECK(ended["result"]["kept"]["run"] == 1);
   CHECK(ended["result"]["version"].is_string());
-  CHECK(std::ranges::find(stages, "reading") != stages.end());  // the page is told that there is nothing to stop
+  // the page is told that there is nothing to stop, and stays told as it hears what the program wrote last
+  const json heard = ended["result"].value("said", json::array());
+  REQUIRE_FALSE(heard.empty());
+  CHECK(heard.back()["text"] == "one more");
+  const auto reading = std::ranges::find(stages, "reading");
+  REQUIRE(reading != stages.end());
+  CHECK(std::vector<std::string>(reading, stages.end()) ==
+        std::vector<std::string>(static_cast<std::size_t>(stages.end() - reading), "reading"));
   fs::remove_all(dir);
 }
 

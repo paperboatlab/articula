@@ -608,6 +608,8 @@ json op_open(Omc& omc, const json& in, const Session& session) {
     } catch (const std::runtime_error&) {
       if (new_model || !in.value("unread", false)) throw;
       const std::string text = as_read(as_utf8(read_whole(file)));
+      const auto turn = omc.alone();  // what omc says of the text is read by a second call
+      omc.errors();
       const std::string classes = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
       if (!parse_value(classes).items.empty()) throw;  // the fault is elsewhere: in another file of its package, say
       unread = messages_json(omc.messages());

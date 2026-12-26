@@ -38,6 +38,7 @@ import {
 } from "@paperboatlab/ui/workspace";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useCheck } from "./check/useCheck.ts";
 import { useClassIndex } from "./library/classIndex.ts";
 import { omcMake } from "./library/make.ts";
@@ -72,6 +73,7 @@ import { useStudioCommands } from "./shell/studioCommands.ts";
 import { useSwitcher } from "./shell/switcher.tsx";
 import { useStrip } from "./shell/tabs.ts";
 import { TopBar } from "./shell/TopBar.tsx";
+import { useUnsaved } from "./shell/unsaved.ts";
 import { WindowDialogs } from "./shell/WindowDialogs.tsx";
 import { Workbench } from "./shell/Workbench.tsx";
 import { type Doc, openDoc, type Workspace } from "./shell/workspace.ts";
@@ -229,7 +231,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [textDirty, setTextDirty] = useState(false);
   const editorHandle = useRef<TextEditorHandle | null>(null);
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
-  const leaving = useRef(false);
+  const [leaving, setLeaving] = useState(false);
   const leftAt = useRef(0);
   const { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
     actions,
@@ -401,14 +403,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     if (stageView === "text" && actions.dirty) void actions.save().catch((e) => fail(e, "articula.msg.not-saved"));
   }, [stageView, actions.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
-  useEffect(() => {
-    if (!fileDirty) return;
-    const ask = (e: BeforeUnloadEvent) => {
-      if (!leaving.current) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [fileDirty]);
+  useUnsaved(fileDirty && !leaving ? workingFile : undefined, actions, editorHandle);
   useEffect(() => {
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";
   }, [workingFile, fileDirty]);
@@ -453,7 +448,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     fileDirty,
     guest: !!guest,
     home,
-    leaving,
     leftAt,
     malachite,
     model,
@@ -471,6 +465,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setFileOpen,
     setLibs,
     setPinned,
+    setLeaving,
     setPlace,
     setShownLib,
     setWorkspaceTick,
@@ -531,7 +526,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [elsewhere, setElsewhere] = useState<OpenPlace | null>(null);
   useEffect(() => omc.onElsewhere(setElsewhere), [omc]);
   const loadOpen = () => {
-    leaving.current = true;
     const url = new URL(location.href);
     for (const key of ["open", "example", "name", "to"]) url.searchParams.delete(key);
     url.hash = "";
@@ -791,7 +785,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 own={place}
                 file={workingFile ?? "the model"}
                 back={() => omc.op("open_folder", { path: place?.root })}
-                discard={loadOpen}
+                discard={() => {
+                  flushSync(() => setLeaving(true)); // given up: the page doesn't ask about it
+                  loadOpen();
+                }}
                 text={() => (textDirty ? editorHandle.current?.text() : actions.changedText()) ?? null}
                 copy={(text) => void notes.copy(text, "Text")}
               />

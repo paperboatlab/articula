@@ -240,11 +240,23 @@ const std::string& of(const Kept::About& about) { return about.file.empty() ? ab
 
 }  // namespace
 
-// The folder of this server's runs, made for the user alone; what a killed one left goes first.
+// The folder of this server's runs, made for the user alone; what a killed one left goes first. Made again when it is
+// gone: somebody emptied Paperboat's cache while Articula was open.
 fs::path Kept::place() {
-  if (!place_.empty()) return place_;
-  const fs::path runs = paperboat_home() / "cache" / "articula" / "runs";
   std::error_code ec;
+  if (!place_.empty()) {
+    if (fs::is_directory(place_, ec)) return place_;
+    // The runs' files went with it. The folder still has the pinned ones, to be read again; the others aren't listed
+    // any more. None is taken out here, as the caller may hold one.
+    for (auto& [_, own] : runs_)
+      for (Run& run : own) {
+        run.file.clear();
+        bytes_ -= std::exchange(run.bytes, 0);
+        if (run.pin.empty()) run.gone = true;
+      }
+    place_.clear();
+  }
+  const fs::path runs = paperboat_home() / "cache" / "articula" / "runs";
   fs::create_directories(runs, ec);
   clear_left(runs);
   // a number too: a test has several
@@ -352,12 +364,13 @@ json Kept::add(const Began& began, About about, const json& result) {
   {
     std::lock_guard lock(mutex_);
     if (began.folder != folder_) return nullptr;
+    const fs::path here = place();  // first: a run whose curves went with a lost folder stands for none
     if (const auto own = runs_.find(of(about)); about.unchanged && own != runs_.end() && !own->second.empty())
       if (const Run& last = own->second.back();
           !last.gone && last.about.setup == about.setup && last.over == run.over && last.about.hand == about.hand)
         return row(last, about.who);
     run.order = ++made_;
-    run.file = place() / (std::to_string(run.order) + ".run");
+    run.file = here / (std::to_string(run.order) + ".run");
   }
   // written with no lock held: a large run takes a while, and the lists are asked meanwhile
   const Written written = write_run(run.file, result);
@@ -416,8 +429,10 @@ json Kept::listed(const std::string& of, const Person& person) const {
   const auto last = last_.find(of);
   json out{{"file", of}, {"next", last == last_.end() ? 1 : last->second + 1}};
   if (const auto it = runs_.find(of); it != runs_.end()) {
+    std::error_code ec;
+    const bool lost = !place_.empty() && !fs::is_directory(place_, ec);  // of its runs, the pinned ones can be opened
     for (const Run& run : it->second)
-      if (!run.gone) rows.push_back(row(run, person));
+      if (!run.gone && !(lost && run.pin.empty())) rows.push_back(row(run, person));
     if (!it->second.empty()) out["model"] = it->second.back().about.model;
   }
   out["runs"] = std::move(rows);
@@ -535,9 +550,10 @@ bool Kept::bring(const std::string& of, int n) {
     std::lock_guard lock(mutex_);
     const Run* run = find(of, n);
     if (!run || run->pin.empty() || !pins_) return false;
+    const fs::path here = place();  // first: a lost folder leaves `file` empty, and the run is read again
     if (!run->file.empty()) return true;
     pins = pins_, from = run->pin, more = run->more, order = run->order, folder = folder_;
-    file = place() / (std::to_string(order) + ".run");
+    file = here / (std::to_string(order) + ".run");
   }
   json result = pins->read(from, fs::path(file).replace_extension(".csv"));
   result.update(more);

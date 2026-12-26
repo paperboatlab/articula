@@ -1,7 +1,7 @@
 // A shared hub's live text in memory, for tests of src/live and of what draws into it: one ordered session per file, and
 // each `window()` a page's connection to it. `await hub.settle()` delivers what is on the way.
 import { FileTextSession } from "@paperboatlab/collab/client";
-import { type Batch, OrderedSession } from "@paperboatlab/collab/core";
+import { type Batch, matchesPosition, OrderedSession } from "@paperboatlab/collab/core";
 import { TextPresenceRelay } from "@paperboatlab/collab/presence";
 import type { Ask } from "@paperboatlab/collab/session";
 import { fileText } from "@paperboatlab/collab/text";
@@ -61,6 +61,8 @@ export function memoryHub(files: Record<string, string>) {
           const first = before.get(path);
           before.delete(path);
           await first?.();
+          // as the real host: a save of a version it is past isn't taken
+          if (!matchesPosition(doc.order.position, body as Frame)) return { status: 409, body: {} };
         }
         const why = refused.get(path);
         if (route === "save") return { status: 200, body: { ...at(), saved: !why, ...(why ? { why } : {}) } };

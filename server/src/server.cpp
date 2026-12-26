@@ -655,6 +655,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
       const std::string expr = in["expr"];
       const std::string cls = edited_class(expr);
+      // it goes into calls of the server's own below
+      if (!cls.empty() && parts_of(cls).empty())
+        throw say("articula.msg.bad-request", {{"why", "not a class's name: " + cls}});
       const auto function = [&](const std::string& name) {
         const auto may = may_call(omc, cls, name);
         if (may || cls.empty()) return may;

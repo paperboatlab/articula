@@ -178,28 +178,31 @@ bool runs_a_class(const std::vector<std::string>& calls, const std::set<std::str
   });
 }
 
-namespace {
-
-// The parts of a dotted name, `.a.'b.c'` being a and 'b.c'; none when it isn't one.
 std::vector<std::string> parts_of(std::string_view name) {
+  const auto quotable = [](char c) { return c >= ' ' && c <= '~' && c != '`'; };
   std::vector<std::string> out;
   for (std::size_t i = 0; i < name.size();) {
     if (name[i] == '.') ++i;
     else if (!out.empty()) return {};
     const std::size_t from = i;
     if (i < name.size() && name[i] == '\'') {
-      for (++i; i < name.size() && name[i] != '\''; ++i)
+      for (++i; i < name.size() && name[i] != '\''; ++i) {
         if (name[i] == '\\') ++i;
+        if (i >= name.size() || !quotable(name[i])) return {};
+      }
       if (i >= name.size() || i == from + 1) return {};  // it never ends, or nothing is in it
       ++i;
     } else {
       while (i < name.size() && word_byte(name[i])) ++i;
-      if (i == from || std::isdigit(static_cast<unsigned char>(name[from]))) return {};
+      if (i == from || std::isdigit(static_cast<unsigned char>(name[from])) || keyword(name.substr(from, i - from)))
+        return {};
     }
     out.emplace_back(name.substr(from, i - from));
   }
   return out;
 }
+
+namespace {
 
 // The classes omc holds, looked up by their names.
 class Classes {

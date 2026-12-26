@@ -574,6 +574,15 @@ test("runs are compared: each has its colour, the table says what differs, every
   }
 });
 
+/** The plot as a person who ticked these left it: only what a person chose is said to be missing. */
+const chosen = async (page: Page, picks: string[]) => {
+  await page.evaluate(
+    (p) => localStorage.setItem("articula.plots:Drive", p),
+    JSON.stringify([{ name: "Plot 1", kind: "time", picks }]),
+  );
+  await page.reload();
+};
+
 test("a chosen variable that a run lacks is said in its plot, and another takes its place there", {
   skip: skipPage,
   timeout: 120_000,
@@ -586,6 +595,7 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     const wrong: string[] = [];
     page.on("pageerror", (e) => wrong.push(String(e)));
     await page.goto(url);
+    await chosen(page, ["load.phi", "load.w", "motor.i"]);
     const face = (name: string) =>
       page.locator(".run-list .pb-picture-card", { hasText: name }).locator("button").first();
     const title = (name: string) => page.getByRole("region", { name, exact: true });
@@ -703,6 +713,7 @@ test("Choose… lists what the run without the variable has, and its own name st
     const url = await buildPage("runCards", dir);
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.goto(`${url}?renamed`);
+    await chosen(page, ["fan.phi", "motor.i", "rotor.phi"]);
     const face = (name: string) =>
       page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
     const list = page.getByRole("group", { name: "Variables", exact: true });

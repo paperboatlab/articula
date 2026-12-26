@@ -38,6 +38,7 @@ import {
   allNames,
   choose,
   isPlots,
+  withoutOmcOwn,
   lacking,
   lastName,
   missing,
@@ -1005,18 +1006,34 @@ export function Simulate({
   const plotsAt = (m: string) => `articula.plots:${keyOf(modelAt(m))}`;
   const key = plotsAt(view);
   const plotsOf = (m: string): Plot[] =>
-    readStored(plotsAt(m), isPlots) ?? [
-      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [] },
-    ];
+    withoutOmcOwn(
+      readStored(plotsAt(m), isPlots) ?? [
+        { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [] },
+      ],
+    );
   const [plots, setPlotsState] = useState<Plot[]>(() => plotsOf(view));
   const [cur, setCur] = useState(0);
   useEffect(() => (setPlotsState(plotsOf(view)), setCur(0)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setPlots = (p: Plot[]) => (setPlotsState(p), writeStored(key, p));
+  // a plot whose variables a person changes is theirs from then on
+  const setPlots = (p: Plot[]) => {
+    const next = p.map((x) => (x.auto && !plots.some((was) => was.picks === x.picks) ? { ...x, auto: undefined } : x));
+    setPlotsState(next);
+    writeStored(key, next);
+  };
   const plot = plots[Math.min(cur, plots.length - 1)];
   const setPlot = (p: Plot) => setPlots(plots.map((x) => (x === plot ? p : x)));
   // the open run's names of what the plot has, and what it lacks
   const picks = plot.picks.map((n) => (seen.run ? nameIn(seen.run, plot, n) : n));
-  const lost = seen.run ? plot.picks.filter((n, i) => n && !picks[i]) : [];
+  const lost = seen.run && !plot.auto ? plot.picks.filter((n, i) => n && !picks[i]) : [];
+  // one that filled itself takes what the open run has, when that lacks one of its variables
+  useEffect(() => {
+    const names = seen.run?.names;
+    if (!plot.auto || !names || plot.picks.every((n, i) => !n || picks[i])) return;
+    const filled = { ...plot, picks: defaultPicks(names, plot.kind === "xy" ? 2 : 3), also: undefined };
+    const next = plots.map((x) => (x === plot ? filled : x));
+    setPlotsState(next);
+    writeStored(key, next);
+  }, [seen.run, plot]); // eslint-disable-line react-hooks/exhaustive-deps
   // the variable that the next tick takes the place of
   const [swapFor, setSwapFor] = useState<string | null>(null);
   useEffect(() => setSwapFor(null), [view, cur, seen.open]);
@@ -1160,7 +1177,7 @@ export function Simulate({
     const only = (lists.current[m]?.length ?? 0) < 2;
     if (only ? allNames(now[at]).some((n) => names.includes(n)) : now[at].picks.length) return;
     const next = now.map((p, i) =>
-      i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined } : p,
+      i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined, auto: true } : p,
     );
     writeStored(plotsAt(m), next);
     if (m === view) setPlotsState(next);

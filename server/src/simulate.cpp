@@ -62,6 +62,27 @@ namespace articula {
 
 namespace {
 
+// A variable that OpenModelica made for itself ($cse9, $DER.x, der($STATESET1.x)): a $ outside a quoted name, which
+// nobody can write.
+bool omc_own(std::string_view name) {
+  bool quoted = false;
+  for (std::size_t i = 0; i < name.size(); ++i)
+    if (quoted && name[i] == '\\') ++i;
+    else if (name[i] == '\'') quoted = !quoted;
+    else if (!quoted && name[i] == '$') return true;
+  return false;
+}
+
+// A run as a page hears it: without those. The run's own files keep them.
+void for_the_page(json& run) {
+  if (const auto names = run.find("names"); names != run.end())
+    for (auto it = names->begin(); it != names->end();)
+      it = omc_own(it->get_ref<const std::string&>()) ? names->erase(it) : std::next(it);
+  for (const char* key : {"series", "units"})
+    if (const auto all = run.find(key); all != run.end())
+      for (auto it = all->begin(); it != all->end();) it = omc_own(it.key()) ? all->erase(it) : std::next(it);
+}
+
 // A CSV header's cells: quoted ones may hold commas ("R.T[1,1]").
 std::vector<std::string> csv_cells(const std::string& line) {
   std::vector<std::string> out(1);
@@ -900,6 +921,7 @@ json op_run_result(Omc& omc, const json& in, const Session& session) {
                                         in.value("vars", json()), in.value("points", 0), in.value("about", false));
   // a run that is read waits for no other that is simulated
   if (out.contains("shapes")) give_shape_files(omc, out["shapes"], false);
+  for_the_page(out);
   return out;
 }
 
@@ -1018,6 +1040,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
                             .unchanged = !result.value("rebuilt", true) && result.contains("unused"),
                             .hand = in.value("hand", std::vector<std::string>{})};
     if (json row = kept.add(began, about, result); !row.is_null()) result["kept"] = std::move(row);
+    for_the_page(result);
     runs.end(shared, cancelled ? "cancelled" : "done");
     return result;
   } catch (const std::exception& e) {

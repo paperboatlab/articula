@@ -74,7 +74,7 @@ bool is_msl(const std::string& model) { return model == "Modelica" || model.star
 // A user model, never the library: Studio edits only the user's file.
 std::string user_model(const json& in) {
   std::string model = in.value("model", "");
-  if (model.empty() || is_msl(model) || model.find_first_of(" ;(){}\"") != std::string::npos)
+  if (parts_of(model).empty() || model.starts_with('.') || is_msl(model))  // `.Modelica.X` is the library's too
     throw say("articula.msg.bad-request", {{"why", "not a model Articula may edit: " + model}});
   return model;
 }
@@ -188,8 +188,7 @@ json op_get_messages(Omc& omc) {
 
 json op_icon(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
-  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
-    throw say("articula.msg.bad-request", {{"why", "icon needs a class name"}});
+  if (parts_of(cls).empty()) throw say("articula.msg.bad-request", {{"why", "icon needs a class name"}});
   static std::mutex cache_mutex;
   static std::map<std::string, json> cache;  // this MSL's classes: they never change under Studio
   static fs::path disk;                      // the file `cache` was read from, and is kept in (#97)
@@ -234,8 +233,7 @@ json op_icon(Omc& omc, const json& in) {
 // packages. `load`: the Modelica Standard Library is read first, where it isn't yet.
 json op_parts(Omc& omc, const json& in) {
   const std::string pkg = in.value("package", "");
-  if (pkg.empty() || pkg.find_first_of(" ;(){}\"") != std::string::npos)
-    throw say("articula.msg.bad-request", {{"why", "parts needs a package's name"}});
+  if (parts_of(pkg).empty()) throw say("articula.msg.bad-request", {{"why", "parts needs a package's name"}});
   if (in.value("load", false)) ensure_library(omc, pkg);
   // the MSL's are kept until another one is loaded: it never changes under Studio
   static std::mutex kept_mutex;
@@ -290,8 +288,7 @@ std::string within(const std::string& model) {
 // `words`: each graphic's, by the place `at` that it has in `art`; left out where they can't be changed one by one.
 json op_diagram(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
-  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
-    throw say("articula.msg.bad-request", {{"why", "diagram needs a class name"}});
+  if (parts_of(cls).empty()) throw say("articula.msg.bad-request", {{"why", "diagram needs a class name"}});
   json out{{"art", icon_art({parse_value(class_graphics(omc, cls, "Diagram"))}, true)}};
   // their words, for an edit of one: where the text has them one by one, as omc counts them
   if (out["art"].empty()) return out;
@@ -306,8 +303,7 @@ json op_diagram(Omc& omc, const json& in) {
 // What the class says of each of its components: its annotation, and the condition of its `if`.
 json op_components(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
-  if (cls.empty() || cls.find_first_of(" ;(){}\"") != std::string::npos)
-    throw say("articula.msg.bad-request", {{"why", "components needs a class name"}});
+  if (parts_of(cls).empty()) throw say("articula.msg.bad-request", {{"why", "components needs a class name"}});
   json out = json::array();
   for (const Declared& c : declared_in(omc, cls))
     out.push_back({{"name", c.name}, {"condition", c.condition}, {"annotation", c.annotation}});
@@ -513,9 +509,10 @@ std::string page_call(Omc& omc, const std::string& expr) {
     if (const std::size_t dot = given[0].rfind('.'); dot != std::string_view::npos)
       part = given[0].substr(dot + 1), model = given[0].substr(0, dot);
   const auto dotted = [](char c) { return c == '.' || word_byte(c); };
-  if (part.empty() || model.empty() || !std::ranges::all_of(part, word_byte) || !std::ranges::all_of(model, dotted))
-    return omc.call(expr);
   const std::string of = model + "." + part;
+  if (part.empty() || model.empty() || !std::ranges::all_of(part, word_byte) || !std::ranges::all_of(model, dotted) ||
+      parts_of(of).empty())  // `of` is a name in the call below
+    return omc.call(expr);
   const std::string answer = omc.call("getElementAnnotation(" + of + ")"), now = text_of(answer);
   if (now.empty()) return move ? omc.call(expr) : answer;  // no component of the class's own: omc says so
   std::string after, text;
@@ -650,6 +647,8 @@ json op_generate(Omc& omc, const json& in, const Session& session) {
                           .C = l.value("C", M{}),
                           .D = l.value("D", M{})};
   }
+  if (!o.model.empty() && parts_of(o.model).empty())
+    throw say("articula.msg.bad-request", {{"why", "generate: not a class's name"}});
   if (o.source.empty()) throw say("articula.msg.bad-request", {{"why", "generate needs a source .mo"}});
   if (!o.dry && o.out.empty()) throw say("articula.msg.bad-request", {{"why", "generate needs an out folder"}});
   if (!o.dry) refuse_in_example(o.out);

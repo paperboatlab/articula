@@ -402,10 +402,12 @@ function Compared({
   plots,
   unit,
   interactive,
+  legend,
 }: {
   plots: Drawn[];
   unit: (name: string) => string | undefined;
   interactive: boolean;
+  legend?: boolean;
 }) {
   const [time, setTime] = useState<[number, number] | null>(null);
   const view = useMemo(() => ({ x: time }), [time]);
@@ -428,7 +430,11 @@ function Compared({
               <Plot2D
                 interactive={interactive}
                 series={series}
-                axes={{ ...(i === plots.length - 1 ? LAST_AXES : ONE_AXES), xlim }}
+                axes={{
+                  ...(i === plots.length - 1 ? LAST_AXES : ONE_AXES),
+                  ...(legend ? { legend: { show: i === 0 } } : {}),
+                  xlim,
+                }}
                 viewLimits={view}
                 onViewChange={({ atHome, limits }) => setTime(atHome ? null : [limits[0], limits[1]])}
               />
@@ -453,6 +459,8 @@ export type RunPlotProps = {
   onChange: (next: Plot) => void;
   /** Whether the plot supports interactive pan/zoom tools (default true). */
   interactive?: boolean;
+  /** Show the run-colour legend on the first compared plot (used on Board cards, which have no differences table). */
+  legend?: boolean;
   /** Whether runs have at least one data row (false when stopped before the first row). */
   hasRows?: boolean;
   /** Optional key scope so Plot2D resets zoom when switching models or plot kinds. */
@@ -468,6 +476,7 @@ export function RunPlot({
   plot,
   onChange,
   interactive = true,
+  legend = false,
   hasRows = true,
   plotKey = "",
   className,
@@ -617,6 +626,7 @@ export function RunPlot({
           plots={made.filter((d) => d.series.length > 0)}
           unit={(name) => unitOf(plot, runs, fig, name) || undefined}
           interactive={interactive}
+          legend={legend}
         />
       ) : (
         <div className="fig-plots">

@@ -408,7 +408,7 @@ const std::map<std::string, Rule>& rules() {
     for (const char* op :
          {"about",    "build_fresh",  "cancel",      "catch_up",   "code",  "components", "config",     "diagram",
           "examples", "get_messages", "icon",        "parse_text", "parts", "recent",     "run_result", "runs",
-          "settings", "trash_delete", "trash_empty", "trash_list", "tree",  "uses",       "workspace"})
+          "settings", "trash_delete", "trash_empty", "trash_list", "tree",  "uses",       "workspace",  "class_uses"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
@@ -438,8 +438,11 @@ const std::map<std::string, Rule>& rules() {
                            "package_make",  // making and packing: as Julix and Malachite answer a guest
                            "package_pack",
                            "package_plan",
+                           "prepare_save",  // no shared hub saves: its live text has every edit
                            "recent_forget",
                            "results_app",
+                           "save_prepared",
+                           "saved_prepared",
                            "sessions",
                            "settings_write"})
       rows.emplace(op, host);
@@ -635,6 +638,15 @@ bool guest_op(const Shared& shared, const json& request) {
   if (const auto from = request.find("from"); from != request.end() && from->is_string())
     hub_model(shared, from->get<std::string>());
   return writes;
+}
+
+bool only_the_hosts(const Shared& shared, const fs::path& at) {
+  try {
+    refuse_hosts_place(shared, at);
+  } catch (const Said&) {
+    return true;
+  }
+  return false;
 }
 
 std::vector<std::string> guest_rows() {

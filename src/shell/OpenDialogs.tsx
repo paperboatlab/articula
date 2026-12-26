@@ -22,6 +22,7 @@ import type { Dialog, DialogsView } from "../state/dialogs.ts";
 import { useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { ArticulaTransfer, type Exporting, type Run as TransferRun } from "../transfer/Transfer.tsx";
+import { RenameDialog } from "./RenameDialog.tsx";
 import { HELP, news } from "./docs.ts";
 import { hubList, unreplaceable, useIsGuest } from "./guest.ts";
 import type { AppHub, PlaceExample } from "./place.tsx";
@@ -114,6 +115,8 @@ export function OpenDialogs(o: OpenDialogsProps) {
     setUnsaved,
     question,
     setQuestion,
+    renaming,
+    setRenaming,
     changed,
     transfer,
     setTransfer,
@@ -131,6 +134,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
   return (
     <>
       {question && <AskDialog ask={question} onClose={() => setQuestion(null)} />}
+      {renaming && <RenameDialog ask={renaming} onClose={() => setRenaming(null)} />}
       {changed && (
         <ChangedOnDisk
           name={changed.name}

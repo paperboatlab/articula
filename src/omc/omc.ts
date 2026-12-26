@@ -1,6 +1,7 @@
 // The page's line to Articula's server: articula/0 over its WebSocket. One call is one omc expression; the server checks it
 // against its allow-list and answers in order. Status pushes drive the top-bar chip.
 
+import type { BoardNews } from "@paperboatlab/ui/board";
 import { heardServer, serverReplaced, watchServer, type ServerHello } from "@paperboatlab/ui/workspace";
 import { say } from "../messages.ts";
 import { docsUrl } from "../shell/docs.ts";
@@ -221,6 +222,7 @@ export class OmcClient {
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
+  private readonly boardListeners = new Set<BoardNews>();
   private readonly keptListeners = new Set<(of: string, kept: KeptRuns) => void>();
   /** The run that goes, for a listener that comes after it was said. */
   private going: SharedRun | undefined;
@@ -388,6 +390,12 @@ export class OmcClient {
     return () => void this.keptListeners.delete(fn);
   }
 
+  /** `news` with what the server says of the Boards: one changed, or one couldn't be written; returns stop. */
+  onBoards(news: BoardNews): () => void {
+    this.boardListeners.add(news);
+    return () => void this.boardListeners.delete(news);
+  }
+
   /** `fn` with the server's open folder or hub while it isn't this window's (another window switched), and with null
    *  once it is again; returns stop. */
   onElsewhere(fn: (open: OpenPlace | null) => void): () => void {
@@ -525,6 +533,13 @@ export class OmcClient {
     return (reply?.ok ? reply.result : await this.send(asked)) as T;
   }
 
+  /** An op that writes or reads the disk alone, asked aside so that it is answered while omc works; undefined where it
+   *  wasn't answered or was refused. */
+  async beside<T>(op: string, args: OpArgs = {}, within?: number): Promise<T | undefined> {
+    const reply = await this.aside({ op, ...args, workspace: this.on }, within);
+    return reply?.ok ? (reply.result as T) : undefined;
+  }
+
   /** An op that changes the disk: asked once, and waited for however long it takes, as asking again would say or do
    *  it a second time. While omc works on a call it is asked aside. */
   async once<T>(op: string, args: OpArgs = {}): Promise<T> {
@@ -658,6 +673,15 @@ export class OmcClient {
     if (msg.op === "runs" && msg.id === undefined) {
       const { file, model, runs, next } = msg as unknown as KeptRuns & { file: string };
       for (const l of this.keptListeners) l(file, { model, runs, next });
+      return;
+    }
+    if (msg.op === "boards" && msg.id === undefined) {
+      for (const l of this.boardListeners) l.changed();
+      return;
+    }
+    if (msg.op === "board_write" && msg.id === undefined) {
+      const { file, name, error } = msg as unknown as { file: string; name: string; error: string | null };
+      for (const l of this.boardListeners) l.write(file, name, error);
       return;
     }
     if (msg.op === "runtime" && msg.id === undefined) {

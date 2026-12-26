@@ -89,6 +89,9 @@ bool write_file(const paperboat::files::Beneath& file, std::string_view bytes,
 // link (paperboat::files). A stream that isn't open when it can't be.
 std::ifstream open_file(const std::filesystem::path& file);
 
+// Whether no write bit at all is set: read-only, to the administrator too.
+bool no_write_bit(const std::filesystem::file_status& status);
+
 // A file's bytes, all of them or none (throws `articula.msg.no-file`): what is written from it is never cut short.
 std::string read_whole(const std::filesystem::path& file);
 

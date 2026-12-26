@@ -116,6 +116,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "build_fresh",
       "cancel",
       "check_model",
+      "class_uses",
       "code",
       "config",
       "create_class",
@@ -184,8 +185,11 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_make",
       "package_pack",
       "package_plan",
+      "prepare_save",
       "recent_forget",
       "results_app",
+      "save_prepared",
+      "saved_prepared",
       "sessions",
       "settings_write"}},
 };
@@ -1538,6 +1542,7 @@ TEST_CASE("the people of a shared hub have its Boards together, whoever may run 
   CHECK(ada.ask({{"op", "board_keep_pin"}, {"board", "compare"}, {"card", "../../c1"}, {"pin", {{"run", 3}}}})["ok"] ==
         true);
   CHECK(fs::exists(dir / "compare" / "..%2F..%2Fc1.json"));
+  CHECK(bo.heard_of_boards("boards").size() == 1);  // told when the pin copy lands
   CHECK(bo.ask({{"op", "board_pin"}, {"board", "compare"}, {"card", "../../c1"}})["result"]["pin"] == json{{"run", 3}});
 
   const json renamed = bo.ask({{"op", "board_rename"},

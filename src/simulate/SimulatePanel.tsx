@@ -3,7 +3,8 @@
 // the Icon tab it holds the icon editor's tools (icon/IconPanel). All stay mounted, so each comes back as it was: its
 // scroll, what is typed, a run's plots.
 import { type NotchOwner, Panel, Segmented, type usePanelFit, type useToasts } from "@paperboatlab/ui";
-import { type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
+import { type Dispatch, type DragEvent, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
+import type { Dragged } from "../boards/cards.ts";
 import { IconHead, IconPanel } from "../icon/IconPanel.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { HELP } from "../shell/docs.ts";
@@ -37,6 +38,8 @@ export type SimulatePanelProps = {
   /** The Icon tab shows: the panel holds the icon editor's tools. */
   icon: boolean;
   model: StudioModel;
+  /** Runs dragged out of the panel, to a Board. */
+  onDragOut: (what: Dragged, e: DragEvent) => void;
   onRunning: (r: boolean) => void;
   onWatch: (owner: NotchOwner | null) => void;
   openStop: (f: RunFailure) => void;
@@ -67,6 +70,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     folder,
     icon,
     model,
+    onDragOut,
     onRunning,
     onWatch,
     openStop,
@@ -149,6 +153,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
                   // its file, once it is known whether that is in a hub
                   keyOf={({ file, name }) => (file && place !== undefined ? keptAs(place, file) : name)}
                   onToast={show}
+                  onDragOut={onDragOut}
                   onRunningChange={onRunning}
                   onWatch={onWatch}
                   onChanged={setChanged}

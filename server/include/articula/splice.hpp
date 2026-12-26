@@ -31,8 +31,20 @@ bool opens_a_class(std::string_view word);
 // A word of Modelica's own, which no name can be
 bool keyword(std::string_view word);
 
-// The token closing the bracket at `open`, or code.size().
-std::size_t closing(const std::vector<Token>& code, std::size_t open);
+// `partial`, `encapsulated`…: a word before the one that opens a class, `final` too
+bool class_prefix(std::string_view word);
+
+// The word closing the bracket at `open`, or code.size(); `code`: words, each with its `text`.
+template <class Words>
+std::size_t closing(const Words& code, std::size_t open) {
+  int depth = 0;
+  for (std::size_t i = open; i < code.size(); ++i) {
+    const std::string_view t = code[i].text;
+    if (t == "(" || t == "{" || t == "[") ++depth;
+    else if ((t == ")" || t == "}" || t == "]") && --depth == 0) return i;
+  }
+  return code.size();
+}
 
 // What a save writes into a .mo file that is there (#414): `file` with its class `model` replaced by the one in
 // `saved` (omc's text for that class alone), and every other byte as it was: other classes, what stands between

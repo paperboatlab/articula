@@ -222,6 +222,10 @@ class Omc {
   Edits edits(const std::filesystem::path& file);
   // An undo has left the class `cls` of `file` with the edits `made` and no other.
   void left(const std::filesystem::path& file, const std::string& cls, const std::vector<Edit>& made);
+  // `file` holds by now `text` over `was`, which says what omc's classes of it do but for the edits made after the first
+  // `made`: it was written without omc's turn, while omc read the model again (#597).
+  void wrote_prepared(const std::filesystem::path& file, const std::string& was, const std::string& text,
+                      std::size_t made);
   // The edits made of `file` are taken back, every one: omc holds nothing of it that its file didn't say.
   void took_back(const std::filesystem::path& file);
   // Whether `file`, which omc read, holds something else by now or is gone.
@@ -289,6 +293,8 @@ class Omc {
   // Whether `cls` is a class of an installed library that runs or writes something when it is called; for a guest who may
   // not run code, one that reads this computer's files too.
   bool library_acts(const std::string& cls);
+  // The installed libraries' folders, where omc looks for them.
+  std::vector<std::filesystem::path> libraries();
 
   // Where omc runs: the lease's backend, "podman", "docker" or "native".
   std::string mode() const;

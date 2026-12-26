@@ -26,7 +26,7 @@ test("the first Simulate after opening a balanced model does not call its output
   try {
     // the badge says balanced on its own count; no Check is pressed
     await page.locator(".notch-peek").getByText("balanced").waitFor({ timeout: 120_000 });
-    await page.getByText("Simulate (", { exact: false }).first().waitFor({ timeout: 30_000 });
+    await page.locator("section.simulate").waitFor({ state: "attached", timeout: 30_000 });
     await page.waitForTimeout(500);
     assert.equal(await page.getByText("isn't wired to anything").count(), 0, "no warning on a balanced model");
   } finally {

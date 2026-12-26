@@ -156,6 +156,14 @@
       "where": "window"
     },
     {
+      "keys": "Alt B",
+      "mac": "Option B",
+      "command": "board",
+      "label": "Board",
+      "menu": "View",
+      "where": "window"
+    },
+    {
       "keys": "Alt V",
       "mac": "Option V",
       "command": "variables",

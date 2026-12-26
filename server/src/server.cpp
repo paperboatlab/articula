@@ -495,6 +495,7 @@ const std::map<std::string, Op>& ops() {
       {"create_class", {.run = route(op_create_class), .disk_only = false, .writes = true}},
       {"new_package", {.run = route(op_new_package), .disk_only = false, .writes = true}},
       {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false, .writes = true}},
+      {"class_uses", {.run = route(op_class_uses), .disk_only = false}},
       {"rename_class", {.run = route(op_rename_class), .disk_only = false, .writes = true}},
       {"delete_class", {.run = route(op_delete_class), .disk_only = false, .writes = true}},
       {"move_class", {.run = route(op_move_class), .disk_only = false, .writes = true}},
@@ -507,6 +508,9 @@ const std::map<std::string, Op>& ops() {
       {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
       {"read_file", {.run = route(op_read_file), .disk_only = true}},
       {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
+      {"prepare_save", {.run = route(op_prepare_save), .disk_only = false}},
+      {"save_prepared", {.run = route(op_save_prepared), .disk_only = true}},
+      {"saved_prepared", {.run = route(op_saved_prepared), .disk_only = false}},
       {"catch_up", {.run = route(op_catch_up), .disk_only = false}},
       {"check_model", {.run = route(op_check_model), .disk_only = false}},
       {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},
@@ -655,6 +659,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
       const std::string expr = in["expr"];
       const std::string cls = edited_class(expr);
+      // it goes into calls of the server's own below
+      if (!cls.empty() && parts_of(cls).empty())
+        throw say("articula.msg.bad-request", {{"why", "not a class's name: " + cls}});
       const auto function = [&](const std::string& name) {
         const auto may = may_call(omc, cls, name);
         if (may || cls.empty()) return may;

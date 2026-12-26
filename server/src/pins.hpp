@@ -7,10 +7,13 @@
 
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 #include <paperboat/files/files.hpp>
+
+#include "columns.hpp"
 
 namespace articula {
 
@@ -25,13 +28,15 @@ class Pins {
   };
   // Those there, the oldest first; one that can't be read is left out.
   std::vector<Pin> list() const;
-  // Writes `result` (`simulate`'s `t`, `series`, `names` and `units`) and what is known `about` its run. `scratch`: a
+  // Writes a run (`run`: `simulate`'s `names` and `units`, with its `values`) and what is known `about` it. `scratch`: a
   // .csv that isn't there, outside the folder, for the numbers on their way.
-  Pin put(const nlohmann::json& about, const nlohmann::json& result, const std::filesystem::path& scratch) const;
-  // The `result` of one as it was given.
-  nlohmann::json read(const std::filesystem::path& file, const std::filesystem::path& scratch) const;
+  Pin put(const nlohmann::json& about, const nlohmann::json& run, const Values& values,
+          const std::filesystem::path& scratch) const;
+  // The `names`, `units` and values of one as they were given.
+  using Read = std::pair<nlohmann::json, Values>;
+  Read read(const std::filesystem::path& file, const std::filesystem::path& scratch) const;
   // The same of the .pbr of one that was taken out of the folder.
-  static nlohmann::json read_held(const std::filesystem::path& pbr, const std::filesystem::path& scratch);
+  static Read read_held(const std::filesystem::path& pbr, const std::filesystem::path& scratch);
   void remove(const std::filesystem::path& file) const;
   // The two files of one as they are, byte for byte, into `to`.pbr and `to`.toml, outside the folder; a .toml that isn't
   // there is left out. False: its .pbr is gone, and there is nothing to take.

@@ -49,6 +49,8 @@ export function reply(m: { op: string; expr?: string }): unknown {
       };
     case "instantiate_model":
       return { text: TANK.replace("model", "class").replace("start = 1", "start = 1.0"), messages: [] };
+    case "class_uses":
+      return { uses: [], left: [] };
     case "trash_list":
       return { list: [], keep: null };
     case "recent":
@@ -59,7 +61,10 @@ export function reply(m: { op: string; expr?: string }): unknown {
     case "uses":
     case "components":
     case "examples":
+    case "runs":
       return [];
+    case "boards": // a folder without one
+      return { files: [], bad: [], failing: [], dir: ".articula/boards", scratch: false };
     case "parts": // of the library
       return { names: ["Modelica.Electrical.Analog.Basic.Resistor"] };
     case "git":

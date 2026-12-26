@@ -100,47 +100,6 @@ json to_json(const toml::node& node) {
 // ── The numbers as CSV, which `paperboat pbr` makes the .pbr of, and gives back: a first column `t (s)`, then a column
 // for each variable, its unit in brackets after its name
 
-std::string cell(const std::string& s) {
-  if (s.find_first_of(",\"\n\r") == std::string::npos) return s;
-  std::string out = "\"";
-  for (const char c : s) out += c == '"' ? std::string("\"\"") : std::string(1, c);
-  return out + '"';
-}
-
-void write_csv(const fs::path& file, const json& result) {
-  const json &t = result.at("t"), &series = result.at("series");
-  const json units = result.value("units", json::object());
-  std::ofstream out(file, std::ios::binary | std::ios::trunc);
-  out << "t (s)";
-  std::vector<const json*> columns;
-  for (const json& name : result.at("names")) {
-    const auto& n = name.get_ref<const std::string&>();
-    if (n == "time") continue;
-    const auto unit = units.find(n);
-    const bool has = unit != units.end() && unit->is_string() && !unit->get_ref<const std::string&>().empty();
-    // Paperboat takes a last (…) for the unit: `der(x)` without one says so
-    const std::string said = has ? unit->get<std::string>() : std::string();
-    out << ',' << cell(has || n.ends_with(')') ? n + " (" + said + ")" : n);
-    columns.push_back(&series.at(n));
-  }
-  out << '\n';
-  // the shortest digits that read back the same; nothing where there is no number
-  const auto number = [&](const json& v) {
-    if (v.is_boolean()) out << (v.get<bool>() ? '1' : '0');
-    else if (v.is_number()) out << v.dump();
-  };
-  for (std::size_t row = 0; row < t.size(); ++row) {
-    number(t[row]);
-    for (const json* column : columns) {
-      out << ',';
-      if (row < column->size()) number((*column)[row]);
-    }
-    out << '\n';
-  }
-  out.close();
-  if (!out) throw say("articula.msg.cannot-write", {{"path", file.filename().string()}, {"why", "the disk is full"}});
-}
-
 // "load.w (rad/s)" is load.w, and rad/s. A 'quoted (one)' has its brackets inside its quotes.
 std::pair<std::string, std::string> name_and_unit(const std::string& head) {
   bool quoted = false;
@@ -153,51 +112,35 @@ std::pair<std::string, std::string> name_and_unit(const std::string& head) {
   return {head, ""};
 }
 
-json read_csv(const fs::path& file) {
-  const std::string text = read_whole(file);
-  std::vector<std::vector<json>> columns;
+Pins::Read read_csv(const fs::path& file, const fs::path& scratch) {
+  std::ifstream in(file, std::ios::binary);
+  std::string head, cell;
+  if (!std::getline(in, head)) throw say("articula.msg.no-file", {{"path", file.filename().string()}});
   json names = json::array(), units = json::object();
-  std::size_t at = 0;
-  // one cell and whether its row ends with it
-  const auto next = [&](std::string& out) {
-    out.clear();
-    if (at < text.size() && text[at] == '"') {
-      for (++at; at < text.size(); ++at) {
-        if (text[at] != '"') out += text[at];
-        else if (at + 1 < text.size() && text[at + 1] == '"') out += '"', ++at;
+  for (std::size_t at = 0;;) {
+    cell.clear();
+    if (at < head.size() && head[at] == '"') {
+      for (++at; at < head.size(); ++at) {
+        if (head[at] != '"') cell += head[at];
+        else if (at + 1 < head.size() && head[at + 1] == '"') cell += '"', ++at;
         else break;
       }
       ++at;
     }
-    while (at < text.size() && text[at] != ',' && text[at] != '\n') {
-      if (text[at] != '\r') out += text[at];
-      ++at;
-    }
-    return at >= text.size() || text[at++] == '\n';
-  };
-  std::string one;
-  for (bool end = false; !end;) {
-    end = next(one);
-    const auto [name, unit] = name_and_unit(one);
-    names.push_back(columns.empty() ? "time" : name);
-    if (!columns.empty() && !unit.empty()) units[name] = unit;
-    columns.emplace_back();
+    for (; at < head.size() && head[at] != ','; ++at)
+      if (head[at] != '\r') cell += head[at];
+    const auto [name, unit] = name_and_unit(cell);
+    if (!names.empty() && !unit.empty()) units[name] = unit;
+    names.push_back(names.empty() ? "time" : name);
+    if (at++ >= head.size()) break;
   }
-  while (at < text.size())
-    for (std::size_t i = 0;; ++i) {
-      const bool end = next(one);
-      double v = 0;
-      const bool is = double_from_chars(one.data(), one.data() + one.size(), v).ec == std::errc() && std::isfinite(v);
-      if (i < columns.size()) columns[i].push_back(is ? json(v) : json());
-      if (!end) continue;
-      for (++i; i < columns.size(); ++i) columns[i].emplace_back();
-      break;
-    }
-  json series = json::object();
-  for (std::size_t i = 0; i < columns.size(); ++i) series[names[i].get<std::string>()] = columns[i];
-  json out{{"t", std::move(columns[0])}, {"series", std::move(series)}, {"names", std::move(names)}};
+  // the time is the first of the names too: column 0 is the CSV's first, and so is that of names[0]
+  std::vector<std::size_t> which{0};
+  for (std::size_t i = 0; i < names.size(); ++i) which.push_back(i);
+  Values values = only_columns(read_values(in, names.size(), scratch), std::move(which));
+  json out{{"names", std::move(names)}};
   if (!units.empty()) out["units"] = std::move(units);
-  return out;
+  return {std::move(out), std::move(values)};
 }
 
 std::string as_text(const json& about) {
@@ -299,7 +242,7 @@ std::vector<Pins::Pin> Pins::list() const {
   return out;
 }
 
-Pins::Pin Pins::put(const json& about, const json& result, const fs::path& scratch) const {
+Pins::Pin Pins::put(const json& about, const json& result, const Values& values, const fs::path& scratch) const {
   const std::string model = folder_of(about.at("model").get<std::string>());
   const std::string run = std::to_string(about.at("run").get<int>());
   // the run's number and when it began, to the second: numbers begin again with each session
@@ -315,7 +258,24 @@ Pins::Pin Pins::put(const json& about, const json& result, const fs::path& scrat
   try {
     const files::Beneath folder = at(dir_ / model);
     const std::string name = free_name(folder, stem.str());
-    write_csv(csv.file, result);
+    const json units = result.value("units", json::object());
+    std::vector<std::string> head{"t (s)"};
+    std::vector<std::size_t> which{0};
+    for (std::size_t i = 0; i < result.at("names").size(); ++i) {
+      const auto& n = result.at("names")[i].get_ref<const std::string&>();
+      if (n == "time") continue;
+      const auto unit = units.find(n);
+      const bool has = unit != units.end() && unit->is_string() && !unit->get_ref<const std::string&>().empty();
+      // Paperboat takes a last (…) for the unit: `der(x)` without one says so
+      const std::string said = has ? unit->get<std::string>() : std::string();
+      head.push_back(has || n.ends_with(')') ? n + " (" + said + ")" : n);
+      which.push_back(i + 1);
+    }
+    std::ofstream numbers(csv.file, std::ios::binary | std::ios::trunc);
+    write_csv(numbers, head, only_columns(values, std::move(which)));
+    numbers.close();
+    if (!numbers)
+      throw say("articula.msg.cannot-write", {{"path", csv.file.filename().string()}, {"why", "the disk is full"}});
     // in the shell's quotes, with nothing in it that they don't hold
 #ifdef _WIN32
     const std::string quote = "\"";
@@ -348,18 +308,18 @@ Pins::Pin Pins::put(const json& about, const json& result, const fs::path& scrat
 namespace {
 
 // The numbers of a results file, by way of a copy of it at `scratch`: Paperboat reads nothing below .paperboat.
-json numbers_of(const std::string& pbr, const fs::path& scratch) {
+Pins::Read numbers_of(const std::string& pbr, const fs::path& scratch) {
   const Scratch csv{scratch}, copy{fs::path(scratch).replace_extension(".pbr")};
   write_file(copy.file, pbr);
   paperboat_json(
       "pbr export " + quoted_folder(copy.file.string()) + " --as csv --out " + quoted_folder(csv.file.string()),
       "pbr export");
-  return read_csv(csv.file);
+  return read_csv(csv.file, fs::path(scratch).replace_extension(".values"));
 }
 
 }  // namespace
 
-json Pins::read(const fs::path& file, const fs::path& scratch) const {
+Pins::Read Pins::read(const fs::path& file, const fs::path& scratch) const {
   try {
     const files::Beneath pinned = at(file);
     if (pinned.what() != What::file) throw say("articula.msg.no-file", {{"path", in_folder(file)}});
@@ -369,7 +329,7 @@ json Pins::read(const fs::path& file, const fs::path& scratch) const {
   }
 }
 
-json Pins::read_held(const fs::path& pbr, const fs::path& scratch) {
+Pins::Read Pins::read_held(const fs::path& pbr, const fs::path& scratch) {
   try {
     return numbers_of(read_whole(pbr), scratch);
   } catch (const std::exception& e) {

@@ -1200,6 +1200,21 @@ void Omc::left(const fs::path& file, const std::string& cls, const std::vector<E
   read->unsaved = !all.empty();
 }
 
+void Omc::wrote_prepared(const fs::path& of, const std::string& was, const std::string& text, std::size_t made) {
+  const std::lock_guard lock(impl_->mutex);
+  Impl::Read* read = impl_->record(of);
+  std::error_code ec;
+  // read again since, or written by somebody else: the record says what it should
+  if (!read || read->digest != allow::sha256(was) || !fs::is_regular_file(of, ec)) return;
+  if (const std::string digest = allow::sha256(text); allow::digest(of) != digest) return;
+  else read->digest = digest;
+  std::vector<Edit>& all = read->edits.made;
+  std::vector<Edit> since(all.begin() + static_cast<std::ptrdiff_t>(std::min(made, all.size())), all.end());
+  read->unsaved = !since.empty();
+  read->edits = {{}, std::move(since)};
+  impl_->keep_text(of, *read);
+}
+
 void Omc::took_back(const fs::path& file) {
   const std::lock_guard lock(impl_->mutex);
   if (Impl::Read* read = impl_->record(file)) read->unsaved = false, read->edits.made.clear();
@@ -1287,6 +1302,11 @@ bool Omc::library_acts(const std::string& cls) {
   const std::vector<fs::path> libraries = installed_libraries(*this, impl_->options.project, impl_->library_places());
   return std::ranges::any_of(libraries, [&](const fs::path& dir) { return file.starts_with(dir.string()); }) &&
          impl_->acting(libraries).contains(cls.substr(cls.rfind('.') + 1));
+}
+
+std::vector<fs::path> Omc::libraries() {
+  const auto lock = impl_->turn();
+  return installed_libraries(*this, impl_->options.project, impl_->library_places());
 }
 
 std::unique_lock<std::recursive_timed_mutex> Omc::alone() { return impl_->turn(); }

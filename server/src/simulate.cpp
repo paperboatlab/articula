@@ -1,6 +1,7 @@
 // Simulate: build the model once, run it with its inputs and overrides, read its results and why a run failed, Cancel;
 // the MultiBody shapes.
 
+#include "columns.hpp"
 #include "ops.hpp"
 #include "shared.hpp"
 #include "partial.hpp"
@@ -61,8 +62,6 @@
 
 namespace articula {
 
-namespace {
-
 // A variable that OpenModelica made for itself ($cse9, $DER.x, der($STATESET1.x)): a $ outside a quoted name, which
 // nobody can write.
 bool omc_own(std::string_view name) {
@@ -73,6 +72,8 @@ bool omc_own(std::string_view name) {
     else if (!quoted && name[i] == '$') return true;
   return false;
 }
+
+namespace {
 
 // A run as a page hears it: without those. The run's own files keep them.
 void for_the_page(json& run) {
@@ -140,9 +141,8 @@ std::string unescaped(std::string_view text) {
  *   parameter's opposites, so they and the ones after them are read from a wrong row (#555). An opposite is 1 minus
  *   the Boolean it is the opposite of, which is in the file, whatever the variable filter says.
  */
-void complete(Omc& omc, const std::string& mat, std::vector<std::string>& names,
-              std::vector<std::vector<json>>& columns) {
-  if (columns.empty()) return;
+Values complete(Omc& omc, const std::string& mat, std::vector<std::string>& names, Values raw) {
+  if (names.empty()) return raw;
   std::map<std::string, std::size_t> column;  // each variable's, by its name as the file writes it
   for (std::size_t i = 0; i < names.size(); ++i) column.emplace(names[i], i);
   std::set<std::string> left;
@@ -180,27 +180,48 @@ void complete(Omc& omc, const std::string& mat, std::vector<std::string>& names,
     } else if (own == column.end()) constants.push_back({name, cref, false});
   }
 
-  for (const auto& [to, from] : opposites)
-    for (std::size_t i = 0; i < std::min(columns[to].size(), columns[from].size()); ++i)
-      columns[to][i] = columns[from][i].is_number() ? json(1 - columns[from][i].get<double>()) : json();
-  if (constants.empty()) return;
-  std::string asked;
-  for (const auto& c : constants) asked += (asked.empty() ? "val(" : ", val(") + c.cref + ", 0.0, " + quote(mat) + ")";
-  const std::string values = trim(omc.call("{" + asked + "}"));
-  auto row = numbers(values.substr(std::min<std::size_t>(1, values.size())));
-  const bool read = row.size() == constants.size();
-  row.resize(constants.size());
-  for (std::size_t i = 0; i < row.size(); ++i) {
-    const auto& [name, cref, opposite] = constants[i];
-    // a value omc doesn't tell is none, rather than a wrong one
-    const json value = !read ? json() : opposite && row[i].is_number() ? json(1 - row[i].get<double>()) : row[i];
-    if (const auto own = column.find(name); own != column.end())
-      std::fill(columns[own->second].begin(), columns[own->second].end(), value);
-    else if (read) {
-      names.push_back(name);
-      columns.emplace_back(columns[0].size(), value);
+  if (opposites.empty() && constants.empty()) return raw;
+  struct Source {
+    enum Kind { kRaw, kOpposite, kConstant } kind = kRaw;
+    std::size_t col = 0;
+    double value = 0.0;
+  };
+  std::vector<Source> sources(names.size());
+  for (std::size_t i = 0; i < sources.size(); ++i) sources[i] = {.kind = Source::kRaw, .col = i};
+  for (const auto& [to, from] : opposites) sources[to] = {.kind = Source::kOpposite, .col = from};
+  if (!constants.empty()) {
+    std::string asked;
+    for (const auto& c : constants)
+      asked += (asked.empty() ? "val(" : ", val(") + c.cref + ", 0.0, " + quote(mat) + ")";
+    const std::string values = trim(omc.call("{" + asked + "}"));
+    auto row = numbers(values.substr(std::min<std::size_t>(1, values.size())));
+    const bool read = row.size() == constants.size();
+    row.resize(constants.size());
+    for (std::size_t i = 0; i < row.size(); ++i) {
+      const auto& [name, cref, opposite] = constants[i];
+      // a value omc doesn't tell is none, rather than a wrong one
+      const json value = !read ? json() : opposite && row[i].is_number() ? json(1 - row[i].get<double>()) : row[i];
+      const double v = value.is_number() ? value.get<double>() : std::nan("");
+      if (const auto own = column.find(name); own != column.end())
+        sources[own->second] = {.kind = Source::kConstant, .value = v};
+      else if (read) {
+        names.push_back(name);
+        sources.push_back({.kind = Source::kConstant, .value = v});
+      }
     }
   }
+  const std::size_t rows = raw.rows;
+  return {rows, [read = std::move(raw.read), sources = std::move(sources)](std::size_t col, std::size_t from,
+                                                                           std::size_t count, double* to) {
+            const Source& s = sources[col];
+            if (s.kind == Source::kConstant) {
+              std::fill_n(to, count, s.value);
+              return;
+            }
+            read(s.col, from, count, to);
+            if (s.kind == Source::kOpposite)
+              for (std::size_t i = 0; i < count; ++i) to[i] = std::isfinite(to[i]) ? 1.0 - to[i] : std::nan("");
+          }};
 }
 
 /**
@@ -884,8 +905,12 @@ json op_inputs(Omc& omc, const json& in) {
 namespace {
 
 // `gone`: whoever asked for it is, so what a stopped one has calculated isn't read. Below.
-json simulate_run(Omc& omc, const json& in, RunLog& log, const std::atomic<bool>& gone, Stops::Going& going,
-                  std::optional<bool>& stopped);
+struct Simulated {
+  json result;
+  Values values;
+};
+Simulated simulate_run(Omc& omc, const json& in, RunLog& log, const std::atomic<bool>& gone, Stops::Going& going,
+                       std::optional<bool>& stopped);
 
 // The time that the run which goes has reached, by the result it writes.
 std::optional<double> reached_now() {
@@ -918,8 +943,9 @@ struct Writing {
 json op_runs(const json&, const Session& session) { return server_state().kept.lists(session.person); }
 
 json op_run_result(Omc& omc, const json& in, const Session& session) {
-  json out = server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person,
-                                        in.value("vars", json()), in.value("points", 0), in.value("about", false));
+  json out =
+      server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person, in.value("vars", json()),
+                                 in.value("points", 0), in.value("about", false), in.value("all", false));
   // a run that is read waits for no other that is simulated
   if (out.contains("shapes")) give_shape_files(omc, out["shapes"], false);
   for_the_page(out);
@@ -1002,7 +1028,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   try {
     std::chrono::steady_clock::time_point since;
     std::chrono::system_clock::time_point at;
-    json result = [&] {
+    Simulated sim = [&] {
       // omc holds one class of a name: none of another file comes in from here to the run's end
       const auto alone = omc.alone();
       if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
@@ -1018,6 +1044,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       since = std::chrono::steady_clock::now(), at = std::chrono::system_clock::now();
       return simulate_run(omc, in, log, gone, going, stopped);
     }();
+    json& result = sim.result;
     watch.request_stop();
     watch.join();
     // Cancel keeps omc's session (a container's runtime.cancel): omc then answers normally that the run it killed
@@ -1042,7 +1069,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
                             .setup = setup.dump(),
                             .unchanged = !result.value("rebuilt", true) && result.contains("unused"),
                             .hand = in.value("hand", std::vector<std::string>{})};
-    if (json row = kept.add(began, about, result); !row.is_null()) result["kept"] = std::move(row);
+    if (json row = kept.add(began, about, result, &sim.values); !row.is_null()) result["kept"] = std::move(row);
     for_the_page(result);
     runs.end(shared, cancelled ? "cancelled" : "done");
     return result;
@@ -1058,8 +1085,8 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
 
 namespace {
 
-json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<bool>& gone, Stops::Going& going,
-                  std::optional<bool>& stopped) {
+Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<bool>& gone, Stops::Going& going,
+                       std::optional<bool>& stopped) {
   const std::string model = user_model(in);
   const double stop = in.value("stop", 1.0);
   if (!(stop > 0.0) || !std::isfinite(stop)) throw say("articula.msg.stop-time");
@@ -1272,7 +1299,7 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
     if (!read && failed.empty()) throw say("articula.msg.result-unreadable", {{"omc", omc.errors()}});
     if (!read) omc.call("getErrorString()");
   }
-  std::ifstream csv(file);
+  std::ifstream csv(file, std::ios::binary);
   std::string header;
   // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages; and
   // the overrides the run went without; then the parameters as it ran, and which of them the model has otherwise
@@ -1304,11 +1331,12 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
   };
   if (!failed.empty() &&
       (file.empty() || !std::getline(csv, header)))  // stopped before it wrote a row: nothing to plot
-    return said(json{{"t", json::array()},
-                     {"series", json::object()},
-                     {"names", json::array()},
-                     {"rebuilt", rebuilt},
-                     {"failure", failure_of(omc, failed)}});
+    return {said(json{{"t", json::array()},
+                      {"series", json::object()},
+                      {"names", json::array()},
+                      {"rebuilt", rebuilt},
+                      {"failure", failure_of(omc, failed)}}),
+            {}};
   if (file.empty() || (failed.empty() && !std::getline(csv, header))) {
     const auto m = answer.find("messages = \"");
     std::string why = m == std::string::npos ? "" : answer.substr(m + 12, answer.find("\",\n", m) - m - 12);
@@ -1320,25 +1348,39 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
   }
   const auto unprefix = [&](const std::string& cell) { return unprefixed(cell, prefix); };
   auto names = csv_cells(header);
-  std::vector<std::vector<json>> columns(names.size());
-  for (std::string line; std::getline(csv, line);) {
-    const auto row = numbers(line);
-    for (std::size_t i = 0; i < columns.size() && i < row.size(); ++i) columns[i].push_back(row[i]);
-  }
-  if (!csv_out) complete(omc, mat, names, columns);
+  const fs::path scratch_dir = paperboat_home() / "cache" / "articula" / "runs";
+  std::error_code ec;
+  fs::create_directories(scratch_dir, ec);
+  static std::atomic<std::uint64_t> reads{0};
+#ifdef _WIN32
+  const int pid = win32::current_pid();
+#else
+  const int pid = static_cast<int>(::getpid());
+#endif
+  const fs::path scratch = scratch_dir / ("read-" + std::to_string(pid) + "-" + std::to_string(reads++) + ".values");
+  Values full = read_values(csv, names.size(), scratch);
+  if (!csv_out) full = complete(omc, mat, names, std::move(full));
   for (auto& name : names) name = unprefix(name);
   const auto shown = wanted.empty() ? std::vector<bool>(names.size(), true) : kept(omc, wanted, names);
-  json series = json::object();
+  std::vector<std::size_t> which{0};
   json all = json::array();
+  std::set<std::string> all_names;
   for (std::size_t i = 1; i < names.size(); ++i) {
     if (!shown[i]) continue;
-    series[names[i]] = columns[i];
+    which.push_back(i);
     all.push_back(names[i]);
+    all_names.insert(names[i]);
   }
-  json out{{"t", columns.empty() ? std::vector<json>{} : columns[0]},
-           {"series", series},
-           {"names", all},
+  Values values = names.empty() ? Values{} : only_columns(std::move(full), std::move(which));
+  const std::vector<std::size_t> some = page_rows(values.rows);
+  json series = json::object();
+  for (std::size_t i = 0; i < all.size(); ++i)
+    series[all[i].get_ref<const std::string&>()] = picked(values, i + 1, some);
+  json out{{"t", names.empty() ? json::array() : picked(values, 0, some)},
+           {"series", std::move(series)},
+           {"names", std::move(all)},
            {"rebuilt", rebuilt}};
+  if (!some.empty()) out["rows"] = values.rows;
   if (!failed.empty()) out["failure"] = failure_of(omc, failed);
   if (rebuilt) {
     fingerprint = build_fingerprint(omc);
@@ -1352,7 +1394,7 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
     text << xml.rdbuf();
     out["shapes"] = visual_shapes(text.str(), [&](const std::string& cref) -> json {
       const std::string name = unprefix(cref);
-      if (series.contains(name)) return name;
+      if (all_names.contains(name)) return name;
       const double v = std::strtod(text_of(omc.call("val(" + cref + ", 0.0, " + quote(mat) + ")")).c_str(), nullptr);
       return std::isfinite(v) ? json(v) : json(0.0);
     });
@@ -1360,7 +1402,7 @@ json simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::atomic<b
     for (auto& sh : out["shapes"]) sh["ident"] = unprefix(sh["ident"].get<std::string>());
     give_shape_files(omc, out["shapes"]);
   }
-  return said(std::move(out));
+  return {said(std::move(out)), std::move(values)};
 }
 
 }  // namespace

@@ -2,9 +2,10 @@
 // first, those of the others folded away. A card has a small picture of the first curve plotted, its number, what it had
 // otherwise than the model and when; a press shows its figure beside the diagram, a press on the open one closes it.
 // Ctrl and a click, Shift and a click, or the tick on a card compare several of a model, each in its colour. The pinned
-// ones stand on top. A line stands between two others that ran another version of the model.
+// ones stand on top. A card, or all the picked ones, is dragged to a Board (boards/). A line stands between two others
+// that ran another version of the model.
 import { type ItemPress, PictureCard, PictureCardGroup, shortWhen, useCardPicks } from "@paperboatlab/ui";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { type DragEvent, Fragment, useEffect, useRef, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import type { Curves, InFigure } from "./plots.ts";
 import { type Now, runColour, runState, runWords, trace } from "./runWords.ts";
@@ -66,6 +67,7 @@ export function RunCards({
   open,
   read,
   onPick,
+  onDrag,
   onPin,
   onRemove,
 }: {
@@ -78,6 +80,8 @@ export function RunCards({
   read: ReadPicture;
   /** The runs that the figure is to show; none closes it. `how`: the press on a card that says so, or its tick. */
   onPick: (model: string, runs: number[], how: ItemPress) => void;
+  /** The `dragstart` of a card, with its run, or of a picked one with all those picked. */
+  onDrag?: (model: string, runs: KeptRun[], e: DragEvent) => void;
   /** None: who may only look pins no run, and there is no place for one in an example or without a folder. */
   onPin?: (model: string, run: number, pinned: boolean) => void;
   /** None: who may only look deletes no run. */
@@ -109,6 +113,9 @@ export function RunCards({
         const ids = cards.map((r) => idOf(model, r.run));
         const figure = open?.model === model ? open.figure : undefined;
         const several = !!figure && figure.picked.length > 1;
+        // a run without a row has nothing to show on a Board
+        const dragged = (r: KeptRun) =>
+          figure?.picked.includes(r.run) ? runs.filter((x) => x.rows && figure.picked.includes(x.run)) : [r];
         const card = (r: KeptRun) => (
           <PictureCard
             key={r.run}
@@ -130,6 +137,7 @@ export function RunCards({
             several={several}
             onOpen={(how) => press(ids, idOf(model, r.run), how)}
             onTick={() => press(ids, idOf(model, r.run), "toggle")}
+            onDragStart={onDrag && r.rows ? (e) => onDrag(model, dragged(r), e) : undefined}
             pinned={r.pinned}
             onPin={onPin && (() => onPin(model, r.run, !r.pinned))}
             onRemove={onRemove && (() => onRemove(model, [r.run]))}

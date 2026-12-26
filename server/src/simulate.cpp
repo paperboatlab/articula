@@ -941,7 +941,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       if (messages.size() > 200) messages.erase(messages.begin(), messages.end() - 200);  // as many as the page keeps
       session.push(wire(json{{"op", "progress"},
                              {"id", in.value("id", json())},
-                             {"stage", "simulating"},
+                             {"stage", going.is_over() ? "reading" : "simulating"},  // once over, it stays so
                              {"fraction", 0},
                              {"said", std::move(now)}}));
     };

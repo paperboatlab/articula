@@ -1,5 +1,6 @@
 // What comes from outside into the Text view, a guest's save say, is no step of Ctrl Z. A step, or a redo, that would
-// change a line which came in changed would cut into those words: it goes, and all before it with it.
+// change a line which came in changed, or take what lies around lines which came in whole, would cut into those words:
+// it goes, and all before it with it.
 import { historyField, redo, undo } from "@codemirror/commands";
 import { merge3 } from "@paperboatlab/collab/merge";
 import { mergeSpec, mergeView } from "@paperboatlab/collab/merge/view";
@@ -56,11 +57,13 @@ function forgetSteps(view: EditorView, changes: ChangeSpec) {
   const history = view.state.field(historyField, false) as { done: unknown[]; undone: unknown[] } | undefined;
   if (!history) return;
   const theirs: Lines[] = [];
+  const came: number[] = []; // where whole lines came in between others
   view.state.changes(changes).iterChanges((from, to, _from, _to, insert) => {
     const lines = touched(view.state.doc, from, to, insert.toString());
     if (lines) theirs.push(lines);
+    else came.push(from);
   });
-  if (!theirs.length) return;
+  if (!theirs.length && !came.length) return;
   const sides: [StateCommand, "done" | "undone"][] = [
     [undo, "done"],
     [redo, "undone"],
@@ -68,7 +71,8 @@ function forgetSteps(view: EditorView, changes: ChangeSpec) {
   // each step, the newest first, is taken back on a copy of the text, to see which lines it would change
   for (const [back, side] of sides) {
     let state = view.state,
-      lines = theirs;
+      lines = theirs,
+      places = came;
     for (;;) {
       const left = (state.field(historyField) as typeof history)[side].length;
       let step: Transaction | undefined;
@@ -78,6 +82,8 @@ function forgetSteps(view: EditorView, changes: ChangeSpec) {
       step.changes.iterChanges((from, to, _from, _to, insert) => {
         const mine = touched(state.doc, from, to, insert.toString());
         if (mine && lines.some(([a, b]) => mine[0] <= b && a <= mine[1])) cuts = true;
+        // taking what lies on both sides of their lines would join what is left, their words with it
+        if (places.some((at) => from < at && at < to)) cuts = true;
       });
       // CodeMirror has no call that drops old steps: they are cut off its list
       if (cuts) {
@@ -89,6 +95,7 @@ function forgetSteps(view: EditorView, changes: ChangeSpec) {
         const from = changes.mapPos(a, 1);
         return [from, Math.max(from, changes.mapPos(b, -1))];
       });
+      places = places.map((at) => changes.mapPos(at, -1)); // theirs stays before what a step puts back there
       state = step.state;
     }
   }

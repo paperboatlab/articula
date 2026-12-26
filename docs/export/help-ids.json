@@ -39,6 +39,11 @@
       "title": "Simulate and check (the notch)"
     },
     {
+      "id": "articula.panel.board",
+      "kind": "panel",
+      "title": "Board"
+    },
+    {
       "id": "articula.panel.simulate",
       "kind": "panel",
       "title": "Simulate"

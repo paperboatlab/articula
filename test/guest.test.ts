@@ -73,6 +73,7 @@ const commands = () =>
       { id: "file:/hubs/furuta/Rig.mo", label: "Rig.mo", run: count },
       { id: "recent.clear", label: "Clear recent", run: count },
     ],
+    board: { on: false, onToggle: count },
     chosen: 1,
     makeWhy: "",
     stationWhy: "",

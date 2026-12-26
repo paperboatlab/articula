@@ -61,7 +61,10 @@ export function reply(m: { op: string; expr?: string }): unknown {
     case "uses":
     case "components":
     case "examples":
+    case "runs":
       return [];
+    case "boards": // a folder without one
+      return { files: [], bad: [], failing: [], dir: ".articula/boards", scratch: false };
     case "parts": // of the library
       return { names: ["Modelica.Electrical.Analog.Basic.Resistor"] };
     case "git":

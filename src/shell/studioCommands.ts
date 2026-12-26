@@ -22,6 +22,7 @@ import type { EditorSettings } from "@paperboatlab/ui/editor";
 import type { FileHistory } from "@paperboatlab/ui/files";
 import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
+import type { Boards } from "../boards/useBoards.ts";
 import type { ClassIndex } from "../library/classIndex.ts";
 import type { Offer } from "../library/examples.ts";
 import { MAKE_WHY } from "../library/make.ts";
@@ -45,6 +46,7 @@ import { inWorkspace, type Workspace, type WorkspaceEntry } from "./workspace.ts
 export type StudioCommandsOf = {
   actions: Actions;
   api: StudioApi | null;
+  boards: Boards;
   chosenFiles: string[];
   /** The library's parts, by their full names (quick add's list). */
   classes: ClassIndex;
@@ -117,6 +119,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   const {
     actions,
     api,
+    boards,
     chosenFiles,
     classes,
     closeDocuments,
@@ -230,6 +233,11 @@ export function useStudioCommands(o: StudioCommandsOf) {
         : null,
     notify: notes.show,
   });
+  /** What shows something of the model goes back to it from the Board. */
+  const work = (show: () => void) => {
+    boards.close();
+    show();
+  };
   const own = articulaCommands({
     place: place ?? null,
     model: !!model,
@@ -265,6 +273,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     text: textView,
     shown: (s) => (s === "l" ? fit.shown("l") : side),
     focusMode: { on: focusMode.on, onToggle: focusMode.toggle },
+    board: { on: boards.on, onToggle: boards.toggle },
     theme,
     examples,
     tabs: { current, preview },
@@ -310,7 +319,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       undo: actions.undo,
       redo: actions.redo,
       check: () => void runCheck(),
-      flat: () => showText("flat"),
+      flat: () => work(() => showText("flat")),
       messages: () => openConsole("messages"),
       simulate: () => (
         setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))
@@ -320,12 +329,12 @@ export function useStudioCommands(o: StudioCommandsOf) {
       libraries: () => openDialog("packages"),
       runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
       search: () => openDialog("search"),
-      toggle: (s) => fit.toggle(s),
-      variables: showVariables,
+      toggle: (s) => work(() => fit.toggle(s)),
+      variables: () => work(showVariables),
       console: toggleConsole,
-      notch: () => notch.current?.toggle(),
-      stage: setStageView,
-      text: showText,
+      notch: () => work(() => notch.current?.toggle()),
+      stage: (s) => work(() => setStageView(s)),
+      text: (t) => work(() => showText(t)),
       setTheme,
       docs: openDocs,
       help: () => openHelp(helpContext()),
@@ -341,12 +350,25 @@ export function useStudioCommands(o: StudioCommandsOf) {
           version: e.version ?? undefined,
           index: e.index ?? undefined,
         }),
-      files: showFiles,
+      files: () => work(showFiles),
       switchApp: openSwitcher,
       make: () => setMaking(chosenFiles),
     },
   });
-  const commands: Command[] = [...guestCommands(own, guest), ...shot.commands];
+  const commands: Command[] = [...guestCommands(own, guest), ...shot.commands].map((c) => {
+    // on the Board, Undo brings back the card that was removed last, and the model under it stays as it is
+    if (boards.on && c.id === "undo")
+      return {
+        ...c,
+        label: "Undo Board change",
+        enabled: !!boards.undo,
+        why: "no card was removed from this Board",
+        run: () => boards.undo?.(),
+      };
+    return boards.on && c.id === "redo"
+      ? { ...c, label: "Redo", enabled: false, why: "go back to the model to redo a change of it" }
+      : c;
+  });
   useShortcuts(commands);
   // Articula's shortcuts in the Text view's editor go ahead of Vim's or Helix's mode (Ctrl B is Vim's page up, Ctrl R
   // its redo): the editor claims the key, so the mode leaves it, and the window's useShortcuts runs the command as
@@ -376,6 +398,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   const add = useRef<(cls: string) => void>(() => {});
   add.current = (cls) => {
     if (!model || !api) return;
+    boards.close();
     setStageView("diagram");
     void actions.place(cls).then((name) => name && api.select([name]));
   };
@@ -402,7 +425,10 @@ export function useStudioCommands(o: StudioCommandsOf) {
             group: "Files",
             icon: "file",
             detail: e.path.slice((workspace?.root.length ?? 0) + 1),
-            run: () => void openDocument(e.path, undefined, true, true),
+            run: () => {
+              boards.close();
+              void openDocument(e.path, undefined, true, true);
+            },
           }),
         ),
       // the other files, after the classes: each shows in the preview window or opens in its app
@@ -419,7 +445,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
           }),
         ),
     ],
-    [commands, parts, workspace],
+    [boards.close, commands, parts, workspace],
   );
   return { commands, helpProvider, searchItems, shot, textKeys };
 }

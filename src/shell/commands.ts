@@ -38,6 +38,9 @@ const MODEL = "a model is open",
   PLACE = "a folder or hub is open";
 
 /** What the page has open, and what each command does. */
+/** The Board key's shortcut: the Board used last, and pressed again, back to the model. */
+export const BOARD_KEYS = "Alt B";
+
 export type CommandsOf = {
   place: Workspace | null;
   model: boolean;
@@ -70,6 +73,8 @@ export type CommandsOf = {
   text: TextView;
   shown: (side: Side) => boolean;
   focusMode: { on: boolean; onToggle: () => void };
+  /** The Board shows in place of the model (the Board key). */
+  board: { on: boolean; onToggle: () => void };
   theme: Theme;
   examples: Example[];
   tabs: { current: string | null; preview: string | null };
@@ -342,6 +347,21 @@ export function articulaCommands(c: CommandsOf): Command[] {
       chord: { key: ".", ctrl: true },
       ...needModel,
       run: c.on.notch,
+    },
+    {
+      id: "board",
+      label: "Board",
+      menu: "view",
+      group: "board",
+      shortcut: BOARD_KEYS,
+      chord: { key: "b", alt: true },
+      icon: "a-board",
+      checked: c.board.on,
+      enabled: !!c.place,
+      why: "no folder open",
+      first: "file.openFolder",
+      when: PLACE,
+      run: c.board.onToggle,
     },
     ...c.stages.map(
       (o): Command => ({

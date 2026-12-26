@@ -7,7 +7,7 @@
 // server's (server/src/kept.hpp), the same in every window and for everybody in a shared hub: this reads the open one
 // whole, and of the one before the curves it plots.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AskDialog,
@@ -29,6 +29,7 @@ import {
   type NotchOwner,
   type usePanelFit,
 } from "@paperboatlab/ui";
+import type { Dragged } from "../boards/cards.ts";
 import { FigurePanel } from "./FigurePanel.tsx";
 import {
   allNames,
@@ -389,6 +390,7 @@ export function Simulate({
   onToast,
   onChanged,
   onKeep,
+  onDragOut,
   readOnly,
   mayPin,
   onStop,
@@ -430,6 +432,8 @@ export function Simulate({
   onChanged?: (n: number) => void;
   /** Keep in model: write a parameter's override as its value (setElementModifierValue). */
   onKeep?: (name: string, value: number) => Promise<void>;
+  /** The `dragstart` of a run's card: that run, or all those picked with it, in the plot they are shown in. */
+  onDragOut?: (what: Dragged, e: DragEvent) => void;
   /** The run notch's place for Simulate or Stop, the model, the stop time and the solver (articula#100); null: not
    *  there yet; none given: in a row of its own. */
   slot?: HTMLElement | null;
@@ -478,6 +482,11 @@ export function Simulate({
   const modelAt = (m: string): Open => {
     const name = sessions[m]?.name ?? m;
     return [model, ...models].find((o) => idOf(o) === m) ?? (name === m ? { name } : { file: m, name });
+  };
+  /** The model kept under `m`, as a Board's card names it. */
+  const named = (m: string) => {
+    const { name: model, file } = modelAt(m);
+    return { model, file };
   };
   // its experiment(StopTime), another tab's as its setup says it, until the field is edited; again when that changes
   const [others, setOthers] = useState<Record<string, number | undefined>>({});
@@ -1413,6 +1422,11 @@ export function Simulate({
             onPlot={setPlot}
             onPick={(runs) => pickRuns(view, runs)}
             onOpenLine={onOpenLine}
+            onDrag={
+              onDragOut && rows.some((r) => r.rows > 0)
+                ? (e) => onDragOut({ ...named(view), runs: rows.filter((r) => r.rows > 0), plot }, e)
+                : undefined
+            }
             onClose={() => setFigureOpen(false)}
           />,
           figure.slot,
@@ -1477,6 +1491,11 @@ export function Simulate({
             bringOut(how !== "one");
             if (!folded || runs.length || how !== "one") pickRuns(m, runs);
           }}
+          onDrag={
+            onDragOut &&
+            // the figure's open plot; else the one that the cards' pictures are of
+            ((m, runs, e) => onDragOut({ ...named(m), runs, plot: m !== view ? plotOf(m) : plot }, e))
+          }
           onPin={mayRun && mayPin ? pin : undefined}
           onRemove={mayRun ? remove : undefined}
         />

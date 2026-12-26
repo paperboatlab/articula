@@ -25,6 +25,7 @@ const commandsOf = (model: boolean, more: Partial<CommandsOf> = {}): Command[] =
       label: value === "3d" ? "3D" : value[0].toUpperCase() + value.slice(1),
       hint: "",
     })),
+    board: { on: false, onToggle: none },
     ...{ focusMode: { on: false, onToggle: none }, examples: [], tabs: { current: null, preview: null } },
     on: new Proxy({}, { get: () => none }),
     ...more,

@@ -392,10 +392,10 @@ json op_board_remove(const json& in, const Session& session) {
 
 json op_board_pin(const json& in) { return {{"pin", server_state().boards.pin(word(in, "board"), word(in, "card"))}}; }
 
-json op_board_keep_pin(const json& in) {
+json op_board_keep_pin(const json& in, const Session& session) {
   if (!in.value("pin", json()).is_object()) throw say("articula.msg.bad-request", {{"why", "a pin"}});
   server_state().boards.keep_pin(word(in, "board"), word(in, "card"), in["pin"]);
-  return json::object();
+  return told(session, json::object());
 }
 
 json op_board_forget_pin(const json& in) {

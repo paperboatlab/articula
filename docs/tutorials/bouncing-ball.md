@@ -2,13 +2,9 @@
 
 You drop a ball from a height of one metre and let it bounce until it lies still. The model is a dozen lines of text. It has two equations for the flight and an *event*, a moment at which the speed changes at once.
 
-> [!note] Picture: articula-bouncing-ball-plot
-> **Shows:** the height of a bouncing ball for two runs in one figure, each in its own colour.
-> **State:** the finished model `BouncingBall` of this page, stop time 3: run with `e` = 0.7, then `e` set to 0.5 and **Re-simulate**, the card of the run before ticked; only the plot of `h`.
-> **Crop:** 16:10, the plot with the table of the two values of `e`.
-> **Place:** also in `tutorials/index.md`, table *Tutorials*, column 2.
-> **Alt:** A plot of the height of a bouncing ball for two runs in two colours.
-> **Caption:** The softer ball bounces lower and comes to rest sooner.
+![A plot of the height of a bouncing ball for two runs in two colours.](../shots/articula-bouncing-ball-plot-light.webp)
+
+*The softer ball bounces lower and comes to rest sooner.*
 
 ## Let the ball fall
 

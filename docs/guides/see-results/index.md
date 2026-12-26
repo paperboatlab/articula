@@ -6,13 +6,9 @@ A run leaves a value of every variable at every point in time: of the model's ow
 
 When a result surprises you, the flat model helps: it is the list of all equations that OpenModelica solves, with every part opened up.
 
-> [!note] Picture: articula-see-results-plot
-> **Shows:** the diagram of a speed controller, its figure beside it with the set point and the speed, and the card of the run in the Simulate panel.
-> **State:** the example 06 Speed control after one run, with `setpoint.y` and `speed.w` in one plot and the card open.
-> **Crop:** the whole window below the top bar.
-> **Place:** also in `tutorials/index.md`, table *Examples*, 06 Speed control.
-> **Alt:** The diagram of a speed controller, a plot of its speed beside it, and the card of the run.
-> **Caption:** A speed controller: the diagram, and the speed that follows its set point.
+![The diagram of a speed controller, a plot of its speed beside it, and the card of the run.](../../shots/articula-see-results-plot-light.webp)
+
+*A speed controller: the diagram, and the speed that follows its set point.*
 
 ## Topics
 

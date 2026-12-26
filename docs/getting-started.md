@@ -4,14 +4,9 @@ Articula is the Paperboat app for physical modelling. You write the equations of
 
 On this page you write a model of a cup of coffee that cools down, run it, try a better cup and save the result. It takes about ten minutes, and the first start of OpenModelica takes a few more.
 
-> [!note] Picture: articula-getting-started-window
-> **Shows:** the whole window with the diagram of the RC circuit, the figure of a run with the voltage of the capacitor beside it, and the card of the run in the Simulate panel.
-> **State:** a folder `circuits` with the model `RC`, run once; `C1.v` plotted and the card open. **Files** open at the left.
-> **Labels:** 1 the menu bar, 2 the folder, 3 Files and Library, 4 the views, 5 the tab of the model, 6 the notch, 7 the Simulate panel, 8 the keys at the right of the bar
-> **Crop:** whole window.
-> **Place:** also in `reference/interface.md`, at the top.
-> **Alt:** The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.
-> **Caption:** An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.
+![The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.](shots/articula-getting-started-window-light.webp)
+
+*An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.*
 
 ## The Articula window
 
@@ -74,13 +69,9 @@ A thermos cup loses its heat three times more slowly.
 
 The program is built already, so the second run takes a moment. Its figure opens alone, and with the tick it shows both cups, each in its own colour, below a table of the two values of `tau`. In the thermos cup the coffee still has 70 °C after ten minutes.
 
-> [!note] Picture: articula-getting-started-result
-> **Shows:** a figure with two runs of the coffee, the table with the two values of `tau` above the plot, and the two cards and the parameters in the Simulate panel.
-> **State:** the model `Coffee` of this page: run to 3600 s, `tau` set to 1800 under **Parameters**, **Re-simulate**, then *Run 1* ticked.
-> **Labels:** 1 the ticked card of Run 1, 2 `tau` under Parameters, 3 the key Save the plotted curves (CSV) at the head of the figure
-> **Crop:** the figure and the Simulate panel.
-> **Alt:** A figure with two falling curves in two colours, a table of the values of tau, and two cards.
-> **Caption:** The two cups in one figure. In the thermos cup the coffee stays warm longer.
+![A figure with two falling curves in two colours, a table of the values of tau, and two cards.](shots/articula-getting-started-result-light.webp)
+
+*The two cups in one figure. In the thermos cup the coffee stays warm longer.*
 
 To make the new value part of the model, click `tau` again and press **Keep in model**.
 

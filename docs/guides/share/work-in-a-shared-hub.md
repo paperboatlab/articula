@@ -4,12 +4,9 @@ Several people can work on the same models at the same time. One of them, the ho
 
 The Paperboat guide shows how to [share a hub](pb:paperboat/guides/hubs/share) and how to sign in. This page is about what you do in Articula then.
 
-> [!note] Picture: articula-work-in-a-shared-hub-text
-> **Shows:** the Text view of a model in a shared hub, with the caret, the selection and the name of another person.
-> **State:** the hub Furuta Lab, shared; two guests, Mei and Tomas, both with `Tanks.TwoTanks` open in **Text**. Mei has the two values of the second tank selected. The picture is what Tomas sees.
-> **Crop:** the model's panel with its tabs and the notch.
-> **Alt:** The text of a model with the caret of another person and their name.
-> **Caption:** Tomas sees where Mei types.
+![The text of a model with the caret of another person and their name.](../../shots/articula-work-in-a-shared-hub-text-light.webp)
+
+*Tomas sees where Mei types.*
 
 ## Write and draw together
 
@@ -27,13 +24,9 @@ When the connection breaks, a line says *No connection · You can keep typing*. 
 
 At the right of the bar stands a disc with an initial for each other person who has the hub open in a browser (1). Their list says which file each one has open, and the same disc stands beside that file in **Files** (2). On a diagram that you both have open, you see the other person's pointer with their name (3), and an outline round what they have picked (4).
 
-> [!note] Picture: articula-work-in-a-shared-hub-diagram
-> **Shows:** a diagram in a shared hub with another person's pointer and name, an outline round the part that they picked, and their disc in the bar.
-> **State:** the hub Furuta Lab, shared; two guests, Mei and Tomas, with the same model open in **Diagram**. Mei has picked one part and holds the pointer beside it. The picture is what Tomas sees.
-> **Labels:** 1 the disc in the bar, 2 the disc beside the file in Files, 3 the pointer with the name, 4 the outline
-> **Crop:** the bar, Files and the diagram.
-> **Alt:** A diagram with the pointer of another person, their name and an outline round one part.
-> **Caption:** Tomas sees what Mei has picked, and where Mei points.
+![A diagram with the pointer of another person, their name and an outline round one part.](../../shots/articula-work-in-a-shared-hub-diagram-light.webp)
+
+*Tomas sees what Mei has picked, and where Mei points.*
 
 ## Take part as the host
 

@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-run-result"
-size = [1600, 1056]
+size = [1440, 850]
 
 [open]
 launch = "articula"
@@ -48,7 +48,7 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots]
-max_kb = 90
+max_kb = 120
 
 [shots.crop]
 on = [{ help = "articula.panel.stage" }, { help = "articula.panel.variables" }]

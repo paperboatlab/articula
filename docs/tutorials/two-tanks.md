@@ -107,12 +107,9 @@ The notch says **balanced**, with 10 equations for 10 unknowns.
 2. Press {kbd}`Ctrl R`.
 3. The plot has the two levels and a pressure, `P1.a.p`, which is thousands of times larger. In the list under the cards, open `P1` and untick `a.p`.
 
-> [!note] Picture: articula-two-tanks-plot
-> **Shows:** The two tanks after a run: the figure with the two levels, beside the diagram.
-> **State:** The model of this tutorial, stop **300**, run once; `a.p` of `P1` unticked. **Simulate** panel open with the figure.
-> **Crop:** The diagram, the figure and the **Simulate** panel.
-> **Alt:** A figure with two water levels that meet, beside two tanks joined by a pipe.
-> **Caption:** The water runs from the fuller tank to the other until the levels are equal.
+![A figure with two water levels that meet, beside two tanks joined by a pipe.](../shots/articula-two-tanks-plot-light.webp)
+
+*The water runs from the fuller tank to the other until the levels are equal.*
 
 At first 15 litres run through the pipe each second. After a minute the levels are at 1.41 m and 0.79 m, and as the difference shrinks, so does the flow. After five minutes both stand at one metre.
 

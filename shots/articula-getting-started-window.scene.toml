@@ -98,8 +98,8 @@ dy = 12
 kind = "number"
 n = 3
 on = { text = "Library", in = { label = "Files and library" } }
-place = "right"
-dx = 17
+place = "bottom"
+dy = 62
 
 [[mark]]
 kind = "number"

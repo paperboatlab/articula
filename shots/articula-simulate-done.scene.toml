@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-simulate-done"
-size = [1680, 900]
+size = [1512, 720]
 
 [open]
 launch = "articula"
@@ -46,6 +46,9 @@ hover = { css = ".notch-content .sep" }
 
 [[step]]
 sleep = 2
+
+[shots]
+max_kb = 120
 
 [shots.crop]
 on = [{ help = "articula.panel.stage" }, { css = ".notch-full" }, { css = "section.panel.figure" }, { css = "section.panel.simside" }]

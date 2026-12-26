@@ -108,6 +108,10 @@ connect(sensor.w, bus.speed);
 connect(bus.speed, error.u2);
 ```
 
+![A card on a diagram that asks for the name of a signal in a bus.](../../shots/articula-draw-a-diagram-bus-light.webp)
+
+*The card lists what the bus carries.*
+
 {kbd}`Esc`, or a click beside the card, takes the wire back. Later, one {kbd}`Ctrl Z` takes the wire and the name together.
 
 Under the field, the card says what becomes of the name:

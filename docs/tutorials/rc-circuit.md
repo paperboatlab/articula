@@ -68,12 +68,9 @@ A figure opens beside the diagram, with three curves. Articula chose them itself
 
 3. In the list under the cards of the **Simulate** panel, open `C1` and `R1` and untick `i` in both.
 
-> [!note] Picture: articula-rc-circuit-plot
-> **Shows:** the figure with the voltage of the capacitor, and beside it the card of the run and the variables with `C1` opened.
-> **State:** the circuit `RC` of this page run to 5 s, only `C1.v` plotted, `C1` opened in the list.
-> **Crop:** the figure and the Simulate panel.
-> **Alt:** A plot of a voltage that rises to 5 V, beside the card of the run and the variables.
-> **Caption:** The capacitor charges to 5 V. After one second it has 63 % of it.
+![A plot of a voltage that rises to 5 V, beside the card of the run and the variables.](../shots/articula-rc-circuit-plot-light.webp)
+
+*The capacitor charges to 5 V. After one second it has 63 % of it.*
 
 The voltage climbs fast at first and then more and more slowly. After one second it is 3.16 V, 63 % of the 5 V of the battery. That is the time constant of the circuit, R · C = 1000 Ω · 0.001 F = 1 s. At the end of the run, 4.97 V are reached.
 

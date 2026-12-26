@@ -4,13 +4,9 @@ Model physical systems, simulate them and see what they do.
 
 Articula is an editor for Modelica, a language for models made of equations. You draw a model from the parts of a library (resistors, springs, pipes, controllers) or write its equations as text, and both show the same file. OpenModelica checks and simulates it. You see the results as curves and, for moving bodies, in 3D. A finished model goes on to the other Paperboat apps: as a station to a Simplicial flow, as matrices to a Julix script, as results to a Malachite note.
 
-> [!note] Picture: articula-overview-window
-> **Shows:** The whole window with a double pendulum in the 3D view, the figure with its two joint angles, and the run card.
-> **State:** The example **05 Double pendulum** of **Open an example**, run once. The list under the cards has only `revolute1.phi` and `revolute2.phi` ticked. **3D** view, paused at about 1.2 s. **Simulate** panel open with the figure.
-> **Crop:** Whole window.
-> **Place:** Also the gallery under *Examples* on the tutorials' first page, above **05 Double pendulum**.
-> **Alt:** The Articula window with a double pendulum in the 3D view and two curves beside it.
-> **Caption:** The example *05 Double pendulum*: the last run in 3D, and the angles of its two joints.
+![The Articula window with a double pendulum in the 3D view and two curves beside it.](shots/articula-overview-window-light.webp)
+
+*The example *05 Double pendulum*: the last run in 3D, and the angles of its two joints.*
 
 ## Topics
 

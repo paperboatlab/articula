@@ -2,12 +2,9 @@
 
 A body of a mechanism can look like the real thing. Give a **MultiBody** shape a 3D file, such as one from a CAD program, and the **3D** view draws it and moves it with the part. This page makes a swinging arm from a file that is small enough to type.
 
-> [!note] Picture: articula-shape-from-a-file-arm
-> **Shows:** the 3D view of the arm with its paddle, on its joint, partway through a swing.
-> **State:** a folder with the package `Lab` of this page: `Lab/Resources/arm.obj` and the model `Lab.Swing`. Simulate it, choose **3D**, pause at about 0.4 s and turn the view so that the paddle is seen from the side and a little from above.
-> **Crop:** the 3D view with its transport bar.
-> **Alt:** An orange arm that ends in a flat paddle, hanging from a red joint in a 3D view.
-> **Caption:** The arm is drawn from the file and moves with the body.
+![An orange arm that ends in a flat paddle, hanging from a red joint in a 3D view.](../../shots/articula-shape-from-a-file-arm-light.webp)
+
+*The arm is drawn from the file and moves with the body.*
 
 ## Make the file
 

@@ -2,13 +2,9 @@
 
 Put several runs of a model into one figure to see what a changed value did. Each run has a colour of its own, and a table above the plots says which values differ.
 
-> [!note] Picture: articula-compare-runs-figure
-> **Shows:** a figure with three runs of the mass on its spring, a table of what differs above two plots, and the run cards at the right with all three ticked.
-> **State:** the example 02 Mass-spring-damper, run three times with `d` = 0.5, 1 and 2. The card of the first run is open and the other two are ticked, so that the figure says "3 runs".
-> **Labels:** 1 the tick on a card, 2 the table with the values of `d`, 3 a plot with three curves, 4 the pin on a card
-> **Crop:** the figure and the Simulate panel.
-> **Alt:** A figure with swinging curves in three colours, a table of the values of d, and three ticked cards.
-> **Caption:** Three values of the damping in one figure.
+![A figure with swinging curves in three colours, a table of the values of d, and three ticked cards.](../../shots/articula-compare-runs-figure-light.webp)
+
+*Three values of the damping in one figure.*
 
 The runs on this page are those of *02 Mass-spring-damper* with the damping `d` at 0.5, 1 and 2. Work on a [[guides/organise/open-examples#copy-it-to-change-it|copy of the example]]: the example itself can't keep a run, so its cards have no pin. [[guides/run/change-parameters|Run again with other values]] shows how to make such runs.
 

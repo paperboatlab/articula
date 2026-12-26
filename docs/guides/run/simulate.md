@@ -2,14 +2,9 @@
 
 A simulation computes every variable of a model from a start time to a stop time. Each run gets a card in the **Simulate** panel at the right. Its curves stand in a figure beside the diagram, and all other results in the list under the cards.
 
-> [!note] Picture: articula-simulate-done
-> **Shows:** the open notch after a run, and beside the model the figure with two curves and the card of the run.
-> **State:** the example 02 Mass-spring-damper after one run, the card open, the pointer on the notch so that it is open.
-> **Labels:** 1 Simulate, 2 the stop time, 3 the solver, 4 the two numbers, 5 the menu ⋮
-> **Crop:** the notch, the figure and the Simulate panel.
-> **Place:** also in `reference/interface.md`, section *The notch*.
-> **Alt:** The open notch with Simulate, the stop time and the solver, beside a plot and the card of a run.
-> **Caption:** The notch after a run, ready for the next one.
+![The open notch with Simulate, the stop time and the solver, beside a plot and the card of a run.](../../shots/articula-simulate-done-light.webp)
+
+*The notch after a run, ready for the next one.*
 
 ## Run a model
 

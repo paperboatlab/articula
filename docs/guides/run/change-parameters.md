@@ -2,13 +2,9 @@
 
 After a first run you can try other parameter values without building the model again. The second run starts at once. The first stays as a card, so you can put the two into one figure and see what the change did.
 
-> [!note] Picture: articula-change-parameters-runs
-> **Shows:** a figure with two runs of the mass on its spring, the table with the two values of `d` above the plots, the two cards, and the parameter `d` opened below them with its keys.
-> **State:** the example 02 Mass-spring-damper run once, `d` set to 2, **Re-simulate**, *Run 1* ticked, and `d` under **Parameters** clicked.
-> **Labels:** 1 the ticked card of Run 1, 2 `d` under Parameters, 3 Keep in model
-> **Crop:** the figure and the Simulate panel.
-> **Alt:** A figure with two swinging curves for each of two variables, the two values of d, two cards and the parameter d with its keys.
-> **Caption:** With four times the damping the mass comes to rest sooner.
+![A figure with two swinging curves for each of two variables, the two values of d, two cards and the parameter d with its keys.](../../shots/articula-change-parameters-runs-light.webp)
+
+*With four times the damping the mass comes to rest sooner.*
 
 ## Try a value
 

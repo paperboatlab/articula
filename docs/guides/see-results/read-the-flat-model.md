@@ -6,13 +6,9 @@ The flat model is what OpenModelica solves: one list of all variables and all eq
 
 Choose **Text** at the top right of the model. Above the text stands a switch with **Model**, **Flat model** and **C++** (1): press **Flat model**. {menu}`View > Flat model` and {menu}`Model > Show the flat model` go there too.
 
-> [!note] Picture: articula-read-the-flat-model-view
-> **Shows:** the Text view with **Flat model** chosen: the head with the switch, and the flat model of the circuit below it.
-> **State:** the circuit `RC` of the RC tutorial, **Text** view, **Flat model**.
-> **Labels:** 1 the switch Model, Flat model, C++, 2 Copy
-> **Crop:** the model's panel.
-> **Alt:** The flat model of a circuit in the Text view, with a switch for Model, Flat model and C++ above it.
-> **Caption:** The flat model stands in the Text view, beside the model's own text.
+![The flat model of a circuit in the Text view, with a switch for Model, Flat model and C++ above it.](../../shots/articula-read-the-flat-model-view-light.webp)
+
+*The flat model stands in the Text view, beside the model's own text.*
 
 The flat model follows the model as you change it. You can't edit it; **Copy** (2) puts it on the clipboard. **Model** takes you back to the model's text.
 

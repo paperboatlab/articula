@@ -12,10 +12,9 @@ What all apps of Paperboat share, such as the menus, the search, the trash and t
 
 The model stands in the middle, and what you need for it around it.
 
-> [!note] Picture: articula-getting-started-window
-> **Shows:** the same picture as in [[getting-started|Getting started with Articula]].
-> **Alt:** The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.
-> **Caption:** An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.
+![The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.](../shots/articula-getting-started-window-light.webp)
+
+*An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.*
 
 | Part | What it is for | Show and hide |
 | --- | --- | --- |
@@ -186,10 +185,9 @@ Tasks: [[guides/write/draw-a-diagram|Draw a diagram]], [[guides/write/edit-as-te
 
 The small panel at the foot of the model. It opens when you point at it or press {kbd}`Ctrl .`, and by itself when a run starts.
 
-> [!note] Picture: articula-simulate-done
-> **Shows:** the same picture as in [[guides/run/simulate|Simulate a model]].
-> **Alt:** The open notch with Simulate, the stop time and the solver, beside a plot and the card of a run.
-> **Caption:** The notch after a run, ready for the next one.
+![The open notch with Simulate, the stop time and the solver, beside a plot and the card of a run.](../shots/articula-simulate-done-light.webp)
+
+*The notch after a run, ready for the next one.*
 
 | Control | What it does |
 | --- | --- |
@@ -222,13 +220,9 @@ Tasks: [[guides/run/simulate|Simulate a model]], [[guides/run/check-a-model|Chec
 
 The panel at the right, with the runs of the model, and under them its parameters and variables. The figure of a run opens between this panel and the diagram. On the **Icon** view the panel holds the drawing tools instead.
 
-> [!note] Picture: articula-interface-simulate
-> **Shows:** the figure of two runs of the mass on its spring, and the Simulate panel with their two cards, the parameters and the variables.
-> **State:** the example 02 Mass-spring-damper, run, then `d` set to 2 under the cards and **Re-simulate**. The card of the first run is open and the second is ticked.
-> **Labels:** 1 a run card, 2 the pin and the × on a card, 3 Filter variables, 4 Parameters, 5 the list of variables, 6 the key that saves the curves, 7 the tabs of the plots and +, 8 time and x–y, 9 the table of what differs
-> **Crop:** the figure and the Simulate panel.
-> **Alt:** A figure with curves of two runs, a table of the value of d, and a panel with two run cards, parameters and variables.
-> **Caption:** Two runs: their cards at the right, their curves in one figure.
+![A figure with curves of two runs, a table of the value of d, and a panel with two run cards, parameters and variables.](../shots/articula-interface-simulate-light.webp)
+
+*Two runs: their cards at the right, their curves in one figure.*
 
 | In the panel | What it does |
 | --- | --- |

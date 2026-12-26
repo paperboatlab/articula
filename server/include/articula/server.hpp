@@ -126,11 +126,12 @@
 
 namespace articula {
 
-// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`): only to say whose
-// a run is.
+// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`, `-May`): whose a
+// run is, and whether they may run code.
 struct Person {
   std::string id, name;
   int color = 0;
+  std::optional<bool> may_run = {};  // none: as the share's one word says (ARTICULA_SHARED_RUN)
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo
@@ -143,6 +144,8 @@ struct Session {
   std::function<void(const std::string&)> tell = {};
   std::stop_token stop = {};
   std::function<bool()> there = {};
+  // said by an export that goes on for long with no more use for omc (a shared hub's holds it until then)
+  std::function<void()> done_with_omc = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).

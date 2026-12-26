@@ -444,6 +444,11 @@
       "title": "{shape} is drawn as a box and not from {address}: {why}"
     },
     {
+      "id": "articula.msg.shape-large",
+      "kind": "message",
+      "title": "{file} is {size} m long: its numbers count as metres. With extra = 1 they are multiplied by length, width and height."
+    },
+    {
       "id": "articula.msg.values-unused",
       "kind": "message",
       "title": "{model} ran without {values}"
@@ -1056,7 +1061,7 @@
     {
       "id": "articula.msg.needs-run",
       "kind": "message",
-      "title": "running code isn't allowed in this shared hub"
+      "title": "the host hasn't let you run code in this hub"
     },
     {
       "id": "articula.msg.run-busy",

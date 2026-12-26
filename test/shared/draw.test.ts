@@ -9,10 +9,11 @@ import { test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
 import { acrossIcon, launch, tempDir } from "../browser.ts";
+import type { May } from "./app.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
-import { openText, textSeen, type, typeAfter, until } from "./text.ts";
+import { lineAfter, openText, textSeen, type, typeAfter, until } from "./text.ts";
 
 const skip = needs("share", "guestRules", "liveRoutes", "liveText");
 
@@ -77,8 +78,8 @@ end Part;
   "data/ramp.csv": "time,u,y\n0,0,1\n1,.5,2\n",
 };
 
-/** The hub, with Ada and Ben on the diagram of Rig, whose text is `rig`. */
-async function twoOnRig(rig = HUB["Lab/Rig.mo"]!) {
+/** The hub, with Ada and Ben on the diagram of Rig, whose text is `rig`; `may`: what each of them may do. */
+async function twoOnRig(rig = HUB["Lab/Rig.mo"]!, may?: (name: string) => May) {
   const tmp = tempDir("articula-shared-draw-");
   const root = path.join(tmp, "Furuta Lab");
   for (const [name, text] of Object.entries({ ...HUB, "Lab/Rig.mo": rig })) {
@@ -86,7 +87,7 @@ async function twoOnRig(rig = HUB["Lab/Rig.mo"]!) {
     fs.writeFileSync(path.join(root, name), text);
   }
   const file = path.join(fs.realpathSync(root), "Lab/Rig.mo");
-  const front = await startFront(fs.realpathSync(root));
+  const front = await startFront(fs.realpathSync(root), { may });
   const browser = await launch();
   const close = async () => {
     await browser.close();
@@ -105,7 +106,7 @@ async function twoOnRig(rig = HUB["Lab/Rig.mo"]!) {
     }
     const [ada, ben] = people.map((p) => p.page) as [Page, Page];
     const errors = () => people.flatMap((p) => p.errors.map((e) => `${p.name}'s page: ${e}`));
-    return { ada, ben, close, errors, file, disk: () => fs.readFileSync(file, "utf8") };
+    return { ada, ben, front, close, errors, file, disk: () => fs.readFileSync(file, "utf8") };
   } catch (e) {
     await close();
     throw e;
@@ -815,6 +816,47 @@ test("each sees where the other is on the diagram, and what they picked", { skip
     // in the text she is there, and no more here
     await ada.getByRole("radio", { name: "Text" }).click();
     await ben.locator(".pb-peer").waitFor({ state: "detached" });
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("the host's change of a right reaches a page at once, and nothing that was drawn or typed is lost", {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  const { ada, ben, front, close, errors, disk } = await twoOnRig(undefined, () => "run");
+  try {
+    const simulate = ben.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true });
+    assert.equal(await simulate.isDisabled(), false);
+    const agreed = () => until(async () => (await seen(ada)).join() === (await seen(ben)).join());
+
+    // taken away while a part is dragged, and the part let go while nothing of Ben's gets through
+    const box = (await node(ben, "c").boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + 6 };
+    await ben.mouse.move(at.x, at.y);
+    await ben.mouse.down();
+    await ben.mouse.move(at.x, at.y + 40, { steps: 5 });
+    front.say("Ben", "edit", 3000);
+    await ben.mouse.move(at.x, at.y + 80, { steps: 5 });
+    await ben.mouse.up();
+    const moved = /Amp c annotation \(Placement\(transformation\(extent=\{\{50,-\d+\},\{70,-\d+\}\}/;
+    assert.ok(await until(() => moved.test(disk())), `the move is lost:\n${disk()}`);
+    assert.ok(await until(() => simulate.isDisabled()), "Simulate greys without a reload");
+    assert.ok(await agreed(), "Ada has the move too");
+
+    // given back while half a line is typed
+    await ben.getByRole("radio", { name: "Text" }).click();
+    assert.ok(await until(async () => (await textSeen(ben)) === disk()), "Ben's text");
+    await lineAfter(ben, "a.u = arm*time");
+    await type(ben, "// half a li");
+    front.say("Ben", "run", 3000);
+    await type(ben, "ne, and its end");
+    assert.ok(await until(() => disk().includes("// half a line, and its end")), disk());
+    assert.ok(await until(async () => !(await simulate.isDisabled())), "Simulate is back without a reload");
+    assert.ok(await until(async () => (await textSeen(ben)) === disk()), "Ben sees what the file holds");
+    assert.equal(disk().split("half a li").length, 2, "and once");
     assert.deepEqual(errors(), []);
   } finally {
     await close();

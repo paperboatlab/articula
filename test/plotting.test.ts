@@ -150,6 +150,13 @@ test("a part with another name since (#653): the figure says what the new run la
     await simulate(1);
     await page.locator(".sim-plot").getByText("load.w", { exact: true }).waitFor();
     assert.equal(await page.locator(".fig-gone").count(), 0);
+    // what a person ticked is said to be missing later; the plot's own first picks are not
+    const filter = page.getByRole("textbox", { name: "Filter variables" });
+    await filter.fill("load.w");
+    const tick = page.locator('.vars-list .var[title^="load.w"] input').first();
+    await tick.uncheck();
+    await tick.check();
+    await filter.fill("");
 
     fs.writeFileSync(file, RIG.replace("Shaft load", "Shaft rotor"));
     await part("rotor").waitFor({ timeout: 60_000 });

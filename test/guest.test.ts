@@ -115,10 +115,10 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
     "file.closeWorkspace": "Available in desktop Articula.",
     runtimes: "Only on the computer that shares this hub.",
     "package.make": "Only on the computer that shares this hub.",
-    simulate: "Running code needs host permission.",
-    "file.export": "Running code needs host permission.",
-    "export-as": "Running code needs host permission.",
-    cpp: "Running code needs host permission.",
+    simulate: "The host hasn't let you run code in this hub. Ask the host to allow it.",
+    "file.export": "The host hasn't let you run code in this hub. Ask the host to allow it.",
+    "export-as": "The host hasn't let you run code in this hub. Ask the host to allow it.",
+    cpp: "The host hasn't let you run code in this hub. Ask the host to allow it.",
   };
   ran = 0;
   for (const [id, why] of Object.entries(words)) {

@@ -220,10 +220,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
   }, []);
   // the model's messages (state/messages.ts): Check's, the text's, the last run's and a stopped run's card
-  const { checked, parsed, ranSaid, lastCheck, stopped, selected: selectedMessage } = state.messages;
+  const { checked, parsed, ranSaid, drawn, lastCheck, stopped, selected: selectedMessage } = state.messages;
   const messages = useMemo(
-    () => listed({ stopped, parsed, checked, ranSaid }, stopCard),
-    [stopped, parsed, checked, ranSaid],
+    () => listed({ stopped, parsed, checked, ranSaid, drawn }, stopCard),
+    [stopped, parsed, checked, ranSaid, drawn],
   );
   const textWaits = parseWaits(state.messages);
   const [checking, setChecking] = useState(false);

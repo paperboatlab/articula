@@ -38,6 +38,7 @@ import {
   allNames,
   choose,
   isPlots,
+  withoutOmcOwn,
   lacking,
   lastName,
   missing,
@@ -753,7 +754,8 @@ export function Simulate({
   const target = idOf(picked);
   const own = target === idOf(model);
   const of: Of = { model: name, ...(picked.file ? { from: picked.file } : {}) };
-  const mayRun = !useGuestWhy("simulate");
+  const runOff = useGuestWhy("simulate"); // and who may not run code stops nobody's run
+  const mayRun = !runOff;
   const kept = keyOf(picked);
   takeOver(name, kept);
   // each model's runs, overrides and last error (articula#146), by its file: a run's reply lands in the model it ran, and
@@ -1005,18 +1007,34 @@ export function Simulate({
   const plotsAt = (m: string) => `articula.plots:${keyOf(modelAt(m))}`;
   const key = plotsAt(view);
   const plotsOf = (m: string): Plot[] =>
-    readStored(plotsAt(m), isPlots) ?? [
-      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [] },
-    ];
+    withoutOmcOwn(
+      readStored(plotsAt(m), isPlots) ?? [
+        { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [] },
+      ],
+    );
   const [plots, setPlotsState] = useState<Plot[]>(() => plotsOf(view));
   const [cur, setCur] = useState(0);
   useEffect(() => (setPlotsState(plotsOf(view)), setCur(0)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setPlots = (p: Plot[]) => (setPlotsState(p), writeStored(key, p));
+  // a plot whose variables a person changes is theirs from then on
+  const setPlots = (p: Plot[]) => {
+    const next = p.map((x) => (x.auto && !plots.some((was) => was.picks === x.picks) ? { ...x, auto: undefined } : x));
+    setPlotsState(next);
+    writeStored(key, next);
+  };
   const plot = plots[Math.min(cur, plots.length - 1)];
   const setPlot = (p: Plot) => setPlots(plots.map((x) => (x === plot ? p : x)));
   // the open run's names of what the plot has, and what it lacks
   const picks = plot.picks.map((n) => (seen.run ? nameIn(seen.run, plot, n) : n));
-  const lost = seen.run ? plot.picks.filter((n, i) => n && !picks[i]) : [];
+  const lost = seen.run && !plot.auto ? plot.picks.filter((n, i) => n && !picks[i]) : [];
+  // one that filled itself takes what the open run has, when that lacks one of its variables
+  useEffect(() => {
+    const names = seen.run?.names;
+    if (!plot.auto || !names || plot.picks.every((n, i) => !n || picks[i])) return;
+    const filled = { ...plot, picks: defaultPicks(names, plot.kind === "xy" ? 2 : 3), also: undefined };
+    const next = plots.map((x) => (x === plot ? filled : x));
+    setPlotsState(next);
+    writeStored(key, next);
+  }, [seen.run, plot]); // eslint-disable-line react-hooks/exhaustive-deps
   // the variable that the next tick takes the place of
   const [swapFor, setSwapFor] = useState<string | null>(null);
   useEffect(() => setSwapFor(null), [view, cur, seen.open]);
@@ -1160,7 +1178,7 @@ export function Simulate({
     const only = (lists.current[m]?.length ?? 0) < 2;
     if (only ? allNames(now[at]).some((n) => names.includes(n)) : now[at].picks.length) return;
     const next = now.map((p, i) =>
-      i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined } : p,
+      i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined, auto: true } : p,
     );
     writeStored(plotsAt(m), next);
     if (m === view) setPlotsState(next);
@@ -1422,6 +1440,7 @@ export function Simulate({
   };
   /** Stop omc's compile or the model's executable: what the run had calculated is in the list as its reply comes. */
   const cancel = () => {
+    if (!mayRun) return;
     // one that is over is being read, and will be here: a Stop is nothing to it, and nothing is said
     const own = Object.values(sessions).find((s) => s.going && !s.going.stopping)?.going;
     if ((watched ?? own)?.stage === "reading") return;
@@ -1472,10 +1491,11 @@ export function Simulate({
       return {
         run: going.run,
         words: overWords(going.over) || "as the model",
-        ...(going.stopping ? { says: "stopping…" } : { says: says(going), onStop: cancel }),
+        ...(going.stopping ? { says: "stopping…" } : { says: says(going), onStop: mayRun ? cancel : undefined }),
       };
     if (!heard || idOf(modelOf(heard)) !== m || ownRunning) return undefined;
-    return { run: heard.run, words: heard.who.name, says: says(heard), onStop: () => cancelHeard(heard) };
+    const stop = mayRun ? () => cancelHeard(heard) : undefined;
+    return { run: heard.run, words: heard.who.name, says: says(heard), onStop: stop };
   };
   const newestAt = (m: string) => sessions[m]?.list.at(-1)?.at ?? 0;
   // what a run of `m` is told against: the parameters of the model in front, as they are now
@@ -1507,7 +1527,14 @@ export function Simulate({
     <>
       {running ? (
         <>
-          <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}>
+          <Key
+            kind="primary"
+            icon="debug-stop"
+            aria-label="Stop"
+            title={runOff ?? "Stop the simulation (Ctrl C)"}
+            disabled={!mayRun}
+            onClick={cancel}
+          >
             <span className="run-word">Stop</span>
           </Key>
           {owner && (

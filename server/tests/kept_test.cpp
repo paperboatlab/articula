@@ -215,19 +215,116 @@ TEST_CASE("a deleted run can be brought back until it makes room for a new one",
   kept.remove("Drive", {20, 1}, true);
   CHECK(told == 2);
   CHECK(kept.result("Drive", 20, {})["series"]["w"][0] == 20.0);
-  // a new one takes the place of the deleted one, not of the oldest
+  // a deleted one doesn't count among the twenty: a new one takes no other's place, and it can still come back
   kept.add(kept.began(), {.model = "Drive"}, a_run(21));
   CHECK(numbers(kept, "Drive").front() == 1);
   CHECK(numbers(kept, "Drive").size() == 20);
-  told = 0;
   kept.remove("Drive", {2}, true);
+  CHECK(numbers(kept, "Drive").size() == 21);
+  told = 0;
   kept.remove("Tank", {1});
-  CHECK(told == 0);
+  CHECK(told == 1);  // nothing went, and the list is as it was
   // the same again is a run of its own when the one before was deleted
   kept.remove("Drive", {21});
   json again = a_run(21);
   CHECK(kept.add(kept.began(), {.model = "Drive", .unchanged = true}, again)["run"] == 22);
 }
+
+TEST_CASE("a deleted run waits a minute for its Undo, then goes first; Undo of one that went says so", "[kept]") {
+  const Home home("articula_kept_undo");
+  const auto two = [](mo::Kept& kept) {
+    for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Drive"}, a_run(i, 1000));  // 16 kB each
+  };
+  {
+    mo::Kept kept(40000);
+    two(kept);
+    kept.remove("Drive", {2});
+    kept.add(kept.began(), {.model = "Drive"}, a_run(3, 1000));  // the older one goes, not the one just deleted
+    kept.remove("Drive", {2}, true);
+    CHECK(numbers(kept, "Drive") == std::vector<int>{2, 3});
+  }
+  mo::Kept kept(40000, std::chrono::milliseconds(0));
+  two(kept);
+  kept.remove("Drive", {2});
+  kept.add(kept.began(), {.model = "Drive"}, a_run(3, 1000));
+  CHECK(refused([&] { kept.remove("Drive", {2}, true); }) == "articula.msg.run-gone");
+  CHECK(numbers(kept, "Drive") == std::vector<int>{1, 3});
+}
+
+#ifdef __linux__
+TEST_CASE("a disk that stays full still says which lists lost runs", "[kept]") {
+  const Home home("articula_kept_stays_full");
+  mo::Kept kept;
+  for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Tank"}, a_run(i, 1000));
+  std::vector<std::string> told;
+  kept.changed = [&](const std::string& model) { told.push_back(model); };
+  // a folder with something in it where the next file goes: it can't be written, and can't be removed
+  fs::path next;
+  for (const auto& e : fs::recursive_directory_iterator(home.runs()))
+    if (e.path().filename() == "1.run") next = e.path().parent_path() / "3.run";
+  fs::create_directories(next / "in the way");
+  CHECK(refused([&] { kept.add(kept.began(), {.model = "Drive"}, a_run(3, 1000)); }) == "articula.msg.run-not-kept");
+  CHECK(numbers(kept, "Tank") == std::vector<int>{2});  // one made room, as it might have
+  CHECK(told == std::vector<std::string>{"Tank"});
+}
+
+TEST_CASE("no run goes for a file that all of them together don't make room for", "[kept]") {
+  const Home home("articula_kept_no_room");
+  std::uintmax_t room = 1 << 30;
+  mo::Kept kept(mo::Kept::kBytes, std::chrono::minutes(1), [&](const fs::path&) { return std::optional(room); });
+  for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Tank"}, a_run(i, 1000));  // 16 kB each
+  fs::path next;
+  for (const auto& e : fs::recursive_directory_iterator(home.runs()))
+    if (e.path().filename() == "1.run") next = e.path().parent_path() / "3.run";
+  fs::create_directories(next / "in the way");
+  room = 0;
+  CHECK(refused([&] { kept.add(kept.began(), {.model = "Drive"}, a_run(3, 10000)); }) == "articula.msg.run-not-kept");
+  CHECK(numbers(kept, "Tank") == std::vector<int>{1, 2});
+}
+#endif
+
+TEST_CASE("a deleted run's file goes with the next run that is kept or deleted, once its minute is over", "[kept]") {
+  const Home home("articula_kept_swept");
+  mo::Kept kept(mo::Kept::kBytes, std::chrono::milliseconds(0));
+  for (int i = 1; i <= 3; ++i) kept.add(kept.began(), {.model = "Drive"}, a_run(i));
+  kept.remove("Drive", {1});
+  CHECK(home.files().first == 3);  // its Undo is there
+  kept.remove("Drive", {2});
+  CHECK(home.files().first == 2);
+  kept.add(kept.began(), {.model = "Drive"}, a_run(4));
+  CHECK(home.files().first == 2);  // 3 and 4
+  CHECK(refused([&] { kept.remove("Drive", {2}, true); }) == "articula.msg.run-gone");
+}
+
+TEST_CASE("a run that was stopped or failed stands for no other", "[kept]") {
+  const Home home("articula_kept_stopped");
+  mo::Kept kept;
+  json stopped = a_run(1);
+  stopped["failure"] = {{"kind", "stopped"}, {"time", 0.1}, {"text", "stopped"}};
+  const auto again = [&](const json& run) {
+    return kept.add(kept.began(), {.model = "Drive", .setup = "s", .unchanged = true}, run)["run"].get<int>();
+  };
+  CHECK(again(stopped) == 1);
+  CHECK(again(a_run(1)) == 2);
+  CHECK(again(a_run(1)) == 2);
+  CHECK(again(stopped) == 3);
+}
+
+#ifdef __linux__
+TEST_CASE("a run that the disk doesn't take is kept once older ones have made room", "[kept]") {
+  const Home home("articula_kept_full");
+  mo::Kept kept;
+  for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Drive"}, a_run(i, 1000));
+  // the next one's file is on a full disk, once
+  fs::path next;
+  for (const auto& e : fs::recursive_directory_iterator(home.runs()))
+    if (e.path().filename() == "1.run") next = e.path().parent_path() / "3.run";
+  fs::create_symlink("/dev/full", next);
+  CHECK(kept.add(kept.began(), {.model = "Drive"}, a_run(3, 1000))["run"] == 3);
+  CHECK(numbers(kept, "Drive") == std::vector<int>{2, 3});
+  CHECK(kept.result("Drive", 3, {})["series"]["w"][0] == 3.0);
+}
+#endif
 
 TEST_CASE("large runs make room for a new one, the oldest first, and the new one always stays", "[kept]") {
   const Home home("articula_kept_large");

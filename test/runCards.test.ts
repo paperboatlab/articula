@@ -367,6 +367,21 @@ test("a run stopped while it is built leaves no run of somebody else under its v
   }
 });
 
+test("deleting a run that leaves nothing to bring back offers no Undo", { skip: skipPage, timeout: 60_000 }, () =>
+  exporting("", async (page) => {
+    const remove = async (run: number) => {
+      const card = page.locator(".run-list .pb-picture-card", { hasText: `Run ${run}` });
+      await card.hover();
+      await card.getByRole("button", { name: `Delete Run ${run}` }).click();
+      await card.waitFor({ state: "detached" });
+      return page.evaluate(() => (window as unknown as Win).toast.actions?.map((a) => a.label) ?? []);
+    };
+    await page.evaluate(() => ((window as unknown as { lost: number[] }).lost = [2]));
+    assert.deepEqual(await remove(2), []);
+    assert.deepEqual(await remove(3), ["Undo"]);
+  }),
+);
+
 test("a run deleted and brought back has its curve again", { skip: skipPage, timeout: 60_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runback-"));
   const browser = await launch();

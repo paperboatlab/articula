@@ -489,7 +489,11 @@ json work_in(Omc& omc, const Place& given) {
   }
   if (other) {  // the runs were of the folder that was open; those pinned in this one are there
     if (next.kind.empty() || next.example) server_state().kept.clear();
-    else server_state().kept.open(pins_of(next), next.root);
+    else {
+      // those pinned before the folder was a hub come along
+      if (next.kind == "hub") pins_of(next).take_in(real_path(next.root) / ".articula" / "runs");
+      server_state().kept.open(pins_of(next), next.root);
+    }
   }
   server_state().boards.open(boards_of(next));
   omc.set_project(next.root, !next.example);

@@ -136,6 +136,24 @@ test("the host's permission to run code reaches the server", { skip }, async (t)
   assert.equal(sent.run, "1");
 });
 
+test("a waiting run is asked about any session of its person that is still signed in", { skip }, async (t) => {
+  const { sessions, at } = await shared(t);
+  sessions.set("laptop", { ...ada, session: "s1", may: "run" });
+  sessions.set("phone", { ...ada, session: "s2", may: "run" });
+  await fetch(`${at}/access`, { headers: { "x-who": "phone" } });
+  const sent = await (await fetch(at, { headers: { "x-who": "laptop" } })).json(); // the laptop asked last
+  const may = async () =>
+    (await fetch(sent.hold, { method: "POST", headers: { "x-articula-shared": sent.token }, body: '{"may":"ada"}' }))
+      .status;
+  assert.equal(await may(), 200);
+  sessions.delete("laptop");
+  assert.equal(await may(), 200);
+  sessions.set("phone", { ...ada, session: "s2", may: "edit" });
+  assert.equal(await may(), 403);
+  sessions.delete("phone");
+  assert.equal(await may(), 403);
+});
+
 test("the socket is passed on, and closed when the person is signed out", { skip }, async (t) => {
   const { share, sessions } = await shared(t);
   assert.equal(await upgrade(share.port, "/elsewhere", { "x-who": "ada" }), undefined);

@@ -86,13 +86,19 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   const mayRun = (person: Person) => (person.may ? person.may === "run" : grant.execute === true);
   /** What a person has open here, closed when they are signed out or their right changes. */
   const open = new Set<{ req: IncomingMessage; session: string; run: boolean; close: () => void }>();
-  /** The headers of each person's last request, by their id: what the server's `may` is asked about. */
+  /** The headers of each session's last request: what the server's `may` is asked about, any session of the person's
+   *  that is still signed in. */
   const asked = new Map<string, IncomingMessage>();
   const signedIn = (req: IncomingMessage) => {
     const person = authenticate(req);
-    if (person) asked.set(person.actor, { headers: req.headers } as IncomingMessage);
+    if (person) asked.set(person.session, { headers: req.headers } as IncomingMessage);
     return person;
   };
+  const stillRuns = (actor: string) =>
+    [...asked.values()].some((theirs) => {
+      const now = authenticate(theirs);
+      return now?.actor === actor && mayRun(now);
+    });
   // what the live text writes: what was allowed stays so through the typing of those who may run code
   const told = fs.mkdtempSync(path.join(os.tmpdir(), "articula-live-"));
   const writes = path.join(told, "writes");
@@ -189,11 +195,7 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
       return void req.on("end", () => {
         try {
           const { held, may } = JSON.parse(said);
-          if (typeof may === "string") {
-            const theirs = asked.get(may);
-            const now = theirs && authenticate(theirs);
-            return send(res, now && mayRun(now) ? 200 : 403, {});
-          }
+          if (typeof may === "string") return send(res, stillRuns(may) ? 200 : 403, {});
           models.hold(held === true);
         } catch {
           return send(res, 400, {});

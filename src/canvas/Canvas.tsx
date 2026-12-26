@@ -525,7 +525,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       onDuplicate: () => void duplicateSelected(),
       onDelete: deleteSelected,
       onHelp: () => setGestures((open) => !open),
+      // nothing picked: the key goes on, and closes the docs window beside the diagram
       onEscape: () => {
+        if (!wire && !selection.length) return false;
         setWire(null);
         api.select([]);
       },

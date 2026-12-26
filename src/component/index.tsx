@@ -148,6 +148,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
       aria-label={`${comp.name} parameters`}
       style={{ left: spot?.left ?? 0, top: spot?.top ?? 0, visibility: spot ? "visible" : "hidden" }}
       data-own-keys
+      data-f1-class={comp.class}
     >
       <header className="studio-popover-head">
         <span className="studio-popover-name">

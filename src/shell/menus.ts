@@ -15,7 +15,7 @@ export const startWith = (items: SearchItem[]): string[] => {
   const model = firstSteps(["Modelica.Electrical.Analog.Basic.Resistor", "simulate"], items);
   return [
     ...(model.length ? model : firstSteps(["file.new", "file.open"], items)),
-    ...firstSteps(["libraries", "help"], items),
+    ...firstSteps(["libraries", "help.docs"], items),
   ];
 };
 

@@ -394,7 +394,10 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
                                                            {".svg", "image/svg+xml"},
                                                            {".json", "application/json"},
                                                            {".woff2", "font/woff2"},
-                                                           {".png", "image/png"}};
+                                                           {".woff", "font/woff"},
+                                                           {".ttf", "font/ttf"},
+                                                           {".png", "image/png"},
+                                                           {".webp", "image/webp"}};
   const auto type = types.find(file.extension().string());
   std::ifstream in(file, std::ios::binary);
   std::stringstream body;

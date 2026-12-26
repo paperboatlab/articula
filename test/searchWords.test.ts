@@ -144,14 +144,14 @@ test("what Ctrl K starts with, with a model open and with none; a part that can'
     "Modelica.Electrical.Analog.Basic.Resistor",
     "simulate",
     "libraries",
-    "help",
+    "help.docs",
   ]);
   const off = partItems(classes, none, { why: "open a model first", first: "file.new" });
   assert.deepEqual(startWith([...commandRows(commandsOf(false)), ...off]), [
     "file.new",
     "file.open",
     "libraries",
-    "help",
+    "help.docs",
   ]);
   const resistor = off.find((r) => r.label === "Resistor")!;
   assert.deepEqual(

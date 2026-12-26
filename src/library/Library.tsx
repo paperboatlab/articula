@@ -194,6 +194,7 @@ export function ComponentCard({
   return (
     <div
       className="card library-card"
+      data-f1-class={item.full}
       draggable
       tabIndex={0}
       title={`Drag onto canvas, or double-click to place\n${item.full}${item.comment ? `\n\n${item.comment}` : ""}`}
@@ -304,6 +305,7 @@ function TreeNode({
         aria-selected={chosen === node.full}
         className={`tree-row${chosen === node.full ? " on" : ""}${hits.has(node.full) ? " hit" : ""}`}
         style={{ paddingLeft: 8 + depth * 12 }}
+        data-f1-class={node.full === PROJECT ? undefined : node.full}
       >
         <button type="button" className="tree-caret" tabIndex={-1} aria-hidden="true" onClick={toggle}>
           {!leaf && <Icon name={open ? "chevron-down" : "chevron-right"} />}

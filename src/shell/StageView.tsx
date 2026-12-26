@@ -123,6 +123,8 @@ export function StageView(o: StageViewProps) {
     textKeys,
     textView,
   } = o;
+  // the class of the part selected here, which F1 opens the documentation of (shell/f1.ts)
+  const selected = model.components.find((c) => api?.selection.includes(c.name))?.class;
   return (
     <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
       <EditorTabs
@@ -176,7 +178,7 @@ export function StageView(o: StageViewProps) {
         />
       )}
       <div className="stage-view" hidden={!!libClass}>
-        <div className="stage-pane" hidden={stageView !== "diagram"}>
+        <div className="stage-pane" hidden={stageView !== "diagram"} data-f1-class={selected}>
           {model.unread ? (
             <p className="stage-empty">
               <span>

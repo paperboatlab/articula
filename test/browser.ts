@@ -239,8 +239,8 @@ export const acrossIcon = (x: number) => (4 + 0.4 * x) / 48;
 /** Ctrl as the page shows it: ⌘ on a Mac (paperboat-ui's describe, articula#265). */
 export const CTRL = process.platform === "darwin" ? "⌘" : "Ctrl";
 
-/** A parameter ticked or unticked in Export station, the only place for it: the export writes it into the model and
- *  saves, `written` says when that is so, and the station, which nobody here wants, is stopped. */
+/** A parameter ticked or unticked in Export station, the only place for it: the tick is an edit at once, and Export
+ *  station saves the model. `written` says when that is so; the station, which nobody here wants, is stopped. */
 export async function tickInExport(page: Page, name: string, written: () => Promise<unknown>) {
   await page.keyboard.press("ControlOrMeta+e");
   const dialog = page.getByRole("dialog", { name: "Export" });

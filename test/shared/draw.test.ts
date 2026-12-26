@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
-import { acrossIcon, launch, openVariable, tempDir, tickInExport } from "../browser.ts";
+import { acrossIcon, launch, openVariable, tempDir } from "../browser.ts";
 import type { May } from "./app.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
@@ -79,6 +79,8 @@ end Part;
 };
 
 /** The hub, with Ada and Ben on the diagram of Rig, whose text is `rig`; `may`: what each of them may do. */
+const RUN = "The host hasn't let you run code in this hub. Ask the host to allow it.";
+
 async function twoOnRig(rig = HUB["Lab/Rig.mo"]!, may?: (name: string) => May) {
   const tmp = tempDir("articula-shared-draw-");
   const root = path.join(tmp, "Furuta Lab");
@@ -271,10 +273,19 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a parameter made private",
     async (p) => {
-      // ticked off in Export station; Variables, behind the dialog, says when the model has it
+      // ticked off in Export station, which opens for them though they may not run code here, its key off; Variables,
+      // behind the window, says when the model has it
       await p.keyboard.press("Alt+v");
       const row = p.locator(".modelvars .var-row-head", { hasText: "arm" });
-      await tickInExport(p, "arm", () => row.filter({ hasText: "protected" }).waitFor());
+      await p.keyboard.press("ControlOrMeta+e");
+      const dialog = p.getByRole("dialog", { name: "Export" });
+      await dialog.getByRole("option", { name: /^Station/ }).click();
+      const key = dialog.getByRole("button", { name: "Export station" });
+      assert.deepEqual([await key.isDisabled(), await key.getAttribute("title")], [true, RUN]);
+      await dialog.getByRole("checkbox", { name: "arm", exact: true }).click();
+      await row.filter({ hasText: "protected" }).waitFor();
+      await p.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
     },
     /parameter Real mass = 0\.1; \/\/ both\n\nprotected\n {2}final parameter Real arm\(unit="m"\)=0\.2 "its length";\n/,
   ],

@@ -392,22 +392,31 @@ export type Actions = {
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
 export type Trashed = { id: string; path: string; kind: "file" | "folder" };
 
-const asGraph = (m: StudioModel): Graph => ({
-  parts: Object.fromEntries(
-    m.components.map((c) => [
-      c.name,
-      { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
-    ]),
-  ),
-  wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
-  params: Object.fromEntries(
-    m.params.map((p) => [
-      p.id,
-      { class: p.modelica ?? "Real", value: p.written ?? String(p.default), private: !!p.private },
-    ]),
-  ),
-  drawn: m.drawn ?? [],
-});
+const asGraph = (m: StudioModel): Graph => {
+  const own = new Set(m.components.map((c) => c.name));
+  const pins = Object.fromEntries(
+    (syncPortsWithEntries(m.icon, m.entries).ports ?? [])
+      .filter((p) => own.has(p.id))
+      .map((p) => [p.id, { side: p.side, at: p.at }]),
+  );
+  return {
+    parts: Object.fromEntries(
+      m.components.map((c) => [
+        c.name,
+        { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
+      ]),
+    ),
+    wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
+    params: Object.fromEntries(
+      m.params.map((p) => [
+        p.id,
+        { class: p.modelica ?? "Real", value: p.written ?? String(p.default), private: !!p.private },
+      ]),
+    ),
+    drawn: m.drawn ?? [],
+    ...(Object.keys(pins).length ? { pins } : {}),
+  };
+};
 
 /** The selection `names` of the model `was` in `next`: one of the diagram's graphics goes by its place, which another has
  *  once some came or went before it. */
@@ -474,6 +483,8 @@ export function useStudioStore(
   drawing = false,
 ): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep; reread: () => void } {
   const [model, setShown] = useState<StudioModel | null>(null);
+  const drawingRef = useRef(drawing);
+  drawingRef.current = drawing;
   const [dirty, setDirtyState] = useState(false);
   const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
   /** The model's text as it was saved or opened, read at the first edit after: an undo back to it is clean (#252). */
@@ -1084,6 +1095,26 @@ export function useStudioStore(
           note(one);
           continue;
         }
+        if (typeof one !== "string" && "pin" in one) {
+          const ports = (syncPortsWithEntries(had?.icon, had?.entries ?? []).ports ?? []).map((p) =>
+            p.id === one.pin ? { ...p, side: one.side, at: one.at } : p,
+          );
+          const [expr] = had
+            ? await iconPortExprs(had, { ...(had.icon ?? NO_ICON), ports }, (part) => placeOf(of!, part))
+            : [];
+          if (!expr) continue;
+          const answer = await own(() => omc.call(expr, of));
+          if (answer === "false" || answer === "") {
+            const why = (await omc.call("getErrorString()").catch(() => ""))
+              .replace(/^"|"$/g, "")
+              .replace(/\\n/g, "\n")
+              .trim();
+            throw new Error(why || `omc refused ${expr.slice(0, expr.indexOf("("))}`);
+          }
+          still();
+          note({ expr });
+          continue;
+        }
         const expr = await callOf(one, of);
         const answer = await own(() => omc.call(expr, of));
         if (answer === "false" || answer === "") {
@@ -1164,7 +1195,7 @@ export function useStudioStore(
   /** The drawn icon `d` into the class, in omc or in the shared hub's live text: what was changed in it and nothing
    *  else. */
   const putIcon = useCallback(
-    async (m: StudioModel, d: NonNullable<typeof drawn.current>) => {
+    async (m: StudioModel, d: NonNullable<typeof drawn.current>, ownPins = false) => {
       const was = d.of.icon ?? NO_ICON;
       const clean = sanitizeIconDef(d.icon, m.entries);
       let made = false;
@@ -1193,7 +1224,7 @@ export function useStudioStore(
             journal.current.steps.push({ expr });
           }
           changed.current = await textOfModel(at);
-          await refresh();
+          await refresh(ownPins || undefined);
         }
       } catch (e) {
         if ((e as { id?: string }).id !== "articula.msg.draw-gone") throw e;
@@ -1214,9 +1245,9 @@ export function useStudioStore(
 
   /** Writes `m`'s file, the drawn icon with it. What can't be written stays unsaved. Run it queued. */
   const write = useCallback(
-    async (m: StudioModel, file?: string, asked = false, base?: string | null) => {
+    async (m: StudioModel, file?: string, asked = false, base?: string | null, ownPins = false) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
-      if (d) await putIcon(m, d);
+      if (d) await putIcon(m, d, ownPins);
       if (live) return; // a shared hub's text has every other edit already
       const { others, was, now, wrote } = await own(() =>
         omc.op<{ others?: boolean; was?: string; now?: string; wrote?: Wrote }>("save", {
@@ -1467,7 +1498,7 @@ export function useStudioStore(
       async setIcon(next: IconDef) {
         await writable();
         if (!drawn.current || !sameIcon(drawn.current.icon, next)) draw(() => next);
-        await enqueue(() => write(model));
+        await enqueue(() => write(model, undefined, false, undefined, !drawingRef.current));
       },
       async exportStation(
         mode: ExportMode,

@@ -5,7 +5,7 @@ import "../../src/styles.css";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ModelVar, StudioApi, StudioModel } from "../../src/model/types.ts";
-import { type Asked, NOTHING_ASKED, StationAsks, writeAsked } from "../../src/transfer/Station.tsx";
+import { StationAsks } from "../../src/transfer/Station.tsx";
 
 document.documentElement.dataset.app = "articula";
 document.documentElement.dataset.theme = location.hash.slice(1) || "light";
@@ -53,22 +53,41 @@ const model = {
   },
 } as unknown as StudioModel;
 
-/** What was written into the model. */
+/** What was written into the model; `window.refuse` makes the next write fail. */
 const written: unknown[] = [];
-const api = {
-  model,
-  iconDraft: null,
-  setPrivate: async (name: string, isPrivate: boolean) => void written.push(["private", name, isPrivate]),
-  setIcon: async (icon: { ports: { id: string; side: string; at: number }[] }) =>
-    void written.push(["ports", icon.ports.map((p) => `${p.id} ${p.side} ${p.at}`)]),
-} as unknown as StudioApi;
+Object.assign(window, { written: () => written.splice(0) });
+const refused = () => {
+  const w = window as unknown as { refuse?: string };
+  const why = w.refuse;
+  w.refuse = undefined;
+  if (why) throw new Error(why);
+};
+type Port = { id: string; class: string; side: string; at: number };
 
 function Page() {
-  const [asked, setAsked] = useState<Asked>(NOTHING_ASKED);
-  Object.assign(window, { write: () => writeAsked(api, asked).then(() => written.splice(0)) });
+  // the model changes as it is written, as the store's does
+  const [now, setNow] = useState(model);
+  const api = {
+    model: now,
+    iconDraft: null,
+    setPrivate: async (name: string, isPrivate: boolean) => {
+      refused();
+      written.push(["private", name, isPrivate]);
+      setNow((m) => ({
+        ...m,
+        params: m.params.map((p) => (p.id === name ? { ...p, private: isPrivate } : p)),
+        vars: m.vars!.map((v) => (v.name === name ? { ...v, visibility: isPrivate ? "protected" : "public" } : v)),
+      }));
+    },
+    setIcon: async (icon: NonNullable<StudioModel["icon"]> & { ports: Port[] }) => {
+      refused();
+      written.push(["ports", icon.ports.map((p) => `${p.id} ${p.side} ${p.at}`)]);
+      setNow((m) => ({ ...m, icon }) as StudioModel);
+    },
+  } as unknown as StudioApi;
   return (
     <div className="transfer-page">
-      <StationAsks api={api} asked={asked} onAsk={setAsked} />
+      <StationAsks api={api} />
     </div>
   );
 }

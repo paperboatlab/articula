@@ -10,7 +10,7 @@ import { ComponentPopover } from "../src/component/index.tsx";
 import { IconEditorProvider } from "../src/icon/editor.tsx";
 import { IconPanel } from "../src/icon/IconPanel.tsx";
 import { IconView } from "../src/icon/IconView.tsx";
-import { NOTHING_ASKED, StationAsks } from "../src/transfer/Station.tsx";
+import { StationAsks } from "../src/transfer/Station.tsx";
 
 const WORDS = "03 Tank loop is an example: it opens read-only. Copy it to a folder to change it";
 const ICON = {
@@ -95,8 +95,7 @@ test("an example's icon editor: only Select, every field read-only, nothing to a
 });
 
 /** Export station's ticks and pins for `studio`. */
-const asks = (studio: StudioApi) =>
-  renderToStaticMarkup(createElement(StationAsks, { api: studio, asked: NOTHING_ASKED, onAsk: () => undefined }));
+const asks = (studio: StudioApi) => renderToStaticMarkup(createElement(StationAsks, { api: studio }));
 /** `studio` with these changes to its model. */
 const of = (studio: StudioApi, model: object) => ({ ...studio, model: { ...studio.model, ...model } }) as StudioApi;
 

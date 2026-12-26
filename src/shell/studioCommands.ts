@@ -37,7 +37,7 @@ import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/T
 import { articulaCommands, type Stage, type TextView } from "./commands.ts";
 import { f1Key, HELP, keyWords, openDocs } from "./docs.ts";
 import { classAt } from "./f1.ts";
-import { type Guest, guestCommands } from "./guest.ts";
+import { type Guest, guestCommands, guestWhy } from "./guest.ts";
 import { omHelp } from "./help.ts";
 import { commandRows } from "./menus.ts";
 import { inWorkspace, type Workspace, type WorkspaceEntry } from "./workspace.ts";
@@ -239,7 +239,13 @@ export function useStudioCommands(o: StudioCommandsOf) {
     chosen: chosenFiles.length,
     makeWhy: keyWords(MAKE_WHY),
     stationWhy: exportWhy,
-    exportKinds: exportKinds({ model, canExport, stationWhy: exportWhy || undefined, run: lastRun }),
+    exportKinds: exportKinds({
+      model,
+      canExport,
+      stationWhy: exportWhy || undefined,
+      run: lastRun,
+      noRun: guestWhy(guest, "export"),
+    }),
     importKinds: importKinds(model),
     undo: {
       files: !!undoWords.files,

@@ -1,17 +1,14 @@
 // What Export station asks beside where it goes: which of the model's parameters Simplicial may set, and where its
-// block's pins are. Both are the model's own (a parameter is public or protected; a pin's side and place are in its icon)
-// and are written into it as the station is exported, so Cancel changes nothing.
+// block's pins are. Both are the model's own (a parameter is public or protected; a pin's side and place are in its
+// icon), and each is written into it as it is set: an edit like any other, with Ctrl Z.
 import { SettingsSection, valueText } from "@paperboatlab/ui";
 import type { IconPort } from "@paperboatlab/ui/canvas";
-import type { KeyboardEvent, PointerEvent as ReactPointer } from "react";
+import { type KeyboardEvent, type PointerEvent as ReactPointer, useRef, useState } from "react";
 import { pinsOf, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
 import type { ModelVar, StudioApi, StudioModel } from "../model/types.ts";
 import { belongsTo } from "../simulate/SetupRows.tsx";
 
 type Place = Pick<IconPort, "side" | "at">;
-/** What was answered and isn't in the model yet. */
-export type Asked = { passed: Record<string, boolean>; pins: Record<string, Place> };
-export const NOTHING_ASKED: Asked = { passed: {}, pins: {} };
 
 /** Why an inherited pin stays where it is. */
 const INHERITED = "an inherited pin: the class that declares it places it";
@@ -78,20 +75,25 @@ function Plate({
   name,
   ports,
   fixed,
-  onMove,
+  onDrag,
+  onPut,
 }: {
   name: string;
   ports: IconPort[];
   /** Why a pin doesn't move; none where it does. */
   fixed: (id: string) => string | undefined;
-  onMove: (id: string, to: Place) => void;
+  /** Where a pin is dragged to, shown; and where it is let go, or a key moves it to, written. */
+  onDrag: (id: string, to: Place) => void;
+  onPut: (id: string, to: Place) => void;
 }) {
+  const reached = useRef<Place>(undefined); // by the drag that goes: the page may not have drawn it yet when it ends
   const most = (side: IconPort["side"]) => ports.filter((p) => p.side === side).length;
   const drag = (id: string) => (e: ReactPointer<HTMLButtonElement>) => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const r = e.currentTarget.parentElement!.getBoundingClientRect();
     const on = (v: number) => Math.max(0, Math.min(100, v * 100));
-    onMove(id, edgeAt(on((e.clientX - r.left) / r.width), on((e.clientY - r.top) / r.height)));
+    reached.current = edgeAt(on((e.clientX - r.left) / r.width), on((e.clientY - r.top) / r.height));
+    onDrag(id, reached.current);
   };
   return (
     <div className="station-plate-bay">
@@ -115,11 +117,15 @@ function Plate({
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
               onPointerMove={drag(p.id)}
+              onLostPointerCapture={() => {
+                if (reached.current) onPut(p.id, reached.current); // let go, or the pointer was taken away
+                reached.current = undefined;
+              }}
               onKeyDown={(e: KeyboardEvent) => {
                 if (!e.key.startsWith("Arrow")) return;
                 e.preventDefault();
                 const to = why ? null : nudged(p, e.key);
-                if (to) onMove(p.id, to);
+                if (to) onPut(p.id, to);
               }}
             >
               <i />
@@ -132,21 +138,46 @@ function Plate({
   );
 }
 
+/** `of` without the keys that still hold what `written` says: what was set since stays. */
+function settled<T>(of: Record<string, T>, written: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(of).filter(([k, v]) => written[k] !== v));
+}
+
 export function StationAsks({
   api,
-  asked,
-  onAsk,
 }: {
-  api: Pick<StudioApi, "model" | "iconDraft" | "readOnly">;
-  asked: Asked;
-  onAsk: (next: Asked) => void;
+  api: Pick<StudioApi, "model" | "iconDraft" | "readOnly" | "setPrivate" | "setIcon">;
 }) {
   const ro = api.readOnly; // an example: both show, neither changes
   const model = drawnIn(api);
   const rows = settable(model);
-  const ports = portsOf(model).map((p) => ({ ...p, ...asked.pins[p.id] }));
+  // what was set here and the model doesn't say yet
+  const [ticked, setTicked] = useState<Record<string, boolean>>({});
+  const [moved, setMoved] = useState<Record<string, Place>>({});
+  const [error, setError] = useState("");
+  const ports = portsOf(model).map((p) => ({ ...p, ...moved[p.id] }));
   const own = new Set(api.model.entries.map((e) => e.name));
   const inherited = ports.filter((p) => !own.has(p.id)).map((p) => p.id);
+  const said = (e: Error) => setError(e.message);
+  const tick = (name: string, on: boolean) => {
+    setError("");
+    setTicked((t) => ({ ...t, [name]: on }));
+    void api
+      .setPrivate(name, !on)
+      .catch(said)
+      .finally(() => setTicked((t) => settled(t, { [name]: on })));
+  };
+  /** Writes the pins that stand elsewhere than the model has them, as one change. */
+  const place = (to: Record<string, Place>) => {
+    const was = portsOf(model);
+    const now = was.map((p) => ({ ...p, ...to[p.id] }));
+    if (now.every((p, i) => p.side === was[i]!.side && p.at === was[i]!.at)) return setMoved({});
+    setError("");
+    void api
+      .setIcon({ ...(model.icon ?? { w: 1, h: 1, g: [] }), ports: now })
+      .catch(said)
+      .finally(() => setMoved((m) => settled(m, to)));
+  };
   return (
     <div className="station-asks">
       <SettingsSection title="Settings in Simplicial">
@@ -160,9 +191,9 @@ export function StationAsks({
             <input
               type="checkbox"
               aria-label={r.name}
-              checked={asked.passed[r.name] ?? r.on}
+              checked={ticked[r.name] ?? r.on}
               disabled={!!ro || !!r.from}
-              onChange={(e) => onAsk({ ...asked, passed: { ...asked.passed, [r.name]: e.target.checked } })}
+              onChange={(e) => tick(r.name, e.target.checked)}
             />
             <b>{r.name}</b>
             <small>{belongsTo(model, r.name).join(", ")}</small>
@@ -181,7 +212,12 @@ export function StationAsks({
             name={model.name.split(".").pop() ?? model.name}
             ports={ports}
             fixed={(id) => ro ?? (own.has(id) ? undefined : INHERITED)}
-            onMove={(id, to) => onAsk({ ...asked, pins: { ...asked.pins, [id]: to } })}
+            onDrag={(id, to) => setMoved((m) => ({ ...m, [id]: to }))}
+            onPut={(id, to) => {
+              const next = { ...moved, [id]: to };
+              setMoved(next);
+              place(next);
+            }}
           />
         )}
         {inherited.length > 0 && (
@@ -190,20 +226,12 @@ export function StationAsks({
             {inherited.length > 1 ? "inherited pins, placed by the classes that declare them" : INHERITED}
           </p>
         )}
+        {error && (
+          <p className="settings-note" role="alert">
+            {error}
+          </p>
+        )}
       </SettingsSection>
     </div>
   );
-}
-
-/** Writes what was answered into the model, where it doesn't say so already. */
-export async function writeAsked(api: StudioApi, asked: Asked): Promise<void> {
-  for (const r of settable(api.model)) {
-    const on = asked.passed[r.name];
-    if (!r.from && on !== undefined && on !== r.on) await api.setPrivate(r.name, !on);
-  }
-  const model = drawnIn(api);
-  const ports = portsOf(model);
-  const moved = ports.map((p) => ({ ...p, ...asked.pins[p.id] }));
-  if (moved.some((p, i) => p.side !== ports[i]!.side || p.at !== ports[i]!.at))
-    await api.setIcon({ ...(model.icon ?? { w: 1, h: 1, g: [] }), ports: moved });
 }

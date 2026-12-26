@@ -1,6 +1,6 @@
 // In a browser: Export station's ticks, one for every parameter the station can have as a property, those of a class the
 // model extends too, which are changed there; and its block's plate, whose pins the keyboard and the pointer move along
-// the edges. Nothing is written before the export. Needs a Chrome or Chromium (set CHROME); skipped without.
+// the edges. Each is written into the model as it is set. Needs a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
@@ -15,7 +15,8 @@ test("Export station: a tick for each parameter that can be one, and the pins mo
   try {
     const page = await browser.newPage({ viewport: { width: 620, height: 520 } });
     const url = await buildPage("passedOn", dir);
-    const write = () => page.evaluate(() => (window as unknown as { write: () => Promise<unknown[]> }).write());
+    const written = () => page.evaluate(() => (window as unknown as { written: () => unknown[] }).written());
+    const ports = (...at: string[]) => ["ports", at];
     const tick = (name: string) => page.getByRole("checkbox", { name, exact: true });
     const pin = (id: string) => page.locator(".station-pin", { hasText: id });
     const at = (id: string) => pin(id).getAttribute("aria-label");
@@ -39,28 +40,35 @@ test("Export station: a tick for each parameter that can be one, and the pins mo
         (await page.locator(".station-set").nth(2).getAttribute("title"))!,
         /It comes from Arm: change it there/,
       );
-      assert.deepEqual(await write(), [], "nothing answered, nothing written");
+      assert.deepEqual(await written(), [], "nothing set, nothing written");
 
       // an input on the left, an output on the right, as they start
       assert.equal(await at("torque"), "torque: left side at 0.5");
       assert.equal(await at("angle"), "angle: right side at 0.5");
-      // along the edge in steps of 0.05, across to the facing one, and round a corner
+      // along the edge in steps of 0.05, across to the facing one, and round a corner: a key writes at once
       await pin("torque").focus();
       await page.keyboard.press("ArrowDown");
       assert.equal(await at("torque"), "torque: left side at 0.55");
+      assert.deepEqual(await written(), [ports("torque left 55", "angle right 50", "wind top 50")]);
       await page.keyboard.press("ArrowRight");
       assert.equal(await at("torque"), "torque: right side at 0.55");
       for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowDown");
       assert.equal(await at("torque"), "torque: bottom side at 0.95");
       assert.ok(await pin("torque").evaluate((e) => e === document.activeElement), "it keeps the keyboard");
-      // dragged: the nearest edge takes it, at the pointer's place in steps of 0.05
+      await written();
+      // dragged: the nearest edge takes it, at the pointer's place in steps of 0.05, written once, as it is let go
       const plate = (await page.locator(".station-plate").boundingBox())!;
       const from = (await pin("angle").locator("i").boundingBox())!;
       await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
       await page.mouse.down();
       await page.mouse.move(plate.x + plate.width * 0.31, plate.y + 3, { steps: 5 });
+      assert.deepEqual(await written(), [], "not while it is dragged");
       await page.mouse.up();
-      assert.equal(await at("angle"), "angle: top side at 0.3");
+      await page.waitForFunction(() => document.querySelector('[aria-label="angle: top side at 0.3"]'));
+      assert.deepEqual(await written(), [ports("torque bottom 95", "angle top 30", "wind top 50")]);
+      // a press that moves nothing writes nothing
+      await pin("angle").click();
+      assert.deepEqual(await written(), []);
 
       // an inherited pin stays, and says why
       const why = "an inherited pin: the class that declares it places it";
@@ -68,16 +76,23 @@ test("Export station: a tick for each parameter that can be one, and the pins mo
       await pin("wind").focus();
       await page.keyboard.press("ArrowRight");
       assert.equal(await at("wind"), "wind: top side at 0.5");
+      assert.deepEqual(await written(), []);
       await page.getByText(`wind: ${why}`).waitFor();
 
       await tick("damping").uncheck();
       await tick("mass").check();
-      await shot(page, `passed-on-moved-${theme}`);
-      assert.deepEqual(await write(), [
+      assert.deepEqual(await written(), [
         ["private", "damping", true],
         ["private", "mass", false],
-        ["ports", ["torque bottom 95", "angle top 30", "wind top 50"]],
       ]);
+      assert.deepEqual([await tick("damping").isChecked(), await tick("mass").isChecked()], [false, true]);
+      await shot(page, `passed-on-moved-${theme}`);
+
+      // a write that fails is said, and what shows is what the model has
+      await page.evaluate(() => Object.assign(window, { refuse: "Rig.mo changed outside Articula" }));
+      await tick("mass").click();
+      await page.getByRole("alert").getByText("Rig.mo changed outside Articula").waitFor();
+      assert.ok(await tick("mass").isChecked());
     }
   } finally {
     await browser.close();

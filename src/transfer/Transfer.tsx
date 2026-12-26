@@ -28,7 +28,7 @@ import type { Actions } from "../store/index.tsx";
 import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
 import { hubList, useGuestWhy, useIsGuest } from "../shell/guest.ts";
-import { type Asked, NOTHING_ASKED, StationAsks, writeAsked } from "./Station.tsx";
+import { StationAsks } from "./Station.tsx";
 
 /** An export that goes: what it is stopped by, and what it is at. */
 export type Exporting = { job: string; said: string; stopping?: boolean };
@@ -57,10 +57,12 @@ export function exportKinds(o: {
   canExport?: boolean;
   stationWhy?: string;
   run: Run | null;
+  /** Why this person, a guest of a shared hub, may not run code. */
+  noRun?: string;
 }): TransferKind[] {
   const none = o.model ? undefined : "open a model first",
     solved = none ?? (o.canExport === false ? "only a model or a block can be exported this way" : undefined);
-  return [
+  const kinds: TransferKind[] = [
     {
       id: "station",
       group: "For Paperboat",
@@ -118,6 +120,10 @@ export function exportKinds(o: {
       why: none ?? (o.run ? undefined : "simulate first"),
     },
   ];
+  const { noRun } = o;
+  if (!noRun) return kinds;
+  // Station still opens, for its settings and block, with its key off; the rest write nothing else
+  return kinds.map((k) => (k.id === "station" && !k.why ? { ...k, keyWhy: noRun } : { ...k, why: noRun }));
 }
 
 /** What Articula reads in, into the open model. */
@@ -370,6 +376,7 @@ export function ArticulaTransfer({
   const name = model?.name ?? "";
   const guest = useIsGuest();
   const folderOff = useGuestWhy("export.folder"); // no other folder for a guest to export into
+  const noRun = useGuestWhy("export");
   const imports = importKinds(model);
   const rel = (f: string) => (f.startsWith(root + "/") ? f.slice(root.length + 1) : f);
   const modelDir = model?.file ? rel(model.file).split("/").slice(0, -1).join("/") : "";
@@ -389,14 +396,6 @@ export function ArticulaTransfer({
   });
   const up = (p: Partial<Opts>) => setO((x) => ({ ...x, ...p }));
   const [importing, setImporting] = useState(false);
-  // Station's ticks and pins as answered, kept here while another kind is looked at. In a ref too: Replace runs the
-  // export again from a render before the model took them
-  const [asked, showAsked] = useState<Asked>(NOTHING_ASKED);
-  const answers = useRef(asked);
-  const setAsked = (next: Asked) => {
-    answers.current = next;
-    showAsked(next);
-  };
   // a file there already: ask first (Replace or Cancel), unless a picker just asked about that path
   const [replacing, setReplacing] = useState<Ask | null>(null); // kept as made: AskDialog starts over on a new one
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -432,7 +431,7 @@ export function ArticulaTransfer({
   // the kind shown now: the dialog keeps it, and says so through onKind
   const [cur, setCur] = useState<{ mode: TransferMode; kind?: string }>(() => ({
     mode,
-    kind: pickKind(mode === "export" ? exportKinds({ model, canExport, stationWhy, run }) : imports, kind)?.id,
+    kind: pickKind(mode === "export" ? exportKinds({ model, canExport, stationWhy, run, noRun }) : imports, kind)?.id,
   }));
   const want =
     cur.mode === "import" && cur.kind
@@ -479,12 +478,8 @@ export function ArticulaTransfer({
   /** false: a file is there and the user is asked first; the dialog stays. */
   const exportRun = async (k: string, job: string, replace = picked[k] === out(k)) => {
     if (bad) throw new Error(`the operating point takes name = number: ${bad}`);
-    const { passed, pins } = answers.current;
-    if (k === "station" && api && !api.readOnly && Object.keys({ ...passed, ...pins }).length) {
-      await writeAsked(api, answers.current);
-      await save();
-      setAsked(NOTHING_ASKED); // only now: a save that fails leaves them to be asked again
-    }
+    // a station is built from the model's file: what was set here, or left unsaved, goes into it first
+    if (k === "station" && api && !api.readOnly) await save();
     const ask = (of?: Of) =>
       omc.op<{ path: string; notes: string[]; exists?: string }>(
         "transfer",
@@ -780,7 +775,7 @@ export function ArticulaTransfer({
         return (
           <>
             {section("Station")}
-            {api && <StationAsks api={api} asked={asked} onAsk={setAsked} />}
+            {api && <StationAsks api={api} />}
             {where(k)}
           </>
         );
@@ -937,7 +932,7 @@ export function ArticulaTransfer({
     <>
       <HelpScope id={HELP.transfer}>
         <TransferDialog
-          kinds={{ export: exportKinds({ model, canExport, stationWhy, run }), import: imports }}
+          kinds={{ export: exportKinds({ model, canExport, stationWhy, run, noRun }), import: imports }}
           mode={mode}
           kind={kind}
           subject={model?.file ? `${name} · ${rel(model.file)}` : name}

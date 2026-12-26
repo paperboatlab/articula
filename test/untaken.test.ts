@@ -36,7 +36,7 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
   page.setDefaultTimeout(30_000);
   try {
     const full = page.locator(".notch-full"),
-      params = page.getByRole("region", { name: "Parameters" });
+      params = page.getByRole("group", { name: "Parameters" });
     const x = async () =>
       Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
     /** A run from the notch, to its end; what the toast says of it. */
@@ -47,10 +47,7 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       await full.getByRole("button", { name: "Simulate", exact: true }).waitFor();
     };
     const set = async (name: string, value: string) => {
-      const field = page.getByRole("textbox", { name, exact: true });
-      const row = params.locator(".var-row-head").filter({ has: page.getByText(name, { exact: true }) });
-      if (!(await field.isVisible())) await row.click();
-      await field.fill(value);
+      await params.getByRole("textbox", { name, exact: true }).fill(value);
       await page.keyboard.press("Enter");
     };
     /** What Messages has, read in the Console. */
@@ -69,12 +66,12 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       timeout: 180_000,
     });
     await run("Simulate", /Simulated Fall/);
-    assert.deepEqual(await cards(page), ["Run 1 · as the model"]);
+    assert.deepEqual(await cards(page), ["Run 1"]);
 
     await t.test("a final parameter", async () => {
       await set("mass", "0.4");
       await run("Re-simulate", "Fall ran without mass = 0.4");
-      assert.deepEqual(await cards(page), ["Run 1 · as the model"], "the same run again adds none");
+      assert.deepEqual(await cards(page), ["Run 1"], "the same run again adds none");
       assert.match(await messages(), /mass = 0\.4 was not used: it is final/);
       await shot(page, "untaken-again");
     });
@@ -83,7 +80,7 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       await set("n", "3");
       await set("k", "2");
       await run("Re-simulate", "Fall ran without mass = 0.4, n = 3");
-      const two = ["Run 2 · k = 2", "Run 1 · as the model"];
+      const two = ["Run 2 · k = 2", "Run 1"];
       assert.deepEqual(await cards(page), two, "k is taken, and it alone is on the card");
       assert.match(await messages(), /n = 3 was not used: it is fixed when the model is built/);
       assert.ok(Math.abs((await x()) - Math.exp(-0.2)) < 1e-3, `x(1) = ${await x()}: mass is 0.1 and k 2`);
@@ -98,7 +95,7 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       await dlg.getByRole("button", { name: "Done" }).click();
       await dlg.waitFor({ state: "detached" });
       await run("Simulate", "masss = 0.4");
-      assert.deepEqual(await cards(page), ["Run 3 · k = 2", "Run 2 · k = 2", "Run 1 · as the model"]);
+      assert.deepEqual(await cards(page), ["Run 3 · k = 2", "Run 2 · k = 2", "Run 1"]);
       assert.match(await messages(), /masss = 0\.4 was not used: the model has no parameter of this name/);
     });
   } finally {

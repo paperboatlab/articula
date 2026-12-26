@@ -16,7 +16,7 @@ declare const __GUIDE__: GuidePage[]; // scripts/build.ts: the pages in docs/
 export const APP = "articula";
 
 /** Every panel, page and dialog, by its help id, in window order: the Start page, then the window left to right (the
- *  rail's two tabs, the bay's notices, the model, its notch, Simulate, the Variables sheet), then the dialogs.
+ *  rail's two tabs, the bay's notices, the model, its notch, Simulate, Variables), then the dialogs.
  *  `HELP.<name>` is what the page uses. */
 export const INTERFACE = [
   { id: "articula.page.start", kind: "page", title: "Start" },
@@ -27,7 +27,7 @@ export const INTERFACE = [
   { id: "articula.panel.stage", kind: "panel", title: "The model: diagram, icon, 3D and text" },
   { id: "articula.panel.notch", kind: "panel", title: "Simulate and check (the notch)" },
   { id: "articula.panel.simulate", kind: "panel", title: "Simulate" },
-  { id: "articula.panel.variables", kind: "panel", title: "Variables (the interface sheet)" },
+  { id: "articula.panel.variables", kind: "panel", title: "Variables" },
   { id: "articula.dialog.search", kind: "dialog", title: "Search (Ctrl K)" },
   { id: "articula.dialog.settings", kind: "dialog", title: "Settings" },
   { id: "articula.dialog.about", kind: "dialog", title: "About Articula" },

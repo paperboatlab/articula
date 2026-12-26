@@ -5,11 +5,14 @@ const CARD = ".run-list .pb-picture-card";
 
 /** The cards in view, the newest first: "Run 2 · k = 1", and how one ended that didn't reach its end. */
 export const cards = (page: Page) =>
-  page
-    .locator(CARD)
-    .evaluateAll((all) =>
-      all.map((e) => ["b", ".pb-picture-card-sub"].map((s) => e.querySelector(s)?.textContent).join(" · ")),
-    );
+  page.locator(CARD).evaluateAll((all) =>
+    all.map((e) =>
+      ["b", ".pb-picture-card-sub"]
+        .map((s) => e.querySelector(s)?.textContent)
+        .filter(Boolean)
+        .join(" · "),
+    ),
+  );
 
 /** Waits for a run to be over, however it ended. */
 export const ended = (page: Page, run: number, timeout = 300_000) =>

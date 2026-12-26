@@ -336,7 +336,7 @@ test("code that comes from outside asks to be allowed, and again when it changes
     write(whole({ d: at(70, -60) }));
     await until("the file shows after the run", async () => {
       if ((await place("d")) === still) return false;
-      assert.deepEqual(await cards(page), ["Run 1 · as the model"], "the run had ended");
+      assert.deepEqual(await cards(page), ["Run 1"], "the run had ended");
       return true;
     });
 

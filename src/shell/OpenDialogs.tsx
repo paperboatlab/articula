@@ -294,6 +294,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
           pickOut={place.kind === "hub" ? (hub ? pickExport : undefined) : shell() ? pickExport : undefined}
           canExport={canExport}
           stationWhy={exportWhy || undefined}
+          save={() => saveCurrent()}
           exporting={exporting}
           setExporting={setExporting}
           onKind={(m, k) => {

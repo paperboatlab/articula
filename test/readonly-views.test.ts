@@ -10,7 +10,7 @@ import { ComponentPopover } from "../src/component/index.tsx";
 import { IconEditorProvider } from "../src/icon/editor.tsx";
 import { IconPanel } from "../src/icon/IconPanel.tsx";
 import { IconView } from "../src/icon/IconView.tsx";
-import { PaperboatBlock } from "../src/variables/PaperboatBlock.tsx";
+import { StationAsks } from "../src/transfer/Station.tsx";
 
 const WORDS = "03 Tank loop is an example: it opens read-only. Copy it to a folder to change it";
 const ICON = {
@@ -94,32 +94,31 @@ test("an example's icon editor: only Select, every field read-only, nothing to a
   assert.deepEqual(tags(live, 'aria-label="New connector name"', "readOnly"), []);
 });
 
-test("an example's Paperboat block: the pins show, read-only", () => {
-  const example = render(PaperboatBlock, WORDS);
-  assert.equal(tags(example, 'aria-label="p side"', "read-only", 'aria-readonly="true"').length, 1);
-  assert.equal(tags(example, "studio-look-at-input read-only", "readOnly").length, 1);
-  assert.deepEqual(tags(render(PaperboatBlock), "readOnly"), []);
+/** Export station's ticks and pins for `studio`. */
+const asks = (studio: StudioApi) => renderToStaticMarkup(createElement(StationAsks, { api: studio }));
+/** `studio` with these changes to its model. */
+const of = (studio: StudioApi, model: object) => ({ ...studio, model: { ...studio.model, ...model } }) as StudioApi;
+
+test("an example's station settings: ticks and pins show, and neither changes", () => {
+  const params = { params: [{ id: "k", type: "number", default: 2 }] };
+  const live = asks(of(api(), params)),
+    example = asks(of(api(WORDS), params));
+  assert.equal(tags(example, 'aria-label="k"', 'type="checkbox"', "disabled").length, 1);
+  assert.equal(tags(example, 'aria-label="p: left side at 0.5"', 'aria-disabled="true"', `title="${WORDS}"`).length, 1);
+  assert.deepEqual(tags(live, 'aria-label="k"', "disabled"), []);
+  assert.deepEqual(tags(live, "aria-disabled"), []);
 });
 
-test("a Paperboat block lists the pins it has from the classes it extends, which their class places", () => {
+test("Export station lists the pins it has from the classes it extends, which stay where their class puts them", () => {
   // as Child, which only extends a base with an input and an output: no part and no entry of its own
   const port = (id: string, cls: string, side: string) => ({ id, class: cls, side, at: 50 });
   const icon = { w: 1, h: 1, g: [], ports: [port("u", "RealInput", "left"), port("y", "RealOutput", "right")] };
-  const studio = api();
-  const child = {
-    ...studio,
-    model: { ...studio.model, name: "Child", entries: [], components: [], icon },
-  } as unknown as StudioApi;
-  const html = renderToStaticMarkup(
-    createElement(StudioContext.Provider, { value: child }, createElement(PaperboatBlock)),
-  );
-  assert.doesNotMatch(html, /No pins yet/);
-  for (const [id, kind] of [
-    ["u", "input"],
-    ["y", "output"],
-  ]) {
-    assert.match(html, new RegExp(`<span class="paperboat-block-name">${id}</span><span class="var-tag">${kind}<`));
-    assert.equal(tags(html, `aria-label="${id} side"`, 'aria-readonly="true"').length, 1, "placed by its class");
-    assert.equal(tags(html, `aria-label="${id} at"`, "readOnly").length, 1);
-  }
+  const html = asks(of(api(), { name: "Child", entries: [], components: [], icon }));
+  assert.doesNotMatch(html, /No pins/);
+  for (const [id, side] of [
+    ["u", "left"],
+    ["y", "right"],
+  ])
+    assert.equal(tags(html, `aria-label="${id}: ${side} side at 0.5"`, 'aria-disabled="true"').length, 1);
+  assert.match(html, /u, y: inherited pins, placed by the classes that declare them/);
 });

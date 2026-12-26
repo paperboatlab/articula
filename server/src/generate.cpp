@@ -1184,12 +1184,16 @@ template <class Residual, class Jacobian>
 constexpr std::string_view kFollow = R"cpp(
 // A closed chain has more than one way to lie for the same states, so its equations don't say which: it is the way that
 // goes on from the last place the station had it in. d has that place, so a run gives the same numbers again, also from a
-// saved state. Each guess is the place before, and a step from it is halved until it is right.
+// saved state. Each guess is the place before carried on at the speed it had, and a step is halved until it is right. So
+// a chain that comes to lie flat, where it could go on in two ways, goes on in the one it was moving in.
 constexpr double kTurn = 0.3;       // right: no chain's determinant is further than this from its guess's (1 is flat),
-constexpr double kReach = 0.5;      // and none of its unknowns (rad, m) from where it was before
+constexpr double kReach = 0.5;      // none of its unknowns (rad, m) from where it was before,
+constexpr double kDrift = 0.25;     // and none from its guess than this part of what the step, or the one before, went
 constexpr double kShortest = 1e-6;  // no step of this part of the way is right: the chain can't go on
 constexpr int kSteps = 3;           // a way of more steps than this wants a new last place
-constexpr double kFlat = 1e-3;      // flat, or at a dead point: this part of the chain's largest determinant
+constexpr double kPeek = 1e-5;      // the speeds at the last place: over this part of the way
+constexpr double kFlat = 1e-3;      // flat, or at a dead point: this part of the chain's largest determinant. A step
+                                    // goes through from there to there, and its speeds are 0/0 where it is flat
 constexpr double kClear = 0.02;     // a last place is this clear of that
 
 // The determinant of each chain's equations at a place, and how far the guess's was from it.
@@ -1251,20 +1255,47 @@ Way follow(const At& at, const double* last) {
   Way way;
   std::copy(last, last + kPlaces, way.z.begin());
   std::copy(last + kPlaces, last + kPlaces + kChains, way.fit.det.begin());
+  const double* largest = last + kPlaces + kChains;
+  const auto same_side = [&](const Fit& fit) {  // no chain's side changes, but through a flat place
+    for (std::size_t c = 0; c < kChains; ++c)
+      if (std::signbit(fit.det[c]) != std::signbit(way.fit.det[c]) &&
+          std::fmax(std::fabs(fit.det[c]), std::fabs(way.fit.det[c])) > kFlat * largest[c])
+        return false;
+    return true;
+  };
+  if (kMoved) {  // a relation may have changed since the last place: the same place by the new one, on the same side
+    std::array<double, kPlaces> z = way.z;
+    Fit fit;
+    if (!at(0.0, z.data(), fit) || !same_side(fit)) return way.fit.chain = fit.chain, way;
+    way.z = z;
+    way.fit = fit;
+  }
+  std::array<double, kPlaces> speed = way.z;
+  if (Fit fit; !at(kPeek, speed.data(), fit)) return way.fit = fit, way;
+  for (std::size_t i = 0; i < kPlaces; ++i) speed[i] = (speed[i] - way.z[i]) / kPeek;
+  double before = 0.0;  // how far the last step went
   for (double from = 0.0, h = 1.0; h > kShortest;) {
     way.there = h >= 1.0 - from;  // once this step is right
     if (way.there) h = 1.0 - from;
-    std::array<double, kPlaces> next = way.z;
+    std::array<double, kPlaces> next;
+    for (std::size_t i = 0; i < kPlaces; ++i) next[i] = way.z[i] + h * speed[i];
+    const std::array<double, kPlaces> guess = next;
     Fit fit;
     bool right = at(way.there ? 1.0 : from + h, next.data(), fit) && fit.turn <= kTurn;
-    for (std::size_t i = 0; i < kPlaces; ++i) right = right && std::fabs(next[i] - way.z[i]) <= kReach;
-    for (std::size_t c = 0; c < kChains; ++c) right = right && std::signbit(fit.det[c]) == std::signbit(way.fit.det[c]);
+    double went = 0.0, off = 0.0;
+    for (std::size_t i = 0; i < kPlaces; ++i) {
+      went = std::fmax(went, std::fabs(next[i] - way.z[i]));
+      off = std::fmax(off, std::fabs(next[i] - guess[i]));
+    }
+    right = right && went <= kReach && off <= kDrift * std::fmax(went, before) + 1e-9 && same_side(fit);
     if (!right) {
       way.there = false;
       way.fit.chain = fit.chain;
       h *= 0.5;
       continue;
     }
+    for (std::size_t i = 0; i < kPlaces; ++i) speed[i] = (next[i] - way.z[i]) / h;
+    before = went;
     way.z = next;
     way.fit = fit;
     ++way.steps;
@@ -1308,11 +1339,11 @@ void set_place(State& d, double t, const State& x, const Values& in, const Way& 
   for (const double det : way.fit.det) *last = std::fmax(*last, std::fabs(det)), ++last;
 }
 
-// The chains at t, x and the inputs, their places in v.
-Way go(Vars& v, double t, const State& x, const Values& in, const Params& p_, const State& d) {
+// The chains at t, x and the inputs, or at another part of the way there or beyond, their places in v.
+Way go(Vars& v, double t, const State& x, const Values& in, const Params& p_, const State& d, double to = 1.0) {
   return follow(
       [&](double part, double* z, Fit& fit) {
-        const Point at = on_the_way(part, t, x, in, d);
+        const Point at = on_the_way(part == 1.0 ? to : part * to, t, x, in, d);
         return places(v, at.t, at.x, at.in, p_, d, z, fit);
       },
       place_in(d));
@@ -1335,27 +1366,50 @@ void keep_near(double t, const State& x, const Values& in, const Params& p_, Sta
   if (way.there && way.steps > (t > 0.0 ? kSteps : 0) && !flat(way, d, kClear)) set_place(d, t, x, in, way);
 }
 
-// d with the chains' last place at t, x and the inputs, unless they are nearer to flat there than `clear`.
-State moved_on(double t, const State& x, const Values& in, const Params& p_, State d, double clear = kClear) {
+// d with the chains' last place at t, x and the inputs, unless they are near flat there.
+State moved_on(double t, const State& x, const Values& in, const Params& p_, State d) {
   Vars v;
   const Way way = go(v, t, x, in, p_, d);
-  if (way.there && !flat(way, d, clear)) set_place(d, t, x, in, way);
+  if (way.there && !flat(way, d, kClear)) set_place(d, t, x, in, way);
   return d;
 }
 
 // Why a run ends where a chain is flat.
-constexpr const char* kStopped = " can't go on: it lies flat or is at a dead point, or it is pulled apart";
+constexpr const char* kStopped =
+    " can't go on: it is at a dead point, or it stands still where it lies flat, or it is pulled apart";
 )cpp";
 
 // The station's own pass over its equations, the chains closed first: after the namespace.
 constexpr std::string_view kChainedEval = R"cpp(
 Vars eval(double t, const State& x, const Values& in, const Params& p_, const State& d) {
   Vars v;
-  const chain_::Way way = chain_::go(v, t, x, in, p_, d);
-  if (!way.there || chain_::flat(way, d, chain_::kFlat))
-    end_run(t, std::string(chain_::kChainNames[way.fit.chain]) + chain_::kStopped);
-  chain_::others(v, t, x, in, p_, d);
-  return v;
+  chain_::Way way = chain_::go(v, t, x, in, p_, d);
+  if (way.there && !chain_::flat(way, d, chain_::kFlat)) {
+    chain_::others(v, t, x, in, p_, d);
+    return v;
+  }
+  // Flat: between what the equations give before it and after it, where they have a value (through four places)
+  using Numbers = std::array<double, sizeof(Vars) / sizeof(double)>;
+  // each side's distance (in asides) and its weight
+  constexpr std::array<std::pair<double, double>, 4> kSides{
+      {{-2.0, -1.0 / 6}, {-1.0, 4.0 / 6}, {1.0, 4.0 / 6}, {2.0, -1.0 / 6}}};
+  for (double aside = 1e-3; aside < 0.5; aside *= 2.0) {
+    Numbers between{};
+    bool clear = true;
+    for (const auto& [away, weight] : kSides) {
+      const double part = 1.0 + away * aside;
+      Vars side;
+      way = chain_::go(side, t, x, in, p_, d, part);
+      clear = clear && way.there && !chain_::flat(way, d, chain_::kFlat);
+      if (!clear) break;
+      const chain_::Point at = chain_::on_the_way(part, t, x, in, d);
+      chain_::others(side, at.t, at.x, at.in, p_, d);
+      const auto numbers = std::bit_cast<Numbers>(side);
+      for (std::size_t i = 0; i < between.size(); ++i) between[i] += weight * numbers[i];
+    }
+    if (clear) return std::bit_cast<Vars>(between);
+  }
+  end_run(t, std::string(chain_::kChainNames[way.fit.chain]) + chain_::kStopped);
 }
 )cpp";
 
@@ -3687,9 +3741,10 @@ std::string chains_cpp(const Spec& s, const std::string& inputs, const std::stri
   std::string places;
   for (const auto& l : s.place_lines) places += "  " + l + "\n";
   const std::size_t nd = s.discrete_fields.size(), last = nd + s.relations.size() + s.conditions.size();
+  const bool reads_relations = places.find("d[") != std::string::npos;
   // The relations that the chains' equations read, known before the first chain at the start: a crank moved in time
   std::string before, held;
-  if (places.find("d[") != std::string::npos) {
+  if (reads_relations) {
     std::set<std::string> known;
     for (std::size_t i = 0; i < s.inputs.size(); ++i) known.insert(s.var_fields[i]);
     for (const auto& l : s.place_lines) {
@@ -3716,7 +3771,10 @@ std::string chains_cpp(const Spec& s, const std::string& inputs, const std::stri
          "constexpr std::size_t kChains = " +
          std::to_string(s.chains.size()) + ", kStates = " + std::to_string(s.states.size()) +
          ", kInputs = " + std::to_string(s.inputs.size()) + ", kPlaces = " + std::to_string(s.chain_unknowns.size()) +
-         ", kLast = " + std::to_string(last) + ";\nconstexpr const char* kChainNames[] = {" + listed(names) +
+         ", kLast = " + std::to_string(last) +
+         ";\n// The chains' equations read a relation too, which may have changed since their last place.\n"
+         "constexpr bool kMoved = " +
+         (reads_relations ? "true" : "false") + ";\nconstexpr const char* kChainNames[] = {" + listed(names) +
          "};\nconstexpr std::array<const char*, kInputs> kInputNames = {" + listed(held_inputs) + "};\n" +
          std::string(kFollow) +
          "\n// Closes the chains at t and x from the guess z, in place; false when one has no place near it.\n"
@@ -3972,7 +4030,7 @@ std::string ode_cpp(const Spec& s) {
     std::string on_event_body = "    State& d = discrete();\n";
     // The relations say what drives a chain: its last place is taken before they change, so that the way from it goes
     // by the new ones from where the chain is now.
-    if (chained) on_event_body += "    d = chain_::moved_on(t, x, in, p_, d, chain_::kFlat);\n";
+    if (chained) on_event_body += "    d = chain_::moved_on(t, x, in, p_, d);\n";
     on_event_body +=
         "    const double g = crossings(t, x, in, p_, d)[which];\n"
         "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0) : d[kDiscrete + "
@@ -4140,7 +4198,7 @@ std::string ode_cpp(const Spec& s) {
     states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
   return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" +
          (shapes.empty() && s.time_tables.empty() && s.asserts.empty() && !chained ? "" : "#include <array>\n") +
-         "#include <cmath>\n#include <optional>\n" +
+         (chained ? "#include <bit>\n" : "") + "#include <cmath>\n#include <optional>\n" +
          (shapes.empty() || solver || hybrid || s.says || !externs.empty() ? "" : "#include <string>\n") +
          "#include <vector>\n" +
          (solver || hybrid || s.says || !externs.empty()

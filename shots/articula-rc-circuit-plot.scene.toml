@@ -47,6 +47,12 @@ sleep = 3
 sleep = 1
 
 [[step]]
+eval = "[...document.querySelectorAll('button.vgh')].find((b) => b.textContent.startsWith('C1')).click()"
+
+[[step]]
+sleep = 2
+
+[[step]]
 eval = "document.activeElement && document.activeElement.blur()"
 
 [[step]]
@@ -56,5 +62,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = { css = "section.panel.figure" }
+on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
 pad = -1

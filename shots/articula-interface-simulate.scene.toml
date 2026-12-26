@@ -2,7 +2,6 @@ version = 1
 app = "articula"
 name = "articula-interface-simulate"
 size = [1440, 1320]
-
 [open]
 launch = "articula"
 folder = "spring"
@@ -24,16 +23,22 @@ press = "Control+r"
 eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
-sleep = 3
+sleep = 2
 
 [[step]]
-click = { css = ".var-row-head", nth = 3 }
+click = { css = '.var-row-head', nth = 3 }
 
 [[step]]
 sleep = 1
 
 [[step]]
-click = { css = "input[aria-label=\"d\"]" }
+eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = 'input[aria-label="d"]' }
 
 [[step]]
 press = "Control+a"
@@ -54,19 +59,28 @@ hover = { css = ".notch-peek" }
 sleep = 1
 
 [[step]]
-click = { css = "[aria-label=\"Re-simulate\"]" }
+click = { css = '[aria-label="Re-simulate"]' }
 
 [[step]]
-sleep = 3
+sleep = 2
 
 [[step]]
 eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 2/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
-sleep = 3
+sleep = 2
 
 [[step]]
-sleep = 1
+click = { css = '.pb-picture-card-face', nth = 2 }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.querySelector('input[aria-label=\"Compare Run 2\"]').click()"
+
+[[step]]
+sleep = 2
 
 [[step]]
 click = { label = "New plot" }
@@ -87,16 +101,19 @@ click = { text = "Plot 1", in = { css = "section.panel.figure" } }
 sleep = 2
 
 [[step]]
-sleep = 3
+eval = "if (document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
+
+[[step]]
+sleep = 1
 
 [[step]]
 eval = "document.activeElement && document.activeElement.blur()"
 
 [[step]]
-hover = { css = ".editor-tabs-strip" }
+eval = "document.head.insertAdjacentHTML('beforeend', '<style>[aria-label^=\"Pin Run 2\"], [aria-label=\"Delete Run 2\"] { opacity: 1 !important } .pb-picture-card:has([aria-label^=\\\"Pin Run 2\\\"]) time { opacity: 0 !important }</style>')"
 
 [[step]]
-sleep = 2
+sleep = 1
 
 [shots.crop]
 on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
@@ -105,46 +122,58 @@ pad = -1
 [[mark]]
 kind = "number"
 n = 1
-on = { label = "New plot" }
+on = { css = ".pb-picture-card-name b", nth = 2 }
 place = "right"
 
 [[mark]]
 kind = "number"
 n = 2
-on = { css = "[aria-label=\"Plot kind\"].seg" }
+on = { css = "button.pb-picture-card-pin", nth = 1 }
 place = "left"
-dx = -8
 
 [[mark]]
 kind = "number"
 n = 3
-on = { label = "Save the plotted curves (CSV)" }
-place = "left"
-
-[[mark]]
-kind = "number"
-n = 4
-on = { text = "d = 2", in = { css = "section.panel.simside" } }
-place = "right"
-
-[[mark]]
-kind = "number"
-n = 5
 on = { css = ".vars-find" }
 place = "left"
 dx = 170
 
 [[mark]]
 kind = "number"
-n = 6
+n = 4
 on = { css = ".var-group-title" }
 place = "right"
-dx = -300
+dx = -270
+
+[[mark]]
+kind = "number"
+n = 5
+on = { css = "label[title=\"der(v)\"]" }
+place = "right"
+dx = -270
+
+[[mark]]
+kind = "number"
+n = 6
+on = { label = "Save the plotted curves (CSV)" }
+place = "left"
 
 [[mark]]
 kind = "number"
 n = 7
-on = { css = "label[title=\"der(v)\"]" }
+on = { label = "New plot" }
 place = "right"
-dx = -290
+
+[[mark]]
+kind = "number"
+n = 8
+on = { css = "[aria-label=\"Plot kind\"].seg" }
+place = "left"
+dx = -8
+
+[[mark]]
+kind = "number"
+n = 9
+on = { css = 'table[aria-label="What differs"]' }
+place = "left"
 

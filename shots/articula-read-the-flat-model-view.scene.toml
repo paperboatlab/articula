@@ -1,0 +1,52 @@
+version = 1
+app = "articula"
+name = "articula-read-the-flat-model-view"
+size = [1440, 760]
+[open]
+launch = "articula"
+folder = "circuits"
+wait = { label = "Folder: circuits \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "RC", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+click = { text = "Text", in = { css = "[aria-label=\"View\"].seg" } }
+
+[[step]]
+sleep = 6
+
+[[step]]
+click = { text = "Flat model", in = { css = "[aria-label=\"Text of the model\"]" } }
+
+[[step]]
+sleep = 10
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ help = "articula.panel.stage" }, { css = ".notch-peek" }]
+pad = 0
+
+[[mark]]
+kind = "number"
+n = 1
+on = { css = "[aria-label=\"Text of the model\"]" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { text = "Copy", in = { help = "articula.panel.stage" } }
+place = "bottom"
+

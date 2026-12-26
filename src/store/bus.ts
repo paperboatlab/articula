@@ -1,9 +1,9 @@
 // A signal joins a bus (an expandable connector) under a name: connect(k.y, bus.speed). Which signals a bus has, and
 // what a name would be there.
 
-import { connectError, type WireEnd } from "@paperboatlab/ui/canvas";
+import { type WireEnd } from "@paperboatlab/ui/canvas";
 import type { StudioModel } from "../model/types.ts";
-import { endOf, pathOf, portOf } from "./wires.ts";
+import { endOf, joinError, pathOf, portOf } from "./wires.ts";
 
 /** A word of the language, which names nothing. */
 const WORD =
@@ -122,7 +122,7 @@ export function nameIn(
     const other = endOf(model, path);
     if (!own || !other || own.kind === "expandable" || other.kind === "expandable") continue;
     if (own.kind === "acausal" || other.kind === "acausal") {
-      const why = connectError(own, other);
+      const why = joinError(model.connectors, own, other);
       if (why) return { why: `${name} is ${path}: ${why}` };
     }
   }

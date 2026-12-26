@@ -37,7 +37,7 @@ end Decay;
       op(omc, {{"id", 2}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session);
   REQUIRE(icon["ok"] == true);
   CHECK(icon["result"]["icon"]["ports"].size() == 3);  // p, n and the conditional heatPort
-  CHECK(icon["result"]["connectors"].contains("PositivePin"));
+  CHECK(icon["result"]["connectors"].contains("Modelica.Electrical.Analog.Interfaces.PositivePin"));
   CHECK(op(omc, {{"id", 3}, {"op", "icon"}, {"class", "Modelica.Electrical.Analog.Basic.Resistor"}}, session) ==
         json{{"id", 3}, {"ok", true}, {"result", icon["result"]}});  // the cached answer is the same
   // and kept on disk for the next launch (#97)

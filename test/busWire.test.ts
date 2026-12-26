@@ -15,21 +15,17 @@ const omc = {
 } as unknown as OmcCalls;
 
 test("a signal of a bus goes in at its port, and a bus is wired to a bus", async () => {
-  const look = await classLook(
-    omc,
-    new Map(),
-    "Modelica.Blocks.Examples.BusUsage_Utilities.Interfaces.ControlBus",
-    "bus",
-  );
+  const controlBus = "Modelica.Blocks.Examples.BusUsage_Utilities.Interfaces.ControlBus";
+  const look = await classLook(omc, new Map(), controlBus, "bus");
   assert.equal(look.connector, true);
-  assert.deepEqual(look.icon?.ports, [{ id: "bus", class: "ControlBus", side: "right", at: 50 }]);
-  assert.equal(look.connectors.ControlBus.kind, "expandable");
+  assert.deepEqual(look.icon?.ports, [{ id: "bus", class: controlBus, side: "right", at: 50 }]);
+  assert.equal(look.connectors[controlBus].kind, "expandable");
 
   const port = (id: string, cls: string) => ({ id, class: cls, side: "left" as const, at: 50 });
   const model = {
     components: [
-      { name: "bus", ports: [port("bus", "ControlBus")] },
-      { name: "s", ports: [port("controlBus", "ControlBus"), port("y", "RealOutput")] },
+      { name: "bus", ports: [port("bus", controlBus)] },
+      { name: "s", ports: [port("controlBus", controlBus), port("y", "RealOutput")] },
     ],
     connections: [],
     connectors: { ...look.connectors, RealOutput: { kind: "output", handle: "circle", size: 8, weight: 1.2 } },

@@ -5509,13 +5509,11 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     for (const auto& p : spec.inputs) {
       if (const auto it = by_id.find(p.id); it != by_id.end() && it->second->kind == "input") {
         causal_raw.push_back(*it->second);
+        causal_raw.back().class_name = short_name(it->second->class_name);  // the station's signal ports go by it
         if (const auto cit = imp.connectors.find(it->second->class_name); cit != imp.connectors.end())
-          spec.connectors[cit->first] = cit->second;
+          spec.connectors[causal_raw.back().class_name] = cit->second;
       } else {
-        causal_raw.push_back({.id = p.id,
-                              .class_name = "RealInput",
-                              .full_class = "Modelica.Blocks.Interfaces.RealInput",
-                              .kind = "input"});
+        causal_raw.push_back({.id = p.id, .class_name = "RealInput", .kind = "input"});
         spec.connectors.try_emplace("RealInput",
                                     ConnectorDef{.kind = "input", .handle = "triangle", .size = 8, .weight = 1.2});
       }
@@ -5523,13 +5521,11 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     for (const auto& p : spec.outputs) {
       if (const auto it = by_id.find(p.id); it != by_id.end() && it->second->kind == "output") {
         causal_raw.push_back(*it->second);
+        causal_raw.back().class_name = short_name(it->second->class_name);  // the station's signal ports go by it
         if (const auto cit = imp.connectors.find(it->second->class_name); cit != imp.connectors.end())
-          spec.connectors[cit->first] = cit->second;
+          spec.connectors[causal_raw.back().class_name] = cit->second;
       } else {
-        causal_raw.push_back({.id = p.id,
-                              .class_name = "RealOutput",
-                              .full_class = "Modelica.Blocks.Interfaces.RealOutput",
-                              .kind = "output"});
+        causal_raw.push_back({.id = p.id, .class_name = "RealOutput", .kind = "output"});
         spec.connectors.try_emplace(
             "RealOutput",
             ConnectorDef{.kind = "output", .handle = "circle", .alt = "filled", .size = 8, .weight = 1.2});

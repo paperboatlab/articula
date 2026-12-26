@@ -921,7 +921,7 @@ std::pair<std::string, std::string> taken_out(const Code& c, const Class& cls, c
                                : replaced(left, left.end(names[i - 1].end - 1), left.end(at), ";")};
 }
 
-// setComponentProperties as the Variables sheet sends it: a parameter, public or protected
+// setComponentProperties as Export station sends it: a parameter, public or protected
 std::string as_parameter(const std::string& text, std::string_view model, const Call& call) {
   const std::string flags = call.arg(2), name = call.arg(1);
   const bool hide = flags == "{false,false,false,true,false}";

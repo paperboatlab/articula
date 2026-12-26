@@ -18,7 +18,7 @@ test("the previews are a .theme-light and a .theme-dark tile from the kit", () =
   const view = fs.readFileSync(path.join(ROOT, "src/icon/IconPanel.tsx"), "utf8");
   assert.match(view, /\["light", "dark"\] as const/);
   assert.match(view, /className=\{`studio-preview-tile theme-\$\{theme\}`\}/);
-  const sheet = fs.readFileSync(path.join(ROOT, "src/variables/sheet.css"), "utf8");
-  assert.doesNotMatch(sheet, /studio-preview-tile\[data-theme/, "no theme of articula's own");
-  assert.doesNotMatch(sheet, /^\s*--(surface|text|line)[\w-]*\s*:/m, "the roles come from the kit's scope");
+  const styles = fs.readFileSync(path.join(ROOT, "src/variables/variables.css"), "utf8");
+  assert.doesNotMatch(styles, /studio-preview-tile\[data-theme/, "no theme of articula's own");
+  assert.doesNotMatch(styles, /^\s*--(surface|text|line)[\w-]*\s*:/m, "the roles come from the kit's scope");
 });

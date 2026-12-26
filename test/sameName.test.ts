@@ -9,11 +9,19 @@ import type { Page } from "playwright-core";
 import type { SharedRun } from "../src/omc/omc.ts";
 import { openNotch } from "./notch-open.ts";
 import { buildPage, launch, shot, skipPage, skipServer, startApp, tempDir } from "./browser.ts";
-import { cards, ended, press as openCard } from "./run-cards.ts";
+import { cards, ended, openPlotVars, press as openCard } from "./run-cards.ts";
 
-/** What the variables list says of the level at the end of the shown run. */
-const levelOf = (page: Page) => page.locator(".vars-list .var", { hasText: /^h/ }).locator(".vv");
-const plotted = (page: Page) => page.getByRole("checkbox", { name: /^h / }).isChecked();
+/** What the variable picker says of the level at the end of the shown run. */
+const hasLevel = async (page: Page, expected: string) => {
+  const picker = await openPlotVars(page);
+  await picker.locator(".var", { hasText: /^h/ }).locator(".vv").getByText(expected, { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+};
+const plotted = (page: Page) =>
+  page
+    .locator(".chips .chip b", { hasText: /^h$/ })
+    .count()
+    .then((c) => c > 0);
 const press = (page: Page) => page.getByRole("button", { name: "Simulate", exact: true }).click();
 
 test("two files' models of one name each have their own run, and a run lands in the file it was started for", {
@@ -41,12 +49,11 @@ test("two files' models of one name each have their own run, and a run lands in 
     };
     const release = () => page.evaluate(() => (window as unknown as Win).release());
     const list = page.getByLabel("Model to simulate");
-    const none = page.getByText("to see the variables");
+    const none = page.locator(".run-list");
     const figure = (run: number) => page.getByRole("region", { name: `Run ${run}`, exact: true });
     const runsOf = (folder: string) =>
       page.getByRole("group", { name: "Runs" }).getByRole("group", { name: `Tank (${folder})`, exact: true });
     const stop = page.getByLabel("Stop time");
-    const level = levelOf(page);
 
     // the first one's run is on its way as the second one opens: it lands in the first
     await press(page);
@@ -54,13 +61,13 @@ test("two files' models of one name each have their own run, and a run lands in 
     await show(two);
     await release();
     await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
-    await none.waitFor();
     assert.equal(await figure(1).count(), 0, "the first one's run at the second");
     assert.equal(await runsOf("two").count(), 0);
     await show(one);
-    await level.getByText("0.5625").waitFor();
     assert.equal(await figure(1).count(), 0, "it ended as another file showed");
     await openCard(page, 1);
+    await hasLevel(page, "0.5625");
+    void none;
     await figure(1).waitFor();
     assert.ok(await plotted(page), "a first run is plotted, whichever file showed as it ended");
 
@@ -69,22 +76,21 @@ test("two files' models of one name each have their own run, and a run lands in 
     await press(page);
     await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await release();
-    await level.getByText("0.81").waitFor();
+    await hasLevel(page, "0.81");
     await show(one);
-    await level.getByText("0.5625").waitFor();
+    await hasLevel(page, "0.5625");
     assert.deepEqual(
       (await page.evaluate(() => (window as unknown as Win).asked)).map((a) => a.of.from),
       [one, two],
     );
 
     // a value for a run, and a stop time: neither goes over
-    await page.locator(".vars-list").getByText("A", { exact: true }).click();
-    await page.getByLabel("A", { exact: true }).fill("3");
+    await page.getByRole("textbox", { name: "A", exact: true }).fill("3");
     await page.keyboard.press("Enter");
     await stop.fill("4");
     await page.getByText("1 changed").waitFor();
     await show(two);
-    await level.getByText("0.81").waitFor();
+    await hasLevel(page, "0.81");
     assert.equal(await page.getByText("1 changed").count(), 0, "the first one's value at the second");
     assert.equal(await stop.inputValue(), "1", "the first one's stop time at the second");
     await show(one);
@@ -114,10 +120,10 @@ test("two files' models of one name each have their own run, and a run lands in 
     await show(one);
     await hear("done", two);
     await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
-    assert.equal(await level.innerText(), "0.5625");
+    await hasLevel(page, "0.5625");
     await show(two);
     await openCard(page, 2); // the open figure stays until one asks for Ada's
-    await level.getByText("0.7").waitFor();
+    await hasLevel(page, "0.7");
 
     // renamed or moved in Files while its run goes: what it had and the run are there
     await show(one);
@@ -131,7 +137,7 @@ test("two files' models of one name each have their own run, and a run lands in 
     await runsOf("three").getByText("starting…").waitFor();
     await release();
     await figure(2).waitFor();
-    assert.deepEqual(await cards(page), ["Run 2 · as the model", "Run 1 · as the model"]);
+    assert.deepEqual(await cards(page), ["Run 2", "Run 1"]);
     assert.equal(await runsOf("one").count(), 0);
   } finally {
     await browser.close();
@@ -167,9 +173,10 @@ test("somebody else's run opens no figure, also when one is open on another tab"
         }),
       two,
     );
-    await levelOf(page).getByText("0.7").waitFor(); // its variables are read
     await page.waitForTimeout(500);
     assert.equal(await figure.isVisible(), false, "Ada's run opened a figure");
+    await openCard(page, 1);
+    await hasLevel(page, "0.7"); // its variables are read
     // one's own figure is as it was
     await show(one);
     await figure.waitFor();
@@ -201,18 +208,16 @@ test("a tab draws the curve of its own model, whatever the one before it was cal
         await page.waitForTimeout(300);
       }
     };
-    const level = levelOf(page);
     const show = (file: string) =>
       page.evaluate((f) => (window as unknown as { show: (file: string) => void }).show(f), file);
     // each plots its h: two of one name, and one of another
     const ends = { "/lab/one/Tank.mo": "0.5625", "/lab/two/Tank.mo": "0.81", "/lab/Drum.mo": "4" };
     for (const [file, end] of Object.entries(ends)) {
       await show(file);
-      await page.getByText("to see the variables").waitFor();
       await press(page);
       await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
       await page.evaluate(() => (window as unknown as { release: () => void }).release());
-      await level.getByText(end, { exact: true }).waitFor();
+      await hasLevel(page, end);
     }
 
     // from one that has run to another that has, and back: each time what it draws by itself
@@ -220,7 +225,7 @@ test("a tab draws the curve of its own model, whatever the one before it was cal
     const curves = new Map<string, string>();
     for (const file of [...files, ...files, ...[...files].reverse()]) {
       await show(file);
-      await level.getByText(ends[file as keyof typeof ends], { exact: true }).waitFor();
+      await hasLevel(page, ends[file as keyof typeof ends]);
       const now = await settled();
       const first = curves.get(file);
       if (first) assert.equal(now === first, true, `${file} draws another curve than before`);
@@ -259,8 +264,8 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
   // Files, the diagram, the figure and Simulate beside each other
   const { page, close } = await startApp(work, tmp, { context: { viewport: { width: 1800, height: 900 } } });
   try {
-    const level = levelOf(page);
-    const none = page.getByText("to see the variables");
+    const none = page.locator(".run-list");
+    void none;
     const row = (file: string) => page.locator(`.file-row[data-path="${file}"]`);
     const area = (A: number) =>
       page.waitForFunction(
@@ -282,7 +287,10 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
       } else await page.keyboard.press("ControlOrMeta+r");
       await ended(page, next);
       await page.getByRole("region", { name: `Run ${next}`, exact: true }).waitFor();
-      return level.innerText();
+      const picker = await openPlotVars(page);
+      const val = await picker.locator(".var", { hasText: /^h/ }).locator(".vv").innerText();
+      await page.keyboard.press("Escape");
+      return val;
     };
     await row(path.dirname(one)).waitFor({ timeout: 180_000 });
 
@@ -290,19 +298,17 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
     await show(one);
     assert.equal(await run(), after(2));
     await show(two);
-    await none.waitFor();
     assert.deepEqual(await cards(page), [], "a run at a model that has none");
     await shot(page, "same-name-second");
     assert.equal(await run(), after(5));
     await show(one);
-    await level.getByText(after(2)).waitFor();
+    await hasLevel(page, after(2));
     // the build is the other's by now: a changed value waits for Simulate, which builds the first again
-    const params = page.getByRole("region", { name: "Parameters" });
+    const params = page.getByRole("group", { name: "Parameters" });
     const set = async (value: string) => {
       // a run's toast lies over the rows until it goes
       for (const key of await page.locator(".toasts").getByRole("button", { name: "Dismiss" }).all())
         await key.click({ timeout: 2000 }).catch(() => {}); // gone by itself
-      await params.locator(".var-row-head", { hasText: "A" }).click();
       await page.getByRole("textbox", { name: "A", exact: true }).fill(value);
       await page.keyboard.press("Enter");
       await params.getByText("1 changed").waitFor();
@@ -316,7 +322,7 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
 
     // what else OpenModelica is asked of it: the second has the class as it is asked
     await show(two);
-    await level.getByText(after(5)).waitFor();
+    await hasLevel(page, after(5));
     await show(one);
     await page.keyboard.press("Control+e");
     const dialog = page.getByRole("dialog", { name: "Export" });
@@ -336,10 +342,12 @@ test("OpenModelica runs, checks and exports the model of the file that shows, in
       await page.getByRole("menuitemcheckbox", { name }).click();
     };
     await pick("Tank (one)", 1);
-    await level.getByText(after(4)).waitFor();
+    if (!(await page.locator(".run-plot [data-add]").isVisible())) await openCard(page, 3);
+    await hasLevel(page, after(4));
     assert.equal(await run(), after(2));
     await pick("Tank (two)", 4);
-    await level.getByText(after(5)).waitFor();
+    if (!(await page.locator(".run-plot [data-add]").isVisible())) await openCard(page, 1);
+    await hasLevel(page, after(5));
     assert.equal(await run(), after(5));
     for (const [file, A] of [[one, 2] as const, [two, 5] as const])
       assert.equal(fs.readFileSync(file, "utf8"), tank(A));

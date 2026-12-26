@@ -8,12 +8,13 @@ import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { runState, runWords, trace } from "../src/simulate/runWords.ts";
 import { buildPage, launch, shot, skipPage } from "./browser.ts";
+import { openPlotVars } from "./run-cards.ts";
 
 test("a run in words: its parameters, who ran it, how it ended", () => {
-  assert.equal(runWords({ over: {} }), "as the model");
+  assert.equal(runWords({ over: {} }), "");
   assert.equal(runWords({ over: { J: 0.3, d: 0.2, on: false } }), "J = 0.3 · d = 0.2 · on = false");
   assert.equal(runWords({ over: { J: 0.3 }, who: { name: "Ada", color: 2 }, mine: false }), "Ada · J = 0.3");
-  assert.equal(runWords({ over: {}, who: { name: "Bo", color: 3 }, mine: true }), "as the model");
+  assert.equal(runWords({ over: {}, who: { name: "Bo", color: 3 }, mine: true }), "");
   // a switch is compared as a number is; of what is written as an expression nothing is said
   assert.equal(runWords({ over: {}, values: { on: true } }, { on: false }), "on = true");
   assert.equal(runWords({ over: {}, values: { k: 2 } }, { k: null }), "");
@@ -68,8 +69,12 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     const title = (name: string) => page.getByRole("region", { name, exact: true });
     const now = <K extends keyof Win>(key: K) =>
       page.evaluate((k) => (window as unknown as Record<string, unknown>)[k], key) as Promise<Win[K]>;
-    const variable = (name: string) => page.getByRole("checkbox", { name });
-    const parameter = (name: string) => page.locator(".var-row", { hasText: name });
+    const parameter = (name: string) => page.locator(`.val-name[title="${name}"]`);
+    const holds = (name: string, value: string) =>
+      page.waitForFunction(
+        ([n, v]) => document.querySelector<HTMLInputElement>(`.val input[aria-label="${n}"]`)?.value === v,
+        [name, value],
+      );
 
     // the newest first, another model's folded away; no figure until one is asked for
     await card("Run 4").waitFor();
@@ -81,14 +86,11 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     await card("Run 3").getByText("14:23").waitFor();
     await card("Run 4").locator(".failed", { hasText: "failed at 1.2 s" }).waitFor();
     // the variables are the newest run's, read once
-    await page.getByLabel("Filter variables").waitFor();
+    await page.waitForTimeout(100);
     assert.deepEqual((await now("asked")).results, ["Drive 4"]);
 
-    // a tick shows its curve, so the figure is there; each card has a picture of the first one
-    await page.getByRole("button", { name: /^load/ }).click();
-    await variable("w").uncheck();
-    assert.equal(await figure.isVisible(), false);
-    await variable("w").check();
+    // clicking Run 4 opens its figure, with its alert and its variable chips
+    await face("Run 4").click();
     await title("Run 4").waitFor();
     await figure.getByRole("alert").getByText("the shaft turns too fast").waitFor();
 
@@ -100,13 +102,13 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     assert.equal(await face("Run 4").getAttribute("aria-pressed"), "false");
     await card("Run 3").locator("polyline[points*=',']").waitFor();
     // its parameters are the panel's
-    await parameter("J").getByText("0.3", { exact: true }).waitFor();
+    await holds("J", "0.3");
     await shot(page, "run-cards-open");
     // the open one again: the figure closes, and the variables stay
     await face("Run 3").click();
     await figure.waitFor({ state: "hidden" });
     assert.equal(await face("Run 3").getAttribute("aria-pressed"), "false");
-    await parameter("J").getByText("0.3", { exact: true }).waitFor();
+    await holds("J", "0.3");
 
     // another model's run: its card, its figure, its variables; the model to simulate stays
     await group("Rig").getByRole("button", { name: "Rig", exact: true }).click();
@@ -114,12 +116,11 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     await face("Run 1", "Rig").click();
     await figure.locator(".panel-head").getByText("Rig", { exact: true }).waitFor();
     assert.equal(await figure.getByRole("alert").count(), 0, "a person stopped it: nothing failed");
-    assert.equal(await parameter("J").count(), 0, "the parameters here are Drive's");
+    await holds("J", "0.3"); // the parameters stay those of the model to simulate
 
     // the next run goes on from the open one; it says how far it is, and its figure opens as it ends
     await face("Run 3").click();
     await parameter("J").waitFor();
-    await parameter("J").getByRole("button").first().click();
     await page
       .getByRole("textbox", { name: "J" })
       .or(page.getByRole("spinbutton", { name: "J" }))
@@ -135,7 +136,7 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     await page.evaluate(() => (window as unknown as Win).end());
     await title("Run 5").waitFor();
     assert.deepEqual((await cards()).slice(0, 2), ["Run 5", "Run 4"]);
-    await figure.locator(".sim-plot").getByText("load.w", { exact: true }).waitFor();
+    await figure.locator(".chips .chip b", { hasText: /^load\.w$/ }).waitFor();
     assert.equal(await figure.getByRole("table").count(), 0, "it stands alone");
 
     // Stop on the card: what it had by then is there, and nothing failed
@@ -162,7 +163,6 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     await page.getByRole("button", { name: "Delete the runs of Drive" }).click();
     await group("Drive").waitFor({ state: "detached" });
     assert.equal((await now("toast")).title, "7 runs of Drive deleted");
-    await page.getByText("to see the variables").waitFor();
     assert.deepEqual(wrong, []);
   } finally {
     await browser.close();
@@ -226,7 +226,7 @@ test("a key on a run card or in the figure is the card's or the figure's, not th
     };
     await card.locator(".pb-picture-card-face").click();
     await page.getByRole("region", { name: "Run 1", exact: true }).waitFor();
-    await page.locator(".figure").getByRole("button", { name: "New plot" }).focus();
+    await page.locator(".figure .chip.add").focus();
     await press();
     assert.deepEqual(await canvas(), [], "from the figure");
     await card.locator(".pb-picture-card-face").focus();
@@ -264,8 +264,9 @@ test("a card gives the next run what was set by hand for its run, and the setup'
     await page.getByRole("region", { name: "Run 5" }).waitFor();
     // the list says what the next run takes, and what the open one had where that was another value
     const was = (name: string) =>
-      page.locator(".var-row", { has: page.locator("b", { hasText: new RegExp(`^${name}$`) }) }).locator("s.was");
-    assert.equal(await was("J").evaluate((e) => e.parentElement!.textContent), "34");
+      page.locator(".val", { has: page.locator(`.val-name[title="${name}"]`) }).locator(".val-was s");
+    const field = (name: string) => page.getByRole("textbox", { name, exact: true });
+    assert.deepEqual([await was("J").innerText(), await field("J").inputValue()], ["3", "4"]);
     assert.equal((await was("d").count()) + (await was("R").count()), 0);
     await page.getByRole("button", { name: "Simulate", exact: true }).click();
     const asked = () => page.evaluate(() => (window as unknown as { asked: { over: object; hand: string[] } }).asked);
@@ -290,11 +291,13 @@ test("an older run is told by what was kept with it, and its card by what the mo
     // the model says J = 2 now; the run had 5, though the model did then too
     await card("Run 5").getByText("J = 5").waitFor();
     await card("Run 4").getByText("R = 2").waitFor();
-    await card("Run 1").getByText("as the model").waitFor();
+    // changed in nothing: its number and its time, no words
+    assert.equal(await card("Run 1").locator(".pb-picture-card-sub").count(), 0);
     await card("Run 5").locator(".pb-picture-card-face").click();
     await page.getByRole("region", { name: "Run 5" }).getByText("J = 5").waitFor();
-    const was = page.locator(".var-row", { has: page.locator("b", { hasText: /^J$/ }) }).locator("s.was");
-    assert.equal(await was.evaluate((e) => e.parentElement!.textContent), "52");
+    const was = page.locator(".val", { has: page.locator('.val-name[title="J"]') }).locator(".val-was s");
+    const value = await page.getByRole("textbox", { name: "J", exact: true }).inputValue();
+    assert.deepEqual([await was.innerText(), value], ["5", "2"]);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -358,7 +361,6 @@ test("a run stopped while it is built leaves no run of somebody else under its v
     await card("Run 5").getByText("Ada").waitFor();
     await page.locator(".sim-setup, [role=toolbar]").getByRole("button", { name: "Stop", exact: true }).click();
     await page.getByRole("button", { name: "Simulate", exact: true }).waitFor();
-    await page.getByLabel("Filter variables").waitFor();
     await page.waitForTimeout(300);
     assert.equal(await page.locator(".figure").isVisible(), false, "none of hers opens as the stopped one");
   } finally {
@@ -443,12 +445,13 @@ test("a curve that was left out as another run was opened is read again when it 
       await face(name).click();
       await page.getByRole("region", { name }).waitFor();
       await page.waitForTimeout(500);
-      await page.locator('label[title="load.w"] input').click();
+      const picker = await openPlotVars(page);
+      await picker.locator('label[title="load.w"] input').click();
+      await page.keyboard.press("Escape");
     };
     await face("Run 3").click();
     await page.getByRole("region", { name: "Run 3" }).waitFor();
     assert.match(await add(), /load\.w \(run 1\)/);
-    await page.getByRole("button", { name: /^load/ }).click();
     await alone("Run 1"); // unticked
     await alone("Run 3"); // and ticked again
     assert.match(await add(), /load\.w \(run 1\)/, "Run 1's curve again");
@@ -473,8 +476,9 @@ test("a run with a variable in another unit stays out of its plot, which says so
     await face("Run 1").click();
     await page.getByRole("region", { name: "Run 1" }).waitFor();
     await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
+    const chip = page.locator(".chip", { hasText: "load.w" });
+    await chip.locator(".chip-unit", { hasText: "rpm in Run 1" }).waitFor();
     const plot = page.locator(".fig-one", { hasText: "load.w" });
-    await plot.getByRole("status").getByText("load.w is in rpm in Run 1").waitFor();
     assert.equal(await plot.locator(".fig-name small").innerText(), "rad/s");
     const cells = page.getByRole("table", { name: "What differs" }).locator("tr", { hasText: "J" }).locator("td");
     assert.deepEqual(await cells.allInnerTexts(), ["2g.m2", "0.3kg.m2"]);
@@ -524,11 +528,12 @@ test("runs are compared: each has its colour, the table says what differs, every
       ["dN.m.s/rad", "0.1", "0.2"],
     ]);
     assert.deepEqual([await colour("Run 1"), await colour("Run 3")], ["var(--series-1)", "var(--series-2)"]);
-    // a plot for each variable, with its unit; the variables are the newest run's
+    // a plot for each variable, with its unit; the picker (+) is the newest run's
     assert.deepEqual(await plots.locator(".fig-name").allInnerTexts(), ["load.phi", "load.w\nrad/s", "motor.i\nA"]);
     await plots.nth(2).locator("canvas").first().waitFor();
-    await page.getByRole("button", { name: /^load/ }).click();
-    await page.getByRole("checkbox", { name: "phi" }).uncheck();
+    const picker = await openPlotVars(page);
+    await picker.getByRole("checkbox", { name: /^phi/ }).uncheck();
+    await page.keyboard.press("Escape");
     assert.equal(await plots.count(), 2);
 
     // Shift and a click: all of them between; a run the table's head takes out, the others keep their colours
@@ -599,11 +604,10 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     const face = (name: string) =>
       page.locator(".run-list .pb-picture-card", { hasText: name }).locator("button").first();
     const title = (name: string) => page.getByRole("region", { name, exact: true });
-    const gone = page.locator(".fig-gone");
+    const gone = page.locator(".chip.gone");
     const said = async () => (await gone.allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
-    const list = page.getByRole("group", { name: "Variables", exact: true });
-    const lost = list.getByRole("group", { name: "Not in Run 5" });
-    const legend = async () => (await page.locator(".sim-plot").first().innerText()).split("\n").map((x) => x.trim());
+    const names = async () =>
+      (await page.locator(".fig-one .fig-name").allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
 
     // a part has another name since; the next run has two of three chosen variables no more
     await face("Run 3").click();
@@ -620,66 +624,53 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     assert.match(lines, /Run 5[\s\S]*model changed[\s\S]*Run 4[\s\S]*Run 3/);
     assert.equal(await page.locator(".run-changed").count(), 1);
     // one variable has the last name of load.w and is new; two have load.phi's
-    await gone.getByRole("button", { name: "Use rotor.w" }).waitFor();
-    assert.deepEqual(await said(), ["load.phi is not in Run 5 Choose…", "load.w is not in Run 5 Use rotor.w Choose…"]);
-    await lost.waitFor();
-    assert.deepEqual(await lost.locator(".vn").allInnerTexts(), ["load.phi", "load.w"]);
-    assert.equal(await lost.locator("input:checked").count(), 2);
-    assert.ok((await legend()).includes("motor.i"), "the plot goes on with what the run has");
+    await gone.getByRole("button", { name: "use rotor.w" }).waitFor();
+    assert.deepEqual(await said(), ["load.phi not in Run 5", "load.w not in Run 5 use rotor.w"]);
+    await page.locator(".chip b", { hasText: /^motor\.i$/ }).waitFor();
     await shot(page, "run-cards-gone");
 
     // in the place of load.w, in the same plot, whose old curves stay; its colour is load.w's
-    await gone.getByRole("button", { name: "Use rotor.w" }).click();
-    await page.locator(".sim-plot").first().getByText("rotor.w").waitFor();
-    assert.deepEqual(await said(), ["load.phi is not in Run 5 Choose…"]);
-    // against one another too they are called what the open run calls them: the axes and their pickers
-    const kind = (name: string) => page.getByRole("radiogroup", { name: "Plot kind" }).getByRole("radio", { name });
-    await kind("x–y").click();
-    const axes = page.getByRole("group", { name: "x and y" });
-    assert.match(await axes.innerText(), /rotor\.w/);
-    assert.doesNotMatch(await axes.innerText(), /load\.w/);
-    await kind("time").click();
-    await page.getByRole("button", { name: /^rotor/ }).click();
+    await gone.getByRole("button", { name: "use rotor.w" }).click();
+    await page.locator(".chips .chip b", { hasText: /^rotor\.w$/ }).waitFor();
+    assert.deepEqual(await said(), ["load.phi not in Run 5"]);
     assert.equal(
-      await list
-        .locator('label[title="rotor.w"]')
+      await page
+        .locator(".chips .chip", { hasText: "rotor.w" })
         .evaluate((e) => (e as HTMLElement).style.getPropertyValue("--trace")),
       "var(--series-2)",
     );
     await face("Run 3").click({ modifiers: ["ControlOrMeta"] });
     await title("2 runs").waitFor();
-    const names = async () =>
-      (await page.locator(".fig-one .fig-name").allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
     assert.deepEqual(await names(), ["load.phi", "load.w rad/s · rotor.w in Run 5", "motor.i A"]);
-    assert.deepEqual(await said(), ["load.phi is not in Run 5 Choose…"]);
+    assert.deepEqual(await said(), ["load.phi not in Run 5"]);
     await shot(page, "run-cards-gone-both");
 
-    // Choose…: the next tick takes the place; Cancel leaves all as it was
-    await gone.getByRole("button", { name: "Choose…" }).click();
-    await page.getByText("In the place of load.phi").waitFor();
-    // the filter follows the choosing a frame or two later (an effect of the list's)
+    // pressing the grey chip opens the picker in swap mode; Cancel leaves it as it was
+    await gone.locator(".chip-body").click();
+    const picker = page.getByRole("dialog", { name: "Variables of the plot" });
+    await picker.waitFor();
+    await picker.getByText("In the place of load.phi").waitFor();
     const filtered = (words: string) =>
       page.waitForFunction(
-        (w) => document.querySelector<HTMLInputElement>('[aria-label="Filter variables"]')?.value === w,
+        (w) => document.querySelector<HTMLInputElement>('.choose [aria-label="Filter variables"]')?.value === w,
         words,
       );
     await filtered("phi");
-    assert.equal(await list.locator("input:checked").count(), 0);
+    assert.equal(await picker.locator("input:checked").count(), 0);
     await shot(page, "run-cards-gone-choose");
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await lost.waitFor();
+    await picker.getByRole("button", { name: "Cancel", exact: true }).click();
     await filtered("");
-    await gone.getByRole("button", { name: "Choose…" }).click();
-    await list.locator('label[title^="fan.phi"] input').click();
-    await lost.waitFor({ state: "detached" });
-    assert.equal(await gone.count(), 0);
+    await page.keyboard.press("Escape");
+    await gone.locator(".chip-body").click();
+    await picker.waitFor();
+    await picker.locator('label[title^="fan.phi"] input').click();
+    await gone.waitFor({ state: "detached" });
     assert.deepEqual(await names(), ["load.phi · fan.phi in Run 5", "load.w rad/s · rotor.w in Run 5", "motor.i A"]);
 
-    // unticked: the plot goes, under both names
-    await list.locator('label[title^="rotor.w"] input').click();
+    // remove chips: the plots go, under both names
+    await page.getByRole("button", { name: "Take rotor.w out" }).click();
     assert.deepEqual(await names(), ["load.phi · fan.phi in Run 5", "motor.i A"]);
-    await list.getByRole("button", { name: /^fan/ }).click();
-    await list.locator('label[title^="fan.phi"] input').click();
+    await page.getByRole("button", { name: "Take fan.phi out" }).click();
     assert.deepEqual(await names(), ["motor.i A"]);
 
     // another day: what an older run had, read for it, tells what is new; a lost one is unticked where it stands
@@ -691,11 +682,11 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     );
     await page.goto(`${url}?renamed`);
     await face("Run 5").click();
-    await gone.getByRole("button", { name: "Use rotor.w" }).waitFor();
+    await gone.getByRole("button", { name: "use rotor.w" }).waitFor();
     assert.equal(await page.locator(".sim-plot").first().innerText(), "", "no word on ticking a variable: one is");
-    await lost.getByRole("checkbox").click();
+    await gone.getByRole("button", { name: "Take load.w out" }).click();
     assert.equal(await gone.count(), 0);
-    await page.getByText("Check a variable at the right to plot it.").waitFor();
+    await page.getByText("Choose a variable with +.").waitFor();
     assert.deepEqual(wrong, []);
   } finally {
     await browser.close();
@@ -716,7 +707,6 @@ test("Choose… lists what the run without the variable has, and its own name st
     await chosen(page, ["fan.phi", "motor.i", "rotor.phi"]);
     const face = (name: string) =>
       page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
-    const list = page.getByRole("group", { name: "Variables", exact: true });
     const names = async () =>
       (await page.locator(".fig-one .fig-name").allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim());
     // the newer run of the two has the part under its other name, the older one lacks that
@@ -724,21 +714,23 @@ test("Choose… lists what the run without the variable has, and its own name st
     await page.getByRole("region", { name: "Run 3" }).waitFor();
     await face("Run 5").click({ modifiers: ["ControlOrMeta"] });
     await page.getByRole("region", { name: "2 runs" }).waitFor();
-    await list.getByRole("button", { name: /^rotor/ }).click();
-    await list.locator('label[title="rotor.w"] input').click();
-    const gone = page.locator(".fig-one", { hasText: "rotor.w" }).locator(".fig-gone");
-    await gone.getByText("rotor.w is not in Run 3").waitFor();
-    await gone.getByRole("button", { name: "Choose…" }).click();
-    await page.getByText("In the place of rotor.w").waitFor();
-    await list.locator('label[title="load.w"]').waitFor();
-    assert.equal(await list.locator('label[title="rotor.w"]').count(), 0);
+    const picker = await openPlotVars(page);
+    await picker.locator('label[title="rotor.w"] input').click();
+    await page.keyboard.press("Escape");
+    const gone = page.locator(".chip.gone", { hasText: "rotor.w" });
+    await gone.getByText("not in Run 3").waitFor();
+    await gone.locator(".chip-body").click();
+    await picker.waitFor();
+    await picker.getByText("In the place of rotor.w").waitFor();
+    await picker.locator('label[title="load.w"]').waitFor();
+    assert.equal(await picker.locator('label[title="rotor.w"]').count(), 0);
     // what of that run isn't read has no value to show, and none stands there; what is read has its own
-    assert.deepEqual(await list.locator('label[title="load.w"] .vv').allInnerTexts(), []);
-    const filter = page.getByRole("textbox", { name: "Filter variables" });
+    assert.doesNotMatch((await picker.locator('label[title="load.w"] .vv').allInnerTexts()).join(" "), /\d/);
+    const filter = picker.getByRole("textbox", { name: "Filter variables" });
     await filter.fill("motor");
-    assert.match(await list.locator('label[title="motor.i"] .vv').innerText(), /\d/);
+    assert.match(await picker.locator('label[title="motor.i"] .vv').innerText(), /\d/);
     await filter.fill("w");
-    await list.locator('label[title="load.w"] input').click();
+    await picker.locator('label[title="load.w"] input').click();
     await gone.waitFor({ state: "detached" });
     assert.ok(
       (await names()).some((n) => n.startsWith("rotor.w") && n.endsWith("load.w in Run 3")),
@@ -766,12 +758,15 @@ test("what took a variable's place is remembered for the next run, also a model'
     await page.goto(url);
     await page.getByRole("group", { name: "Runs" }).getByRole("group", { name: "Drive" }).hover();
     await page.getByRole("button", { name: "Delete the runs of Drive" }).click();
-    await page.getByText("to see the variables").waitFor();
+    await page
+      .getByRole("group", { name: "Runs" })
+      .getByRole("group", { name: "Drive" })
+      .waitFor({ state: "detached" });
     await page.evaluate(() => (window as unknown as Win).rename());
     await page.getByRole("button", { name: "Simulate", exact: true }).click();
     await page.evaluate(() => (window as unknown as Win).end());
     await page.getByRole("region", { name: "Run 5" }).waitFor();
-    await page.locator(".sim-plot").getByText("rotor.w", { exact: true }).waitFor();
+    await page.locator(".chips .chip b", { hasText: /^rotor\.w$/ }).waitFor();
     assert.deepEqual(JSON.parse((await page.evaluate(() => localStorage.getItem("articula.plots:Drive")))!), plots);
   } finally {
     await browser.close();
@@ -779,7 +774,10 @@ test("what took a variable's place is remembered for the next run, also a model'
   }
 });
 
-test("another model's run leaves the variables with its figure", { skip: skipPage, timeout: 60_000 }, async () => {
+test("another model's figure leaves the parameters those of the model to simulate", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runother-"));
   const browser = await launch();
   try {
@@ -788,7 +786,7 @@ test("another model's run leaves the variables with its figure", { skip: skipPag
     await page.goto(url);
     const group = (name: string) => page.getByRole("group", { name: "Runs" }).getByRole("group", { name });
     const face = group("Rig").locator(".pb-picture-card-face");
-    const parameter = page.locator(".var-row", { hasText: "J" });
+    const parameter = page.locator('.val-name[title="J"]');
     await parameter.waitFor();
     await group("Rig").getByRole("button", { name: "Rig", exact: true }).click();
     // by the card again, and by the figure's own key
@@ -798,10 +796,10 @@ test("another model's run leaves the variables with its figure", { skip: skipPag
     ]) {
       await face.click();
       await page.locator(".figure .panel-head").getByText("Rig", { exact: true }).waitFor();
-      await parameter.waitFor({ state: "detached" });
+      await parameter.waitFor();
+      assert.equal(await page.locator(".val-was").count(), 0, "nothing is struck by another model's run");
       await close();
       await page.locator(".figure").waitFor({ state: "hidden" });
-      await parameter.waitFor();
     }
   } finally {
     await browser.close();
@@ -943,11 +941,6 @@ test("a folded figure comes out for a press on a card, a tick and a run of your 
     await face("Run 2").click();
     await out("a press on the open card, which stays open");
     await fold();
-    await page.getByRole("button", { name: /^motor/ }).click();
-    await page.getByRole("checkbox", { name: "i" }).uncheck();
-    await page.getByRole("checkbox", { name: "i" }).check();
-    await out("a tick");
-    await fold();
     await page.getByRole("button", { name: "Simulate", exact: true }).click();
     await page.evaluate(() => (window as unknown as Win).end());
     await out("a run of your own");
@@ -991,23 +984,19 @@ test("where Simulate and the figure don't both fit, what is ticked or typed ther
     await laid(false, true, "a run added by its tick");
     await face("Run 1").click({ modifiers: ["ControlOrMeta"] });
     await laid(false, true, "a run added with Ctrl");
-    await page.getByRole("button", { name: /^motor/ }).click();
-    await page.getByRole("checkbox", { name: "i" }).click();
-    await page.getByRole("checkbox", { name: "i" }).click();
-    await laid(false, true, "a variable ticked");
     // one's own run ends while the caret stands in a field of the pane: it stays; else the figure comes out
-    const filter = page.getByRole("textbox", { name: "Filter variables" });
+    const stop = page.getByLabel("Stop time");
     const run = async () => {
       await page.evaluate(() => window.dispatchEvent(new Event("articula:simulate")));
       await page.waitForTimeout(100);
       await page.evaluate(() => (window as unknown as Win).end());
     };
-    await filter.click();
+    await stop.click();
     await run();
     await face("Run 5").waitFor();
     await laid(false, true, "a run that ended while one types");
-    assert.equal(await filter.evaluate((e) => e === document.activeElement), true, "the caret stays");
-    await filter.evaluate((e) => (e as HTMLElement).blur());
+    assert.equal(await stop.evaluate((e) => e === document.activeElement), true, "the caret stays");
+    await stop.evaluate((e) => (e as HTMLElement).blur());
     await run();
     await laid(true, false, "a run that ended");
   } finally {
@@ -1134,7 +1123,7 @@ test("while a run goes, Enter in the stop time and the setup window's Simulate s
     const url = await buildPage("runCards", dir);
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.goto(url);
-    await page.getByLabel("Filter variables").waitFor();
+    await page.locator(".run-list .pb-picture-card").first().waitFor();
     const calls = () => page.evaluate(() => (window as unknown as { calls: number }).calls);
     const stop = page.getByLabel("Stop time");
     await stop.press("Enter");
@@ -1201,7 +1190,7 @@ test("a card compares a switch too, and the model's with no value to compare lea
     await card("Run 1").getByText("on = true").waitFor();
     await page.goto(`${url}?flags&written`);
     await card("Run 2").getByText("J = 0.3").waitFor();
-    assert.equal(await card("Run 1").getByText("as the model").count(), 0);
+    await card("Run 1").getByText("on = true").waitFor(); // the switch still tells; the expression says nothing
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1221,7 +1210,7 @@ test("Stop is nothing to a run that is over and being read, and one that came la
     const simulate = page.getByRole("button", { name: "Simulate", exact: true });
     const stop = page.locator(".sim-setup, [role=toolbar]").getByRole("button", { name: "Stop", exact: true });
     const said = async () => (await page.evaluate(() => (window as unknown as Win).toast.title)) as string;
-    await page.getByLabel("Filter variables").waitFor();
+    await page.locator(".run-list .pb-picture-card").first().waitFor();
     await simulate.click();
     await page.evaluate(() => (window as unknown as Win).how("reading"));
     await page.locator(".run-list").getByText("reading…").waitFor();

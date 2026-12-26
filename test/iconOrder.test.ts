@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { skipServer, startApp, tempDir } from "./browser.ts";
+import { openVariable, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("iconOrder.test.ts", { omc: true });
 
@@ -116,11 +116,12 @@ test("a save after a shape is changed writes that shape alone, and brought back 
     const red = trace.replace("{0,0,255}", "{185, 28, 28}");
     assert.equal(await saved(), lowPass([frame, axes, red, pole, named, label]));
     // another edit nobody saved goes into the file's own text beside it
-    await page.getByRole("button", { name: "Show Variables" }).click();
+    await page.keyboard.press("Alt+v"); // the Diagram, the panel on its Variables side
+    await openVariable(page, "T");
     await page.getByLabel("Value of T", { exact: true }).fill("0.25");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.title.startsWith("● "));
-    await page.getByRole("button", { name: "Hide Variables" }).click();
+    await page.getByRole("radio", { name: "Icon" }).click();
     await layers.nth(1).click();
     await page.keyboard.press("Delete");
     assert.equal(await layers.count(), 4);

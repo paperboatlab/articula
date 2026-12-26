@@ -622,43 +622,6 @@ export function pinsOf(model: StudioModel): EntryPoint[] {
   return [...model.entries, ...inherited];
 }
 
-/** The Paperboat block: a plain plate, the short name, and its input/output pins. Not the Modelica
- *  icon; that lives in the Icon view. */
-export function paperboatIcon(model: StudioModel, overridePorts?: IconPort[]): IconDef {
-  const pins = pinsOf(model);
-  const ids = new Set(pins.map((e) => e.name));
-  const ports = (overridePorts ?? syncPortsWithEntries(model.icon, pins).ports ?? []).filter((p) => ids.has(p.id));
-  return {
-    w: 1,
-    h: 1,
-    g: [
-      { t: "rect", x: 5, y: 10, w: 90, h: 80, corner: "sm", fill: "raised", stroke: "ink" },
-      { t: "text", x: 50, y: 50, s: short(model.name), font: "sans", size: 15, stroke: "ink" },
-    ],
-    ...(ports.length ? { ports } : {}),
-  };
-}
-
-export function buildPaperboatBlockDef(model: StudioModel, overridePorts?: IconPort[]): BlockDef {
-  const shortName = model.name.split(".").pop() ?? model.name;
-  const pins = pinsOf(model);
-  return {
-    type: shortName.toLowerCase(),
-    label: shortName,
-    kind: "function",
-    linked: true,
-    feedthrough: false,
-    inputs: pins
-      .filter((e) => e.kind === "input")
-      .map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
-    outputs: pins
-      .filter((e) => e.kind === "output")
-      .map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
-    params: [],
-    view: { compact: true, icon: paperboatIcon(model, overridePorts) },
-  };
-}
-
 export function buildLinkedBlockDef(model: StudioModel, overrideIcon?: IconDef): BlockDef {
   const icon = syncPortsWithEntries(overrideIcon ?? model.icon, model.entries);
   const shortName = model.name.split(".").pop() ?? model.name;

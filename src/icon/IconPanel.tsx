@@ -36,7 +36,7 @@ import {
   type PlateSizeKey,
 } from "./look.ts";
 import { DrawingTools, SaveKey } from "./tools.tsx";
-import "../variables/sheet.css";
+import "../variables/variables.css";
 
 const KIND: Record<Prim["t"], string> = {
   rect: "Rectangle",

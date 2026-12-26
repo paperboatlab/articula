@@ -37,8 +37,8 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
   "station.serve": ["host", "export", "open_simplicial"], // it answers on the host's own localhost
   "make-machine": ["host", "make_machine"],
   simulate: ["run", "simulate", "runs_remove", "run_pin"], // and the cards of the runs, which have no × and no pin then
-  "file.export": ["run", "transfer"], // Export…, and every Export station…
-  "export-as": ["run", "transfer"],
+  // writing anything out. The Export window itself opens: Station's settings and block are edits of the model
+  export: ["run", "transfer"],
   cpp: ["run", "generate"],
 };
 

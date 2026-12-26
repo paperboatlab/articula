@@ -5,11 +5,14 @@ const CARD = ".run-list .pb-picture-card";
 
 /** The cards in view, the newest first: "Run 2 · k = 1", and how one ended that didn't reach its end. */
 export const cards = (page: Page) =>
-  page
-    .locator(CARD)
-    .evaluateAll((all) =>
-      all.map((e) => ["b", ".pb-picture-card-sub"].map((s) => e.querySelector(s)?.textContent).join(" · ")),
-    );
+  page.locator(CARD).evaluateAll((all) =>
+    all.map((e) =>
+      ["b", ".pb-picture-card-sub"]
+        .map((s) => e.querySelector(s)?.textContent)
+        .filter(Boolean)
+        .join(" · "),
+    ),
+  );
 
 /** Waits for a run to be over, however it ended. */
 export const ended = (page: Page, run: number, timeout = 300_000) =>
@@ -31,3 +34,12 @@ export const pin = async (page: Page, run: number) => {
 
 /** The runs whose cards are pinned, as a person sees them. */
 export const pinned = (page: Page) => page.locator(`${CARD}.pinned .pb-picture-card-name > b`).allInnerTexts();
+
+/** Opens the plot's variable picker (+) if it isn't open already. */
+export async function openPlotVars(page: Page) {
+  const picker = page.getByRole("dialog", { name: "Variables of the plot" });
+  if (await picker.isVisible()) return picker;
+  await page.locator(".run-plot [data-add]").click();
+  await picker.waitFor();
+  return picker;
+}

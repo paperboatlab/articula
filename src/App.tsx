@@ -3,7 +3,7 @@
 // left; the model's views in the middle (diagram, icon, 3D, text) with the run notch in their foot (Simulate, the
 // check, the station: articula#100); the source and Simulate's plots at the right; the Console a window (Ctrl `).
 // Without a workspace, the Start page in the bay (the one file workflow: plans/2026-11-26_11-05_one_file_workflow.md).
-// Provides StudioContext; the popover opens on a component click, the interface sheet on Alt V. Studio holds what the
+// Provides StudioContext; the popover opens on a component click, the right card's Variables side on Alt V. Studio holds what the
 // window's parts share and hands it to them: the hooks in shell/, check/ and transfer/, the page's state in state/,
 // the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
@@ -161,16 +161,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     filesW,
     focusMode,
     laid,
+    panelSide,
+    setPanelSide,
     setFigure,
     setFigureW,
     setFilesW,
     setHidden,
-    setSheetW,
     setSide,
     setSimWidth,
-    sheet,
-    sheetRoom,
-    sheetW,
     side,
     simWidth,
     toggle,
@@ -216,6 +214,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const onRunning = useCallback((r: boolean) => {
     setRunning(r);
     if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+    if (r) setPanelSide("simulate"); // where the run's card is
     // a run started on the Icon tab is watched on the diagram, beside the plots; the drawing is kept
     if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
   }, []);
@@ -722,6 +721,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     saveCurrent,
     setEditor,
     setSide,
+    // Alt V: the right card on its Variables side; the icon tools have no sides
+    showVariables: () => {
+      setStageView((s) => (s === "icon" ? "diagram" : s));
+      setPanelSide("variables");
+      fit.set("r", false);
+    },
     setStageView,
     setTheme,
     showFiles,
@@ -979,7 +984,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setLastRun,
                 setPopover,
                 setRail,
-                setSheetW,
                 setShapeRun,
                 setShownLib,
                 setSimSlot,
@@ -990,12 +994,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 sharedHub,
                 shapeRun,
                 shared,
-                sheet,
-                sheetRoom,
-                sheetW,
                 show,
                 shown,
                 shownDocs,
+                panelSide,
+                onPanelSide: setPanelSide,
                 simSlot,
                 simWidth,
                 sourceLine,

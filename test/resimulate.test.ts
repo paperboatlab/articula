@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
-import { cards, ended, pin } from "./run-cards.ts";
+import { cards, ended, openPlotVars, pin } from "./run-cards.ts";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("resimulate.test.ts", { omc: true });
@@ -43,21 +43,19 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await ended(page, 1);
     assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "nothing changed yet");
 
-    // the Parameters group heads the list; k opens to its field
-    const params = page.getByRole("region", { name: "Parameters" });
-    await params.locator(".var-row-head", { hasText: "k" }).click();
-    await page.getByRole("textbox", { name: "k", exact: true }).fill("1");
+    // the parameters stand over the runs, each with its field
+    const params = page.getByRole("group", { name: "Parameters" });
+    const field = params.getByRole("textbox", { name: "k", exact: true });
+    await field.fill("1");
     await page.keyboard.press("Enter");
     await page.waitForFunction(
       () => document.querySelector(".notch-peek")?.textContent === "Re-simulate · 1 changed",
       null,
       { timeout: 10_000 },
     );
-    assert.match(
-      await params.locator(".var-row.live").innerText(),
-      /2\s*1/,
-      "the shown run's 2 struck through, then 1",
-    );
+    const row = params.locator(".val", { has: page.locator(".val-field.lit") });
+    assert.equal(await row.locator("s").innerText(), "2", "the shown run's 2 struck through");
+    assert.equal(await field.inputValue(), "1");
     await shot(page, "resimulate-changed");
 
     // the first run is pinned: it is kept with the folder
@@ -79,7 +77,7 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
       null,
       { timeout: 10_000 },
     );
-    assert.deepEqual(await cards(page), ["Run 1 · as the model", "Run 2 · k = 1"]);
+    assert.deepEqual(await cards(page), ["Run 1", "Run 2 · k = 1"]);
     await page
       .getByText(/Re-simulated Decay/)
       .first()
@@ -93,26 +91,18 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     assert.equal(await full.getByRole("button", { name: "Re-simulate" }).count(), 0, "the shown run has the change");
     await shot(page, "resimulate-done");
 
-    // Keep in model writes it; Revert drops a change
-    await params.locator(".var-row-head", { hasText: "k" }).click();
-    await page.getByRole("button", { name: "Keep in model" }).click();
-    // the model's k is 1 now: the row is no longer this run's only
+    // Keep in model, from the row's menu, writes it; Revert drops a change
+    await params.locator('.val-name[title="k"]').click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Keep in model" }).click();
+    // the model's k is 1 now: the row is no longer the next run's only
     await page.waitForFunction(
       () => {
-        const r = [...document.querySelectorAll(".var-row")].find(
-          (e) => e.querySelector(".var-row-name b")?.textContent === "k",
-        );
-        return (
-          !!r &&
-          !/this run only/.test(r.textContent ?? "") &&
-          /1$/.test(r.querySelector(".var-row-value")?.textContent ?? "")
-        );
+        const input = document.querySelector<HTMLInputElement>('.val input[aria-label="k"]');
+        return input?.value === "1" && !input.closest(".val")?.getAttribute("title");
       },
       null,
       { timeout: 60_000 },
     );
-    const field = page.getByRole("textbox", { name: "k", exact: true });
-    if (!(await field.isVisible())) await params.locator(".var-row-head", { hasText: "k" }).click();
     // the model changed since its build: a change now waits for Simulate, which builds it again with it
     await field.fill("5");
     await page.keyboard.press("Enter");
@@ -127,7 +117,6 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
     assert.equal((await cards(page))[1], "Run 3 · k = 5");
     // built again: Re-simulate is back for the next change, and Revert drops it
-    if (!(await field.isVisible())) await params.locator(".var-row-head", { hasText: "k" }).click();
     await field.fill("6");
     await page.keyboard.press("Enter");
     await page.waitForFunction(
@@ -142,7 +131,6 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     });
 
     // an equation edited and saved since the build: Re-simulate isn't offered, and Simulate runs the new equation
-    if (!(await field.isVisible())) await params.locator(".var-row-head", { hasText: "k" }).click();
     await field.fill("7");
     await page.keyboard.press("Enter");
     await page.waitForFunction(
@@ -165,7 +153,8 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await full.getByRole("button", { name: "Simulate", exact: true }).click();
     await full.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await full.getByRole("button", { name: "Simulate", exact: true }).waitFor({ timeout: 300_000 });
-    const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
+    const picker = await openPlotVars(page);
+    const x = Number(await picker.locator(".var", { hasText: /^x/ }).first().locator(".vv").innerText());
     assert.ok(Math.abs(x - Math.exp(-0.7)) < 0.01, `x(1) = ${x}: the new equation with k = 7, not the old one`);
   } finally {
     await close();

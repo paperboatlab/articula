@@ -51,10 +51,9 @@ for (const execute of [false, true])
       for (const item of ["Open folder…", "Close hub"]) assert.equal(await off(page, "file", item), DESKTOP, item);
       for (const item of ["New model", "Open file…", "Save as…"]) assert.equal(await off(page, "file", item), "", item);
       assert.equal(await off(page, "model", "Manage runtimes…"), HOST);
-      for (const item of ["Check", "Import"]) assert.equal(await off(page, "model", item), "", item);
+      for (const item of ["Check", "Import", "Export…"]) assert.equal(await off(page, "model", item), "", item);
       for (const [menu, item] of [
         ["model", "Simulate"],
-        ["model", "Export…"],
         ["view", "C++"],
       ])
         assert.equal(await off(page, menu, item), execute ? "" : RUN, item);

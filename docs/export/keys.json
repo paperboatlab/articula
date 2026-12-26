@@ -158,8 +158,8 @@
     {
       "keys": "Alt V",
       "mac": "Option V",
-      "command": "sheet",
-      "label": "Interface sheet",
+      "command": "variables",
+      "label": "Variables",
       "menu": "View",
       "where": "window"
     },

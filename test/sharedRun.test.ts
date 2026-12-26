@@ -58,9 +58,9 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
 
     // the runs that were there before this window, a card each with who ran it when that is another; the newest is read
     // for its variables, and no figure opens that nobody asked for
-    await card(1).getByText("Ada · as the model").waitFor();
+    await card(1).getByText("Ada", { exact: true }).waitFor();
     assert.equal(await says(2), "J = 0.3");
-    await page.getByLabel("Filter variables").waitFor();
+    await page.waitForTimeout(100);
     assert.deepEqual(await heard("results"), [2]);
     assert.equal(await figure(2).isVisible(), false);
 
@@ -106,7 +106,7 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     await hear(run(3, "done"));
     await question.waitFor({ state: "detached" });
     // its variables are read, once; a figure that is open stays when another run comes
-    await card(3).getByText("Ada · as the model").waitFor();
+    await card(3).getByText("Ada", { exact: true }).waitFor();
     assert.deepEqual(await heard("results"), [2, 3]);
     await card(1).click();
     await figure(1).waitFor();

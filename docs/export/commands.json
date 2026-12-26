@@ -672,21 +672,23 @@
       "first": "file.open"
     },
     {
-      "id": "sheet",
-      "label": "Interface sheet",
+      "id": "variables",
+      "label": "Variables",
       "menu": [
         "View"
       ],
       "keys": [
         "Alt V"
       ],
+      "when": "a model is open",
       "description": "The model's inputs, outputs and parameters.",
       "alias": [
         "ports",
         "connectors",
         "inputs and outputs",
         "signature"
-      ]
+      ],
+      "first": "file.open"
     },
     {
       "id": "theme-light",

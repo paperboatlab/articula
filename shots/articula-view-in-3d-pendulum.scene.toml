@@ -64,6 +64,7 @@ kind = "number"
 n = 2
 on = { label = "Time" }
 place = "bottom"
+dy = 17
 
 [[mark]]
 kind = "number"

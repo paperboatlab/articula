@@ -93,5 +93,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = ".panel-head", in = { css = "section.panel.figure" } }, { css = "label[title=\"q_in\"]" }]
-pad = 8
+on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
+pad = -1

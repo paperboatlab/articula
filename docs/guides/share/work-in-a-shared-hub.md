@@ -55,7 +55,7 @@ One model runs at a time, and everyone who has it open takes part. The notch say
 | Try a model as a station in Simplicial | no | no | yes |
 | Open another folder or hub | no | no | yes |
 
-What you can't do is grey and says why. Your settings, such as the theme and the keys of the editor, stay in your own browser.
+What you can't do is grey and says why, or says so when you press it. Your settings, such as the theme and the keys of the editor, stay in your own browser.
 
 ## Troubleshooting
 

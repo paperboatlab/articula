@@ -56,4 +56,3 @@ sleep = 2
 [shots.crop]
 on = { css = ".pb-plot2d-main" }
 pad = 0
-ratio = "16:10"

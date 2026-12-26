@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-change-parameters-runs"
-size = [1440, 1100]
+size = [1440, 900]
 
 [open]
 launch = "articula"

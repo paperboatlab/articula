@@ -1061,7 +1061,7 @@
     {
       "id": "articula.msg.needs-run",
       "kind": "message",
-      "title": "running code isn't allowed in this shared hub"
+      "title": "the host hasn't let you run code in this hub"
     },
     {
       "id": "articula.msg.run-busy",

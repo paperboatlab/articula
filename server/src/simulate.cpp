@@ -2,6 +2,7 @@
 // the MultiBody shapes.
 
 #include "ops.hpp"
+#include "shared.hpp"
 #include "partial.hpp"
 #include "run_log.hpp"
 #include "shape_files.hpp"
@@ -1005,6 +1006,8 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       // omc holds one class of a name: none of another file comes in from here to the run's end
       const auto alone = omc.alone();
       if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
+        // their right to run may have been taken away while it waited: then it doesn't start
+        if (!still_may_run(*server_state().shared, session.person.id)) throw say("articula.msg.needs-run");
         omc.read_again();
         if (!from.empty() && !class_is_from(omc, model, from)) load_file(omc, from);
         load_named(omc);

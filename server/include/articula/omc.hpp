@@ -194,8 +194,12 @@ class Omc {
   void judge();
   // Allows the code as it is, if `key` still names it: false otherwise.
   bool allow_code(const std::string& key);
-  // Allows the code as it is: a person asked to run it.
+  // Allows the code as it is: a person asked to run it. In a shared hub it throws code-not-run instead while the code is
+  // held back and somebody who may only edit has written into it: that takes allow_code(key).
   void allow_code();
+  // In a shared hub, somebody who may only edit wrote into the folder's code: from here on what reads this computer's
+  // files counts as what runs, for everybody, so that theirs is allowed by somebody who may run it first.
+  void wrote_without_run();
   // The window writes what it holds of the file `of` (`write` does, there or elsewhere): none of it is unsaved after.
   // `held`: omc's own text goes into `of`, so omc holds what it says if it did before. False when `write` says that it
   // wrote nothing: all is as it was.

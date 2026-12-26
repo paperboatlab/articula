@@ -1422,6 +1422,11 @@ export function Simulate({
             onPlot={setPlot}
             onPick={(runs) => pickRuns(view, runs)}
             onOpenLine={onOpenLine}
+            onDrag={
+              onDragOut && rows.some((r) => r.rows > 0)
+                ? (e) => onDragOut({ ...named(view), runs: rows.filter((r) => r.rows > 0), plot }, e)
+                : undefined
+            }
             onClose={() => setFigureOpen(false)}
           />,
           figure.slot,

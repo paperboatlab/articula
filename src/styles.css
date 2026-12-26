@@ -54,6 +54,12 @@ body {
   flex: 1;
 }
 /* a run's card on a Board: its plot on the figure's paper; the tools lie over its foot while the pointer is on it */
+.figure > .panel-inner > .panel-head[draggable="true"] {
+  cursor: grab;
+}
+.figure > .panel-inner > .panel-head[draggable="true"]:active {
+  cursor: grabbing;
+}
 .board-view .instrument.board-run > .screen {
   display: flex;
   flex-direction: column;

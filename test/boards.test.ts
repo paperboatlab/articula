@@ -155,6 +155,28 @@ test(
     }),
 );
 
+test("dragging the figure head adds its plotted run to the Board and returns to the open figure", options, () =>
+  onPage("", async (page) => {
+    await run(page, 2).click();
+    const head = page.locator(".figure .panel-head");
+    await head.waitFor();
+    assert.equal(await head.getAttribute("draggable"), "true");
+    await head.hover();
+    await page.mouse.down();
+    await page.mouse.move(180, 300, { steps: 6 });
+    await board(page).locator(".board-tabs-drop").waitFor();
+    await page.mouse.move(260, 300, { steps: 4 });
+    await page.mouse.up();
+    await note(page, "Run 2 added to Board 1").waitFor();
+    // back at the diagram with Run 2 still open
+    assert.equal(await page.locator("[data-board]").count(), 0);
+    await page.locator(".figure .panel-head", { hasText: "Run 2" }).waitFor();
+    await key(page).click();
+    await card(page, "Run 2").locator(".pb-plot2d canvas").waitFor();
+    assert.deepEqual(await captions(page), ["Run 2 | J = 0.3 | 14:24"]);
+  }),
+);
+
 test("Esc while a run is dragged: nothing is added, and the model shows again", options, () =>
   onPage("?kept", async (page) => {
     const before = await files(page);

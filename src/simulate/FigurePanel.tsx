@@ -2,6 +2,7 @@
 // over time or one variable against another, and what stopped it when it didn't reach its end. Of several runs: the
 // table of what they differ in, which has their colours and is the legend.
 import { download, Icon, Key, Panel, shortWhen, type usePanelFit } from "@paperboatlab/ui";
+import { type DragEvent, useEffect, useRef } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import { HELP } from "../shell/docs.ts";
 import type { RunFailure } from "../store/index.tsx";
@@ -66,6 +67,7 @@ export function FigurePanel({
   onPlot,
   onPick,
   onOpenLine,
+  onDrag,
   onClose,
   ...panel
 }: ReturnType<ReturnType<typeof usePanelFit>["panel"]> & {
@@ -89,8 +91,30 @@ export function FigurePanel({
   onPlot: (plot: Plot) => void;
   onPick: (runs: number[]) => void;
   onOpenLine?: (failure: RunFailure) => void;
+  /** The figure's head dragged out of the panel, to a Board. */
+  onDrag?: (e: DragEvent) => void;
   onClose: () => void;
 }) {
+  const head = useRef<HTMLSpanElement>(null);
+  const dragRef = useRef(onDrag);
+  dragRef.current = onDrag;
+  const canDrag = !!onDrag && !away && rows.some((r) => r.rows > 0);
+  useEffect(() => {
+    const bar = head.current?.closest<HTMLElement>(".panel-head");
+    if (!bar || !canDrag) return;
+    bar.draggable = true;
+    bar.title = "Drag the plot to a Board";
+    const start = (e: globalThis.DragEvent) => {
+      if ((e.target as Element | null)?.closest("button")) return e.preventDefault();
+      dragRef.current?.(e as unknown as DragEvent);
+    };
+    bar.addEventListener("dragstart", start);
+    return () => {
+      bar.draggable = false;
+      bar.removeAttribute("title");
+      bar.removeEventListener("dragstart", start);
+    };
+  }, [canDrag]);
   const row = rows.at(-1);
   const several = rows.length > 1;
   const shownRuns = runs.filter((r) => figure.picked.includes(r.id));
@@ -109,6 +133,7 @@ export function FigurePanel({
     <Panel
       help={HELP.simulate}
       name={several ? `${rows.length} runs` : row ? `Run ${row.run}` : "Run"}
+      head={canDrag ? <span ref={head} hidden /> : undefined}
       count={row ? model : undefined}
       side="right"
       icon="file-media"

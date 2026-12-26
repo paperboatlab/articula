@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { shot } from "../browser.ts";
-import { cards } from "../run-cards.ts";
+import { ended } from "../run-cards.ts";
 import { needs } from "./needs.ts";
 import { threeInAHub } from "./room.ts";
-import { openText, until } from "./text.ts";
+import { openText } from "./text.ts";
 
 const board = (page: Page) => page.locator(".board-layer-board");
 const card = (page: Page) => board(page).locator(".board-cell", { has: page.getByText("Run 1", { exact: true }) });
@@ -23,7 +23,7 @@ test("a run that one drags onto a Board is there for the others, and goes for al
   await openText(ada.page, "Pendulum.mo");
   await openText(ben.page, "Pendulum.mo");
   await ada.page.evaluate(() => void window.dispatchEvent(new Event("articula:simulate")));
-  assert.ok(await until(async () => (await cards(ada.page)).length === 1, 120_000), "Ada's run");
+  await ended(ada.page, 1);
   await ada.page.locator(".run-list .pb-picture-card-face", { hasText: "Run 1" }).hover();
   await ada.page.mouse.down();
   await ada.page.mouse.move(600, 400, { steps: 6 });
@@ -39,6 +39,7 @@ test("a run that one drags onto a Board is there for the others, and goes for al
   await ada.page.keyboard.press("Alt+b");
   await card(ada.page).locator(".pb-plot2d canvas").waitFor();
   assert.doesNotMatch(await card(ada.page).locator("figcaption").innerText(), /Ada/, "her own isn't named after her");
+  await ben.page.waitForTimeout(400);
   await shot(ben.page, "shared-board");
 
   await card(ben.page).hover();

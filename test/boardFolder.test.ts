@@ -31,7 +31,16 @@ test("a run on a Board is kept in the folder: its file follows both ways, and it
     boards = path.join(work, ".articula", "boards");
   fs.mkdirSync(work);
   fs.writeFileSync(file, MODEL);
-  const { page, port, process: first, close } = await startApp(file, tmp);
+  const { page, port, url, process: first, close } = await startApp(file, tmp, { go: false });
+  // a sandbox has no Modelica library package: "Not now" to its offer
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = no)));
+  await new Promise((ok) => {
+    ws.onmessage = (m) => JSON.parse(String(m.data)).id === 1 && ok(undefined);
+    ws.send(JSON.stringify({ id: 1, op: "packages", action: "msl-answer", answer: "not-now" }));
+  });
+  ws.close();
+  await page.goto(url);
   let second: Awaited<ReturnType<typeof startServer>> | undefined;
   const balanced = () =>
     page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {

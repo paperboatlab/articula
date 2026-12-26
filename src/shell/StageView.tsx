@@ -204,6 +204,7 @@ export function StageView(o: StageViewProps) {
               run={shapeRun}
               theme={shown}
               say={(text, level) => dispatch({ type: "console/log", line: { level, text } })}
+              onMessages={(messages) => dispatch({ type: "messages/drawn", messages })}
             />
           ) : (
             <p className="stage-empty">

@@ -1,6 +1,6 @@
 // In a browser: a MultiBody shape whose shapeType is a file is drawn from it in the 3D view, in the file's own colours or
 // else the shape's, the view fitted to it. One whose file isn't there or is damaged isn't drawn, and is said in the Console;
-// a DXF file, which the page doesn't read, keeps its box. Needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); skipped without.
+// a DXF file, which the page doesn't read, keeps its box. One in millimetres that counts as metres is said in the messages. Needs a Chrome or Chromium (set CHROME, or have one where Linux keeps it); skipped without.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import type { Page } from "playwright-core";
 import { buildPage, launch, need, shot, skipPage, tempDir } from "./browser.ts";
 
 /** A box from the origin, `side` metres, as an STL's text: a file with no colour. */
@@ -30,7 +31,12 @@ const FILES: Record<string, string> = {
   "1/cap.obj": OBJ,
   "1/cap.mtl": "newmtl blue\nKd 0 0 1\n",
   "2/bad.stl": "solid nothing",
+  "3/arm-mm.stl": stl(112.4),
 };
+
+/** What the view has for the run's messages, once every file is read. */
+const listed = async (page: Page) =>
+  (await page.waitForFunction(() => (window as unknown as { listed?: unknown[] }).listed)).jsonValue();
 
 test("a shape that is a file is drawn from it, and one whose file isn't there is said in the Console", {
   skip: skipPage,
@@ -103,7 +109,15 @@ test("a shape that is a file is drawn from it, and one whose file isn't there is
           "old.shape is drawn as a box and not from modelica://Lab/Resources/old.dxf: it is no 3D file of a kind shown here",
         ],
       ]);
+      assert.deepEqual(await listed(page), [], "none of them is too large");
     }
+    await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/page.html?large=1`);
+    assert.deepEqual(await listed(page), [
+      {
+        level: "warning",
+        text: "arm-mm.stl is 112 m long: its numbers count as metres. With extra = 1 they are multiplied by length, width and height.",
+      },
+    ]);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

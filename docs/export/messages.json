@@ -606,6 +606,18 @@
       "fix": "Save the file as an STL, OBJ, PLY, GLB or glTF, and write that one's address as the shapeType."
     },
     {
+      "id": "articula.msg.shape-large",
+      "level": "warning",
+      "from": "page",
+      "title": "{file} is {size} m long: its numbers count as metres. With extra = 1 they are multiplied by length, width and height.",
+      "params": {
+        "file": "the mesh's file",
+        "size": "its longest side, in metres"
+      },
+      "meaning": "The mesh is far larger than everything else in the 3D view, more than fifty times, so little else can be seen. Its file is probably in millimetres.",
+      "fix": "Set the shape's extra to 1, and its length, width and height to 0.001 for a file in millimetres. Or save the file in metres. A mesh that is meant to be that large, such as a landscape, needs nothing."
+    },
+    {
       "id": "articula.msg.values-unused",
       "level": "warning",
       "from": "page",

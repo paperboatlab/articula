@@ -200,6 +200,13 @@ body {
   border-bottom: 1px solid var(--line);
   min-height: var(--panel-head-height);
 }
+/* a text that isn't for this guest: the switch keeps it, greyed, its reason on it */
+.seg-off {
+  opacity: 0.45;
+}
+.seg button:has(> .seg-off) {
+  cursor: default;
+}
 .stage-text .code-head .spacer {
   flex: 1;
 }

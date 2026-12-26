@@ -1193,6 +1193,13 @@ void Omc::read_again() {
   }
 }
 
+void Omc::read_package_again(const fs::path& package) {
+  const auto lock = impl_->turn();
+  if (impl_->holds_unsaved(package)) return;
+  call("loadFile(" + quote(package.string()) + ")");  // "false": what was read last stays
+  call("getErrorString()");
+}
+
 std::vector<fs::path> Omc::read_files() {
   const std::lock_guard lock(impl_->mutex);
   std::vector<fs::path> out;

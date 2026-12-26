@@ -69,7 +69,8 @@ test("A run that stops (#124): a message card with when, why and the line, not o
 
     // the partial result, plotted with the condition's variable to the stop
     await card.getByRole("button", { name: "Plot h to 0.6 s" }).click();
-    await page.locator(".sim-plot").getByText("h", { exact: true }).waitFor();
+    await page.locator(".figure .chips .chip b", { hasText: /^h$/ }).waitFor();
+    await page.locator(".figure .sim-plot canvas").waitFor();
     // the log, folded
     await card.getByRole("button", { name: /^Show the log/ }).click();
     assert.match(await card.locator(".stop-log").innerText(), /LOG_ASSERT/);

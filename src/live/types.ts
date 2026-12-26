@@ -54,6 +54,8 @@ export interface LiveFile extends LiveText {
   recovery: ReadonlySet<string>;
   /** Nothing typed or drawn here still waits to be written. */
   written(): boolean;
+  /** Something typed or drawn in this window would be lost with it: not in the file yet, or kept here alone. */
+  unsaved(): boolean;
 }
 
 /** What a connection gives for one file: the part of collab's `connect` a live text uses. */

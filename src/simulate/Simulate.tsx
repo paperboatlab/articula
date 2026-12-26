@@ -1,18 +1,17 @@
-// Simulate: a run with omc in the workspace's session (Ctrl R, or Simulate in the run notch), the runs kept of the
-// models, a card each (RunCards.tsx), and under them the variables browser of the open one (OMEdit's, with a filter,
-// grouped by component, each with its final value). What is checked there is plotted beside the diagram (FigurePanel.tsx,
-// into `figure`). A run's setup (Simulate or Stop, which open model, the stop time, the solver) sits in the run notch
-// (articula#100): `slot`. The model's parameters head the list (articula#109): one changed there overrides the next run
-// only, and Re-simulate (in the notch) runs the built model again with it (-override), no rebuild; the run before stays,
-// dashed. The runs are the server's (server/src/kept.hpp), the same in every window and for everybody in a shared hub:
-// this reads the open one whole, and of the one before the curves it plots.
+// Simulate: a run with omc in the workspace's session (Ctrl R, or Simulate in the run notch), and the runs kept of the
+// models, a card each (RunCards.tsx). Clicking a card opens its figure beside the diagram (FigurePanel.tsx, into
+// `figure`), where the plot's variables stand as chips over it with + to pick more (RunPlot.tsx). A run's setup
+// (Simulate or Stop, which open model, the stop time, the solver) sits in the run notch (articula#100): `slot`. The
+// model's parameters head the list (articula#109): one changed there overrides the next run only, and Re-simulate (in
+// the notch) runs the built model again with it (-override), no rebuild; the run before stays. The runs are the
+// server's (server/src/kept.hpp), the same in every window and for everybody in a shared hub: this reads the open one
+// whole, and of the one before the curves it plots.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AskDialog,
   describe,
-  Icon,
   Key,
   NotchChip,
   PersonDisc,
@@ -34,17 +33,16 @@ import { FigurePanel } from "./FigurePanel.tsx";
 import {
   allNames,
   choose,
+  groupOf,
   isPlots,
   withoutOmcOwn,
   lacking,
-  lastName,
+  leafOf,
   missing,
   NO_FIGURE,
   nameIn,
   ofOtherVersions,
   only,
-  pick,
-  putFor,
   type InFigure,
   type Kept,
   type Plot,
@@ -52,7 +50,7 @@ import {
 } from "./plots.ts";
 import { RunCards, type RunGroup } from "./RunCards.tsx";
 import { Inputs, Parameters } from "./SetupRows.tsx";
-import { fmt, howFar, overWords } from "./runWords.ts";
+import { howFar, overWords } from "./runWords.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
 import { stopWords } from "./StopCard.tsx";
 import {
@@ -140,19 +138,7 @@ export function outputWarnings(model: StudioModel, unbalanced?: boolean): string
 /** How long the model stays as it is before the inputs' values are asked for again. */
 const EDITS_PAUSE = 800;
 
-/** Where a variable lives: its first path segment groups it ("R1.v" under R1; "time" alone). */
-const innerOf = (n: string) => (n.startsWith("der(") && n.endsWith(")") ? n.slice(4, -1) : n);
-export const groupOf = (n: string) => {
-  const i = innerOf(n);
-  return i.includes(".") ? i.slice(0, i.indexOf(".")) : "";
-};
-/** A variable's name under its group: "R1.v" is "v", "der(load.w)" is "der(w)". */
-export function leafOf(n: string): string {
-  const i = innerOf(n);
-  const g = groupOf(n);
-  const rest = g ? i.slice(g.length + 1) : i;
-  return i === n ? rest : `der(${rest})`;
-}
+export { groupOf, leafOf };
 /** A value as the setup and the results read it, with the kit's true minus: far ones in exponent form, "–" for none. */
 /** Simulation setup ▸ Output (articula#111): the result's format and filter, and what it keeps. */
 function OutputPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>) => void }) {
@@ -269,124 +255,6 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
         ))}
       </SettingsSection>
     </>
-  );
-}
-
-/** The variables browser (OMEdit's, with a filter): every result variable grouped by its component,
- *  a check plots it, its final value at the end. */
-function Variables({
-  run,
-  picks,
-  lost,
-  swap,
-  coloured,
-  onPick,
-}: {
-  run: Run | null;
-  /** What the plot has of this run, each variable by its name here; none where the run lacks it. */
-  picks: (string | undefined)[];
-  /** The plot's variables that the run lacks. */
-  lost: string[];
-  /** The next tick takes the place of a variable that a run lacks: `of` that run, whose variables are listed then. */
-  swap?: { name: string; of?: Pick<Kept, "names" | "series">; onCancel: () => void };
-  /** Each has its colour in the plot: not while several runs have theirs. */
-  coloured: boolean;
-  onPick: (name: string) => void;
-}) {
-  const [filter, setFilter] = useState("");
-  const [open, setOpen] = useState<Set<string>>(new Set());
-  const swapping = swap?.name;
-  useEffect(() => setFilter(swapping ? lastName(swapping) : ""), [swapping]);
-  if (!run) return <p className="vars-none">Simulate ({describe("Ctrl R")}) to see the variables.</p>;
-  const has = swap?.of?.names ? { names: swap.of.names, series: swap.of.series } : run;
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = has.names.filter((n) => n !== "time" && words.every((w) => n.toLowerCase().includes(w)));
-  const groups = new Map<string, string[]>();
-  for (const n of shown) groups.set(groupOf(n), [...(groups.get(groupOf(n)) ?? []), n]);
-  const last = (n: string) => {
-    const v = has.series[n];
-    return v?.[v.length - 1];
-  };
-  const row = (n: string, nested: boolean) => {
-    const i = swap ? -1 : picks.indexOf(n);
-    return (
-      <label
-        key={n}
-        className={`var${nested ? " nested" : ""}`}
-        title={n}
-        style={coloured && i >= 0 ? ({ "--trace": `var(--series-${(i % 6) + 1})` } as CSSProperties) : undefined}
-      >
-        <input type="checkbox" checked={i >= 0} onChange={() => onPick(n)} />
-        <span className="vn">{nested ? leafOf(n) : n}</span>
-        {last(n) !== undefined && <span className="vv">{fmt(last(n))}</span>}
-      </label>
-    );
-  };
-  return (
-    <div className="vars">
-      {swap && (
-        <p className="vars-swap" role="status">
-          <span>
-            In the place of <b>{swap.name}</b>
-          </span>
-          <Key size="sm" kind="quiet" onClick={swap.onCancel}>
-            Cancel
-          </Key>
-        </p>
-      )}
-      <label className="well vars-find">
-        <input
-          placeholder={`Filter ${has.names.length - 1} variables`}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          aria-label="Filter variables"
-        />
-      </label>
-      <div className="vars-list" role="group" aria-label="Variables">
-        {lost.length > 0 && !swap && run.kept && (
-          <div className="vgroup lost" role="group" aria-label={`Not in Run ${run.kept.run}`}>
-            <p className="vgh">
-              Not in Run {run.kept.run}
-              <small className="vc">{lost.length}</small>
-            </p>
-            {lost.map((n) => (
-              <label key={n} className="var nested" title={`${n}: plotted for the runs that have it`}>
-                <input type="checkbox" checked onChange={() => onPick(n)} />
-                <span className="vn">{n}</span>
-                <span className="vv">–</span>
-              </label>
-            ))}
-          </div>
-        )}
-        {[...groups].map(([g, names]) =>
-          !g || (names.length === 1 && names[0] === g) ? (
-            names.map((n) => row(n, false))
-          ) : (
-            <div key={g} className="vgroup">
-              <button
-                type="button"
-                className="vgh"
-                aria-expanded={words.length > 0 || open.has(g)}
-                onClick={() =>
-                  setOpen((o) => {
-                    const x = new Set(o);
-                    x.has(g) ? x.delete(g) : x.add(g);
-                    return x;
-                  })
-                }
-              >
-                <Icon className="caret" name={words.length > 0 || open.has(g) ? "chevron-down" : "chevron-right"} />
-                {g}
-                <small>{(!swap && names.filter((n) => picks.includes(n)).length) || ""}</small>
-                <small className="vc">{names.length}</small>
-              </button>
-              {(words.length > 0 || open.has(g)) && names.map((n) => row(n, true))}
-            </div>
-          ),
-        )}
-        {!shown.length && <p className="vars-none">No variable matches.</p>}
-      </div>
-    </div>
   );
 }
 
@@ -847,50 +715,35 @@ export function Simulate({
   const toastId = useRef<number | undefined>(undefined);
   /** The curves asked for, each as "model run name". */
   const askedFor = useRef(new Set<string>());
-  // the plots, kept per model (articula#119): a tab each; the first one's picks were the one plot's (articula.plot:)
+  // a model's one plot, kept per model (articula#653); where several plots were stored before, keep the first one
   const plotsAt = (m: string) => `articula.plots:${keyOf(modelAt(m))}`;
   const key = plotsAt(view);
-  const plotsOf = (m: string): Plot[] =>
-    withoutOmcOwn(
-      readStored(plotsAt(m), isPlots) ?? [
-        { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [] },
-      ],
-    );
-  const [plots, setPlotsState] = useState<Plot[]>(() => plotsOf(view));
-  const [cur, setCur] = useState(0);
-  useEffect(() => (setPlotsState(plotsOf(view)), setCur(0)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plotOf = (m: string): Plot =>
+    withoutOmcOwn([
+      readStored(plotsAt(m), isPlots)?.[0] ?? {
+        name: "Plot 1",
+        kind: "time",
+        picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [],
+      },
+    ])[0]!;
+  const [plot, setPlotState] = useState<Plot>(() => plotOf(view));
+  useEffect(() => setPlotState(plotOf(view)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   // a plot whose variables a person changes is theirs from then on
-  const setPlots = (p: Plot[]) => {
-    const next = p.map((x) => (x.auto && !plots.some((was) => was.picks === x.picks) ? { ...x, auto: undefined } : x));
-    setPlotsState(next);
-    writeStored(key, next);
+  const setPlot = (p: Plot) => {
+    const next = p.auto && p.picks !== plot.picks ? { ...p, auto: undefined } : p;
+    setPlotState(next);
+    writeStored(key, [next]);
   };
-  const plot = plots[Math.min(cur, plots.length - 1)];
-  const setPlot = (p: Plot) => setPlots(plots.map((x) => (x === plot ? p : x)));
-  // the open run's names of what the plot has, and what it lacks
+  // the open run's names of what the plot has
   const picks = plot.picks.map((n) => (seen.run ? nameIn(seen.run, plot, n) : n));
-  const lost = seen.run && !plot.auto ? plot.picks.filter((n, i) => n && !picks[i]) : [];
   // one that filled itself takes what the open run has, when that lacks one of its variables
   useEffect(() => {
     const names = seen.run?.names;
     if (!plot.auto || !names || plot.picks.every((n, i) => !n || picks[i])) return;
     const filled = { ...plot, picks: defaultPicks(names, plot.kind === "xy" ? 2 : 3), also: undefined };
-    const next = plots.map((x) => (x === plot ? filled : x));
-    setPlotsState(next);
-    writeStored(key, next);
+    setPlotState(filled);
+    writeStored(key, [filled]);
   }, [seen.run, plot]); // eslint-disable-line react-hooks/exhaustive-deps
-  // the variable that the next tick takes the place of
-  const [swapFor, setSwapFor] = useState<string | null>(null);
-  useEffect(() => setSwapFor(null), [view, cur, seen.open]);
-  // Choose… lists what the run has that lacks the variable, the newest of those that do
-  const short = swapFor
-    ? missing(
-        plot,
-        runs.filter((r) => rows.some((x) => x.run === r.id && x.rows && seen.figure.picked.includes(r.id))),
-      ).find((m) => m.name === swapFor)
-    : undefined;
-  const without = runs.find((r) => r.id === short?.runs.at(-1));
-  const swap = (name: string, by: string) => (setPlot(putFor(plot, name, by)), setSwapFor(null));
 
   useEffect(() => {
     onRunningChange?.(ownRunning);
@@ -960,8 +813,8 @@ export function Simulate({
       .finally(() => going.current.delete(at));
   };
 
-  /** What of `m`'s plots there is to keep of a run that makes room for another. */
-  const picksOf = (m: string) => plotsOf(m).flatMap(allNames);
+  /** What of `m`'s plot there is to keep of a run that makes room for another. */
+  const picksOf = (m: string) => allNames(plotOf(m));
   /** `inPlace`; the curves that this trims of the run before are asked for again once a plot needs them. */
   const replaced = (m: string, s: Session, run: Run): Partial<Session> => {
     const next = inPlace(s, run, picksOf(m));
@@ -1017,15 +870,12 @@ export function Simulate({
   /** A first run plots a few variables, so there is something to look at. What was chosen stays, whatever the run has:
    *  but for a model's only run, when it has none of what was chosen another day, or in another folder. */
   const plotSome = (m: string, names: string[]) => {
-    const now = m === view ? plots : plotsOf(m);
-    const at = m === view ? now.indexOf(plot) : 0;
+    const now = m === view ? plot : plotOf(m);
     const only = (lists.current[m]?.length ?? 0) < 2;
-    if (only ? allNames(now[at]).some((n) => names.includes(n)) : now[at].picks.length) return;
-    const next = now.map((p, i) =>
-      i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined, auto: true } : p,
-    );
-    writeStored(plotsAt(m), next);
-    if (m === view) setPlotsState(next);
+    if (only ? allNames(now).some((n) => names.includes(n)) : now.picks.length) return;
+    const next: Plot = { ...now, picks: defaultPicks(names, now.kind === "xy" ? 2 : 3), also: undefined, auto: true };
+    writeStored(plotsAt(m), [next]);
+    if (m === view) setPlotState(next);
   };
   /** The runs of `m` that the figure is to show, beside the diagram; none closes it. The variables and the parameters are
    *  the newest one's from then on, but for the parameters changed since. */
@@ -1361,7 +1211,7 @@ export function Simulate({
         name: labelOf(at, all),
         runs: (sessions[m]?.list ?? []).map((r) => ({ ...r, pinned: pinning[`${m} ${r.run}`] ?? r.pinned })),
         going: goingOf(m),
-        picks: allNames((m === view ? plots : plotsOf(m))[0]),
+        picks: allNames(m === view ? plot : plotOf(m)),
         now: valuesNow(m),
       };
     })
@@ -1559,13 +1409,9 @@ export function Simulate({
             now={valuesNow(view)}
             names={seen.run?.kept?.run === seen.open ? seen.run?.names : undefined}
             failure={seen.run?.kept?.run === seen.open ? failureOf(seen.run) : undefined}
-            plots={plots}
-            cur={cur}
-            onPlots={setPlots}
-            onCur={setCur}
+            plot={plot}
+            onPlot={setPlot}
             onPick={(runs) => pickRuns(view, runs)}
-            onUse={swap}
-            onChoose={setSwapFor}
             onOpenLine={onOpenLine}
             onClose={() => setFigureOpen(false)}
           />,
@@ -1635,20 +1481,6 @@ export function Simulate({
           onRemove={mayRun ? remove : undefined}
         />
       )}
-      <Variables
-        run={seen.run}
-        picks={picks}
-        lost={lost}
-        swap={swapFor ? { name: swapFor, of: without, onCancel: () => setSwapFor(null) } : undefined}
-        coloured={rows.length < 2}
-        onPick={(n) => {
-          if (swapFor || !picks.includes(n)) bringOut(true); // a tick: there is to be something to see
-          if (swapFor) return swap(swapFor, n);
-          setPlot(pick(plot, plot.picks[picks.indexOf(n)] ?? n));
-          // there is somewhere to see it
-          if (!figureShown && !picks.includes(n)) pickRuns(view, rows.length ? seen.figure.picked : [seen.open]);
-        }}
-      />
     </section>
   );
 }

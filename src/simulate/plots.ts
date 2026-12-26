@@ -56,6 +56,19 @@ export const missing = (plot: Plot, runs: Kept[]): { name: string; runs: number[
 /** "arm.load.w" is "w", as "der(load.w)" is. */
 export const lastName = (n: string) => n.slice(n.lastIndexOf(".") + 1).replace(/\)$/, "");
 const isRate = (n: string) => n.startsWith("der(");
+/** Where a variable lives: its first path segment groups it ("R1.v" under R1; "time" alone). */
+const innerOf = (n: string) => (isRate(n) && n.endsWith(")") ? n.slice(4, -1) : n);
+export const groupOf = (n: string) => {
+  const i = innerOf(n);
+  return i.includes(".") ? i.slice(0, i.indexOf(".")) : "";
+};
+/** A variable's name under its group: "R1.v" is "v", "der(load.w)" is "der(w)". */
+export function leafOf(n: string): string {
+  const i = innerOf(n);
+  const g = groupOf(n);
+  const rest = g ? i.slice(g.length + 1) : i;
+  return i === n ? rest : `der(${rest})`;
+}
 
 /** What `name` likely is called in the run `lacks`: the only variable of the same last name that the runs with `name`
  *  didn't have. None when there are two, or no run that had it to tell by. */

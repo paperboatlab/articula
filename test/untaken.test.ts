@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 import { openNotch } from "./notch-open.ts";
+import { openPlotVars } from "./run-cards.ts";
 import { cards } from "./run-cards.ts";
 
 const skip = skipServer("untaken.test.ts", { omc: true });
@@ -37,8 +38,10 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
   try {
     const full = page.locator(".notch-full"),
       params = page.getByRole("group", { name: "Parameters" });
-    const x = async () =>
-      Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
+    const x = async () => {
+      const picker = await openPlotVars(page);
+      return Number(await picker.locator(".var", { hasText: /^x/ }).first().locator(".vv").innerText());
+    };
     /** A run from the notch, to its end; what the toast says of it. */
     const run = async (key: "Simulate" | "Re-simulate", says: string | RegExp) => {
       await openNotch(page);

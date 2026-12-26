@@ -60,7 +60,7 @@ test("a shared hub's run: seen with whose it is, another's stopped only after as
     // for its variables, and no figure opens that nobody asked for
     await card(1).getByText("Ada", { exact: true }).waitFor();
     assert.equal(await says(2), "J = 0.3");
-    await page.getByLabel("Filter variables").waitFor();
+    await page.waitForTimeout(100);
     assert.deepEqual(await heard("results"), [2]);
     assert.equal(await figure(2).isVisible(), false);
 

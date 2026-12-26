@@ -34,3 +34,12 @@ export const pin = async (page: Page, run: number) => {
 
 /** The runs whose cards are pinned, as a person sees them. */
 export const pinned = (page: Page) => page.locator(`${CARD}.pinned .pb-picture-card-name > b`).allInnerTexts();
+
+/** Opens the plot's variable picker (+) if it isn't open already. */
+export async function openPlotVars(page: Page) {
+  const picker = page.getByRole("dialog", { name: "Variables of the plot" });
+  if (await picker.isVisible()) return picker;
+  await page.locator(".run-plot [data-add]").click();
+  await picker.waitFor();
+  return picker;
+}

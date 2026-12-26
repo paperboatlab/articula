@@ -55,12 +55,6 @@ const std::set<std::string> kCppWords = {
     "using",       "virtual",   "void",       "volatile",  "wchar_t",  "while",        "xor",
     "xor_eq"};
 
-std::string snake(std::string_view kebab) {
-  std::string s(kebab);
-  std::replace(s.begin(), s.end(), '-', '_');
-  return s;
-}
-
 // A Modelica name as a C++ identifier: `$DER.rotor.phi` → der_rotor_phi, `t.y[1]` → t_y_1.
 std::string ident(std::string_view name) {
   std::string out;
@@ -1570,10 +1564,11 @@ std::string shape_color(const nlohmann::json& sh) {
   return color;
 }
 
-// 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too), 3 a mesh (take_meshes gave it a `src`)
+// 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too), 3 a mesh (take_meshes gave it a `src`), 4 one as its file
+// has it
 int shape_kind(const nlohmann::json& sh) {
   const std::string type = sh["type"];
-  return sh.contains("src") ? 3
+  return sh.contains("src") ? (sh.value("as_is", false) ? 4 : 3)
          : type == "sphere" ? 1
          : (type == "cylinder" || type == "pipecylinder" || type == "pipe" || type == "gearwheel" || type == "spring" ||
             type == "cone")
@@ -1587,8 +1582,8 @@ constexpr const char* kShapeEntity = R"(
 // lengthDir, widthDir, length, width, height.
 struct Look {
   const char* id;
-  int kind;  // 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too), 3 a mesh
-  const char* color;      // "" for a mesh that has its own
+  int kind;  // 0 box, 1 sphere, 2 cylinder (cones, pipes, springs too), 3 a mesh, 4 a mesh as its file has it
+  const char* color;      // the name model.json has it under, as 0xRRGGBB; "" for a mesh that has its own
   const char* src = "";  // a mesh's file, from the station's folder
 };
 
@@ -1614,7 +1609,11 @@ paperboat::Entity shape_entity(const std::string& id, const Look& look, const st
   // the shape runs from its origin along the length: its centre is half a length on
   paperboat::Entity e;
   e.id = id + "/" + look.id;
-  e.color = look.color;
+  if (*look.color) {  // none for a mesh that has its own
+    char color[8];
+    std::snprintf(color, sizeof color, "#%06x", static_cast<unsigned>(of(look.color)) & 0xffffffU);
+    e.color = color;
+  }
   e.pos = {r[0] + p[0] + X[0] * L / 2, r[1] + p[1] + X[1] * L / 2, r[2] + p[2] + X[2] * L / 2};
   // a rotation with columns a, b, c (unit) as Euler angles, x then y then z (three.js's XYZ order)
   const auto euler = [](const V& a, const V& b, const V& c) {
@@ -1632,12 +1631,12 @@ paperboat::Entity shape_entity(const std::string& id, const Look& look, const st
     e.size = {W / 2, L, W / 2};
     const V nz = u(Z);
     e.rot = euler(u(Y), u(X), V{-nz[0], -nz[1], -nz[2]});
-  } else if (look.kind == 3) {
-    // a mesh is where its file's own origin and axes put it, its numbers times the three
+  } else if (look.kind >= 3) {
+    // a mesh is where its file's own origin and axes put it, its numbers times the three, or as they are
     e.shape = "mesh";
     e.src = look.src;
     e.pos = {r[0] + p[0], r[1] + p[1], r[2] + p[2]};
-    e.scale = {L, W, H};
+    e.scale = look.kind == 4 ? V{1, 1, 1} : V{L, W, H};
     e.rot = euler(u(X), u(Y), u(Z));
   } else {
     e.size = {L, W, H};
@@ -1659,6 +1658,7 @@ std::string looks_cpp(const std::vector<std::string>& rows) {
 struct Prop {
   std::string id, unit;
   double value = 0;
+  std::string code;  // the value as the station's code reads it (Spec::kept())
 };
 struct Port {
   std::string id, unit, modelica;
@@ -1737,6 +1737,14 @@ struct Spec {
   std::vector<std::string> time_tables;
   nlohmann::json icon = nlohmann::json::object();
   std::map<std::string, ConnectorDef> connectors;
+  // The model's numbers, which model.json has by the names the code reads them by: a changed one compiles nothing.
+  std::map<std::string, double> numbers;
+  // `v` as the code reads it, of("<name>"). One that JSON can't hold stays in the code.
+  std::string kept(const std::string& key, double v) {
+    if (!std::isfinite(v)) return num(v);
+    numbers[key] = v;
+    return "of(" + cpp_string(key) + ")";
+  }
 };
 
 // The fields of Vars (v.<field>) C++ of the generator's names.
@@ -2381,7 +2389,11 @@ class SpecBuilder {
       equations();
       if (!s.ode_blocker) when_code();
       holding.reset();
-      for (auto& start : s.discrete_starts) start = to_cpp(start, spell);
+      for (std::size_t i = 0; i < s.discrete_starts.size(); ++i) {
+        std::string& start = s.discrete_starts[i];
+        const auto literal = number(start);
+        start = literal ? s.kept("start " + s.discrete_names[i], *literal) : to_cpp(start, spell);
+      }
       event_notices();
       const std::vector<std::string> initial = s.ode_blocker ? std::vector<std::string>() : initial_problem();
       if (!s.ode_blocker) {
@@ -2407,7 +2419,7 @@ class SpecBuilder {
   void chain_places() {
     for (std::size_t i = 0; i < s.states.size(); ++i) {
       const auto had = started(s.states[i].first);
-      s.chain_states.push_back(had ? num(*had) : s.start_exprs[i]);
+      s.chain_states.push_back(had ? s.kept("place " + s.states[i].first, *had) : s.start_exprs[i]);
     }
     split_places(s);
     s.says = true;
@@ -2421,11 +2433,8 @@ class SpecBuilder {
     s.model = model;
     s.label = short_name(model);
     s.name = station_name(model);
-    // The id is the station's namespace, and the class is named as the model is. A name C++ keeps for itself, `main`
-    // and `std` among them, gets something behind it.
-    const auto free = [](std::string n) { return kCppWords.contains(n) || n == "main" || n == "std" ? n + "_" : n; };
-    s.id = free(snake(s.name));
-    s.cls = free(ident(s.label));
+    s.id = "model";  // the code's names, the same whatever the model is called
+    s.cls = "Station";
 
     // omc's dynamic state selection: a set of candidates, of which a run takes other ones as it goes
     for (const auto* list : {&d.ordered, &d.known, &d.alias})
@@ -2506,6 +2515,14 @@ class SpecBuilder {
     return idents[n] = c;
   }
 
+  // A number of the model's (Spec::kept) that the equations or a shape read at each evaluation: a field of Params.
+  std::string stored(const std::string& name, double v) {
+    const std::string field = cname(name);
+    s.param_fields.push_back(field);
+    s.param_lines.push_back("p_." + field + " = " + s.kept(name, v) + ";");
+    return "p_." + field;
+  }
+
   // Props: the top-level parameters with a value (the fixed states' starts come with the states).
   void props() {
     const std::set<std::string> priv = private_parameters(flat);
@@ -2525,7 +2542,7 @@ class SpecBuilder {
         computed.push_back(&v);
         continue;
       }
-      s.props.push_back({v.name, v.unit, *value});
+      s.props.push_back({v.name, v.unit, *value, s.kept("prop " + v.name, *value)});
       prop_vars.insert(v.name);
     }
     if (computed.size() == 1)
@@ -2939,11 +2956,15 @@ class SpecBuilder {
       for (std::size_t j = 0; j < n; ++j) {
         std::string guess = "0.0";
         if (chain && had[j]) {
-          guess = num(*had[j]);
-        } else if (!state_index.contains(z[j]->name) && !z[j]->start.empty()) {
-          try {
-            guess = to_cpp(z[j]->start, spell);
-          } catch (const GenerateError&) {}
+          guess = stored("guess " + z[j]->name, *had[j]);
+        } else if (!state_index.contains(z[j]->name)) {
+          if (const auto start = z[j]->start.empty() ? std::optional(0.0) : number(z[j]->start)) {
+            guess = stored("start " + z[j]->name, *start);
+          } else {
+            try {
+              guess = to_cpp(z[j]->start, spell);
+            } catch (const GenerateError&) {}
+          }
         }
         starts += (j ? ", " : "") + guess;
       }
@@ -3376,15 +3397,18 @@ class SpecBuilder {
   void add_shapes() {
     for (const auto& sh : shapes) {
       if (of_world(sh)) continue;
-      Spec::Shape shape{
-          .ident = sh["ident"].get<std::string>(), .color = shape_color(sh), .kind = shape_kind(sh), .values = {}};
+      Spec::Shape shape{.ident = sh["ident"].get<std::string>(), .color = {}, .kind = shape_kind(sh), .values = {}};
+      shape.color = "color " + shape.ident;
       if (sh.contains("src")) {
         shape.src = sh["src"].get<std::string>();
         if (sh.value("coloured", false)) shape.color = "";
       }
+      if (!shape.color.empty())
+        s.numbers[shape.color] = static_cast<double>(std::stoul(shape_color(sh).substr(1), nullptr, 16));
       for_each_shape_value(sh, [&](const nlohmann::json& v) {
         std::string value = "0.0";
-        if (v.is_number()) value = num(v.get<double>());
+        const std::string name = "shape " + shape.ident + " " + std::to_string(shape.values.size());
+        if (v.is_number()) value = stored(name, v.get<double>());
         else try {
             value = spell(v.get<std::string>(), false);
           } catch (const GenerateError&) {
@@ -3405,10 +3429,11 @@ class SpecBuilder {
       const auto value = number(v.start);
       if (v.fixed && value) {
         const std::string id = cname(v.name) + "_start";
-        s.props.push_back({id, v.unit, *value});
+        s.props.push_back({id, v.unit, *value, s.kept("prop " + id, *value)});
         s.start_exprs.push_back("get_or(in, " + cpp_string(id) + ")");
       } else {
-        s.start_exprs.push_back(v.start.empty() ? "0.0" : to_cpp(v.start, spell));
+        const auto start = v.start.empty() ? std::optional(0.0) : number(v.start);
+        s.start_exprs.push_back(start ? s.kept("start " + v.name, *start) : to_cpp(v.start, spell));
         if (!v.fixed && initial.empty())
           s.notices.push_back("state " + v.name + " starts at its start value " + (v.start.empty() ? "0" : v.start) +
                               " (it has no initial equations)");
@@ -3464,7 +3489,12 @@ class SpecBuilder {
         std::set<std::string> mine, *outer = reads;
         reads = &mine;
         const std::string outer_binding = std::exchange(binding, n);
-        value = expr.empty() ? "0.0" : to_cpp(expr, spell);
+        std::optional<double> literal;
+        if (v.type != "String" && v.type != "ExternalObject") {
+          literal = expr.empty() ? std::optional(0.0) : number(expr);
+          if (const auto index = enum_literal(trim(expr)); !literal && index) literal = static_cast<double>(*index);
+        }
+        value = literal ? s.kept(n, *literal) : expr.empty() ? "0.0" : to_cpp(expr, spell);
         binding = outer_binding;
         reads = outer;
         if (v.type == "ExternalObject") {  // an MSL table's ID: its constructor's object (articula#231)
@@ -3579,8 +3609,8 @@ void write(GenerateResult& r, const fs::path& rel, const std::string& text, bool
   r.written.push_back(rel);
 }
 
-std::string header(const Spec& s, std::string_view path) {
-  return "// Generated by `articula generate` from modelica/" + s.label + ".mo (path: " + std::string(path) +
+std::string header(std::string_view path) {
+  return "// Generated by `articula generate` (path: " + std::string(path) +
          ").\n// Regenerate rather than edit: the next generate rewrites this file.\n";
 }
 
@@ -3588,7 +3618,7 @@ std::string props_cpp(const Spec& s) {
   std::string out;
   for (const auto& p : s.props) {
     out += out.empty() ? "                 " : ",\n                 ";
-    out += "{.id = " + cpp_string(p.id) + ", .default_value = " + num(p.value) +
+    out += "{.id = " + cpp_string(p.id) + ", .default_value = " + p.code +
            (p.unit.empty() ? "" : ", .unit = " + cpp_string(p.unit)) + "}";
   }
   return out + "},\n";
@@ -3602,38 +3632,64 @@ std::string ports_cpp(const std::vector<Port>& ports) {
   return out;
 }
 
-std::string register_cpp(const Spec& s) {
-  std::string conns;
-  for (const auto& [cname, cdef] : s.connectors) {
-    conns += "  registry.add_connector(" + cpp_string(s.name) + ", " + cpp_string(cname) + ", nlohmann::json::parse(" +
-             cpp_string(to_json(cdef).dump()) + "));\n";
+// start_view() of a model with shapes, after register_model: the numbers move the view without a new export.
+constexpr const char* kStartView = R"(
+// The view the Station page opens with: the camera on the box of the shapes at the start, the floor under its reach.
+// None for a model that fails at its start values (an assert, a start that isn't found, a chain that can't be put
+// together): the station opens, and says why as its object is made, so the value can be changed.
+nlohmann::json start_view(const paperboat::Registry& registry, const std::string& name) try {
+  Values props;
+  for (const auto& prop : registry.find_object(name + "/" + name)->def.props) props[prop.id] = prop.default_value;
+  std::array<double, 3> lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
+  for (const auto& v : Station(props).shape_rows()) {  // T (world to frame), r, r_shape, lengthDir, …, length, width, height
+    const auto world = [&v](std::size_t at) {  // Tᵀu, u the three values from `at`
+      std::array<double, 3> out;
+      for (std::size_t i = 0; i < 3; ++i) out[i] = v[i] * v[at] + v[3 + i] * v[at + 1] + v[6 + i] * v[at + 2];
+      return out;
+    };
+    const auto offset = world(12), along = world(15);
+    const double length = std::hypot(v[15], v[16], v[17]), pad = std::max(v[22], v[23]) / 2;
+    for (const double end : {0.0, length > 0 ? v[21] / length : 0.0})
+      for (std::size_t i = 0; i < 3; ++i) {
+        const double p = v[9 + i] + offset[i] + along[i] * end;
+        lo[i] = std::min(lo[i], p - pad);
+        hi[i] = std::max(hi[i], p + pad);
+      }
   }
-  const std::string view_line = (!s.icon.is_null() && !s.icon.empty())
-                                    ? ",\n                                    .view = {.icon = nlohmann::json::parse(" +
-                                          cpp_string(s.icon.dump()) + ")}"
-                                    : "";
-  return "void register_" + s.id + "(paperboat::Registry& registry) {\n" + conns +
+  if (lo[0] > hi[0]) return nullptr;
+  const std::array<double, 3> c{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+  // ponytail: the reach is the start's box diagonal, from its centre; a model that travels further leaves it
+  const double reach = std::max(0.5, std::hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
+  return {{"mode", "3d"},
+          {"floor", c[1] - reach},
+          {"camera", {{"target", c}, {"eye", {c[0] + 0.96 * reach, c[1] + 0.8 * reach, c[2] + 1.6 * reach}}}}};
+} catch (const std::exception&) {
+  return nullptr;
+}
+)";
+
+std::string register_cpp(const Spec& s) {
+  const std::string conns =
+      s.connectors.empty() ? ""
+                           : "  for (const auto& [connector, definition] : about.connectors)\n"
+                             "    registry.add_connector(about.name, connector, nlohmann::json::parse(definition));\n";
+  const std::string view_line =
+      (!s.icon.is_null() && !s.icon.empty())
+          ? ",\n                                    .view = {.icon = nlohmann::json::parse(about.icon)}"
+          : "";
+  return "void register_" + s.id +
+         "(paperboat::Registry& registry, const About& about) {\n  model_numbers = about.numbers;\n" + conns +
          "  registry.add(paperboat::define_object<" + s.cls +
          ">(\n"
-         "      " +
-         cpp_string(s.name) +
-         ",\n"
-         "      {.type = " +
-         cpp_string(s.name) +
-         ",\n"
-         "       .label = " +
-         cpp_string(s.label) +
-         ",\n"
+         "      about.name,\n"
+         "      {.type = about.name,\n"
+         "       .label = about.label,\n"
          "       .role = \"body\",\n"
          "       .props = {\n" +
          props_cpp(s) +
          "       .links = {},\n"
-         "       .block = paperboat::BlockDef{.type = " +
-         cpp_string(s.name) +
-         ",\n"
-         "                                    .label = " +
-         cpp_string(s.label) +
-         ",\n"
+         "       .block = paperboat::BlockDef{.type = about.name,\n"
+         "                                    .label = about.label,\n"
          "                                    .kind = paperboat::Kind::Source,\n"
          "                                    .inputs = {" +
          ports_cpp(s.inputs) +
@@ -3645,10 +3701,19 @@ std::string register_cpp(const Spec& s) {
          "                                    .feedthrough = false" +
          view_line +
          "},\n"
-         "       .description = " +
-         cpp_string(s.description.empty() ? "Generated from the Modelica model " + s.model : s.description) +
-         "}));\n}\n";
+         "       .description = about.description}));\n}\n";
 }
+
+// The model's numbers in the station's code, and of(), which reads one.
+constexpr const char* kNumbers = R"cpp(
+// The model's numbers, as model.json has them (register_model() keeps them): a changed one there compiles nothing.
+std::map<std::string, double, std::less<>> model_numbers;
+[[maybe_unused]] double of(const char* name) {
+  const auto it = model_numbers.find(name);
+  if (it == model_numbers.end()) throw std::runtime_error(std::string("model.json has no ") + name);
+  return it->second;
+}
+)cpp";
 
 std::string fields(const std::vector<std::string>& names, const std::set<std::string>& objects = {}) {
   std::string out;
@@ -3694,7 +3759,10 @@ void linearize(Spec& s, const LinearSpec& l) {
       throw GenerateError(std::string("the linear station's ") + name + " is too small");
     const auto it =
         field_of.find(std::string(1, name) + "[" + std::to_string(r + 1) + "," + std::to_string(c + 1) + "]");
-    return it != field_of.end() ? it->second : num(m[r][c]);
+    return it != field_of.end()
+               ? it->second
+               : s.kept(std::string("linear ") + name + " " + std::to_string(r + 1) + " " + std::to_string(c + 1),
+                        m[r][c]);
   };
   const auto flat = [&](const std::vector<std::vector<double>>& m, const std::vector<std::size_t>& rows,
                         const std::vector<std::size_t>& cols, char name) {
@@ -3747,7 +3815,7 @@ std::string chains_cpp(const Spec& s, const std::string& inputs, const std::stri
   std::vector<std::string> names, own, held_inputs;
   for (const auto& in : s.inputs) held_inputs.push_back(cpp_string(in.id));
   for (const auto& n : s.chains) names.push_back(cpp_string(n));
-  for (const auto& p : s.props) own.push_back("{" + cpp_string(p.id) + ", " + num(p.value) + "}");
+  for (const auto& p : s.props) own.push_back("{" + cpp_string(p.id) + ", " + p.code + "}");
   std::string places;
   for (const auto& l : s.place_lines) places += "  " + l + "\n";
   const std::size_t nd = s.discrete_fields.size(), last = nd + s.relations.size() + s.conditions.size();
@@ -4158,11 +4226,13 @@ std::string ode_cpp(const Spec& s) {
              "  [[maybe_unused]] const Vars v = eval(t, x, in, p_" +
              with_d + ");\n  return {{\n" + rows + "  }};\n}\n\n";
     entities =
-        "  // Its shapes at the state now, at the latest time it was given and that call's inputs (articula#240).\n"
-        "  std::vector<paperboat::Entity> entities(const std::string& id, double) const override {\n"
-        "    const auto values = shape_values(" +
+        "  // Its shapes' values at the state now, at the latest time it was given and that call's inputs "
+        "(articula#240).\n"
+        "  auto shape_rows() const { return shape_values(" +
         std::string(chained ? "std::max(t_, d()[chain_::kLast])" : "t_") + ", x(), in_, p_" + own_d +
-        ");\n"
+        "); }\n\n"
+        "  std::vector<paperboat::Entity> entities(const std::string& id, double) const override {\n"
+        "    const auto values = shape_rows();\n"
         "    std::vector<paperboat::Entity> out;\n"
         "    for (std::size_t i = 0; i < kShapes.size(); ++i) out.push_back(shape_entity(id, kShapes[i], values[i]));\n"
         "    return out;\n  }\n\n";
@@ -4199,23 +4269,20 @@ std::string ode_cpp(const Spec& s) {
   std::string states;
   for (const auto& [id, unit] : s.states)
     states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
-  return header(s, "ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" +
+  return header("ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n" +
          (shapes.empty() && s.time_tables.empty() && s.asserts.empty() && !chained ? "" : "#include <array>\n") +
          "#include <cmath>\n#include <optional>\n" +
-         (shapes.empty() || solver || hybrid || s.says || !externs.empty() ? "" : "#include <string>\n") +
-         "#include <vector>\n" +
-         (solver || hybrid || s.says || !externs.empty()
-              ? "#include <cstdio>\n#include <stdexcept>\n#include <string>\n#include <utility>\n"
-              : "") +
+         "#include <map>\n#include <stdexcept>\n#include <string>\n#include <vector>\n" +
+         (solver || hybrid || s.says || !externs.empty() || !shapes.empty() ? "#include <cstdio>\n#include <utility>\n"
+                                                                            : "") +
          (externs.empty() ? ""
                           : "#include <cstdarg>\n#include <cstddef>\n#include <cstdlib>\n#include <cstring>\n" +
                                 std::string(s.object_fields.empty() ? "" : "#include <memory>\n") + externs) +
          "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
-         (solver ? std::string(kTornSolver) : std::string()) + (s.says ? kEndRun : "") +
+         kNumbers + (solver ? std::string(kTornSolver) : std::string()) + (s.says ? kEndRun : "") +
          "\n"
-         "// " +
-         s.label + "'s parameters and constants, computed once from the props.\nstruct Params {\n" +
+         "// The model's parameters and constants, computed once from the props.\nstruct Params {\n" +
          fields(s.param_fields, s.object_fields) +
          "};\n\n"
          "// One pass over the equations: the inputs, then each unknown in solving order.\nstruct Vars {\n" +
@@ -4283,7 +4350,8 @@ std::string ode_cpp(const Spec& s) {
                    "  void keep(double t, const Values& in) const {\n"
                    "    if (t < t_) return;\n    t_ = t;\n    in_ = in;\n  }\n\n"
                    "  mutable double t_ = 0.0;\n  mutable Values in_;\n") +
-         "};\n\n}  // namespace\n\n" + register_cpp(s) + "\n}  // namespace " + s.id + "\n";
+         "};\n\n}  // namespace\n\n" + register_cpp(s) + (s.shapes.empty() ? "" : kStartView) + "\n}  // namespace " +
+         s.id + "\n";
 }
 
 // domain/externals/<id>_externals.c: the wrappers of the external functions the station calls, each after its
@@ -4291,8 +4359,7 @@ std::string ode_cpp(const Spec& s) {
 std::string externals_c(const Spec& s) {
   const auto wrapper = wrappers(s);
   std::string out =
-      "/* Generated by `articula generate` from modelica/" + s.label +
-      ".mo: the model's external functions (articula#184),\n"
+      "/* Generated by `articula generate`: the model's external functions (articula#184),\n"
       "   each called through a wrapper the station's C++ declares. Rewritten on every generate, as is all of\n"
       "   domain/externals/. */\n";
   for (const auto& n : s.calls) {  // an array's sizes are size_t
@@ -4371,37 +4438,99 @@ target_compile_definitions(paperboat-)" +
   return out;
 }
 
-std::string main_cpp(const Spec& s, int port, const nlohmann::json& view = nullptr) {
-  return header(s, "main") + R"(
-// The model is domain/)" +
-         s.id + R"(.cpp: a station object with a linked block. The descriptor,
-// next to this file, is yours: imports, starters, variables.
+// model.json: what the station's code reads of the model and doesn't hold, so that a changed number, name or picture
+// compiles nothing.
+std::string model_json(const Spec& s) {
+  nlohmann::json connectors = nlohmann::json::object();
+  for (const auto& [name, definition] : s.connectors) connectors[name] = to_json(definition);
+  nlohmann::json out{
+      {"name", s.name},
+      {"label", s.label},
+      {"description", s.description.empty() ? "Generated from the Modelica model " + s.model : s.description},
+      {"icon", s.icon},
+      {"connectors", connectors},
+      {"numbers", s.numbers}};
+  return out.dump(1) + "\n";
+}
+
+std::string main_cpp(bool scene, int port) {
+  return header("main") + R"(
+// The model is domain/model.cpp: a station object with a linked block, whose numbers, names and picture are
+// model.json. The descriptor, next to this file, is yours: imports, starters, variables.
 
 #include <paperboat/sdk.hpp>
 
-#include "domain/)" +
-         s.id + R"(.hpp"
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+
+#include "domain/model.hpp"
 
 int main(int argc, char** argv) {
+  static const nlohmann::json json = [] {
+    std::ifstream file(std::filesystem::path(PAPERBOAT_DESCRIPTOR).parent_path() / "model.json");
+    if (!file)  // a host that gives the module no folder: Julix up to 0.12, Paperboat before 0.10
+      throw std::runtime_error(
+          "can't read model.json beside descriptor.toml. This station needs Julix 0.13.0 or newer, or Paperboat 0.10.0 "
+          "or newer; with one of those, generate the station again if this stays");
+    return nlohmann::json::parse(file);
+  }();
+  static const model::About about = [] {
+    model::About a;
+    a.name = json.at("name");
+    a.label = json.at("label");
+    a.description = json.at("description");
+    a.icon = json.at("icon").dump();
+    for (const auto& [name, definition] : json.at("connectors").items())
+      a.connectors.emplace_back(name, definition.dump());
+    a.numbers = json.at("numbers").get<decltype(a.numbers)>();
+    return a;
+  }();
   static const paperboat::Registry registry = [] {
     paperboat::Registry r = paperboat::builtins();
-    )" + s.id +
-         "::register_" + s.id + R"((r);
+    model::register_model(r, about);
     return r;
   }();
   static const paperboat::Catalog catalog = paperboat::load_descriptor_file(PAPERBOAT_DESCRIPTOR, registry);
-  return paperboat::main({.engine = ")" +
-         s.name + R"(", .catalog = &catalog)" +
-         (view.is_null() ? "" : ", .view = nlohmann::json::parse(R\"(" + view.dump() + ")\")") + R"(}, argc, argv, )" +
+  return paperboat::main({.engine = about.name, .catalog = &catalog)" +
+         (scene ? ", .view = model::start_view(registry, about.name)" : "") + R"(}, argc, argv,
+                         )" +
          std::to_string(port) + R"();
 }
 )";
 }
 
-std::string hpp(const Spec& s) {
-  return header(s, "header") + "\n#pragma once\n\n#include <paperboat/sdk.hpp>\n\nnamespace " + s.id +
-         " {\n\n// Adds the " + s.label + " station object (and its linked block) to `registry`.\nvoid register_" +
-         s.id + "(paperboat::Registry& registry);\n\n}  // namespace " + s.id + "\n";
+std::string hpp(bool scene) {
+  return header("header") + R"(
+#pragma once
+
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <paperboat/sdk.hpp>
+
+namespace model {
+
+// What model.json has of the model: the station's name, label, picture and connectors, and the model's numbers by the
+// names the code reads them by.
+struct About {
+  std::string name, label, description, icon;                   // icon: JSON
+  std::vector<std::pair<std::string, std::string>> connectors;  // each: its name, its JSON
+  std::map<std::string, double, std::less<>> numbers;
+};
+
+// Adds the station object (and its linked block) to `registry`.
+void register_model(paperboat::Registry& registry, const About& about);
+)" +
+         std::string(
+             scene ? "// The view the Station page opens with, after register_model: the model's numbers move it.\n"
+                     "nlohmann::json start_view(const paperboat::Registry& registry, const std::string& name);\n"
+                   : "") +
+         R"(
+}  // namespace model
+)";
 }
 
 std::string connectors_toml(const Spec& s) {
@@ -4491,6 +4620,9 @@ std::string readme(const Spec& s, const GenerateResult& r) {
          "- Station: one `" +
          s.name +
          "` object; its props are the model's parameters and fixed starts.\n"
+         "- model.json: the model's numbers, names and picture, which the code in domain/ reads. An export "
+         "after "
+         "a change of only those compiles nothing.\n"
          "- Flow: its linked block takes " +
          (ins.empty() ? "nothing" : ins) + " and gives " + (outs.empty() ? "nothing" : outs) +
          ".\n\nRegenerate after editing the `.mo`; `descriptor.toml`, `station.toml` and this file are\n"
@@ -4499,14 +4631,11 @@ std::string readme(const Spec& s, const GenerateResult& r) {
 
 // --- omc ---
 
-// A MultiBody model's shapes (visual_shapes(), crefs left as names) and the Station's view hint
-// fitted to its start (camera on its box, the floor under its reach): a 0-length simulate with
-// -d=visxml writes <prefix>_visual.xml and a result to read the start from. Empty for a model
-// without MultiBody.
+// A MultiBody model's shapes (visual_shapes(), crefs left as names): translateModel with -d=visxml writes
+// <prefix>_visual.xml, nothing compiled. Empty for a model without MultiBody.
 struct Multibody {
   nlohmann::json shapes = nlohmann::json::array();
-  nlohmann::json view = nullptr;
-  Starts starts;  // the result's values, for the closed chains
+  Starts starts;  // omc's initial problem, for the closed chains: a 0-length run, made when the first one is asked
 };
 Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string& label) {
   Multibody m;
@@ -4517,76 +4646,45 @@ Multibody multibody_shapes(Omc& omc, const std::string& model, const std::string
   fs::remove(file, ec);  // an earlier export's
   nlohmann::json set;
   RunFlags flags = own_flags(omc, model, set);
-  // The closed chains' starts are read from this run's result: the protected variables too, whatever the model's own
+  // The closed chains' starts are read from that run's result: the protected variables too, whatever the model's own
   // filter would leave out of a run.
   std::erase_if(flags.more, [](const std::string& flag) { return flag.starts_with("-variableFilter"); });
   if (std::ranges::find(flags.more, "-emit_protected") == flags.more.end()) flags.more.emplace_back("-emit_protected");
-  const std::string answer = [&] {
+  {
     const auto alone = omc.alone();  // the option is omc's, for every call
     const Omc::Undo option(omc, "setCommandLineOptions(\"-d=-visxml\")");
     omc.call("setCommandLineOptions(\"-d=visxml\")");
-    return omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix +
-                        "\", simflags=" + quote(flags.text()) + ")",
-                    Omc::kToItsEnd);
-  }();
-  const auto at = answer.find("resultFile = \"");
-  const std::string mat = at == std::string::npos ? "" : answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
-  if (!mat.empty())
-    m.starts = [&omc, mat](const std::string& name) -> std::optional<double> {
-      if (name.starts_with("$")) return std::nullopt;  // omc's own, which its result doesn't have
-      const auto value = number(parse_value(omc.call("val(" + name + ", 0.0, \"" + mat + "\")")).atom);
-      omc.errors();
-      return value;
-    };
-  if (!fs::is_regular_file(file, ec)) return m;  // none of its parts draws anything
-  const std::string xml = read_file(file);
-  m.shapes = visual_shapes(xml, [](const std::string& c) { return nlohmann::json(c); });
-  if (mat.empty()) return m;
-  // the start: each shape's two ends (its origin, then a length on), padded by its width
-  const nlohmann::json start = visual_shapes(xml, [&](const std::string& c) {
-    return nlohmann::json(
-        std::strtod(parse_value(omc.call("val(" + c + ", 0.0, \"" + mat + "\")")).atom.c_str(), nullptr));
-  });
-  std::array<double, 3> lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
-  for (const auto& sh : start) {
-    if (of_world(sh)) continue;
-    const auto n = [&](const char* k, std::size_t i) {
-      return sh[k].size() > i && sh[k][i].is_number() ? sh[k][i].get<double>() : 0.0;
-    };
-    const auto world = [&](double x, double y, double z) {  // Tᵀu
-      return std::array<double, 3>{n("T", 0) * x + n("T", 3) * y + n("T", 6) * z,
-                                   n("T", 1) * x + n("T", 4) * y + n("T", 7) * z,
-                                   n("T", 2) * x + n("T", 5) * y + n("T", 8) * z};
-    };
-    const double len = std::hypot(n("lengthDir", 0), n("lengthDir", 1), n("lengthDir", 2));
-    const double L = sh["length"].is_number() ? sh["length"].get<double>() : 0.0;
-    const double pad = std::max(sh["width"].is_number() ? sh["width"].get<double>() : 0.0,
-                                sh["height"].is_number() ? sh["height"].get<double>() : 0.0) /
-                       2;
-    const auto rs = world(n("r_shape", 0), n("r_shape", 1), n("r_shape", 2));
-    const auto ld = len > 0 ? world(n("lengthDir", 0) / len, n("lengthDir", 1) / len, n("lengthDir", 2) / len)
-                            : std::array<double, 3>{};
-    for (const double f : {0.0, 1.0})
-      for (int i = 0; i < 3; ++i) {
-        const double p = n("r", i) + rs[i] + ld[i] * L * f;
-        lo[i] = std::min(lo[i], p - pad);
-        hi[i] = std::max(hi[i], p + pad);
-      }
+    omc.call("translateModel(" + model + ", fileNamePrefix=\"" + prefix + "\")", Omc::kToItsEnd);
+    omc.errors();
   }
-  for (std::size_t i = 0; i < start.size(); ++i) m.shapes[i]["extra"] = start[i]["extra"];  // a mesh's rule: a number
-  if (lo[0] > hi[0]) return m;
-  const std::array<double, 3> c{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
-  // ponytail: the reach is the start's box diagonal, from its centre; a model that travels further leaves it
-  const double reach = std::max(0.5, std::hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
-  m.view = {
-      {"mode", "3d"},
-      {"floor", c[1] - reach},
-      {"camera", {{"target", c}, {"eye", {c[0] + 0.6 * reach * 1.6, c[1] + 0.5 * reach * 1.6, c[2] + reach * 1.6}}}}};
+  m.starts = [&omc, model, prefix, text = flags.text(),
+              result = std::optional<std::string>()](const std::string& name) mutable -> std::optional<double> {
+    if (name.starts_with("$")) return std::nullopt;  // omc's own, which its result doesn't have
+    if (!result) {
+      const std::string answer =
+          omc.call("simulate(" + model + ", stopTime=0.0, numberOfIntervals=1, fileNamePrefix=\"" + prefix +
+                       "\", simflags=" + quote(text) + ")",
+                   Omc::kToItsEnd);
+      const auto at = answer.find("resultFile = \"");
+      result = at == std::string::npos ? "" : answer.substr(at + 14, answer.find('"', at + 14) - at - 14);
+      omc.errors();
+    }
+    if (result->empty()) return std::nullopt;
+    const auto value = number(parse_value(omc.call("val(" + name + ", 0.0, \"" + *result + "\")")).atom);
+    omc.errors();
+    return value;
+  };
+  if (!fs::is_regular_file(file, ec)) return m;  // none of its parts draws anything
+  m.shapes = visual_shapes(read_file(file), [](const std::string& c) { return nlohmann::json(c); });
+  // take_meshes() asks a mesh's `extra` as a number: one a variable gives is read at the start
+  for (auto& sh : m.shapes)
+    if (shape_in(sh["type"]) == ShapeIn::mesh && sh["extra"].is_string())
+      if (const auto v = m.starts(sh["extra"].get<std::string>())) sh["extra"] = *v;
   return m;
 }
 
 // The meshes among a model's shapes, for the station to have in its own folder: each shape gets its `src` there, whether
-// the file has colours (`coloured`), and sizes of 1 when its `extra` leaves the file's numbers as they are. Answers the
+// the file has colours (`coloured`), and `as_is` when its `extra` leaves the file's numbers as they are. Answers the
 // files by their place in the station. Throws when a mesh isn't there: a station without it would look finished.
 struct MeshFile {
   fs::path mesh;     // the one that needs it
@@ -4639,7 +4737,7 @@ std::map<std::string, MeshFile> take_meshes(Omc& omc, nlohmann::json& shapes, st
         throw say("articula.msg.shape-not-drawn", {{"shape", shape}, {"address", address}, {"why", e.what()}});
       }
     sh.update(found);
-    if (!sh["extra"].is_number() || sh["extra"] == 0.0) sh["length"] = sh["width"] = sh["height"] = 1.0;
+    sh["as_is"] = !sh["extra"].is_number() || sh["extra"] == 0.0;  // its sizes still frame the camera
   }
   return taken;
 }
@@ -5431,7 +5529,6 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   if (!o.dry)
     for (const auto& [at, from] : meshes) write(r, at, mesh_bytes(from.mesh, from.file));
   const bool scene = !spec.shapes.empty();
-  const nlohmann::json view = scene ? mb.view : nlohmann::json(nullptr);
   // the FMU an FMU-path export carried (Articula 0.1 to 0.3), its station exported again (export --from-pst)
   if (!o.dry) {
     std::error_code ec;
@@ -5439,8 +5536,21 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   }
 
   write(r, "CMakeLists.txt", cmake(spec));
-  write(r, "main.cpp", main_cpp(spec, port, view));
-  write(r, fs::path("domain") / (spec.id + ".hpp"), hpp(spec));
+  // Up to Articula 0.12 the two files under domain/ had the station's name: those an export of this station wrote go.
+  if (!o.dry) {
+    std::string was = spec.name;
+    std::ranges::replace(was, '-', '_');
+    if (kCppWords.contains(was) || was == "main" || was == "std") was += '_';
+    for (const char* extension : {".hpp", ".cpp"}) {
+      const fs::path file = r.out / "domain" / (was + extension);
+      std::error_code ec;
+      if (fs::is_regular_file(file, ec) && read_file(file).starts_with("// Generated by `articula generate`"))
+        fs::remove(file, ec);
+    }
+  }
+  write(r, "main.cpp", main_cpp(scene, port));
+  write(r, "model.json", model_json(spec));
+  write(r, fs::path("domain") / (spec.id + ".hpp"), hpp(scene));
   write(r, fs::path("domain") / (spec.id + ".cpp"), domain);
   const fs::path mo = fs::path("modelica") / (spec.label + ".mo");
   if (live) write(r, mo, parse_value(omc.call("list(" + r.model + ")")).atom + "\n");
@@ -5495,9 +5605,11 @@ namespace articula {
 std::string torn_solver_cpp() { return std::string(kTornSolver); }
 std::string chain_solver_cpp() { return std::string(kFollow); }
 
-std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat) {
+std::string ode_from_dae(std::string_view xml, const std::string& model, std::string_view flat,
+                         std::map<std::string, double>* numbers) {
   Spec s = build(parse_dae(xml), model, {}, {}, {}, flat);
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
+  if (numbers) *numbers = s.numbers;
   return ode_cpp(s);
 }
 
@@ -5547,9 +5659,11 @@ std::map<std::string, std::string> ode_externals_from_dae(std::string_view xml, 
   return external_files(s);
 }
 
-std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& model, std::string_view shapes) {
+std::string ode_from_dae_with_shapes(std::string_view xml, const std::string& model, std::string_view shapes,
+                                     std::map<std::string, double>* numbers) {
   Spec s = build(parse_dae(xml), model, {}, {}, {}, {}, nullptr, nlohmann::json::parse(shapes));
   if (s.ode_blocker) throw GenerateError("can't be an ODE: " + *s.ode_blocker);
+  if (numbers) *numbers = s.numbers;
   return ode_cpp(s);
 }
 }  // namespace articula

@@ -55,7 +55,7 @@ end Decay;
   INFO(dry.dump());
   REQUIRE(dry["ok"] == true);
   CHECK(dry["result"]["path"] == "ode");
-  CHECK(dry["result"]["files"].contains("domain/decay.cpp"));
+  CHECK(dry["result"]["files"].contains("domain/model.cpp"));
   CHECK_FALSE(fs::exists("decay-cpp"));
   CHECK_FALSE(fs::exists(dir / "decay-cpp"));
   REQUIRE_FALSE(pushed.empty());

@@ -4,6 +4,42 @@
 
 // The LU a station solves its linear torn sets with (F1, #181), compiled here as the station compiles it, warning-free
 // (-Wshadow: QA on 0.3.1 saw one on the Newton solve's `what`).
+// The test hooks' code with model.json's numbers after it, as comments that run_events() reads back.
+static std::string with_numbers(std::string code, const std::map<std::string, double>& numbers) {
+  for (const auto& [name, value] : numbers) {
+    char text[64];
+    std::snprintf(text, sizeof text, "%a", value);
+    code += "//# " + std::string(text) + " " + name + "\n";
+  }
+  return code;
+}
+static std::string ode_of(std::string_view xml, const std::string& model, std::string_view flat = {}) {
+  std::map<std::string, double> numbers;
+  std::string code = mo::ode_from_dae(xml, model, flat, &numbers);
+  return with_numbers(std::move(code), numbers);
+}
+static std::string ode_of_shapes(std::string_view xml, const std::string& model, std::string_view shapes) {
+  std::map<std::string, double> numbers;
+  std::string code = mo::ode_from_dae_with_shapes(xml, model, shapes, &numbers);
+  return with_numbers(std::move(code), numbers);
+}
+// The C++ that fills a model::About's numbers from those comments.
+static std::string numbers_of(const std::string& code) {
+  std::string out;
+  std::istringstream lines(code);
+  for (std::string line; std::getline(lines, line);) {
+    if (!line.starts_with("//# ")) continue;
+    const std::size_t at = line.find(' ', 4);
+    std::string name;
+    for (const char c : line.substr(at + 1)) {
+      if (c == '"' || c == '\\') name += '\\';
+      name += c;
+    }
+    out += "  about.numbers[\"" + name + "\"] = " + line.substr(4, at - 4) + ";\n";
+  }
+  return out;
+}
+
 TEST_CASE("a station's torn-set LU pivots, solves and refuses a singular set", "[articula]") {
 #ifdef _WIN32
   SKIP("compiles with the host's c++");
@@ -70,10 +106,10 @@ TEST_CASE("a torn set's dummy derivative is its unknown whether written $DER.y o
     REQUIRE(at != std::string::npos);
     as_der.replace(at + eq.size() - 6, 6, "der(y)");
   }
-  const std::string code = mo::ode_from_dae(xml, "Dd");
+  const std::string code = ode_of(xml, "Dd");
   INFO(code);
   CHECK(code.find("v.der_y = torn_1_b[1];") != std::string::npos);
-  CHECK(mo::ode_from_dae(as_der, "Dd") == code);
+  CHECK(ode_of(as_der, "Dd") == code);
 }
 
 // The initial equations (F2, #182): omc's back end drops them, so the generator reads them from the flat model, and
@@ -91,10 +127,10 @@ static std::string init_flat(const std::string& initial) {
 TEST_CASE("start() solves the initial equations for the states not fixed, and refuses a count that doesn't match",
           "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
-  const std::string code = mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0 \"steady\";\n"));
+  const std::string code = ode_of(xml, "Init", init_flat("initial equation\n  der(x) = 0.0 \"steady\";\n"));
   INFO(code);
   // x (state 1) from its start value; y is fixed, so it stays a prop
-  CHECK(code.find("State x0 = {get_or(in, \"y_start\"), 0.5};") != std::string::npos);
+  CHECK(code.find("State x0 = {get_or(in, \"y_start\"), of(\"start x\")};") != std::string::npos);
   CHECK(code.find("x[1] = z[0];") != std::string::npos);
   CHECK(code.find("out[0] = (v.der_x) - (0.0);") != std::string::npos);
   CHECK(code.find("fd_jacobian(init_r, ") != std::string::npos);
@@ -102,28 +138,27 @@ TEST_CASE("start() solves the initial equations for the states not fixed, and re
   CHECK(code.find("x0[1] = init_z[0];") != std::string::npos);
   CHECK(code.find("Vars eval(") < code.find("State start("));  // start() evaluates the equations
   // none: x starts at its start value, as omc's own would (with a warning)
-  const std::string none = mo::ode_from_dae(xml, "Init", init_flat(""));
+  const std::string none = ode_of(xml, "Init", init_flat(""));
   CHECK(none.find("init_r") == std::string::npos);
   CHECK(none.find("State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return "
-                  "{get_or(in, \"y_start\"), 0.5}; }") != std::string::npos);
+                  "{get_or(in, \"y_start\"), of(\"start x\")}; }") != std::string::npos);
   // an assert() or terminate() in the section is a check, not an equation (#203's review): still one for x
-  const std::string checked =
-      mo::ode_from_dae(xml, "Init",
-                       init_flat("initial equation\n  assert(k > 0.0, \"k; must be positive\");\n"
-                                 "  der(x) = 0.0;\n  terminate(\"never\") \"a comment\";\n"));
+  const std::string checked = ode_of(xml, "Init",
+                                     init_flat("initial equation\n  assert(k > 0.0, \"k; must be positive\");\n"
+                                               "  der(x) = 0.0;\n  terminate(\"never\") \"a comment\";\n"));
   CHECK(checked.find("solve_newton(init_z, 1, init_r,") != std::string::npos);
   // more equations than states to solve for, or an initial algorithm: not on the ODE path
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0;\n  z = 0.0;\n")),
+  CHECK_THROWS_WITH(ode_of(xml, "Init", init_flat("initial equation\n  der(x) = 0.0;\n  z = 0.0;\n")),
                     Catch::Matchers::ContainsSubstring("2 initial equations for 1 state not fixed (x)"));
   // fewer: what the others need is said
   std::string loose = xml;
   const std::string is_fixed = "<fixed string=\"true\">";  // y's
   for (std::size_t at = 0; (at = loose.find(is_fixed, at)) != std::string::npos;)
     loose.replace(at, is_fixed.size(), "<fixed string=\"false\">");
-  CHECK_THROWS_WITH(mo::ode_from_dae(loose, "Init", init_flat("initial equation\n  der(x) = 0.0;\n")),
+  CHECK_THROWS_WITH(ode_of(loose, "Init", init_flat("initial equation\n  der(x) = 0.0;\n")),
                     Catch::Matchers::ContainsSubstring("1 initial equation for 2 states not fixed (") &&
                         Catch::Matchers::ContainsSubstring("): each of them needs one, or a start value with fixed"));
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial algorithm\n  x := 1.0;\n")),
+  CHECK_THROWS_WITH(ode_of(xml, "Init", init_flat("initial algorithm\n  x := 1.0;\n")),
                     Catch::Matchers::ContainsSubstring("an initial algorithm"));
 }
 
@@ -141,7 +176,7 @@ TEST_CASE("a model whose states change, or with a parameter an initial equation 
   const std::string k = R"(<variable id="1" name="k" variability="parameter")";
   const std::string sets = put_in(put_in(xml, k, R"(<variable id="1" name="$STATESET1.A[1]" variability="parameter")"),
                                   "(-k) * x", "(-$STATESET1.A[1]) * x");
-  CHECK_THROWS_WITH(mo::ode_from_dae(sets, "Init", init_flat("")),
+  CHECK_THROWS_WITH(ode_of(sets, "Init", init_flat("")),
                     Catch::Matchers::ContainsSubstring("its states change while it runs") &&
                         Catch::Matchers::ContainsSubstring("a Spherical joint") &&
                         !Catch::Matchers::ContainsSubstring("STATESET"));
@@ -151,18 +186,18 @@ TEST_CASE("a model whose states change, or with a parameter an initial equation 
   };
   const std::string turned = with_inverse("r.R_inv = turned(r.R)");
   // nothing reads it: neither it nor its equation is needed
-  CHECK(mo::ode_from_dae(xml, "Init", turned) == mo::ode_from_dae(xml, "Init", init_flat("")));
+  CHECK(ode_of(xml, "Init", turned) == ode_of(xml, "Init", init_flat("")));
   const std::string known = "</variablesList>\n</knownVariables>";
   const std::string read =
       put_in(put_in(xml, known, R"(<variable id="2" name="r.R_inv[1]" variability="parameter"></variable>)" + known),
              "(-k) * x", "(-r.R_inv[1]) * x");
   // given by its own equation, or by one for another variable
   for (const auto& flat : {turned, with_inverse("w = 1.0")})
-    CHECK_THROWS_WITH(mo::ode_from_dae(read, "Init", flat),
+    CHECK_THROWS_WITH(ode_of(read, "Init", flat),
                       Catch::Matchers::ContainsSubstring("an initial equation gives the parameter r.R_inv its value"));
   // the free body's parameter z_0_fixed is none
-  CHECK_NOTHROW(mo::ode_from_dae(
-      xml, "Init", put_in(init_flat(""), "  Real w(", "  parameter Boolean b.z_0_fixed = false;\n  Real w(")));
+  CHECK_NOTHROW(
+      ode_of(xml, "Init", put_in(init_flat(""), "  Real w(", "  parameter Boolean b.z_0_fixed = false;\n  Real w(")));
 }
 
 // A torn set whose Jacobian is singular at the start values, as a closed chain's: the station would stop at its start.
@@ -171,9 +206,9 @@ TEST_CASE("a model whose station would be singular at its start is refused, one 
   std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init: o + w^3 = x
   xml = put_in(put_in(xml, "w - o = $cse1", "w * o = $cse1"), R"(<initialValue string="1.0">)",
                R"(<initialValue string="0.0">)");
-  CHECK(mo::ode_from_dae(xml, "Init", init_flat("")).find("solve_newton(torn_") != std::string::npos);  // w from 0.3
+  CHECK(ode_of(xml, "Init", init_flat("")).find("solve_newton(torn_") != std::string::npos);  // w from 0.3
   const std::string flat = put_in(xml, R"(<initialValue string="0.3">)", R"(<initialValue string="0.0">)");
-  CHECK_THROWS_WITH(mo::ode_from_dae(flat, "Init", init_flat("")),
+  CHECK_THROWS_WITH(ode_of(flat, "Init", init_flat("")),
                     Catch::Matchers::ContainsSubstring("its equations for o, w are solved together") &&
                         Catch::Matchers::ContainsSubstring("stop at its start"));
 }
@@ -184,7 +219,7 @@ TEST_CASE("the maximum without an event of MultiBody's line forces is a station'
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");
   const std::string max = "Modelica.Mechanics.MultiBody.Frames.Internal.maxWithoutEvent";
   const auto with = [&](const std::string& call) {
-    return mo::ode_from_dae(put_in(xml, "(-k) * x", "(-k) * " + call), "Init", init_flat(""));
+    return ode_of(put_in(xml, "(-k) * x", "(-k) * " + call), "Init", init_flat(""));
   };
   CHECK(with(max + "(x, 0.1)").find("std::fmax(x[1], 0.1)") != std::string::npos);
   CHECK(with(max + "_d(x, 0.1, k, 0.0)").find("((x[1]) > (0.1) ? (p_.k) : (0.0))") != std::string::npos);
@@ -194,14 +229,14 @@ TEST_CASE("the maximum without an event of MultiBody's line forces is a station'
 // Two unknowns that only say where the parts are close a chain; with others the set is solved as ever.
 TEST_CASE("a torn set that only says where the parts are is a closed chain", "[articula]") {
   std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init: o + w^3 = x
-  const std::string plain = mo::ode_from_dae(xml, "Init", init_flat(""));
+  const std::string plain = ode_of(xml, "Init", init_flat(""));
   CHECK(plain.find("solve_newton(torn_") != std::string::npos);
   CHECK(plain.find("kChains") == std::string::npos);
   for (const std::string start : {"1.0", "0.3"}) {
     const std::string value = "<initialValue string=\"" + start + "\">\n";
     xml = put_in(xml, value, "<unit string=\"&quot;rad&quot;\">\n</unit>\n" + value);
   }
-  const std::string code = mo::ode_from_dae(xml, "Init", init_flat(""));
+  const std::string code = ode_of(xml, "Init", init_flat(""));
   CHECK(code.find("if (!close_chain(0, torn_") != std::string::npos);
   CHECK(code.find("constexpr const char* kChainNames[] = {\"the closed chain that ") != std::string::npos);
   CHECK(code.find("discrete() = discrete_start(state(), p_, props);") != std::string::npos);
@@ -318,7 +353,7 @@ int main() {
 TEST_CASE("a private parameter is no prop, one of a class the model extends neither", "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
   const auto has_k = [&](const std::string& flat) {
-    return mo::ode_from_dae(xml, "Init", flat).find("get_or(in, \"k\")") != std::string::npos;
+    return ode_of(xml, "Init", flat).find("get_or(in, \"k\")") != std::string::npos;
   };
   CHECK(has_k(init_flat("")));
   for (const char* as : {"  protected parameter Real k = ", "  protected parameter Real k(unit = \"1\") = ",
@@ -395,23 +430,31 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
                                     {"height", 0.1},
                                     {"extra", 0},
                                     {"color", {0, 0, 0}}}});
-  const std::string code = mo::ode_from_dae_with_shapes(xml, "Init", shapes.dump());
+  const std::string code = ode_of_shapes(xml, "Init", shapes.dump());
   INFO(code);
   CHECK(code.find("const std::array<Look, 4> kShapes = {{") != std::string::npos);
-  CHECK(code.find("Look{\"bar.vis\", 0, \"#ff0010\"}") != std::string::npos);
-  CHECK(code.find("Look{\"ball.vis\", 1, \"#0000ff\"}") != std::string::npos);
+  CHECK(code.find("Look{\"bar.vis\", 0, \"color bar.vis\"}") != std::string::npos);
+  CHECK(code.find("//# 0x1.fe002p+23 color bar.vis\n") != std::string::npos);  // #ff0010
+  CHECK(code.find("Look{\"ball.vis\", 1, \"color ball.vis\"}") != std::string::npos);
+  CHECK(code.find("//# 0x1.fep+7 color ball.vis\n") != std::string::npos);
   // a mesh is a file of the station; one with colours of its own keeps them
   CHECK(code.find("Look{\"arm.vis\", 3, \"\", \"meshes/arm.stl\"}") != std::string::npos);
-  CHECK(code.find("Look{\"cap.vis\", 3, \"#00ff00\", \"meshes/cap.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"cap.vis\", 3, \"color cap.vis\", \"meshes/cap.stl\"}") != std::string::npos);
+  CHECK(code.find("//# 0x1.fep+15 color cap.vis\n") != std::string::npos);  // #00ff00
   CHECK(code.find("world.") == std::string::npos);
   // r = {x, z, k}: the state x (x[1]), z an alias of o, the parameter k; length o; height not in the DAE: 0
   CHECK(code.find("x[1], (v.o), p_.k,") != std::string::npos);
-  CHECK(code.find("v.o, 0.125, 0.0}") != std::string::npos);
+  // a number the shape was given is read from model.json, one the DAE has not is 0
+  CHECK(code.find("v.o, p_.shape_bar_vis_22, 0.0}") != std::string::npos);
+  CHECK(code.find("p_.shape_bar_vis_22 = of(\"shape bar.vis 22\");") != std::string::npos);
+  CHECK(code.find("//# 0x1p-3 shape bar.vis 22\n") != std::string::npos);  // width, 0.125
   CHECK(code.find("  double k = 0.0;\n") != std::string::npos);
   CHECK(code.find("std::array<std::array<double, 24>, 4> shape_values(double t, const State& x, const Values& in, "
                   "const Params& p_)") != std::string::npos);
   // drawn at the latest time derivatives() or outputs() was given, with that call's inputs (#240)
-  CHECK(code.find("const auto values = shape_values(t_, x(), in_, p_);") != std::string::npos);
+  CHECK(code.find("auto shape_rows() const { return shape_values(t_, x(), in_, p_); }") != std::string::npos);
+  // the camera the page opens with is worked out by the station, so a length or a mass moves it without a build
+  CHECK(code.find("nlohmann::json start_view(const paperboat::Registry& registry") != std::string::npos);
   CHECK(code.find("    keep(t, in);  // for the shapes\n    const Vars v = eval(t, x, in, p_);\n") !=
         std::string::npos);
   CHECK(code.find("    if (t > t_) keep(t, in);") != std::string::npos);
@@ -420,8 +463,8 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
   CHECK(code.find("paperboat::Entity shape_entity(") != std::string::npos);
   CHECK(code.find("entities(const std::string&, double) const override { return {}; }") == std::string::npos);
   // no shapes: no scene
-  const std::string none = mo::ode_from_dae_with_shapes(xml, "Init", "[]");
-  CHECK(none == mo::ode_from_dae(xml, "Init"));
+  const std::string none = ode_of_shapes(xml, "Init", "[]");
+  CHECK(none == ode_of(xml, "Init"));
   CHECK(none.find("entities(const std::string&, double) const override { return {}; }") != std::string::npos);
   CHECK(none.find("mutable") == std::string::npos);
 }
@@ -531,6 +574,22 @@ struct Registry {
 // for each function that crossed. Its x and d at the start and at each target time, and its events. `inputs`: the
 // station's inputs at time t, as the entries of its Values; with any, its outputs at those times too. None without a
 // c++ on PATH.
+// domain/model.hpp as the generator writes it.
+static const char* kAboutHeader = R"(#pragma once
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+#include <paperboat/sdk.hpp>
+namespace model {
+struct About {
+  std::string name, label, description, icon;
+  std::vector<std::pair<std::string, std::string>> connectors;
+  std::map<std::string, double, std::less<>> numbers;
+};
+void register_model(paperboat::Registry& registry, const About& about);
+}
+)";
 struct EventRun {
   std::string out;
   std::vector<std::pair<int, double>> events;         // (which, t)
@@ -550,16 +609,15 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
   fs::remove_all(dir);
   fs::create_directories(dir / "paperboat");
   std::ofstream(dir / "paperboat" / "sdk.hpp") << kDiscreteSdk;
-  std::ofstream(dir / (id + ".hpp")) << "#pragma once\n#include <paperboat/sdk.hpp>\nnamespace " << id
-                                     << " { void register_" << id << "(paperboat::Registry&); }\n";
-  std::ofstream(dir / (id + ".cpp")) << code;
+  std::ofstream(dir / "model.hpp") << kAboutHeader;
+  std::ofstream(dir / "model.cpp") << code;
   std::string list;
   for (const double t : targets) list += (list.empty() ? "" : ", ") + std::to_string(t);
   std::ofstream(dir / "run.cpp")
-      << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <exception>\n#include \"" << id
-      << ".hpp\"\n"
-      << "using State = paperboat::solve::State;\nstatic void run() {\n  paperboat::Registry registry;\n  " << id
-      << "::register_" << id << "(registry);\n  auto m = registry.make({" << props << "});\n"
+      << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <exception>\n#include \"model.hpp\"\n"
+      << "using State = paperboat::solve::State;\nstatic void run() {\n  paperboat::Registry registry;\n"
+      << "  model::About about;\n  about.name = \"" << id << "\";\n"
+      << numbers_of(code) << "  model::register_model(registry, about);\n  auto m = registry.make({" << props << "});\n"
       << "  const double targets[] = {" << list << "};\n  const double dt = " << dt << ";\n"
       << "  const auto in = []([[maybe_unused]] double t) { return paperboat::Values{" << inputs << "}; };\n"
       << "  const bool shown = " << (inputs.empty() ? "false" : "true") << ";\n"
@@ -632,7 +690,7 @@ int main() {
   const std::string q = "'" + dir.string() + "'";
   REQUIRE(
       std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -I" +
-                   q + " -o " + q + "/run " + q + "/run.cpp " + q + "/" + id + ".cpp > " + q + "/cc.log 2>&1")
+                   q + " -o " + q + "/run " + q + "/run.cpp " + q + "/model.cpp > " + q + "/cc.log 2>&1")
                       .c_str()) == 0);
   REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
   EventRun r;
@@ -682,7 +740,7 @@ static std::string solver_code(mo::Omc& omc, const fs::path& dir, const std::str
                                     name + "_chain\")");
   INFO(dump);
   const std::string flat = mo::parse_value(omc.call("instantiateModel(" + name + ")")).atom;
-  return mo::ode_from_dae(read_text(fs::path(omc.workdir()) / (name + "_chain.xml")), name, flat);
+  return ode_of(read_text(fs::path(omc.workdir()) / (name + "_chain.xml")), name, flat);
 }
 
 // A four-bar by its two loop equations, its crank at phi as `crank` says: crank 0.3, rod 0.6, arm 0.45, ground 0.5.
@@ -822,7 +880,7 @@ TEST_CASE("a station of a model named as a part of the chain solver compiles", "
   for (const std::string name : {"Way", "Fit", "Flat", "far", "places", "follow"}) {
     INFO(name);
     const std::string flat = put_in(put_in(init_flat(""), "class Init", "class " + name), "end Init", "end " + name);
-    const std::string code = mo::ode_from_dae(xml, name, flat);
+    const std::string code = ode_of(xml, name, flat);
     CHECK(code.find("kChains") != std::string::npos);
     std::string id = name;
     for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -846,25 +904,25 @@ TEST_CASE(
   };
   const std::string all = xml;
   xml = replace(xml, "s = Ext.total({x, 2.0 * x})", "s = x");
-  const std::string code = mo::ode_from_dae(xml, "Ext.UsesC");
+  const std::string code = ode_of(xml, "Ext.UsesC");
   INFO(code);
   // wrappers in name order: cube 0, halve 1, scaled 2, total 3, twice 4
-  CHECK(code.find("v.der_x = ((::uses_c_external_2(x[0], static_cast<int>(std::lround(2.0)), ((1.0) != 0.0 ? 1 : 0)) + "
-                  "::uses_c_external_0(t)) + ::uses_c_external_1(x[0]));") != std::string::npos);
-  CHECK(code.find("v.y = ::uses_c_external_4(x[0]);") != std::string::npos);
-  CHECK(code.find("double uses_c_external_2(double, int, int);  // Ext.scaled\n") != std::string::npos);
-  CHECK(code.find("uses_c_external_3") == std::string::npos);  // total isn't called
+  CHECK(code.find("v.der_x = ((::model_external_2(x[0], static_cast<int>(std::lround(2.0)), ((1.0) != 0.0 ? 1 : 0)) + "
+                  "::model_external_0(t)) + ::model_external_1(x[0]));") != std::string::npos);
+  CHECK(code.find("v.y = ::model_external_4(x[0]);") != std::string::npos);
+  CHECK(code.find("double model_external_2(double, int, int);  // Ext.scaled\n") != std::string::npos);
+  CHECK(code.find("model_external_3") == std::string::npos);  // total isn't called
   CHECK(code.find("[[noreturn]] void ModelicaError(const char* string) { throw std::runtime_error(string); }") !=
         std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Ext.UsesC");
   REQUIRE(files.size() == 1);
-  const std::string c = files.at("externals/uses_c_externals.c");
+  const std::string c = files.at("externals/model_externals.c");
   INFO(c);
-  CHECK(c.find("double cube(double);\n/* Ext.cube */\ndouble uses_c_external_0(double x) {\n  double y = 0;\n  y = "
+  CHECK(c.find("double cube(double);\n/* Ext.cube */\ndouble model_external_0(double x) {\n  double y = 0;\n  y = "
                "cube(x);\n  return (double)y;\n}\n") != std::string::npos);
-  CHECK(c.find("void ext_halve(double, double*);\n/* Ext.halve */\ndouble uses_c_external_1(double x) {\n  double y = "
+  CHECK(c.find("void ext_halve(double, double*);\n/* Ext.halve */\ndouble model_external_1(double x) {\n  double y = "
                "0;\n  ext_halve(x, &y);\n") != std::string::npos);
-  CHECK(c.find("double uses_c_external_2(double x, int n, int neg) {") != std::string::npos);
+  CHECK(c.find("double model_external_2(double x, int n, int neg) {") != std::string::npos);
 #ifndef _WIN32
   // the wrappers compile as C, warnings as errors, and pass what the clause says
   if (std::system("command -v cc >/dev/null 2>&1") == 0) {
@@ -877,12 +935,12 @@ double cube(double x) { return x * x * x; }
 void ext_halve(double x, double* y) { *y = x / 2; }
 double ext_scaled(double x, int n, int neg) { return neg ? -x * n : x * n; }
 double ext_twice(double x) { return 2 * x; }
-double uses_c_external_0(double);
-double uses_c_external_1(double);
-double uses_c_external_2(double, int, int);
-double uses_c_external_4(double);
+double model_external_0(double);
+double model_external_1(double);
+double model_external_2(double, int, int);
+double model_external_4(double);
 int main(void) {
-  printf("%g %g %g %g %g\n", uses_c_external_0(3), uses_c_external_1(3), uses_c_external_2(3, 2, 1), uses_c_external_2(3, 2, 0), uses_c_external_4(3));
+  printf("%g %g %g %g %g\n", model_external_0(3), model_external_1(3), model_external_2(3, 2, 1), model_external_2(3, 2, 0), model_external_4(3));
   return 0;
 }
 )";
@@ -896,23 +954,23 @@ int main(void) {
   }
 #endif
   // an array input (#231): its elements in a temporary array, with its size
-  const std::string with_array = mo::ode_from_dae(all, "Ext.UsesC");
-  CHECK(with_array.find("v.s = ::uses_c_external_3(std::vector<double>{x[0], (2.0 * x[0])}.data(), std::size_t{2});") !=
+  const std::string with_array = ode_of(all, "Ext.UsesC");
+  CHECK(with_array.find("v.s = ::model_external_3(std::vector<double>{x[0], (2.0 * x[0])}.data(), std::size_t{2});") !=
         std::string::npos);
   CHECK(mo::ode_externals_from_dae(all, "Ext.UsesC")
-            .at("externals/uses_c_externals.c")
-            .find("double ext_total(const double*, size_t);\n/* Ext.total */\ndouble uses_c_external_3(const double* "
+            .at("externals/model_externals.c")
+            .find("double ext_total(const double*, size_t);\n/* Ext.total */\ndouble model_external_3(const double* "
                   "x, size_t x_size_1) {\n"
                   "  double y = 0;\n  y = ext_total(x, x_size_1);\n") != std::string::npos);
   // what the ODE path refuses, named: an array input given a scalar, another language; and a call it can't make an argument for
   CHECK_THROWS_WITH(
-      mo::ode_from_dae(replace(all, "s = Ext.total({x, 2.0 * x})", "s = Ext.total(x)"), "Ext.UsesC"),
+      ode_of(replace(all, "s = Ext.total({x, 2.0 * x})", "s = Ext.total(x)"), "Ext.UsesC"),
       ContainsSubstring(
           "it calls the external function Ext.total: its input x is `x`, which the ODE path can't find as an array"));
-  CHECK_THROWS_WITH(mo::ode_from_dae(replace(xml, "external &quot;C&quot; y = cube(x)",
-                                             "external &quot;FORTRAN 77&quot; y = cube(x)"),
-                                     "Ext.UsesC"),
-                    ContainsSubstring("it calls the external function Ext.cube: it is external \"FORTRAN 77\""));
+  CHECK_THROWS_WITH(
+      ode_of(replace(xml, "external &quot;C&quot; y = cube(x)", "external &quot;FORTRAN 77&quot; y = cube(x)"),
+             "Ext.UsesC"),
+      ContainsSubstring("it calls the external function Ext.cube: it is external \"FORTRAN 77\""));
 }
 
 // The MSL's tables on the ODE path (F4b, #231). `dae/combi_table_1d.xml` is omc's dump of a CombiTable1Ds given
@@ -923,13 +981,13 @@ int main(void) {
 TEST_CASE("an MSL table's external object is made from the props and passed to its functions (#231)", "[articula]") {
   using Catch::Matchers::ContainsSubstring;
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_1d.xml");
-  const std::string code = mo::ode_from_dae(xml, "Tab.T1");
+  const std::string code = ode_of(xml, "Tab.T1");
   INFO(code);
   // wrappers in name order: u_max 0, u_min 1 (not called), getTable1DValueNoDer2 2, constructor 3, destructor 4
   CHECK(code.find("  std::shared_ptr<void> tab_tableID;  // an external object\n") != std::string::npos);
   CHECK(
       code.find(
-          "p_.tab_tableID = std::shared_ptr<void>(::t1_external_3(\"NoName\", \"NoName\", "
+          "p_.tab_tableID = std::shared_ptr<void>(::model_external_3(\"NoName\", \"NoName\", "
           "std::vector<double>{p_.tab_table_1_1, "
           "p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, p_.tab_table_2_2, p_.tab_table_2_3, p_.tab_table_3_1, "
           "p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, std::size_t{3}, "
@@ -938,25 +996,25 @@ TEST_CASE("an MSL table's external object is made from the props and passed to i
           "static_cast<int>(std::lround(1.0)), "
           "static_cast<int>(std::lround(2.0)), ((0.0) != 0.0 ? 1 : 0), \",\", "
           "static_cast<int>(std::lround(p_.tab_nHeaderLines))), "
-          "::t1_external_4);") != std::string::npos);
-  CHECK(code.find("v.y = ::t1_external_2((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), v.u);") !=
+          "::model_external_4);") != std::string::npos);
+  CHECK(code.find("v.y = ::model_external_2((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), v.u);") !=
         std::string::npos);
-  CHECK(code.find("void* t1_external_3(const char*, const char*, const double*, std::size_t, std::size_t, const int*, "
-                  "std::size_t, int, int, int, "
-                  "const char*, int);  // Modelica.Blocks.Types.ExternalCombiTable1D.constructor\n") !=
-        std::string::npos);
-  CHECK(code.find("void t1_external_4(void*);  // Modelica.Blocks.Types.ExternalCombiTable1D.destructor\n") !=
+  CHECK(code.find(
+            "void* model_external_3(const char*, const char*, const double*, std::size_t, std::size_t, const int*, "
+            "std::size_t, int, int, int, "
+            "const char*, int);  // Modelica.Blocks.Types.ExternalCombiTable1D.constructor\n") != std::string::npos);
+  CHECK(code.find("void model_external_4(void*);  // Modelica.Blocks.Types.ExternalCombiTable1D.destructor\n") !=
         std::string::npos);
   CHECK(code.find("#include <memory>\n") != std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Tab.T1");
   REQUIRE(files.size() == 1);
-  const std::string c = files.at("externals/t1_externals.c");
+  const std::string c = files.at("externals/model_externals.c");
   INFO(c);
   // no Include: each C function's prototype as Modelica's external interface gives it (MLS 12.9.1)
   CHECK(c.find("void* ModelicaStandardTables_CombiTable1D_init3(const char*, const char*, const double*, size_t, "
                "size_t, const int*, size_t, int, "
                "int, int, const char*, int);\n") != std::string::npos);
-  CHECK(c.find("void* t1_external_3(const char* tableName, const char* fileName, const double* table, size_t "
+  CHECK(c.find("void* model_external_3(const char* tableName, const char* fileName, const double* table, size_t "
                "table_size_1, size_t table_size_2, "
                "const int* columns, size_t columns_size_1, int smoothness, int extrapolation, int verboseRead, const "
                "char* delimiter, int "
@@ -964,7 +1022,7 @@ TEST_CASE("an MSL table's external object is made from the props and passed to i
                "table_size_1, table_size_2, "
                "columns, columns_size_1, smoothness, extrapolation, verboseRead, delimiter, nHeaderLines);\n}\n") !=
         std::string::npos);
-  CHECK(c.find("void t1_external_4(void* externalCombiTable1D) {\n  if (!externalCombiTable1D) return;\n  "
+  CHECK(c.find("void model_external_4(void* externalCombiTable1D) {\n  if (!externalCombiTable1D) return;\n  "
                "ModelicaStandardTables_CombiTable1D_close(externalCombiTable1D);\n}\n") != std::string::npos);
 #ifndef _WIN32
   // the wrappers compile as C, warnings as errors, and pass the matrix row by row with its sizes, the Strings and
@@ -989,16 +1047,16 @@ void* ModelicaStandardTables_CombiTable1D_init3(const char* fileName, const char
 }
 double ModelicaStandardTables_CombiTable1D_getValue(void* id, int icol, double u) { return ((double*)id)[3 * 1 + icol] + u; }
 void ModelicaStandardTables_CombiTable1D_close(void* id) { closed += id == kept; }
-void* t1_external_3(const char*, const char*, const double*, size_t, size_t, const int*, size_t, int, int, int, const char*, int);
-double t1_external_2(void*, int, double);
-void t1_external_4(void*);
+void* model_external_3(const char*, const char*, const double*, size_t, size_t, const int*, size_t, int, int, int, const char*, int);
+double model_external_2(void*, int, double);
+void model_external_4(void*);
 int main(void) {
   const double table[] = {0, 0, 1, 1, 2, 3, 2, 3, 1};
   const int columns[] = {2, 3};
-  void* id = t1_external_3("NoName", "NoName", table, 3, 3, columns, 2, 1, 2, 0, ",", 0);
-  printf("%g %g\n", t1_external_2(id, 1, 0.5), t1_external_2(id, 2, 0.5));
-  t1_external_4(id);
-  t1_external_4(NULL);
+  void* id = model_external_3("NoName", "NoName", table, 3, 3, columns, 2, 1, 2, 0, ",", 0);
+  printf("%g %g\n", model_external_2(id, 1, 0.5), model_external_2(id, 2, 0.5));
+  model_external_4(id);
+  model_external_4(NULL);
   printf("%d\n", closed);
   return 0;
 }
@@ -1013,17 +1071,16 @@ int main(void) {
   }
 #endif
   // a CombiTable2Ds the same way (`dae/combi_table_2d.xml`, table = [0, 1, 2; 0, 0, 1; 1, 2, 4], u1 and u2 its inputs)
-  const std::string two =
-      mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_2d.xml"), "Tab.T2");
+  const std::string two = ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_2d.xml"), "Tab.T2");
   INFO(two);
   CHECK(two.find("std::vector<double>{p_.tab_table_1_1, p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, "
                  "p_.tab_table_2_2, "
                  "p_.tab_table_2_3, p_.tab_table_3_1, p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, "
                  "std::size_t{3}") != std::string::npos);
-  CHECK(two.find("v.y = ::t2_external_2((p_.tab_tableID).get(), v.u1, v.u2);") != std::string::npos);
+  CHECK(two.find("v.y = ::model_external_2((p_.tab_tableID).get(), v.u1, v.u2);") != std::string::npos);
   // a table read from a file: refused with its reason (`dae/combi_table_file.xml`, tableOnFile = true)
   CHECK_THROWS_WITH(
-      mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
+      ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
       "can't be an ODE: the table tab is read from a file (tableOnFile = true), and a station's module has no file "
       "access: "
       "give the table in the model (table = [...], tableOnFile = false)");
@@ -1037,15 +1094,15 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
           "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_time_table.xml");
   const std::string flat = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_time_table.flat.mo");
-  const std::string code = mo::ode_from_dae(xml, "Tab.TT", flat);
+  const std::string code = ode_of(xml, "Tab.TT", flat);
   INFO(code);
   CHECK(code.find("if (rose(0) || rose(1)) {  // when {time >= pre(tab.nextTimeEvent), initial()}\n"
-                  "      next[0] = static_cast<double>(::tt_external_0((p_.tab_tableID).get(), v.tab_timeScaled));\n"
+                  "      next[0] = static_cast<double>(::model_external_0((p_.tab_tableID).get(), v.tab_timeScaled));\n"
                   "      next[1] = static_cast<double>(((next[0] < 1e60) ? next[0] : 1e60));\n    }") !=
         std::string::npos);
   CHECK(code.find("constexpr bool kAtStart[] = {false, true};") != std::string::npos);
   // the value between events: nextTimeEvent and its pre() both from d, as they are between events
-  CHECK(code.find("v.cse1 = ::tt_external_3((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), "
+  CHECK(code.find("v.cse1 = ::model_external_3((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), "
                   "v.tab_timeScaled, v.tab_nextTimeEventScaled, d[0]);") != std::string::npos);
   // its event state, which the C keeps, saved before an event and put back if the event fails (#258)
   CHECK(code.find("using TableStates = std::array<std::array<double, 6>, 1>;\n") != std::string::npos);
@@ -1057,11 +1114,11 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
   CHECK(code.find("      settle(t, x, in, p_, d, which);\n    } catch (...) {\n      restore_tables(p_, tables);\n"
                   "      throw;\n    }\n  }\n") != std::string::npos);
   // a station with no time table has none of it
-  CHECK(mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml"), "Relay").find("TableStates") ==
+  CHECK(ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml"), "Relay").find("TableStates") ==
         std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Tab.TT", flat);
-  INFO(files.at("externals/tt_externals.c"));
-  CHECK(files.at("externals/tt_externals.c")
+  INFO(files.at("externals/model_externals.c"));
+  CHECK(files.at("externals/model_externals.c")
             .find("double ModelicaStandardTables_CombiTimeTable_nextTimeEvent(void*, double);\n") != std::string::npos);
 }
 
@@ -1070,7 +1127,7 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
 TEST_CASE("a station holds its relations and discrete variables between events, and refuses what it can't take",
           "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml");  // omc's dump of Relay
-  const std::string code = mo::ode_from_dae(xml, "Relay");
+  const std::string code = ode_of(xml, "Relay");
   INFO(code);
   // on, then x < lo and x < hi, held; pre(on) is on's slot; noEvent(x > 0.6) as it is
   // a Boolean as a condition is compared with 0: clang's -Wfloat-conversion refuses a double read as a bool (#371)
@@ -1081,7 +1138,7 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   std::string smooth = xml;  // omc makes no events inside smooth(), so neither does the station
   smooth.replace(smooth.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40,
                  "smooth(0, if x &gt; 0.6 then 1.0 else 0.0)");
-  CHECK(mo::ode_from_dae(smooth, "Relay").find("((x[0] > 0.6) ? 1.0 : 0.0)") != std::string::npos);
+  CHECK(ode_of(smooth, "Relay").find("((x[0] > 0.6) ? 1.0 : 0.0)") != std::string::npos);
   CHECK(code.find("return {{\"on\", \"\"}, {\"x < lo\", \"\"}, {\"x < hi\", \"\"}};") != std::string::npos);
 #ifndef _WIN32
   const std::string props =
@@ -1108,7 +1165,7 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
        {std::pair{std::string("time &gt;= 1.0"), false}, std::pair{std::string("x &gt; 0.0"), true}}) {
     std::string at_zero = xml;
     at_zero.replace(at_zero.find("noEvent(x &gt; 0.6)"), 19, relation);
-    const std::string held = mo::ode_from_dae(at_zero, "Relay");
+    const std::string held = ode_of(at_zero, "Relay");
     INFO(held);
     if (const auto run = run_events("relay", held, props, {0.5, 2.0}, 0.25)) {
       INFO(run->out);
@@ -1125,18 +1182,17 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   std::string when = xml;
   when.replace(when.find("<equation id=\"3\">"), 0,
                "<whenEquation id=\"9\"><WhenOperator>on := true</WhenOperator></whenEquation>\n");
-  CHECK_THROWS_WITH(mo::ode_from_dae(when, "Relay"), Catch::Matchers::ContainsSubstring("it has a when-clause"));
+  CHECK_THROWS_WITH(ode_of(when, "Relay"), Catch::Matchers::ContainsSubstring("it has a when-clause"));
   std::string sampled = xml;
   sampled.replace(sampled.find("x &lt; lo or"), 9, "sample(0.0, 0.1)");
-  CHECK_THROWS_WITH(mo::ode_from_dae(sampled, "Relay"),
+  CHECK_THROWS_WITH(ode_of(sampled, "Relay"),
                     Catch::Matchers::ContainsSubstring("it uses sample(), a sampled or clocked part"));
   std::string floored = xml;
   floored.replace(floored.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "floor(x)");
-  CHECK_THROWS_WITH(mo::ode_from_dae(floored, "Relay"),
-                    Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
+  CHECK_THROWS_WITH(ode_of(floored, "Relay"), Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
   std::string quiet = xml;
   quiet.replace(quiet.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "noEvent(floor(x))");
-  CHECK_NOTHROW(mo::ode_from_dae(quiet, "Relay"));
+  CHECK_NOTHROW(ode_of(quiet, "Relay"));
 }
 
 // Equations of whole arrays. An ordinary World turns the letters of its axes with some, and nothing but the picture
@@ -1180,12 +1236,12 @@ static std::string arrays_dae(const std::string& last) {
 }
 
 TEST_CASE("a station leaves out equations of whole arrays that only a picture reads", "[articula]") {
-  const std::string code = mo::ode_from_dae(arrays_dae("y = I[2,2] * x"), "Arrays");
+  const std::string code = ode_of(arrays_dae("y = I[2,2] * x"), "Arrays");
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
   CHECK(code.find("power") == std::string::npos);  // nor what nothing reads
   // each element of a matrix has its own value, where omc writes the whole matrix at each
-  CHECK(code.find(R"({.id = "I[2,1]", .default_value = 3.5})") != std::string::npos);
+  CHECK(code.find(R"({.id = "I[2,1]", .default_value = of("prop I[2,1]")})") != std::string::npos);
   CHECK(code.find("p_.I_2_2 = std::max(4.0, 4.5);") != std::string::npos);
   CHECK(code.find("v.y = (p_.I_2_2 * x[0]);") < code.find("v.der_x = ((-(p_.I_2_1 * x[0])) + v.y);"));
 #ifndef _WIN32
@@ -1195,7 +1251,7 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
   }
 #endif
   // one that the states need stops the export, which says what to change in the model
-  CHECK_THROWS_WITH(mo::ode_from_dae(arrays_dae("y = world.letter * x"), "Arrays"),
+  CHECK_THROWS_WITH(ode_of(arrays_dae("y = world.letter * x"), "Arrays"),
                     Catch::Matchers::ContainsSubstring(
                         "the equation `world.R = turned({1.0, 0.0}, {0.0, 1.0})` is of a whole array") &&
                         Catch::Matchers::ContainsSubstring("turn the part's animation off"));
@@ -1215,7 +1271,7 @@ TEST_CASE("a station that leaves out equations keeps those its asserts and its e
   CHECK(mo::ode_left_out(xml, "Arrays", checked) ==
         std::vector<std::string>{"assert(world.letter < 5.0, \"the letter is too long\"): it reads world.letter, which "
                                  "a station can't solve yet"});
-  const std::string code = mo::ode_from_dae(xml, "Arrays", checked);
+  const std::string code = ode_of(xml, "Arrays", checked);
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
 #ifndef _WIN32
@@ -1226,7 +1282,7 @@ TEST_CASE("a station that leaves out equations keeps those its asserts and its e
   }
   // an event's too: x goes back to 1 there, and has 1 s - ln(2)/2 left
   const std::string back = flat("  when power > 9.0 then\n    reinit(x, 1.0);\n  end when;\n");
-  if (const auto run = run_events("arrays", mo::ode_from_dae(xml, "Arrays", back), props, {0.2, 0.6})) {
+  if (const auto run = run_events("arrays", ode_of(xml, "Arrays", back), props, {0.2, 0.6})) {
     INFO(run->out);
     CHECK(run->x.at(0.6)[0] == Catch::Approx(std::exp(0.6) / std::sqrt(2.0)).margin(1e-6));
   }
@@ -1266,9 +1322,8 @@ end Ball2;
 TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre and initial() (#183)", "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "ball.xml");  // omc's dump of Ball2
   REQUIRE(xml.find("elsewhen") == std::string::npos);
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2"),
-                    Catch::Matchers::ContainsSubstring("whose branches need the flat model"));
-  const std::string code = mo::ode_from_dae(xml, "Ball2", kBallFlat);
+  CHECK_THROWS_WITH(ode_of(xml, "Ball2"), Catch::Matchers::ContainsSubstring("whose branches need the flat model"));
+  const std::string code = ode_of(xml, "Ball2", kBallFlat);
   INFO(code);
   CHECK(code.find("xr[1] = (-(p_.e * x[1]));") != std::string::npos);  // reinit(v, -e * pre(v)): v before the event
   CHECK(code.find("} else if (rose(1)) {  // elsewhen time >= 2.0") != std::string::npos);
@@ -1326,33 +1381,30 @@ TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre a
     return f;
   };
   // a Boolean as a when's condition is compared with 0, as an if's is: Clang refuses a double in a list of bools
-  CHECK_THAT(mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen fell then")),
+  CHECK_THAT(ode_of(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen fell then")),
              Catch::Matchers::ContainsSubstring("      (v.fell != 0.0),  // fell\n      initial_  // initial()\n"));
-  CHECK(
-      mo::ode_from_dae(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") !=
-      std::string::npos);
-  CHECK_THROWS_WITH(
-      mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen floor(time) >= 2.0 then")),
-      Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
+  CHECK(ode_of(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") !=
+        std::string::npos);
+  CHECK_THROWS_WITH(ode_of(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen floor(time) >= 2.0 then")),
+                    Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
   // what the ODE path doesn't take in a when-clause, with its reason
   const auto refused = [&](const std::string& from, const std::string& to) {
     std::string f = kBallFlat;
     f.replace(f.find(from), from.size(), to);
     return f;
   };
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    terminate(\"done\");\n")),
+  CHECK_THROWS_WITH(ode_of(xml, "Ball2", refused("    hit = time;\n", "    terminate(\"done\");\n")),
                     Catch::Matchers::ContainsSubstring("terminate()"));
   // a vector of conditions runs when any of them rises (#231)
-  CHECK(mo::ode_from_dae(xml, "Ball2", refused("when h < 0.0 then", "when {h < 0.0, time > 5.0} then"))
+  CHECK(ode_of(xml, "Ball2", refused("when h < 0.0 then", "when {h < 0.0, time > 5.0} then"))
             .find("if (rose(0) || rose(1)) {") != std::string::npos);
   CHECK_THROWS_WITH(
-      mo::ode_from_dae(xml, "Ball2",
-                       refused("    hit = time;\n", "    if h < 0.0 then\n      hit = time;\n    end if;\n")),
+      ode_of(xml, "Ball2", refused("    hit = time;\n", "    if h < 0.0 then\n      hit = time;\n    end if;\n")),
       Catch::Matchers::ContainsSubstring("an if inside a when-clause"));
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    y = time;\n")),
+  CHECK_THROWS_WITH(ode_of(xml, "Ball2", refused("    hit = time;\n", "    y = time;\n")),
                     Catch::Matchers::ContainsSubstring("assigns no discrete variable"));
-  CHECK_NOTHROW(mo::ode_from_dae(xml, "Ball2",
-                                 refused("    hit = time;\n", "    hit = time;\n    assert(h > -1.0, \"below\");\n")));
+  CHECK_NOTHROW(
+      ode_of(xml, "Ball2", refused("    hit = time;\n", "    hit = time;\n    assert(h > -1.0, \"below\");\n")));
 }
 
 // A tank that empties, h = exp(-t): omc's dump of it, whose asserts are only in its flat model.
@@ -1370,11 +1422,11 @@ TEST_CASE("a station ends its run where the model asserts, and says which assert
       "  assert(area > 0.0, \"the area must be positive\");\n"
       "  assert(h < 2.0, \"the tank overflows\");\n"
       "  assert(h > 0.5, \"the tank is nearly empty: \" + String(h, 6, 0, true) + \" m\");\n";
-  const std::string code = mo::ode_from_dae(xml, "Tank", tank_flat(asserts));
+  const std::string code = ode_of(xml, "Tank", tank_flat(asserts));
   INFO(code);
   CHECK(left_out(asserts).empty());
   // a station of a model without asserts has none of it
-  CHECK(mo::ode_from_dae(xml, "Tank", tank_flat("")).find("end_run") == std::string::npos);
+  CHECK(ode_of(xml, "Tank", tank_flat("")).find("end_run") == std::string::npos);
 #ifndef _WIN32
   const std::string props = R"({"area", 1.0}, {"h_start", 1.0})";
   if (const auto run = run_events("tank", code, props, {0.5, 2.0})) {
@@ -1395,8 +1447,8 @@ TEST_CASE("a station ends its run where the model asserts, and says which assert
     CHECK(run->ended == "the tank overflows (at 0 s)");
   }
   // one that holds all along is only a check
-  if (const auto run = run_events("tank", mo::ode_from_dae(xml, "Tank", tank_flat("  assert(h > 0.0, \"empty\");\n")),
-                                  props, {2.0})) {
+  if (const auto run =
+          run_events("tank", ode_of(xml, "Tank", tank_flat("  assert(h > 0.0, \"empty\");\n")), props, {2.0})) {
     INFO(run->out);
     CHECK(run->ended.empty());
     CHECK(run->events.empty());
@@ -1416,7 +1468,7 @@ TEST_CASE("a station ends its run where the model asserts, and says which assert
   CHECK(left[1].find("nowhere", unknown.size()) != std::string::npos);
   CHECK(left[2] == inside + ": it is inside an if or a for");
   CHECK(left[3] == "assert(h > 0.3, \"starts too low\"): it is about the start only");
-  CHECK(mo::ode_from_dae(xml, "Tank", tank_flat(some)).find("end_run") == std::string::npos);
+  CHECK(ode_of(xml, "Tank", tank_flat(some)).find("end_run") == std::string::npos);
 }
 
 TEST_CASE("a station's asserts read its events: a discrete variable, and a when-clause's own", "[articula]") {
@@ -1436,14 +1488,14 @@ TEST_CASE("a station's asserts read its events: a discrete variable, and a when-
     return std::string(text);
   };
   // n changes at an event only, so the assert is checked once the event is done
-  const std::string counted = mo::ode_from_dae(
+  const std::string counted = ode_of(
       xml, "Ball2", flat("  y = h + /*Real*/(n);\n", "  y = h + /*Real*/(n);\n  assert(n < 3, \"three bounces\");\n"));
   INFO(counted);
   // one of the clause's own is checked where the clause runs, at the third bounce too, before n is counted up
   const std::string bounced =
-      mo::ode_from_dae(xml, "Ball2",
-                       flat("    hit = time;\n",
-                            "    hit = time;\n    assert(v < -3.0, \"a weak bounce: \" + String(v, 6, 0, true));\n"));
+      ode_of(xml, "Ball2",
+             flat("    hit = time;\n",
+                  "    hit = time;\n    assert(v < -3.0, \"a weak bounce: \" + String(v, 6, 0, true));\n"));
   INFO(bounced);
 #ifndef _WIN32
   if (const auto run = run_events("ball2", counted, props, {1.0, 3.0})) {
@@ -1596,14 +1648,14 @@ end Knot;
   mo::Omc omc(in_tmp());
   const auto r = mo::generate(omc, {.source = dir / "MotorMSD.mo", .model = "MotorMSD", .out = dir / "motor-cpp"});
   CHECK(r.path == "ode");  // auto: no FMU for a linear torn set
-  const std::string motor = read_text(dir / "motor-cpp" / "domain" / "motor_msd.cpp");
+  const std::string motor = read_text(dir / "motor-cpp" / "domain" / "model.cpp");
   INFO(motor);
   CHECK(motor.find("void solve_torn(") != std::string::npos);
   CHECK(motor.find("_b, 4, \"") != std::string::npos);  // one set of four
   // F2 (#182): y + z^3 = x is nonlinear in z; Newton with the Jacobian the generator derives
   const auto knot = mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot-cpp"});
   CHECK(knot.path == "ode");
-  const std::string k = read_text(dir / "knot-cpp" / "domain" / "knot.cpp");
+  const std::string k = read_text(dir / "knot-cpp" / "domain" / "model.cpp");
   INFO(k);
   CHECK(k.find("solve_newton(") != std::string::npos);
   CHECK(k.find("nonlinear in") != std::string::npos);
@@ -1645,7 +1697,7 @@ end KnotPre;
   const auto pre =
       mo::generate(omc, {.source = dir / "KnotPre.mo", .model = "KnotPre", .out = dir / "pre-cpp", .dry = true});
   CHECK(pre.path == "ode");
-  CHECK(pre.files.at("domain/knot_pre.cpp").find("solve_newton(") != std::string::npos);
+  CHECK(pre.files.at("domain/model.cpp").find("solve_newton(") != std::string::npos);
   fs::remove_all(dir);
 }
 
@@ -1671,10 +1723,10 @@ end Relay;
   const auto r = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "auto", .dry = true});
   CHECK(r.path == "ode");
   CHECK(r.reason == "ODE: its events on the Model's discrete state");
-  CHECK(r.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
+  CHECK(r.files.at("domain/model.cpp").find("void settle(") != std::string::npos);
   const auto ode = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "ode", .dry = true});
   CHECK(ode.path == "ode");
-  CHECK(ode.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
+  CHECK(ode.files.at("domain/model.cpp").find("void settle(") != std::string::npos);
   fs::remove_all(dir);
 }
 #ifndef _WIN32
@@ -1784,8 +1836,8 @@ end Pinch;
   fs::remove_all(dir);
 }
 
-// The id is the station's namespace and the class is named as the model is: a name C++ keeps for itself gets something
-// behind it, and the station is still called after the model.
+// The code's names are the same whatever the model is called, so a name C++ keeps for itself makes a station that
+// compiles, and the station is still called after the model.
 TEST_CASE("a model named like a word of C++ makes a station that compiles", "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-word-name-test";
@@ -1804,10 +1856,10 @@ TEST_CASE("a model named like a word of C++ makes a station that compiles", "[mo
         << "equation\n  der(x) = u - x;\n  y = x;\nend " << c.model << ";\n";
     const auto r = mo::generate(omc, {.source = dir / (c.model + ".mo"), .model = c.model, .out = dir / c.id});
     CHECK(r.name == c.name);
-    CHECK(read_text(dir / c.id / "domain" / (c.id + ".cpp")).find("\nnamespace " + c.id + " {") != std::string::npos);
+    CHECK(read_text(dir / c.id / "domain" / "model.cpp").find("\nnamespace model {") != std::string::npos);
   }
-  // `xor` is a word as it stands, so its class is named something else too: built against the SDK when there is one
-  CHECK(read_text(dir / "xor_" / "domain" / "xor_.cpp").find("class xor_ final") != std::string::npos);
+  // built against the SDK when there is one
+  CHECK(read_text(dir / "xor_" / "domain" / "model.cpp").find("class Station final") != std::string::npos);
   if (std::getenv("Paperboat_DIR") &&
       std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
     const std::string q = "'" + (dir / "xor_").string() + "'";
@@ -1966,16 +2018,18 @@ static fs::path chain_flow(const fs::path& dir, const std::string& name, const s
 
 // Runs the four-bar's own Model to 1.5 s: whole, from what it was at 0.7 s in a new one, and in the first one put back
 // there; then whether each came to the same numbers, to the last bit.
-static const char* kAgain = R"(#include "domain/four_bar.cpp"
+static const char* kAgain = R"(#include "domain/model.cpp"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
-using four_bar::FourBar;
+using model::Station;
 using paperboat::solve::State;
 
 int moves = 0;  // how often the chain took a new last place
 
-void run(FourBar& m, State& x, int from, int to) {
+void run(Station& m, State& x, int from, int to) {
   const auto on = [](State a, const State& b, double h) {
     for (std::size_t i = 0; i < a.size(); ++i) a[i] += h * b[i];
     return a;
@@ -1991,16 +2045,19 @@ void run(FourBar& m, State& x, int from, int to) {
   }
 }
 
-int main() {
+int main(int, char** argv) {
+  const auto folder = std::filesystem::path(argv[0]).parent_path().parent_path();
+  model::model_numbers =
+      nlohmann::json::parse(std::ifstream(folder / "model.json")).at("numbers").get<decltype(model::model_numbers)>();
   const paperboat::Values props{{"crank_phi_start", 1.2}, {"crank_w_start", 12.0}};
-  FourBar first(props), next(props), again(props);
+  Station first(props), next(props), again(props);
   State x = first.x();
   run(first, x, 0, 700);
   const State saved = x, saved_d = first.d();
   run(first, x, 700, 1500);
   const State end = x, end_d = first.d();
   std::printf("moves %d\n", moves > 5);
-  const auto same = [&](const char* what, FourBar& m, const State& at) {
+  const auto same = [&](const char* what, Station& m, const State& at) {
     std::printf("%s %d\n", what, at == end && m.d() == end_d);
   };
   next.set_x(saved), next.set_d(saved_d);
@@ -2088,7 +2145,7 @@ TEST_CASE("a model's own run flags don't take a closed chain's starts away", "[m
     std::ofstream(dir / "FourBar.mo") << put_in(kFourBar, "end FourBar;", annotation + "end FourBar;");
     omc.call("deleteClass(FourBar)");
     REQUIRE(mo::generate(omc, {.source = dir / "FourBar.mo", .model = "FourBar", .out = dir / name}).path == "ode");
-    const std::string code = read_text(dir / name / "domain" / "four_bar.cpp");
+    const std::string code = read_text(dir / name / "domain" / "model.cpp");
     const std::size_t at = code.find("std::array<double, kPlaces> z = {");
     REQUIRE(at != std::string::npos);
     return code.substr(at, code.find('\n', at) - at);
@@ -2295,8 +2352,9 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
   const auto station = [&](const std::string& text) {
     std::ofstream(dir / "Rig.mo") << text;
     omc.call("deleteClass(Rig)");  // the one before it
-    return mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true})
-        .files.at("domain/rig.cpp");
+    const auto r = mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true});
+    const auto about = nlohmann::json::parse(r.files.at("model.json"));
+    return with_numbers(r.files.at("domain/model.cpp"), about.at("numbers").get<std::map<std::string, double>>());
   };
   for (const std::string& world : {std::string(), still, none})
     for (const std::string part :
@@ -2318,9 +2376,33 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
   };
   std::string rig = pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0})");
   const std::string fitted = window(rig);
-  CHECK(fitted.find("camera") != std::string::npos);
+  CHECK(fitted.find(".view = model::start_view(registry, about.name)") != std::string::npos);
   rig.insert(rig.rfind("end Rig;"), "  annotation(__OpenModelica_simulationFlags(s = \"heun\"));\n");
   CHECK(window(rig) == fitted);
+#ifndef _WIN32
+  // The station works the camera out from its shapes at the start: where Articula put it from a run, up to 0.12.
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    omc.call("deleteClass(Rig)");
+    mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-built"});
+    const std::string q = "'" + (dir / "rig-built").string() + "'";
+    REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja >" + q + "/cmake.log 2>&1 && cmake --build " +
+                         q + "/build -j2 >>" + q + "/cmake.log 2>&1 && " + q +
+                         "/build/paperboat-rig --run --duration 0.1 >" + q + "/run.jsonl 2>&1")
+                            .c_str()) == 0);
+    std::ifstream lines(dir / "rig-built" / "run.jsonl");
+    nlohmann::json view;
+    for (std::string line; view.is_null() && std::getline(lines, line);)
+      if (const auto m = nlohmann::json::parse(line, nullptr, false); m.is_object() && m.contains("view"))
+        view = m["view"];
+    REQUIRE(view.is_object());
+    CHECK(view["mode"] == "3d");
+    CHECK(view["camera"]["target"][0].get<double>() == Catch::Approx(0.2590507116362146));
+    CHECK(view["camera"]["target"][1].get<double>() == Catch::Approx(0.1484515385011675));
+    CHECK(view["camera"]["eye"][2].get<double>() == Catch::Approx(1.0917359058912053));
+    CHECK(view["floor"].get<double>() == Catch::Approx(-0.5338834026808357));
+  }
+#endif
 #ifndef _WIN32
   // and it swings as a pendulum does: its energy stays
   std::ofstream(dir / "Rig.mo") << pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0}, I_33 = 0.25)");
@@ -2331,7 +2413,7 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
   INFO(dump);
   const fs::path xml = fs::path(omc.workdir()) / "rig_bodies.xml";
   REQUIRE(fs::is_regular_file(xml));
-  const std::string code = mo::ode_from_dae(read_text(xml), "Rig");
+  const std::string code = ode_of(read_text(xml), "Rig");
   if (const auto run = run_events("rig", code, R"({"rev_phi_start", 0.5}, {"rev_w_start", 0.0})", {0.3, 1.0})) {
     INFO(run->out);
     const std::size_t w = code.find("v.der_rev_phi = x[0];") == std::string::npos ? 1 : 0;
@@ -2377,9 +2459,10 @@ TEST_CASE("a length's setting is read by the station, and no setting is offered 
   const std::string options = omc.call("getCommandLineOptions()");
   const auto r = mo::generate(omc, {.source = dir / "Swing.mo", .out = dir / "swing-cpp", .dry = true});
   CHECK(omc.call("getCommandLineOptions()") == options);  // omc's step is on again, for the editor and the next export
-  const std::string& code = r.files.at("domain/swing.cpp");
+  const std::string& code = r.files.at("domain/model.cpp");
   INFO(code);
-  CHECK(code.find(R"({.id = "len", .default_value = 0.5, .unit = "m"})") != std::string::npos);
+  CHECK(code.find(R"({.id = "len", .default_value = of("prop len"), .unit = "m"})") != std::string::npos);
+  CHECK(nlohmann::json::parse(r.files.at("model.json"))["numbers"]["prop len"] == 0.5);
   CHECK(code.find("p_.len = get_or(in, \"len\");") != std::string::npos);
   CHECK(code.find(R"({.id = "spare")") == std::string::npos);
   REQUIRE(r.left_out.size() == 1);
@@ -2594,13 +2677,13 @@ TEST_CASE("a model's external C functions are compiled into the station, which r
   const auto r = mo::generate(omc, {.source = source, .model = "Ext.UsesC", .out = dir / "ode"});
   REQUIRE(r.path == "ode");
   const fs::path ext = dir / "ode" / "domain" / "externals";
-  CHECK(fs::is_regular_file(ext / "uses_c_externals.c"));
+  CHECK(fs::is_regular_file(ext / "model_externals.c"));
   CHECK(fs::is_regular_file(ext / "Ext" / "include" / "twice.c.inc"));  // included, not compiled on its own
   CHECK(fs::is_regular_file(ext / "Ext" / "include" / "sub" / "factor.h"));
   CHECK(fs::is_regular_file(ext / "Ext" / "lib" / "cubelib.c"));
   CHECK(fs::is_regular_file(ext / "Ext" / "lib" / "cubelib.h"));
   CHECK(fs::is_regular_file(ext / "ModelicaUtilities.h"));
-  CHECK(read_text(ext / "uses_c_externals.c").find("#include \"Ext/include/twice.c.inc\"") != std::string::npos);
+  CHECK(read_text(ext / "model_externals.c").find("#include \"Ext/include/twice.c.inc\"") != std::string::npos);
   CHECK(read_text(ext / "Ext" / "include" / "twice.c.inc").find("#include \"../../ModelicaUtilities.h\"") !=
         std::string::npos);
   CHECK(read_text(dir / "ode" / "CMakeLists.txt").find("LANGUAGES C CXX") != std::string::npos);
@@ -2833,7 +2916,7 @@ end Profile;
   const auto r = mo::generate(omc, {.source = dir / "Profile.mo", .model = "Profile", .out = dir / "ode"});
   REQUIRE(r.path == "ode");
   const fs::path domain = dir / "ode" / "domain";
-  const std::string code = read_text(domain / "profile.cpp");
+  const std::string code = read_text(domain / "model.cpp");
   INFO(code);
   const fs::path lib = domain / "externals" / "Modelica" / "lib";
   CHECK(read_text(lib / "ModelicaStandardTables.c").find("void Articula_CombiTimeTable_restoreState(") !=
@@ -2846,16 +2929,19 @@ end Profile;
   const std::string next = code.substr(from, at - from);
   // its registration as the stub SDK takes it: the Model alone (no connectors, no view)
   std::string model = code;
-  const std::size_t reg = model.find("void register_profile(paperboat::Registry& registry) {");
+  const std::size_t reg = model.find("void register_model(paperboat::Registry& registry, const About& about) {");
   REQUIRE(reg != std::string::npos);
   model = model.substr(0, reg) +
-          "void register_profile(paperboat::Registry& registry) {\n"
-          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Profile>(p); });\n}\n\n"
-          "}  // namespace profile\n";
-  std::ofstream(dir / "profile.cpp") << model;
+          "void register_model(paperboat::Registry& registry, const About& about) {\n  model_numbers = about.numbers;\n"
+          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Station>(p); });\n}\n\n"
+          "}  // namespace model\n";
+  std::ofstream(dir / "model.cpp") << model;
+  const std::string numbers = numbers_of(with_numbers(
+      "",
+      nlohmann::json::parse(read_text(dir / "ode" / "model.json")).at("numbers").get<std::map<std::string, double>>()));
   std::ofstream(dir / "sdk" / "paperboat" / "sdk.hpp") << kDiscreteSdk;
   std::ofstream(dir / "run.cpp") << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n"
-                                    "#include \"profile.hpp\"\nusing State = paperboat::solve::State;\n"
+                                    "#include \"model.hpp\"\nusing State = paperboat::solve::State;\n"
                                     "extern \"C\" double " +
                                         next +
                                         "_real(void*, double);\nstatic bool armed = false;\nextern \"C\" double " +
@@ -2870,7 +2956,8 @@ end Profile;
 // with d put back (restore_d). x and d at each target as exact bits.
 static void run(bool fail) {
   paperboat::Registry registry;
-  profile::register_profile(registry);
+  model::About about;
+)" + numbers + R"(  model::register_model(registry, about);
   auto m = registry.make({});
   armed = fail;
   const double targets[] = {0.25, 0.5, 0.75, 1.0, 1.5, 2.0};
@@ -2952,7 +3039,7 @@ int main() {
   for (const auto& e : fs::recursive_directory_iterator(domain / "externals")) {
     if (e.path().extension() != ".c") continue;
     const std::string o = (dir / ("c" + std::to_string(n++) + ".o")).string();
-    const std::string rename = e.path().filename() == "profile_externals.c" ? " -D" + next + "=" + next + "_real" : "";
+    const std::string rename = e.path().filename() == "model_externals.c" ? " -D" + next + "=" + next + "_real" : "";
     REQUIRE(std::system(
                 ("cc -std=c11 -O1 -c" + rename + " -o '" + o + "' '" + e.path().string() + "' >> " + q + "/cc.log 2>&1")
                     .c_str()) == 0);
@@ -2960,7 +3047,7 @@ int main() {
   }
   REQUIRE(
       std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -I" +
-                   q + "/sdk -I'" + domain.string() + "' -o " + q + "/run " + q + "/run.cpp " + q + "/profile.cpp" +
+                   q + "/sdk -I'" + domain.string() + "' -o " + q + "/run " + q + "/run.cpp " + q + "/model.cpp" +
                    objects + " -lm >> " + q + "/cc.log 2>&1")
                       .c_str()) == 0);
   REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
@@ -3130,7 +3217,7 @@ end TwoLinear;
   const auto r = mo::generate(omc, {.source = dir / "Leak.mo", .model = "Leak", .out = dir / "leak-cpp"});
   REQUIRE(r.path == "ode");
   CHECK_FALSE(fs::exists(dir / "leak-cpp" / "build-wasm"));  // pack would take it as this station's module
-  const std::string leak = read_text(dir / "leak-cpp" / "domain" / "leak.cpp");
+  const std::string leak = read_text(dir / "leak-cpp" / "domain" / "model.cpp");
   INFO(leak);
   CHECK(leak.find("Values outputs(double t, const State& x, const Values& in) const override") != std::string::npos);
   CHECK(leak.find("bool feedthrough() const override { return true; }") != std::string::npos);  // z reads u
@@ -3141,7 +3228,7 @@ end TwoLinear;
   CHECK(leak.find("mutable") == std::string::npos);  // no time or inputs cached for read()
 
   mo::generate(omc, {.source = dir / "Still.mo", .model = "Still", .out = dir / "still-cpp"});
-  CHECK(read_text(dir / "still-cpp" / "domain" / "still.cpp")
+  CHECK(read_text(dir / "still-cpp" / "domain" / "model.cpp")
             .find("bool feedthrough() const override { return false; }") != std::string::npos);
 
   const auto lin = mo::generate(omc, {.source = dir / "TwoLinear.mo",
@@ -3155,7 +3242,7 @@ end TwoLinear;
                                                                .C = {{5, 0}},
                                                                .D = {{6}}}});
   REQUIRE(lin.path == "ode");
-  const std::string two = read_text(dir / "two-cpp" / "domain" / "two_linear.cpp");
+  const std::string two = read_text(dir / "two-cpp" / "domain" / "model.cpp");
   INFO(two);
   CHECK(two.find("std::optional<paperboat::toolkit::LinearModel> linear() const override") != std::string::npos);
   CHECK(two.find(R"(.inputs = {"f"}, .outputs = {"s"}, .states = 2)") != std::string::npos);
@@ -3183,7 +3270,7 @@ equation
 end Kw;
 )";
   mo::generate(omc, {.source = dir / "Kw.mo", .model = "Kw", .out = dir / "kw-cpp"});
-  const std::string kw = read_text(dir / "kw-cpp" / "domain" / "kw.cpp");
+  const std::string kw = read_text(dir / "kw-cpp" / "domain" / "model.cpp");
   INFO(kw);
   CHECK(kw.find("v.switch_") != std::string::npos);
   CHECK(kw.find("bool feedthrough() const override { return true; }") != std::string::npos);
@@ -3203,9 +3290,45 @@ equation
 end TornIn;
 )";
   mo::generate(omc, {.source = dir / "TornIn.mo", .model = "TornIn", .out = dir / "tornin-cpp"});
-  const std::string tin = read_text(dir / "tornin-cpp" / "domain" / "torn_in.cpp");
+  const std::string tin = read_text(dir / "tornin-cpp" / "domain" / "model.cpp");
   INFO(tin);
   CHECK(tin.find("solve_torn(") != std::string::npos);
   CHECK(tin.find("bool feedthrough() const override { return true; }") != std::string::npos);
+  fs::remove_all(dir);
+}
+
+// The camera is worked out in main() from the shapes at the start. A model that fails there has none, and its station
+// still opens, so that the value it fails at can be changed (#836's review).
+TEST_CASE("a station whose model fails at its start values opens, without a camera", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-light-rig-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Light.mo") << R"(model Light
+  inner Modelica.Mechanics.MultiBody.World world;
+  parameter Real m = 1;
+  Modelica.Mechanics.MultiBody.Joints.Revolute rev(phi(fixed = true, start = 0.5), w(fixed = true));
+  Modelica.Mechanics.MultiBody.Parts.Body b(m = m, r_CM = {0.5, 0, 0});
+  output Real angle = rev.phi;
+equation
+  assert(m > 2, "the body is too light");
+  connect(world.frame_b, rev.frame_a);
+  connect(rev.frame_b, b.frame_a);
+end Light;
+)";
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Light.mo", .model = "Light", .out = dir / "built"});
+  const std::string q = "'" + (dir / "built").string() + "'";
+  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja >" + q + "/cmake.log 2>&1 && cmake --build " +
+                       q + "/build -j2 >>" + q + "/cmake.log 2>&1")
+                          .c_str()) == 0);
+  CHECK(std::system((q + "/build/paperboat-light --catalog >" + q + "/catalog.log 2>&1").c_str()) == 0);
+  CHECK(std::system((q + "/build/paperboat-light --run --duration 0.1 >" + q + "/run.jsonl 2>&1").c_str()) != 0);
+  const std::string said = read_text(dir / "built" / "run.jsonl");
+  CHECK(said.find("the body is too light") != std::string::npos);
+  CHECK(said.find("\"view\":") == std::string::npos);
   fs::remove_all(dir);
 }

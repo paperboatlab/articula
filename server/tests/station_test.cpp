@@ -1811,6 +1811,17 @@ end Relay;
   fs::remove_all(dir);
 }
 #ifndef _WIN32
+// Each sample of `node`'s signal in a headless run made in `out` (its run.jsonl), by time.
+static std::map<double, double> signal_of(const fs::path& out, const std::string& node) {
+  std::map<double, double> v;
+  std::ifstream in(out / "run.jsonl");
+  for (std::string line; std::getline(in, line);) {
+    const json m = json::parse(line, nullptr, false);  // a line that is no JSON (a library's print) is skipped
+    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node)
+      v[m["t"].get<double>()] = m["v"].get<double>();
+  }
+  return v;
+}
 // A station generated into `out`, built against Simplicial's SDK ($Paperboat_DIR, which CMake's find_package reads)
 // and run headless on `flow`: each sample of `node`'s signal, by time.
 static std::map<double, double> run_station(const fs::path& out, const std::string& name, const fs::path& flow,
@@ -1823,14 +1834,7 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
   REQUIRE(std::system((q + "/build/paperboat-" + name + " --run --psf '" + flow.string() + "' >" + q + "/run.jsonl 2>" +
                        q + "/run.log")
                           .c_str()) == 0);
-  std::map<double, double> out_v;
-  std::ifstream in(out / "run.jsonl");
-  for (std::string line; std::getline(in, line);) {
-    const json m = json::parse(line, nullptr, false);  // a line that is no JSON (a library's print) is skipped
-    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node)
-      out_v[m["t"].get<double>()] = m["v"].get<double>();
-  }
-  return out_v;
+  return signal_of(out, node);
 }
 
 // MotorMSD built and run on the ODE path matches QA's hand-derived ODE (reference.py: the rotor lumped into the mass,
@@ -1917,35 +1921,98 @@ end Pinch;
   fs::remove_all(dir);
 }
 
-// The code's names are the same whatever the model is called, so a name C++ keeps for itself makes a station that
-// compiles, and the station is still called after the model.
-TEST_CASE("a model named like a word of C++ makes a station that compiles", "[modelica][omc][station]") {
+// A station's code has names of its own (namespace model, class Station), so any model's name makes a station that
+// compiles without a warning and runs (articula#829), and the station is still called after the model. So do a model's
+// variables named like macros.
+TEST_CASE("a station compiles and runs whatever its model is called (#829)", "[modelica][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
-  const fs::path dir = fs::temp_directory_path() / "articula-word-name-test";
+  const fs::path dir = fs::temp_directory_path() / "articula-named-station-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
   mo::Omc omc(in_tmp());
-  struct Case {
-    std::string model, name, id;
-  };
-  for (const Case& c : {Case{"Double", "double", "double_"}, Case{"Switch", "switch", "switch_"},
-                        Case{"Union", "union", "union_"}, Case{"Main", "main", "main_"}, Case{"xor", "xor", "xor_"}}) {
-    INFO(c.model);
-    std::ofstream(dir / (c.model + ".mo"))
-        << "model " << c.model << "\n  Modelica.Blocks.Interfaces.RealInput u;\n"
-        << "  Modelica.Blocks.Interfaces.RealOutput y;\n  Real x(start = 0, fixed = true);\n"
-        << "equation\n  der(x) = u - x;\n  y = x;\nend " << c.model << ";\n";
-    const auto r = mo::generate(omc, {.source = dir / (c.model + ".mo"), .model = c.model, .out = dir / c.id});
-    CHECK(r.name == c.name);
-    CHECK(read_text(dir / c.id / "domain" / "model.cpp").find("\nnamespace model {") != std::string::npos);
+  // The C library's functions (#829), words of C++ and `main`, the namespaces a station's code writes, and names a
+  // station's code has itself. Macros has variables named like macros. Each station's name is also its id.
+  const std::vector<std::pair<std::string, std::string>> models = {
+      {"Macros", "macros"}, {"System", "system"},       {"Clock", "clock"},       {"Time", "time"},
+      {"Round", "round"},   {"Double", "double"},       {"xor", "xor"},           {"Main", "main"},
+      {"Std", "std"},       {"Paperboat", "paperboat"}, {"Nlohmann", "nlohmann"}, {"Model", "model"},
+      {"Way", "way"},       {"Params", "params"},       {"State", "state"},       {"Station", "station"}};
+  std::string projects;
+  for (const auto& [model, name] : models) {
+    INFO(model);
+    const bool macros = model == "Macros";
+    const std::string body =
+        "model " + model + "\n  input Real u;\n  output Real y;\n  Real x(start = 0, fixed = true);\n" +
+        (macros ? "  output Real z;\n"
+                  "  parameter Real NULL = 1, errno = 1, stdin = 1, unix = 1, M_E = 1, defined = 1, Params = 1;\n"
+                  "  Real EOF, linux, std, Station;\n"
+                : "") +
+        "equation\n  der(x) = u - x;\n  y = x;\n" +
+        (macros ? "  EOF = x + NULL + errno;\n  linux = EOF + stdin;\n  std = linux + unix + M_E;\n"
+                  "  Station = std + defined + Params;\n  z = Station;\n"
+                : "") +
+        "end " + model + ";\n";
+    // omc 1.27.1 answers nothing more once a class named Clock is loaded at the top: that one is in a package.
+    const bool packed = model == "Clock";
+    const fs::path file = dir / ((packed ? std::string("Timing") : model) + ".mo");
+    std::ofstream(file) << (packed ? "package Timing\n" + body + "end Timing;\n" : body);
+    CHECK(mo::generate(omc, {.source = file, .model = packed ? "Timing.Clock" : model, .out = dir / name}).name ==
+          name);
+    projects += "add_subdirectory(" + name + ")\n";
   }
-  // built against the SDK when there is one
-  CHECK(read_text(dir / "xor_" / "domain" / "model.cpp").find("class Station final") != std::string::npos);
+  const double y1 = 1.0 - std::exp(-1.0);  // y at t = 1 s, after a step to 1 at t = 0
+  // Against Simplicial's SDK, when there is one: every station's whole project, built as one, and run.
   if (std::getenv("Paperboat_DIR") &&
       std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
-    const std::string q = "'" + (dir / "xor_").string() + "'";
-    REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja >" + q + "/cmake.log 2>&1").c_str()) == 0);
-    REQUIRE(std::system(("cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1").c_str()) == 0);
+    std::ofstream(dir / "CMakeLists.txt") << "cmake_minimum_required(VERSION 3.25)\nproject(stations LANGUAGES CXX)\n"
+                                          << projects;
+    const std::string q = "'" + dir.string() + "'";
+    const bool built =
+        std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release " +
+                     "'-DCMAKE_CXX_FLAGS=-Wconversion -Wsign-conversion -Werror "
+                     // Simplicial 0.15.0 marks a Model on Values deprecated, and a station is still one
+                     "-Wno-error=deprecated-declarations' >" +
+                     q + "/cmake.log 2>&1 && " + "cmake --build " + q + "/build -j2 -- -k 0 >>" + q + "/cmake.log 2>&1")
+                        .c_str()) == 0;
+    INFO(read_text(dir / "cmake.log"));
+    REQUIRE(built);
+    for (const auto& [model, name] : models) {
+      INFO(model);
+      const std::string block = name + "-1";  // the descriptor's object, which the linked block is named after
+      std::ofstream(dir / name / "open.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "u", "type": "step", "pos": [0, 0], "params": {"at": 0.0, "value": 1.0}},
+    {"id": ")" << block << R"(", "type": ")" << name
+                                             << R"(", "pos": [260, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [520, 0], "params": {}}],
+  "edges": [{"from": ["u", "y"], "to": [")" << block
+                                             << R"(", "u"]},
+            {"from": [")" << block << R"(", "y"], "to": ["graph-y", "in"]}]},
+  "run": {"duration": 1.0, "dt": 0.001, "solver": "rk4"}})";
+      const std::string at = "'" + (dir / name).string() + "'";
+      REQUIRE(std::system((q + "/build/paperboat-" + name + " --run --psf " + at + "/open.psf >" + at +
+                           "/run.jsonl 2>" + at + "/run.log")
+                              .c_str()) == 0);
+      const auto y = signal_of(dir / name, "graph-y");
+      REQUIRE_FALSE(y.empty());
+      CHECK(y.rbegin()->second == Catch::Approx(y1).margin(1e-6));
+    }
+  }
+  // And each station's domain with the tests' own stand-in for the SDK, which needs only a c++.
+  for (const auto& [model, name] : models) {
+    INFO(model);
+    std::string code = read_text(dir / name / "domain" / "model.cpp");
+    if (model == "Macros") CHECK(code.find("#undef NULL\n") != std::string::npos);
+    // the stand-in takes the Model alone: not its connectors, nor the icon its block shows
+    for (const char* line :
+         {"  for (const auto& [connector, definition] : about.connectors)", "  registry.add_connector("})
+      for (std::size_t at; (at = code.find(line)) != std::string::npos;) code.erase(at, code.find('\n', at) + 1 - at);
+    if (const auto at = code.find(",\n                                    .view = "); at != std::string::npos)
+      code.erase(at, code.find("},\n       .description", at) - at);
+    const auto numbers = nlohmann::json::parse(read_text(dir / name / "model.json")).at("numbers");
+    const auto run = run_events(name, with_numbers(code, numbers.get<std::map<std::string, double>>()), "", {1.0}, 1e-3,
+                                "{\"u\", 1.0}");
+    if (!run) break;  // no c++
+    CHECK(run->y.at(1.0).at("y") == Catch::Approx(y1).margin(1e-6));
   }
   fs::remove_all(dir);
 }
@@ -2853,18 +2920,6 @@ TEST_CASE("a binary-only external function is refused on the ODE path, naming it
   fs::remove_all(dir);
 }
 #ifndef _WIN32
-// Each sample of `node`'s signal in a run run_station() made in `out`, by time.
-static std::map<double, double> signal_of(const fs::path& out, const std::string& node) {
-  std::map<double, double> v;
-  std::ifstream in(out / "run.jsonl");
-  for (std::string line; std::getline(in, line);) {
-    const json m = json::parse(line, nullptr, false);
-    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node)
-      v[m["t"].get<double>()] = m["v"].get<double>();
-  }
-  return v;
-}
-
 // The largest difference of `run` from `ref` at the run's samples, and where.
 static std::pair<double, double> worst_of(const std::map<double, double>& run,
                                           const std::function<double(double)>& ref) {

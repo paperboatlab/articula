@@ -2566,7 +2566,7 @@ class SpecBuilder {
     auto it = idents.find(n);
     if (it != idents.end()) return it->second;
     std::string c = ident(n), base = c;
-    if (taken.contains(c)) base = c += "_";
+    if (taken.contains(c) || c == "defined") base = c += "_";  // `#undef defined` isn't allowed
     for (int k = 2; !taken.insert(c).second; ++k) c = base + std::to_string(k);
     return idents[n] = c;
   }
@@ -3724,6 +3724,15 @@ nlohmann::json start_view(const paperboat::Registry& registry, const std::string
 }
 )";
 
+// A field has the name of the model's variable also where a header has a macro of that name (`NULL`, `unix`, `M_E`):
+// the station's code, below this, means the field.
+std::string field_names(const Spec& s) {
+  std::string out = "\n// The model's variables, where a header has a macro of the same name.\n";
+  for (const auto* list : {&s.param_fields, &s.var_fields})
+    for (const auto& field : *list) out += "#undef " + field + "\n";
+  return out;
+}
+
 std::string register_cpp(const Spec& s) {
   const std::string conns =
       s.connectors.empty() ? ""
@@ -4341,7 +4350,7 @@ std::string ode_cpp(const Spec& s) {
          (externs.empty() ? ""
                           : "#include <cstdarg>\n#include <cstddef>\n#include <cstdlib>\n#include <cstring>\n" +
                                 std::string(s.object_fields.empty() ? "" : "#include <memory>\n") + externs) +
-         "\nnamespace " + s.id +
+         field_names(s) + "\nnamespace " + s.id +
          " {\nnamespace {\n\nusing paperboat::Values;\nusing paperboat::get_or;\nusing paperboat::solve::State;\n" +
          kNumbers + (solver ? std::string(kTornSolver) : std::string()) + (s.says ? kEndRun : "") +
          "\n"

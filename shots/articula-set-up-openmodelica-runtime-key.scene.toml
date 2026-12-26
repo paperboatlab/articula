@@ -17,9 +17,6 @@ wait = { css = ".notch-peek" }
 sleep = 8
 
 [[step]]
-click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
-
-[[step]]
 sleep = 2
 
 [[step]]

@@ -20,13 +20,10 @@ sleep = 8
 press = "Control+r"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
-
-[[step]]
-click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
 
 [[step]]
 click = { css = ".var-row-head", nth = 3 }
@@ -62,7 +59,7 @@ click = { css = "[aria-label=\"Re-simulate\"]" }
 sleep = 3
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 2/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
@@ -89,7 +86,7 @@ pad = 6
 [[mark]]
 kind = "number"
 n = 1
-on = { text = "run 2 \u00b7 d=2" }
+on = { text = "d = 2", in = { css = "section.panel.simside" } }
 place = "right"
 
 [[mark]]

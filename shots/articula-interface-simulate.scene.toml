@@ -21,13 +21,10 @@ sleep = 8
 press = "Control+r"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
-
-[[step]]
-click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
 
 [[step]]
 click = { css = ".var-row-head", nth = 3 }
@@ -63,13 +60,10 @@ click = { css = "[aria-label=\"Re-simulate\"]" }
 sleep = 3
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 2/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
-
-[[step]]
-click = { text = "Both", in = { css = "[aria-label=\"Focus\"].seg" } }
 
 [[step]]
 sleep = 1
@@ -87,13 +81,10 @@ eval = "document.querySelector('.vars-list label[title=\"x\"] input').click()"
 sleep = 1
 
 [[step]]
-click = { text = "Plot 1", in = { css = "section.panel.simside" } }
+click = { text = "Plot 1", in = { css = "section.panel.figure" } }
 
 [[step]]
 sleep = 2
-
-[[step]]
-click = { text = "Causal ODE (C++)", in = { css = "section.panel.simside" } }
 
 [[step]]
 sleep = 3
@@ -108,63 +99,52 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = { css = "section.panel.simside" }
+on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
 pad = -1
 
 [[mark]]
 kind = "number"
 n = 1
-on = { css = "[aria-label=\"Focus\"].seg" }
-place = "right"
-
-[[mark]]
-kind = "number"
-n = 2
-on = { css = "[aria-label=\"Source view\"].seg" }
-place = "right"
-
-[[mark]]
-kind = "number"
-n = 3
 on = { label = "New plot" }
 place = "right"
 
 [[mark]]
 kind = "number"
-n = 4
+n = 2
 on = { css = "[aria-label=\"Plot kind\"].seg" }
 place = "left"
 dx = -8
 
 [[mark]]
 kind = "number"
-n = 5
-on = { text = "CSV" }
-place = "bottom"
+n = 3
+on = { label = "Save the plotted curves (CSV)" }
+place = "left"
 
 [[mark]]
 kind = "number"
-n = 6
-on = { text = "run 2 \u00b7 d=2" }
+n = 4
+on = { text = "d = 2", in = { css = "section.panel.simside" } }
 place = "right"
 
 [[mark]]
 kind = "number"
-n = 7
+n = 5
 on = { css = ".vars-find" }
 place = "left"
 dx = 170
 
 [[mark]]
 kind = "number"
-n = 8
+n = 6
 on = { css = ".var-group-title" }
 place = "right"
 dx = -300
 
 [[mark]]
 kind = "number"
-n = 9
+n = 7
 on = { css = "label[title=\"der(v)\"]" }
 place = "right"
 dx = -290
+

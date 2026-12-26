@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-tutorials-decay"
-size = [1440, 720]
+size = [1440, 590]
 
 [open]
 launch = "articula"
@@ -21,19 +21,28 @@ sleep = 8
 press = "Control+r"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
 
 [[step]]
-click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
-
-[[step]]
-eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const panel = document.querySelector('[data-help=\"articula.panel.simulate\"]') || document; const input = panel.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const shown = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...shown])]) { await set(n); const box = document.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); const now = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); if (now.sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['x'])"
+eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const panel = document.querySelector('section.panel.simside'); const input = panel.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const shown = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...shown])]) { await set(n); const box = document.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); const now = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); if (now.sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['x'])"
 
 [[step]]
 sleep = 3
+
+[[step]]
+click = { label = "Hide Simulate" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "(async () => { const h = document.querySelector('[aria-label=\"Figure width\"]'); for (let i = 0; i < 60 && Number(h.getAttribute('aria-valuenow')) < 880; i++) { h.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true })); await new Promise((ok) => setTimeout(ok, 80)); } })()"
+
+[[step]]
+sleep = 2
 
 [[step]]
 eval = "document.activeElement && document.activeElement.blur()"

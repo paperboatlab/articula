@@ -30,13 +30,10 @@ sleep = 1
 press = "Control+r"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
-
-[[step]]
-click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
 
 [[step]]
 sleep = 3
@@ -54,6 +51,6 @@ sleep = 2
 max_kb = 90
 
 [shots.crop]
-on = [{ css = ".editor-tabs-strip" }, { css = ".notch-peek" }, { css = "section.panel.simside" }]
+on = [{ css = ".editor-tabs-strip" }, { css = ".notch-peek" }, { css = "section.panel.figure" }]
 pad = 4
 ratio = "16:10"

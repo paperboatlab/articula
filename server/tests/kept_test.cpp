@@ -402,7 +402,7 @@ TEST_CASE("two files' models of one name each have their own runs, which follow 
 // until Articula was started again).
 TEST_CASE("a run is kept again after the runs' folder was deleted", "[kept]") {
   const Home home("articula_kept_emptied");
-  mo::Kept kept;
+  mo::Kept kept(mo::Kept::kBytes, std::chrono::milliseconds(0));  // a run that went is swept at once
   kept.add(kept.began(), {.model = "Drive", .at = 1}, a_run(1));
   kept.add(kept.began(), {.model = "Tank", .at = 1}, a_run(2));
   fs::remove_all(home.at / "cache");
@@ -412,7 +412,8 @@ TEST_CASE("a run is kept again after the runs' folder was deleted", "[kept]") {
   CHECK(kept.add(kept.began(), {.model = "Drive", .at = 2, .unchanged = true}, a_run(3))["run"] == 2);
   CHECK(numbers(kept, "Drive") == std::vector<int>{2});
   CHECK(numbers(kept, "Tank").empty());
-  kept.remove("Tank", {1}, true);  // nor does an Undo bring one back
+  // nor does an Undo bring one back
+  CHECK(refused([&] { kept.remove("Tank", {1}, true); }) == "articula.msg.run-gone");
   CHECK(numbers(kept, "Tank").empty());
   CHECK(kept.result("Drive", 2, {})["series"]["w"][0] == 3.0);
   CHECK(home.files().first == 1);

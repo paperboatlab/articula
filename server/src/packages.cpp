@@ -1,5 +1,6 @@
 // Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package.
 
+#include "articula/guard.hpp"
 #include "ops.hpp"
 #include "state.hpp"
 
@@ -266,8 +267,9 @@ json op_packages(Omc& omc, const json& in) {
 json op_uses(Omc& omc, const json& in) {
   static const std::regex name(R"([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*)");
   const std::string model = in.value("model", "");
-  if (!std::regex_match(model, name)) throw say("articula.msg.bad-request", {{"why", "uses: which model?"}});
-  const std::string top = model.substr(0, model.find('.'));
+  const std::vector<std::string> parts = parts_of(model);
+  if (parts.empty() || model.starts_with('.')) throw say("articula.msg.bad-request", {{"why", "uses: which model?"}});
+  const std::string& top = parts.front();
   std::set<std::string> loaded;
   for (const auto& v : parse_value(omc.call("getClassNames()")).items) loaded.insert(v.atom);
   json out = json::array();

@@ -2,7 +2,9 @@
 // recent.json, settings.json, the hub's other apps.
 
 #include "articula/allow.hpp"
+#include "articula/guard.hpp"
 #include "articula/posix.hpp"
+#include "articula/splice.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
 #include "shared.hpp"
@@ -619,8 +621,12 @@ json op_open(Omc& omc, const json& in, const Session& session) {
       if (!parse_value(classes).items.empty()) throw;  // the fault is elsewhere: in another file of its package, say
       unread = messages_json(omc.messages());
       model = (file.filename() == "package.mo" ? file.parent_path().filename() : file.stem()).string();
-      for (char& c : model)
-        if (std::string_view(" ;(){}\"").find(c) != std::string_view::npos) c = '_';  // no name of a class (user_model)
+      // no name of a class: one is made of it, so that the window's requests for this text are taken (user_model)
+      if (parts_of(model).empty() || model.starts_with('.')) {
+        for (char& c : model)
+          if (!word_byte(c)) c = '_';
+        if (parts_of(model).empty()) model.insert(0, "_");  // it starts with a digit, or is a word of the language
+      }
     }
   } catch (...) {
     std::error_code ec;

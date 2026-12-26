@@ -672,21 +672,23 @@
       "first": "file.open"
     },
     {
-      "id": "sheet",
-      "label": "Interface sheet",
+      "id": "variables",
+      "label": "Variables",
       "menu": [
         "View"
       ],
       "keys": [
         "Alt V"
       ],
+      "when": "a model is open",
       "description": "The model's inputs, outputs and parameters.",
       "alias": [
         "ports",
         "connectors",
         "inputs and outputs",
         "signature"
-      ]
+      ],
+      "first": "file.open"
     },
     {
       "id": "theme-light",
@@ -735,16 +737,36 @@
       ]
     },
     {
-      "id": "help",
-      "label": "Help…",
+      "id": "help.docs",
+      "label": "Articula docs",
       "menu": [
         "Help"
       ],
       "keys": [
         "F1"
       ],
-      "description": "The guide of this app, and every class's documentation.",
+      "description": "Articula's guide and reference, in a window over your work.",
       "alias": [
+        "docs",
+        "manual",
+        "documentation",
+        "tutorial",
+        "guide"
+      ]
+    },
+    {
+      "id": "help",
+      "label": "Help…",
+      "menu": [
+        "Help"
+      ],
+      "keys": [],
+      "description": "Every class's documentation, and the gestures of the canvas.",
+      "alias": [
+        "class docs",
+        "class help",
+        "docstring",
+        "reference",
         "docs",
         "manual",
         "documentation",

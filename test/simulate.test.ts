@@ -165,7 +165,7 @@ test("two open models of one name are told apart by the folders they are in", ()
 });
 
 test("the Select lists the open models when there is more than one", () => {
-  const model = { name: "Motor", entries: [], components: [] } as unknown as StudioModel;
+  const model = { name: "Motor", entries: [], params: [], components: [] } as unknown as StudioModel;
   const html = (names: string[]) =>
     renderToStaticMarkup(
       createElement(Simulate, { actions: {} as Actions, model, models: names.map((name) => ({ name })) }),

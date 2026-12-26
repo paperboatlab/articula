@@ -20,6 +20,7 @@ import {
   type Weight,
 } from "@paperboatlab/ui/canvas";
 import type { ArtLayer, EntryPoint, StudioModel } from "../model/types.ts";
+import { short } from "../store/looks.ts";
 import { CAUSAL, plateExtent } from "../store/read.ts";
 
 /** Rows x columns, as a matrix is counted: "1x2" is one row of two cells (wide), "2x1" two rows (tall). */
@@ -564,9 +565,11 @@ export function syncPortsWithEntries(icon: IconDef | undefined, entries: EntryPo
     );
     const side: IconPort["side"] = prev?.side ?? (isInput ? "left" : "right");
     const at = prev ? snapTo5(prev.at) : defaultAt(idx, list.length);
+    // the port's own connector class where it has one of this direction: the connector table knows it by that
+    const own = prev && CAUSAL.exec(short(prev.class))?.[2] === (isInput ? "Input" : "Output");
     return {
       id: entry.name,
-      class: isInput ? "RealInput" : "RealOutput",
+      class: own ? prev.class : `Modelica.Blocks.Interfaces.Real${isInput ? "Input" : "Output"}`,
       side,
       at,
       ...(isInput ? {} : { variant: "filled" as const }),
@@ -612,49 +615,11 @@ export function sanitizeIconDef(icon: IconDef, entries?: EntryPoint[]): IconDef 
 export function pinsOf(model: StudioModel): EntryPoint[] {
   const parts = new Set(model.components.map((c) => c.name));
   const inherited = (model.icon?.ports ?? []).flatMap((port): EntryPoint[] => {
-    const causal = CAUSAL.exec(port.class);
+    const causal = CAUSAL.exec(short(port.class));
     if (!causal || parts.has(port.id)) return [];
     return [{ name: port.id, kind: causal[2] === "Input" ? "input" : "output", target: "" }];
   });
   return [...model.entries, ...inherited];
-}
-
-/** The Paperboat block: a plain plate, the short name, and its input/output pins. Not the Modelica
- *  icon; that lives in the Icon view. */
-export function paperboatIcon(model: StudioModel, overridePorts?: IconPort[]): IconDef {
-  const short = model.name.split(".").pop() ?? model.name;
-  const pins = pinsOf(model);
-  const ids = new Set(pins.map((e) => e.name));
-  const ports = (overridePorts ?? syncPortsWithEntries(model.icon, pins).ports ?? []).filter((p) => ids.has(p.id));
-  return {
-    w: 1,
-    h: 1,
-    g: [
-      { t: "rect", x: 5, y: 10, w: 90, h: 80, corner: "sm", fill: "raised", stroke: "ink" },
-      { t: "text", x: 50, y: 50, s: short, font: "sans", size: 15, stroke: "ink" },
-    ],
-    ...(ports.length ? { ports } : {}),
-  };
-}
-
-export function buildPaperboatBlockDef(model: StudioModel, overridePorts?: IconPort[]): BlockDef {
-  const shortName = model.name.split(".").pop() ?? model.name;
-  const pins = pinsOf(model);
-  return {
-    type: shortName.toLowerCase(),
-    label: shortName,
-    kind: "function",
-    linked: true,
-    feedthrough: false,
-    inputs: pins
-      .filter((e) => e.kind === "input")
-      .map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
-    outputs: pins
-      .filter((e) => e.kind === "output")
-      .map((e) => ({ id: e.name, type: "signal", ...(e.unit ? { unit: e.unit } : {}) })),
-    params: [],
-    view: { compact: true, icon: paperboatIcon(model, overridePorts) },
-  };
 }
 
 export function buildLinkedBlockDef(model: StudioModel, overrideIcon?: IconDef): BlockDef {

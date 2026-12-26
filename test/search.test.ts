@@ -58,7 +58,7 @@ test("Ctrl K finds a part by the word people use, says what it is, and Enter add
     const box = page.locator(".search-box").getByRole("combobox");
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("option", { name: "Resistor" }).waitFor();
-    assert.deepEqual(await names(), ["Resistor", "Simulate", "Libraries…", "Help…"], "the first steps");
+    assert.deepEqual(await names(), ["Resistor", "Simulate", "Libraries…", "Articula docs"], "the first steps");
     await shoot("search-start");
 
     await box.fill("voltmeter");
@@ -76,7 +76,7 @@ test("Ctrl K finds a part by the word people use, says what it is, and Enter add
     await page.keyboard.press("ControlOrMeta+k");
     await box.waitFor();
     assert.deepEqual(await under("Lately"), ["Ground"], "the part just added comes back");
-    assert.deepEqual(await under("First steps"), ["Resistor", "Simulate", "Libraries…", "Help…"]);
+    assert.deepEqual(await under("First steps"), ["Resistor", "Simulate", "Libraries…", "Articula docs"]);
     await shoot("search-lately");
     assert.deepEqual(errors, [], "no error in the page");
   } finally {

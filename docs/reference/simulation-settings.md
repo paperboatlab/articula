@@ -56,7 +56,7 @@ These go to the program that OpenModelica builds from the model.
 | **Initialization** | **symbolic**, **none** | **symbolic** finds a state in which all equations hold. **none** takes the start values as they stand |
 | **Override** | `d=2, k=20` | Gives parameters other values in every run of this setup. The model keeps its own |
 | **More flags** | `-name` or `-name=value` | Any other option of the program, with spaces between them |
-| **Log** | **Statistics**, **Initialization**, **Solver steps**, **Nonlinear systems** | Writes down more about the run, in **Messages**. When a run stops, its card shows the log too |
+| **Log** | **Statistics**, **Initialization**, **Solver steps**, **Nonlinear systems** | Writes down more about the run, in **Messages**. When a run stops, its figure has the log too, behind **Show the log** |
 
 Two options that help now and then:
 
@@ -66,6 +66,8 @@ Two options that help now and then:
 | `-gbm=dopri45` | GBODE takes another method of its family, here the one by Dormand and Prince |
 
 The field turns red when you type a flag that the setup sets itself, and says so: *-s=ida is the setup's own: set it there*. A run refuses it, and it isn't kept in the model. That is so for `-s`, `-r` and `-override`, and for `-gbm` with a solver that takes one step per interval.
+
+While an **Override** isn't a number, nothing of the setup is written into the model, and the model keeps the setup it has: *Not kept in the model: the override k=2\*3 isn't a number.*
 
 ## Keep in the model
 
@@ -85,14 +87,15 @@ annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval =
 | **Protected variables** on | `emit_protected` |
 | **Equidistant grid** off | `noEquidistantTimeGrid` |
 | **Values at events** off | `noEventEmit` |
+| **Variable filter** | `variableFilter`. A model that has `".*"` there has no filter |
 | **Initialization**, **Override**, **Log** | `iim`, `override`, `lv` |
 | **More flags** | Any other name |
 
-Off, the setup stays in your browser and goes before the one in the model. It goes along when you rename or move the file in **Files**; a copy starts without it. That is always so for an example, which can't be changed. **Format** and **Variable filter** stay in the browser in any case.
+Off, the setup stays in your browser and goes before the one in the model. It goes along when you rename or move the file in **Files**; a copy starts without it. That is always so for an example, which can't be changed. **Format** stays in the browser in any case.
 
 ## Input signals
 
-A model with inputs has a row for each of them above the plot. [[guides/run/drive-inputs|Give an input a signal]] shows how to use them.
+A model with inputs has a row for each of them at the top of the **Simulate** panel. [[guides/run/drive-inputs|Give an input a signal]] shows how to use them.
 
 | Signal | You give | The input is |
 | --- | --- | --- |
@@ -109,7 +112,7 @@ A Boolean input is true with any constant but 0. With **step** or **ramp** it tu
 | --- | --- |
 | The time a run may take | None. It ends at the stop time of the model, when you press **Stop**, or when you close its window. In a shared hub it goes on without you |
 | Output intervals that a model brings along in its `experiment` alone | 10,000. In the dialog you can set more |
-| Runs that are kept | The last six of each model, for as long as the window is open |
+| Runs that are kept | The newest 20 of each model, until you open another folder or close Articula. Pinned runs stay with the folder and don't count |
 | Runs at the same time | One. In a shared hub one for everybody |
 
 ## See also

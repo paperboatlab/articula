@@ -1,8 +1,9 @@
 import type { NotchPeek } from "@paperboatlab/ui";
 import { isHeld, type Of, type OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
-import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
+import type { ConnectorDef, IconPort } from "@paperboatlab/ui/canvas";
 import { classRows, enabled } from "../component/dialog.ts";
+import { short } from "../store/looks.ts";
 import { freeSpot } from "../store/plans.ts";
 import type {
   ComponentInst,
@@ -141,13 +142,6 @@ export function explainOmcError(why: string): string {
   return why;
 }
 
-/** omc's first error in `said` (getErrorString). Its look for its package index, which fails without a network, is
- *  none: omc does that as it loads a library, whatever it was asked (the server's index_lookup). */
-export const firstError = (said: string): string | undefined =>
-  [...said.matchAll(/Error: ([^\n"]*)/g)]
-    .map((m) => m[1])
-    .find((why) => !/^(Failed to download package index |Curl error for URL \S+\/index\.json: )/.test(why));
-
 /** What a Check said (articula#145): its first error, or else the balance in its reply. */
 export function checkedBalance(check: { reply: string; messages: { level: string; text: string }[] }): BalanceResult {
   const error = check.messages.find((m) => m.level === "error");
@@ -243,18 +237,22 @@ export async function balanceOf(
 }
 
 export async function checkModelBalance(api: {
-  omc: Pick<StudioApi["omc"], "call">;
+  omc: Pick<StudioApi["omc"], "call" | "op">;
   model: { name: string };
   onFile?: StudioApi["onFile"];
 }): Promise<BalanceResult> {
   try {
-    await api.omc.call("getErrorString()").catch(() => ""); // drop what other calls left, so the error read below is checkModel's
-    const check = (of?: Of) => api.omc.call(`checkModel(${api.model.name})`, of);
-    const reply = await (api.onFile ? api.onFile(check, true) : check());
+    // the answer holds what omc said of this check: read by a request of its own, another request can have read it
+    const check = (of?: Of) =>
+      api.omc.op<{ reply: string; messages: { level: string; text: string }[] }>("check_model", {
+        model: api.model.name,
+        from: of?.from,
+      });
+    const { reply, messages } = await (api.onFile ? api.onFile(check, true) : check());
     const res = await balanceOf(reply, api.omc, api.model.name);
     if (res.kind !== "error") return res;
     // an empty reply means omc refused the model: its first error says why
-    const why = firstError(await api.omc.call("getErrorString()").catch(() => ""));
+    const why = messages.find((m) => m.level === "error")?.text;
     if (why) return { ...res, words: explainOmcError(why) };
     // or that it has the class no more, its file moved or deleted: then there is nothing to count
     const kind = await api.omc.call(`getClassRestriction(${api.model.name})`).catch(() => undefined);
@@ -314,7 +312,7 @@ export function detectDomainAndFix(
   const isTranslational =
     comp.class.includes("Translational") ||
     port.class.includes("Translational") ||
-    (/^Flange(_[ab])?$/i.test(port.class) &&
+    (/^Flange(_[ab])?$/i.test(short(port.class)) &&
       Boolean(
         connDef?.flow?.some((f) => f.unit === "N" || f.id === "f") ||
           connDef?.potential?.some((p) => p.unit === "m" || p.id === "s"),
@@ -338,7 +336,7 @@ export function detectDomainAndFix(
   const isRotational =
     comp.class.includes("Rotational") ||
     port.class.includes("Rotational") ||
-    /^Flange(_[ab])?$/i.test(port.class) ||
+    /^Flange(_[ab])?$/i.test(short(port.class)) ||
     Boolean(
       (oneFlow && connDef?.flow?.some((f) => f.unit === "N.m" || f.id === "tau")) ||
         (oneFlow && connDef?.potential?.some((p) => p.unit === "rad" || p.id === "phi")),

@@ -6,10 +6,15 @@
 import { type Connectors, type IconPort } from "@paperboatlab/ui/canvas";
 import type { Connection, Placement } from "../model/types.ts";
 import * as x from "./exprs.ts";
+import { short } from "./looks.ts";
+import { domainName, sameVariables } from "./wires.ts";
 
 export type SplicePlan = { line: string; exprs: string[]; at: Placement };
 
-const family = (c: string) => (/^(Positive|Negative)Pin$/.test(c) ? "Pin" : c.replace(/_[ab]$/, ""));
+const family = (cls: string) => {
+  const name = short(cls);
+  return /^(Positive|Negative)Pin$/.test(name) ? "Pin" : name.replace(/_[ab]$/, "");
+};
 
 /**
  * The two ports of the new part the wire runs through: for a physical wire, its first two ports
@@ -23,10 +28,13 @@ export function throughPorts(
 ): { into: string; out: string } | { why: string } {
   const kind = (p: IconPort) => connectors[p.class]?.kind;
   if (connectors[wireClass]?.kind === "acausal") {
-    const same = ports.filter((p) => kind(p) === "acausal" && family(p.class) === family(wireClass));
+    const named = ports.filter((p) => kind(p) === "acausal" && family(p.class) === family(wireClass));
+    const same = named.filter((p) => sameVariables(connectors[p.class], connectors[wireClass]));
+    // the part has ports of that name in another domain: the words say whose are meant
+    const which = same.length < named.length ? `${domainName(wireClass)} ` : "";
     return same.length >= 2
       ? { into: same[0].id, out: same[1].id }
-      : { why: `it has fewer than two ${family(wireClass)} ports to run the wire through` };
+      : { why: `it has fewer than two ${which}${family(wireClass)} ports to run the wire through` };
   }
   const input = ports.find((p) => kind(p) === "input");
   const output = ports.find((p) => kind(p) === "output");

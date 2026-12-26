@@ -10,10 +10,13 @@ import {
   freePath,
   guestCommands,
   guestRecent,
+  guestWhy,
   treeFiles,
   UNOFFERED,
   unreplaceable,
 } from "../src/shell/guest.ts";
+import type { StudioModel } from "../src/model/types.ts";
+import { exportKinds } from "../src/transfer/Transfer.tsx";
 
 /** A file of the repository: the tests run at its root (scripts/test.ts). */
 const source = (file: string) => fs.readFileSync(file, "utf8");
@@ -115,10 +118,8 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
     "file.closeWorkspace": "Available in desktop Articula.",
     runtimes: "Only on the computer that shares this hub.",
     "package.make": "Only on the computer that shares this hub.",
-    simulate: "Running code needs host permission.",
-    "file.export": "Running code needs host permission.",
-    "export-as": "Running code needs host permission.",
-    cpp: "Running code needs host permission.",
+    simulate: "The host hasn't let you run code in this hub. Ask the host to allow it.",
+    cpp: "The host hasn't let you run code in this hub. Ask the host to allow it.",
   };
   ran = 0;
   for (const [id, why] of Object.entries(words)) {
@@ -141,6 +142,7 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
   );
   // what a guest may do stays as it was
   for (const id of [
+    "file.export", // the window opens: Station's settings and block are edits of the model
     "file.new",
     "file.open",
     "file.save",
@@ -168,8 +170,22 @@ test("a guest's menus and keys: greyed with the reason, and nothing runs", () =>
 
   // with --run-code, running is theirs; the host's things still aren't
   const runs = guestCommands(own, { run: true });
-  for (const id of ["simulate", "file.export", "export-as", "cpp"]) assert.deepEqual(at(runs, id), at(own, id), id);
+  for (const id of ["simulate", "cpp"]) assert.deepEqual(at(runs, id), at(own, id), id);
   assert.equal(at(runs, "runtimes").enabled, false);
+});
+
+test("a guest who may not run code: Station opens with its key off, and every other kind is off", () => {
+  const why = guestWhy({ run: false }, "export")!;
+  const model = { name: "Rig" } as StudioModel;
+  const kinds = exportKinds({ model, canExport: true, run: null, noRun: why });
+  assert.deepEqual(
+    kinds.map((k) => [k.id, k.why, k.keyWhy]),
+    kinds.map((k) => (k.id === "station" ? [k.id, undefined, why] : [k.id, why, undefined])),
+  );
+  assert.ok(kinds.length > 3);
+  // and as anybody else has them, where code may run
+  assert.equal(guestWhy({ run: true }, "export"), undefined);
+  assert.ok(exportKinds({ model, canExport: true, run: null }).every((k) => !k.keyWhy && k.why !== why));
 });
 
 test("every control of the list is one the window has", () => {

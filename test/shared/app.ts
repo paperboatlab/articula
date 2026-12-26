@@ -8,7 +8,9 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 
-export type Person = { session: string; actor: string; name: string; color: number };
+export type Person = { session: string; actor: string; name: string; color: number; may?: May };
+/** What the host lets a person do, as Paperboat says it for each from 0.18.0 on. */
+export type May = "edit" | "run";
 type Grant = { execute: boolean };
 type Authenticate = (req: IncomingMessage) => Person | undefined;
 export type Share = { port: number; close(): void; standIn?: true };

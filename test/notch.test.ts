@@ -152,7 +152,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
       .locator(".notch-full")
       .getByRole("button", { name: "Simulate", exact: true })
       .waitFor({ timeout: 300_000 });
-    assert.deepEqual(await cards(page), ["Run 1 · as the model"]);
+    assert.deepEqual(await cards(page), ["Run 1"]);
     await away();
 
     // the Console: the bar's key (its badge the errors in it) opens the kit's window with Log and Messages; Esc closes it

@@ -975,8 +975,10 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& to
   static std::atomic<unsigned> serial{0};
   const fs::path scratch = fs::path(omc.workdir()) / ("save-" + std::to_string(serial++) + ".mo");
   const auto point = [&](const std::string& file) {
-    for (const std::string& cls : held)
+    for (const std::string& cls : held) {
+      const auto turn = omc.alone();  // a refusal's reason is read by a second call
       if (omc.call("setSourceFile(" + cls + ", " + quote(file) + ")") != "true") throw failed(omc.errors());
+    }
   };
   std::error_code ec;
   fs::remove(scratch, ec);
@@ -984,9 +986,12 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& to
   back.add([&] { fs::remove(scratch, ec); });
   back.add([&] { point(source); });
   point(scratch.string());
-  // parseFile: a disk full under the scratch file leaves half a class, whatever save() said
-  if (omc.call("save(" + top + ")") != "true" || omc.call("parseFile(" + quote(scratch.string()) + ")") == "{}")
-    throw failed(omc.errors());
+  {
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
+    // parseFile: a disk full under the scratch file leaves half a class, whatever save() said
+    if (omc.call("save(" + top + ")") != "true" || omc.call("parseFile(" + quote(scratch.string()) + ")") == "{}")
+      throw failed(omc.errors());
+  }
   // save() writes the one class over the whole file, so only its text goes into the file that is there (#414)
   std::error_code gone;
   const std::string saved = read_whole(scratch);
@@ -1083,6 +1088,8 @@ json op_catch_up(Omc& omc, const json& in) {
   refuse_other_file(omc, in);
   const std::string text = as_read(as_utf8(read_whole(file)));
   const auto unread = [&](bool whole) {
+    const auto turn = omc.alone();  // what omc says of the text is read by a second call
+    omc.errors();
     const std::string found = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
     json out = is(whole || parse_value(found).items.empty() ? "kept" : "gone");
     out["messages"] = messages_json(omc.messages());
@@ -1154,6 +1161,7 @@ json op_save(Omc& omc, const json& in) {
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
     // (it may be outside the workspace omc sees: a hub's folder).
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const std::string listed = text_of(omc.call("list(" + model + ")"));
     if (listed.empty()) throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
     fs::create_directories(fs::absolute(file).parent_path());

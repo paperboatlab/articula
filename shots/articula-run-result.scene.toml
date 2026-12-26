@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-run-result"
-size = [1248, 780]
+size = [1600, 1056]
 
 [open]
 launch = "articula"
@@ -30,13 +30,10 @@ sleep = 1
 press = "Control+r"
 
 [[step]]
-eval = "new Promise((ok) => { const t = setInterval(() => { if (/completed in/.test(document.body.innerText)) { clearInterval(t); ok(1); } }, 500); })"
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
 sleep = 3
-
-[[step]]
-click = { text = "Plots", in = { css = "[aria-label=\"Focus\"].seg" } }
 
 [[step]]
 sleep = 3
@@ -51,9 +48,9 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots]
-max_kb = 90
+max_kb = 120
 
 [shots.crop]
-on = [{ css = ".editor-tabs-strip" }, { css = ".notch-peek" }, { css = "section.panel.simside" }]
-pad = 4
-ratio = "16:10"
+on = [{ help = "articula.panel.stage" }, { help = "articula.panel.variables" }]
+pad = 0
+

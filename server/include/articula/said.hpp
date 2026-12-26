@@ -141,7 +141,7 @@ inline constexpr Message all[] = {
     {"articula.msg.app-no-page", "{app} gave no page"},
     {"articula.msg.simplicial-missing", "Simplicial isn't installed: paperboat app install simplicial"},
     {"articula.msg.host-only", "only the host can do that, on their own computer"},
-    {"articula.msg.needs-run", "running code isn't allowed in this shared hub"},
+    {"articula.msg.needs-run", "the host hasn't let you run code in this hub"},
     {"articula.msg.run-busy", "{who} is simulating {model}"},
     {"articula.msg.run-gone", "that run's results are gone: simulate again"},
     {"articula.msg.run-not-kept", "the run's results can't be written to {folder}"},

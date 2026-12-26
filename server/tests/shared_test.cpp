@@ -162,11 +162,10 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "board_pin",
       "board_keep_pin",
       "board_forget_pin"}},
-    {"needs-run", {"export", "generate", "run_pin", "runs_remove", "simulate", "transfer"}},
+    {"needs-run", {"allow_code", "export", "generate", "run_pin", "runs_remove", "simulate", "transfer"}},
     {"use-draw", {"put_back", "save", "set_graphic", "set_icon"}},
     {"host-only",
-     {"allow_code",
-      "app_open",
+     {"app_open",
       "apps",
       "close_workspace",
       "connect",
@@ -234,7 +233,7 @@ TEST_CASE("a guest gets what the table says, and no op it doesn't list", "[share
       for (const std::string& op : ops) {
         INFO(op);
         // running, and allowing what runs, are for guests of a hub shared for that
-        const bool runs = hub == &open && (answer == "needs-run" || op == "allow_code");
+        const bool runs = hub == &open && answer == "needs-run";
         CHECK(refusal(hub->shared, request_of(*hub, op)) == (runs ? "" : answer));
       }
   }
@@ -1012,7 +1011,7 @@ struct Page {
   std::vector<json> boards;  // each `boards` and `board_write` message
   ix::WebSocket ws;
 
-  Page(int port, const std::string& token, const std::string& name = "") {
+  Page(int port, const std::string& token, const std::string& name = "", const std::string& may = "") {
     ws.setUrl("ws://127.0.0.1:" + std::to_string(port));
     ws.disableAutomaticReconnection();
     ix::WebSocketHttpHeaders headers;
@@ -1020,6 +1019,7 @@ struct Page {
     if (!name.empty())  // as the share's front says who a page is
       headers["X-Articula-Person"] = name, headers["X-Articula-Name"] = name + "%20B",
       headers["X-Articula-Color"] = "2";
+    if (!may.empty()) headers["X-Articula-May"] = may;
     ws.setExtraHeaders(headers);
     ws.setOnMessageCallback([this](const ix::WebSocketMessagePtr& m) {
       std::lock_guard lock(mutex);
@@ -1183,6 +1183,43 @@ TEST_CASE("a shared server answers its front alone, holds a page to the table an
   CHECK(page.ask({{"op", "rename_class"}, {"file", hub.at("Tank.mo")}, {"name", "Tank"}, {"newName", "Sea"}})["ok"] ==
         false);
   CHECK(said() == std::vector<std::string>{R"({"held":true})", R"({"held":false})"});
+
+  CHECK(server.ends_with_its_front());
+  writer.stop();
+}
+
+TEST_CASE("a shared server goes by each person's right, and asks its front again as a run's turn comes", "[shared]") {
+  ix::initNetSystem();
+  const Hub hub;
+  const int port = mo::free_port(), writer_port = mo::free_port();
+  Server server(hub, port, writer_port);
+
+  std::mutex mutex;
+  std::vector<std::string> heard;
+  ix::HttpServer writer(writer_port, "127.0.0.1");
+  writer.setOnConnectionCallback([&](ix::HttpRequestPtr request, std::shared_ptr<ix::ConnectionState>) {
+    std::lock_guard lock(mutex);
+    heard.push_back(request->body);
+    // Ada's right was taken away since her page was opened
+    const bool no = request->body == R"({"may":"Ada"})";
+    return std::make_shared<ix::HttpResponse>(no ? 403 : 200, no ? "Forbidden" : "OK", ix::HttpErrorCode::Ok,
+                                              ix::WebSocketHttpHeaders{}, "");
+  });
+  REQUIRE(writer.listen().first);
+  writer.start();
+  for (int i = 0; i < 100 && Page(port, "token-1").closed != 0; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  Page ada(port, "token-1", "Ada", "run"), ben(port, "token-1", "Ben", "edit"), older(port, "token-1", "Cleo");
+  CHECK(ada.ask({{"op", "about"}})["result"]["shared"] == json{{"execute", true}});
+  CHECK(ben.ask({{"op", "about"}})["result"]["shared"] == json{{"execute", false}});
+  CHECK(older.ask({{"op", "about"}})["result"]["shared"] == json{{"execute", false}});  // the share's one word
+  const json run{{"op", "simulate"}, {"model", "Tank"}, {"file", "/furuta-lab/Tank.mo"}, {"stop", 1}};
+  CHECK(ben.ask(run)["msg"] == "articula.msg.needs-run");
+  CHECK(ben.ask({{"op", "cancel"}, {"run", 1}})["result"]["stopped"] == 0);
+  CHECK(older.ask(run)["msg"] == "articula.msg.needs-run");
+  CHECK(ada.ask(run)["msg"] == "articula.msg.needs-run");  // by the front's word, as its turn came
+  CHECK(std::ranges::count(heard, std::string(R"({"may":"Ada"})")) == 1);
 
   CHECK(server.ends_with_its_front());
   writer.stop();

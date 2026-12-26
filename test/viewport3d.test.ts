@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   bounds,
   entityMatrix,
+  farLarger,
   meshMatrix,
   runBounds,
   sampleAt,
@@ -108,4 +109,36 @@ test("the view is fitted to the whole run: a box that moves off stays in it", ()
       [8, 2.1, 1],
     ],
   );
+});
+
+test("a mesh whose numbers count as metres and that dwarfs all else is found, by its longest side", () => {
+  const run = { t: [0, 1], series: { x: [0, 0.4] } };
+  const mesh = (file: string, more: Partial<Shape> = {}): Shape => ({
+    ...box,
+    type: `modelica://Lab/${file}`,
+    file,
+    ...more,
+  });
+  const sides: Record<string, [number, number, number]> = {
+    "arm.stl": [112, 20, 10],
+    "hand.stl": [0.2, 0.1, 0.1],
+    "far.stl": [9, 49, 1],
+  };
+  const large = (shapes: Shape[]) =>
+    farLarger(shapes, run, (s) => (s.file ? { min: [0, 0, 0], max: sides[s.file] } : undefined)).map(
+      ({ shape, size }) => [shape.file, size],
+    );
+  // beside a box of half a metre: the arm once, though two shapes are drawn from it, and not the hand
+  assert.deepEqual(large([box, mesh("arm.stl"), mesh("arm.stl", { ident: "c" }), mesh("hand.stl")]), [
+    ["arm.stl", 112],
+  ]);
+  // with `extra` 1 its numbers are multiplied, so it is what the model says
+  assert.deepEqual(large([box, mesh("arm.stl", { extra: 1 })]), []);
+  // the way it swings through counts, 0.4 m here: less than fifty times that is no fault
+  assert.deepEqual(large([mesh("arm.stl")]), [["arm.stl", 112]]);
+  assert.deepEqual(large([mesh("hand.stl")]), []);
+  assert.deepEqual(large([{ ...box, length: 1 }, mesh("far.stl")]), []);
+  // alone and at rest there is nothing it is too large for, and one that isn't read has no size
+  assert.deepEqual(large([mesh("arm.stl", { r: [0, 0, 0] })]), []);
+  assert.deepEqual(large([box, { ...mesh("arm.stl"), file: undefined, why: "no file is there" }]), []);
 });

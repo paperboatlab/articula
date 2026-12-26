@@ -7,7 +7,7 @@
 // dashed. The runs are the server's (server/src/kept.hpp), the same in every window and for everybody in a shared hub:
 // this reads the open one whole, and of the one before the curves it plots.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
   AskDialog,
@@ -15,14 +15,11 @@ import {
   Icon,
   Key,
   NotchChip,
-  NumberField,
   PersonDisc,
   Select,
   SettingRow,
   SettingsSection,
   Switch,
-  VariableGroup,
-  VariableRow,
   readStored,
   useTicker,
   writeStored,
@@ -38,6 +35,7 @@ import {
   allNames,
   choose,
   isPlots,
+  withoutOmcOwn,
   lacking,
   lastName,
   missing,
@@ -53,6 +51,7 @@ import {
   type Read,
 } from "./plots.ts";
 import { RunCards, type RunGroup } from "./RunCards.tsx";
+import { Inputs, Parameters } from "./SetupRows.tsx";
 import { fmt, howFar, overWords } from "./runWords.ts";
 import { SolverSettings } from "./SolverSettings.tsx";
 import { stopWords } from "./StopCard.tsx";
@@ -138,80 +137,8 @@ export function outputWarnings(model: StudioModel, unbalanced?: boolean): string
     );
 }
 
-const KINDS: Stimulus["kind"][] = ["constant", "step", "ramp", "sine"];
-const K_LABEL: Record<Stimulus["kind"], string> = { constant: "value", step: "height", ramp: "slope", sine: "amp" };
-
 /** How long the model stays as it is before the inputs' values are asked for again. */
 const EDITS_PAUSE = 800;
-
-/** One row per top-level input: what drives it in this local run (nothing is exported). `held`: what the run holds one
- *  at that has no stimulus yet. */
-function Stimuli({
-  inputs,
-  held,
-  value,
-  onChange,
-}: {
-  inputs: string[];
-  held: Record<string, number[]>;
-  value: Record<string, Stimulus>;
-  onChange: (v: Record<string, Stimulus>) => void;
-}) {
-  if (!inputs.length) return null;
-  return (
-    <div className="stimuli" role="group" aria-label="Input stimuli">
-      {inputs.map((name) => {
-        const [first = 0, ...rest] = held[name] ?? [];
-        const alike = rest.every((v) => v === first);
-        const s = value[name] ?? { kind: "constant", k: alike ? first : 0 };
-        // an array whose elements start at values of their own shows them all, until one number is typed for it
-        const shown = value[name] || alike ? s.k : ([first, ...rest].join(", ") as unknown as number);
-        const set = (patch: Partial<Stimulus>) => onChange({ ...value, [name]: { ...s, ...patch } });
-        return (
-          <div key={name} className="stimulus">
-            <span className="lbl mono">{name}</span>
-            <Select
-              label={`Stimulus for ${name}`}
-              size="sm"
-              value={s.kind}
-              options={KINDS.map((k) => ({ value: k, label: k }))}
-              onChange={(kind) => set({ kind, ...(s.k === 0 && kind !== "constant" ? { k: 1 } : {}) })}
-            />
-            <span className="lbl">{K_LABEL[s.kind]}</span>
-            <NumberField
-              className="well"
-              aria-label={`${name} ${K_LABEL[s.kind]}`}
-              value={shown}
-              onChange={(k) => set({ k })}
-            />
-            {(s.kind === "step" || s.kind === "ramp") && (
-              <>
-                <span className="lbl">at t</span>
-                <NumberField
-                  className="well"
-                  aria-label={`${name} start time`}
-                  value={s.t0 ?? 0}
-                  onChange={(t0) => set({ t0 })}
-                />
-              </>
-            )}
-            {s.kind === "sine" && (
-              <>
-                <span className="lbl">Hz</span>
-                <NumberField
-                  className="well"
-                  aria-label={`${name} frequency`}
-                  value={s.f ?? 1}
-                  onChange={(f) => set({ f })}
-                />
-              </>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 /** Where a variable lives: its first path segment groups it ("R1.v" under R1; "time" alone). */
 const innerOf = (n: string) => (n.startsWith("der(") && n.endsWith(")") ? n.slice(4, -1) : n);
@@ -345,91 +272,6 @@ function FlagsPane({ v, set }: { v: SolverChoice; set: (p: Partial<SolverChoice>
   );
 }
 
-/** The model's parameters after a run (articula#109), each a row that opens to a number: a change overrides the next run
- *  only (its old value struck through); Keep in model writes it (setElementModifierValue). */
-function Parameters({
-  params,
-  now,
-  setup,
-  had,
-  onChange,
-  onKeep,
-}: {
-  params: ReturnType<typeof overridable>;
-  /** The overrides set by hand for the next run. */
-  now: Overrides;
-  /** Those that the setup gives every run. */
-  setup: Overrides;
-  /** What they had in the open run, as it was kept with that one. */
-  had: KeptRun["values"];
-  onChange: (name: string, value: number | undefined) => void;
-  onKeep?: (name: string, value: number) => void;
-}) {
-  const [open, setOpen] = useState<string | null>(null);
-  if (!params.length) return null;
-  // the list says what the next run takes, and what the open one had where that was another value
-  const rows = params.map((p) => {
-    const base = setup[p.id] ?? p.default,
-      value = now[p.id] ?? base,
-      was = had?.[p.id] ?? value;
-    return { p, base, value, was, diff: was !== value };
-  });
-  const changed = rows.filter((r) => r.diff).length;
-  return (
-    <VariableGroup title="Parameters" detail={changed ? `${changed} changed` : params.length}>
-      {rows.map(({ p, base, value, was, diff }) => {
-        return (
-          <VariableRow
-            key={p.id}
-            name={p.id}
-            type={["number", p.unit, now[p.id] !== undefined && "this run only"].filter(Boolean).join(" · ")}
-            value={
-              <>
-                {diff && <s className="was">{typeof was === "number" ? fmt(was) : String(was)}</s>}
-                {fmt(value)}
-              </>
-            }
-            live={diff}
-            open={open === p.id}
-            onOpen={() => setOpen((o) => (o === p.id ? null : p.id))}
-            onDismiss={() => setOpen(null)}
-          >
-            <label className="well sm">
-              <NumberField
-                aria-label={p.id}
-                value={value}
-                autoFocus
-                onChange={(v) => onChange(p.id, v === base ? undefined : v)}
-                onKeyDown={(e) => e.key === "Enter" && setOpen(null)}
-              />
-              {p.unit && <em>{p.unit}</em>}
-            </label>
-            {now[p.id] !== undefined && (
-              <div className="param-keys">
-                <span>
-                  -override {p.id}={now[p.id]}
-                </span>
-                {onKeep && (
-                  <Key
-                    size="sm"
-                    title={`setElementModifierValue: ${p.id} = ${now[p.id]} in the model`}
-                    onClick={() => onKeep(p.id, now[p.id])}
-                  >
-                    Keep in model
-                  </Key>
-                )}
-                <Key size="sm" kind="quiet" onClick={() => onChange(p.id, undefined)}>
-                  {setup[p.id] === undefined ? "The model's" : "The setup's"} {fmt(base)}
-                </Key>
-              </div>
-            )}
-          </VariableRow>
-        );
-      })}
-    </VariableGroup>
-  );
-}
-
 /** The variables browser (OMEdit's, with a filter): every result variable grouped by its component,
  *  a check plots it, its final value at the end. */
 function Variables({
@@ -439,7 +281,6 @@ function Variables({
   swap,
   coloured,
   onPick,
-  children,
 }: {
   run: Run | null;
   /** What the plot has of this run, each variable by its name here; none where the run lacks it. */
@@ -451,7 +292,6 @@ function Variables({
   /** Each has its colour in the plot: not while several runs have theirs. */
   coloured: boolean;
   onPick: (name: string) => void;
-  children?: ReactNode;
 }) {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -518,7 +358,6 @@ function Variables({
             ))}
           </div>
         )}
-        {!swap && children}
         {[...groups].map(([g, names]) =>
           !g || (names.length === 1 && names[0] === g) ? (
             names.map((n) => row(n, false))
@@ -753,7 +592,8 @@ export function Simulate({
   const target = idOf(picked);
   const own = target === idOf(model);
   const of: Of = { model: name, ...(picked.file ? { from: picked.file } : {}) };
-  const mayRun = !useGuestWhy("simulate");
+  const runOff = useGuestWhy("simulate"); // and who may not run code stops nobody's run
+  const mayRun = !runOff;
   const kept = keyOf(picked);
   takeOver(name, kept);
   // each model's runs, overrides and last error (articula#146), by its file: a run's reply lands in the model it ran, and
@@ -864,6 +704,12 @@ export function Simulate({
   const inputs = own ? model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name) : [];
   const [held, setHeld] = useState<Record<string, number[]>>({});
   const warnings = own ? outputWarnings(model, unbalanced) : [];
+  const ranAt = session.list.find((r) => r.run === session.open);
+  // a unit is as the model says it, else as its open run had the input
+  const unitOfInput = (name: string) => {
+    const units = session.run?.units;
+    return model.entries.find((e) => e.name === name)?.unit ?? units?.[name] ?? units?.[`${name}[1]`];
+  };
   // the model whose run shows: another than the one to simulate, once a card of it is opened
   const [other, setOther] = useState<string | null>(null);
   const [figureOpen, setFigureOpen] = useState(false);
@@ -1005,18 +851,34 @@ export function Simulate({
   const plotsAt = (m: string) => `articula.plots:${keyOf(modelAt(m))}`;
   const key = plotsAt(view);
   const plotsOf = (m: string): Plot[] =>
-    readStored(plotsAt(m), isPlots) ?? [
-      { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [] },
-    ];
+    withoutOmcOwn(
+      readStored(plotsAt(m), isPlots) ?? [
+        { name: "Plot 1", kind: "time", picks: readStored(`articula.plot:${keyOf(modelAt(m))}`, isList) ?? [] },
+      ],
+    );
   const [plots, setPlotsState] = useState<Plot[]>(() => plotsOf(view));
   const [cur, setCur] = useState(0);
   useEffect(() => (setPlotsState(plotsOf(view)), setCur(0)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setPlots = (p: Plot[]) => (setPlotsState(p), writeStored(key, p));
+  // a plot whose variables a person changes is theirs from then on
+  const setPlots = (p: Plot[]) => {
+    const next = p.map((x) => (x.auto && !plots.some((was) => was.picks === x.picks) ? { ...x, auto: undefined } : x));
+    setPlotsState(next);
+    writeStored(key, next);
+  };
   const plot = plots[Math.min(cur, plots.length - 1)];
   const setPlot = (p: Plot) => setPlots(plots.map((x) => (x === plot ? p : x)));
   // the open run's names of what the plot has, and what it lacks
   const picks = plot.picks.map((n) => (seen.run ? nameIn(seen.run, plot, n) : n));
-  const lost = seen.run ? plot.picks.filter((n, i) => n && !picks[i]) : [];
+  const lost = seen.run && !plot.auto ? plot.picks.filter((n, i) => n && !picks[i]) : [];
+  // one that filled itself takes what the open run has, when that lacks one of its variables
+  useEffect(() => {
+    const names = seen.run?.names;
+    if (!plot.auto || !names || plot.picks.every((n, i) => !n || picks[i])) return;
+    const filled = { ...plot, picks: defaultPicks(names, plot.kind === "xy" ? 2 : 3), also: undefined };
+    const next = plots.map((x) => (x === plot ? filled : x));
+    setPlotsState(next);
+    writeStored(key, next);
+  }, [seen.run, plot]); // eslint-disable-line react-hooks/exhaustive-deps
   // the variable that the next tick takes the place of
   const [swapFor, setSwapFor] = useState<string | null>(null);
   useEffect(() => setSwapFor(null), [view, cur, seen.open]);
@@ -1061,7 +923,7 @@ export function Simulate({
       figure: choose(s.figure, s.figure.picked.filter(has)),
       ...(lost ? { run: null, open: 0 } : {}),
       // with no run left, none shows what was changed: it goes with them, and a card brought back has its own
-      ...(now.length || s.going ? {} : { over: {}, ran: {} }),
+      ...(now.length || s.going || !s.list.length ? {} : { over: {}, ran: {} }),
     }));
     if (lost && figureOpen && m === view) {
       if (left.length) return pickRuns(m, left);
@@ -1160,7 +1022,7 @@ export function Simulate({
     const only = (lists.current[m]?.length ?? 0) < 2;
     if (only ? allNames(now[at]).some((n) => names.includes(n)) : now[at].picks.length) return;
     const next = now.map((p, i) =>
-      i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined } : p,
+      i === at ? { ...p, picks: defaultPicks(names, p.kind === "xy" ? 2 : 3), also: undefined, auto: true } : p,
     );
     writeStored(plotsAt(m), next);
     if (m === view) setPlotsState(next);
@@ -1209,10 +1071,12 @@ export function Simulate({
         : toast("articula.msg.runs-deleted", { count: numbers.length, model: name });
     const pinsStay = lists.current[m]?.some((r) => r.pinned && !numbers.includes(r.run));
     const detail = numbers.length > 1 && pinsStay ? "Those pinned are kept" : undefined;
-    const undo = () => void acts.current.removeRuns(m, numbers, true).catch(failed);
-    void acts.current
-      .removeRuns(m, numbers)
-      .then(() => void onToast?.({ ...said, detail, actions: [{ label: "Undo", run: undo }] }), failed);
+    void acts.current.removeRuns(m, numbers).then((lost) => {
+      // a pinned run whose results file was gone has nothing to bring back
+      const back = numbers.filter((n) => !lost?.includes(n));
+      const undo = () => void acts.current.removeRuns(m, back, true).catch(failed);
+      onToast?.({ ...said, detail, ...(back.length ? { actions: [{ label: "Undo", run: undo }] } : {}) });
+    }, failed);
   };
   // a large run takes a while to be written: its pin shows at once
   const [pinning, setPinning] = useState<Record<string, boolean>>({});
@@ -1270,6 +1134,7 @@ export function Simulate({
     const mine = ++ticket.current;
     const since = Date.now();
     const at = onItsWay(picked);
+    const hadRuns = session.list.length > 0;
     asking.current.push(at);
     stoppedBy.current = "";
     const using = own ? over : {};
@@ -1357,7 +1222,7 @@ export function Simulate({
       setEnded((n) => n + 1);
       patch(idOf(at), (s) => (s.going?.since === since ? { going: null } : {}));
       // all runs were deleted while this one went, and it left none: none shows what was set, so it goes too
-      if (!stopping?.kept) patch(idOf(at), (s) => (s.list.length || s.going ? {} : { over: {}, ran: {} }));
+      if (hadRuns && !stopping?.kept) patch(idOf(at), (s) => (s.list.length || s.going ? {} : { over: {}, ran: {} }));
       // what one that was stopped here had calculated, under its own values: one stopped while it was built has none, and
       // no other run takes them
       if (stopping?.kept && !asking.current.some((x) => idOf(x) === idOf(at)))
@@ -1420,6 +1285,7 @@ export function Simulate({
   };
   /** Stop omc's compile or the model's executable: what the run had calculated is in the list as its reply comes. */
   const cancel = () => {
+    if (!mayRun) return;
     // one that is over is being read, and will be here: a Stop is nothing to it, and nothing is said
     const own = Object.values(sessions).find((s) => s.going && !s.going.stopping)?.going;
     if ((watched ?? own)?.stage === "reading") return;
@@ -1469,11 +1335,12 @@ export function Simulate({
     if (going && !list.some((r) => r.run === going.run))
       return {
         run: going.run,
-        words: overWords(going.over) || "as the model",
-        ...(going.stopping ? { says: "stopping…" } : { says: says(going), onStop: cancel }),
+        words: overWords(going.over),
+        ...(going.stopping ? { says: "stopping…" } : { says: says(going), onStop: mayRun ? cancel : undefined }),
       };
     if (!heard || idOf(modelOf(heard)) !== m || ownRunning) return undefined;
-    return { run: heard.run, words: heard.who.name, says: says(heard), onStop: () => cancelHeard(heard) };
+    const stop = mayRun ? () => cancelHeard(heard) : undefined;
+    return { run: heard.run, words: heard.who.name, says: says(heard), onStop: stop };
   };
   const newestAt = (m: string) => sessions[m]?.list.at(-1)?.at ?? 0;
   // what a run of `m` is told against: the parameters of the model in front, as they are now
@@ -1505,7 +1372,14 @@ export function Simulate({
     <>
       {running ? (
         <>
-          <Key kind="primary" icon="debug-stop" aria-label="Stop" title="Stop the simulation (Ctrl C)" onClick={cancel}>
+          <Key
+            kind="primary"
+            icon="debug-stop"
+            aria-label="Stop"
+            title={runOff ?? "Stop the simulation (Ctrl C)"}
+            disabled={!mayRun}
+            onClick={cancel}
+          >
             <span className="run-word">Stop</span>
           </Key>
           {owner && (
@@ -1604,69 +1478,73 @@ export function Simulate({
       {question &&
         heard?.n === question.n &&
         createPortal(<AskDialog ask={question.ask} onClose={() => setQuestion(null)} />, document.body)}
-      {solverOpen && (
-        <SolverSettings
-          title="Simulation setup"
-          intro={`omc's integrator for ${name}.`}
-          solvers={SOLVERS}
-          options={OPTIONS}
-          solver={solver.method}
-          values={{ tolerance: solver.tolerance, intervals: solver.intervals, start: solver.start }}
-          defaults={DEFAULTS}
-          onSolver={(method) => setSolver({ ...solver, method })}
-          onOption={(k, v) => setSolver({ ...solver, [k]: v })}
-          onReset={() => setSolver({ method: "dassl" })}
-          onClose={closeSetup}
-          tabs={[
-            {
-              value: "output",
-              label: "Output",
-              content: <OutputPane v={solver} set={(p) => setSolver({ ...solver, ...p })} />,
-            },
-            {
-              value: "flags",
-              label: "Simulation flags",
-              content: <FlagsPane v={solver} set={(p) => setSolver({ ...solver, ...p })} />,
-            },
-          ]}
-          foot={
-            <div className="setup-keep">
-              <label title={readOnly}>
-                <Switch
-                  label="Keep in the model"
-                  checked={keep && !readOnly}
-                  disabled={!own || !!readOnly}
-                  onChange={(on) => (setKeep(on), setSolver(solver, on))}
-                />
-                <span>
-                  <b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the same
-                </span>
-              </label>
-              {keep && notKept(solver) ? (
-                <p className="setup-note">Not kept in the model: {notKept(solver)}.</p>
-              ) : keep ? (
-                <pre className="setup-ann">
-                  {(({ experiment, flags }) => `annotation(${experiment},\n  ${flags});`)(
-                    setupAnnotations(solver, Number(stop)),
-                  )}
-                </pre>
-              ) : (
-                <p className="setup-note">Kept in this browser; the model isn't changed.</p>
-              )}
-            </div>
-          }
-          more={
-            <Key
-              icon="play"
-              disabled={running}
-              title={running ? "a simulation is running" : undefined}
-              onClick={() => (closeSetup(), void go())}
-            >
-              Simulate
-            </Key>
-          }
-        />
-      )}
+      {/* over the page: this side of the panel may be the one that doesn't show */}
+      {solverOpen &&
+        createPortal(
+          <SolverSettings
+            title="Simulation setup"
+            intro={`omc's integrator for ${name}.`}
+            solvers={SOLVERS}
+            options={OPTIONS}
+            solver={solver.method}
+            values={{ tolerance: solver.tolerance, intervals: solver.intervals, start: solver.start }}
+            defaults={DEFAULTS}
+            onSolver={(method) => setSolver({ ...solver, method })}
+            onOption={(k, v) => setSolver({ ...solver, [k]: v })}
+            onReset={() => setSolver({ method: "dassl" })}
+            onClose={closeSetup}
+            tabs={[
+              {
+                value: "output",
+                label: "Output",
+                content: <OutputPane v={solver} set={(p) => setSolver({ ...solver, ...p })} />,
+              },
+              {
+                value: "flags",
+                label: "Simulation flags",
+                content: <FlagsPane v={solver} set={(p) => setSolver({ ...solver, ...p })} />,
+              },
+            ]}
+            foot={
+              <div className="setup-keep">
+                <label title={readOnly}>
+                  <Switch
+                    label="Keep in the model"
+                    checked={keep && !readOnly}
+                    disabled={!own || !!readOnly}
+                    onChange={(on) => (setKeep(on), setSolver(solver, on))}
+                  />
+                  <span>
+                    <b>Keep in the model</b>: read back from it when it opens, so OMEdit and another machine see the
+                    same
+                  </span>
+                </label>
+                {keep && notKept(solver) ? (
+                  <p className="setup-note">Not kept in the model: {notKept(solver)}.</p>
+                ) : keep ? (
+                  <pre className="setup-ann">
+                    {(({ experiment, flags }) => `annotation(${experiment},\n  ${flags});`)(
+                      setupAnnotations(solver, Number(stop)),
+                    )}
+                  </pre>
+                ) : (
+                  <p className="setup-note">Kept in this browser; the model isn't changed.</p>
+                )}
+              </div>
+            }
+            more={
+              <Key
+                icon="play"
+                disabled={running}
+                title={running ? "a simulation is running" : undefined}
+                onClick={() => (closeSetup(), void go())}
+              >
+                Simulate
+              </Key>
+            }
+          />,
+          document.body,
+        )}
       {figure?.slot &&
         createPortal(
           <FigurePanel
@@ -1693,7 +1571,6 @@ export function Simulate({
           />,
           figure.slot,
         )}
-      <Stimuli inputs={inputs} held={held} value={stimuli} onChange={setStimuli} />
       {warnings.map((w) => (
         <p key={w} className="sim-note" role="status">
           {w}
@@ -1708,6 +1585,38 @@ export function Simulate({
         <p className="sim-note" role="status">
           {said.at(-1)!.text}
         </p>
+      )}
+      <Inputs inputs={inputs} units={unitOfInput} held={held} value={stimuli} onChange={setStimuli} />
+      {own && (
+        <Parameters
+          model={model}
+          params={overridable(model)}
+          now={over}
+          setup={overridesOf(solver.override)}
+          // struck through: what the open run had, where the figure's run is of this model
+          had={view === target ? ranAt?.values : undefined}
+          onChange={(name, v) =>
+            setOver((o) => {
+              const next = { ...o };
+              if (v === undefined) delete next[name];
+              else next[name] = v;
+              return next;
+            })
+          }
+          onKeep={
+            onKeep &&
+            ((name, v) =>
+              void onKeep(name, v).then(() => {
+                // the model has it now: no longer an override, neither set nor in the shown run
+                const drop = (o: Overrides) => {
+                  const next = { ...o };
+                  delete next[name];
+                  return next;
+                };
+                patch(target, (s) => ({ over: drop(s.over), ran: drop(s.ran) }));
+              }))
+          }
+        />
       )}
       {groups.length > 0 && (
         <RunCards
@@ -1739,37 +1648,7 @@ export function Simulate({
           // there is somewhere to see it
           if (!figureShown && !picks.includes(n)) pickRuns(view, rows.length ? seen.figure.picked : [seen.open]);
         }}
-      >
-        {run && own && view === target && (
-          <Parameters
-            params={overridable(model)}
-            now={over}
-            setup={overridesOf(solver.override)}
-            had={seen.list.find((r) => r.run === seen.open)?.values}
-            onChange={(name, v) =>
-              setOver((o) => {
-                const next = { ...o };
-                if (v === undefined) delete next[name];
-                else next[name] = v;
-                return next;
-              })
-            }
-            onKeep={
-              onKeep &&
-              ((name, v) =>
-                void onKeep(name, v).then(() => {
-                  // the model has it now: no longer an override, neither set nor in the shown run
-                  const drop = (o: Overrides) => {
-                    const next = { ...o };
-                    delete next[name];
-                    return next;
-                  };
-                  patch(target, (s) => ({ over: drop(s.over), ran: drop(s.ran) }));
-                }))
-            }
-          />
-        )}
-      </Variables>
+      />
     </section>
   );
 }

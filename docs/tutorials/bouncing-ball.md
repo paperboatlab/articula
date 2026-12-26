@@ -2,9 +2,9 @@
 
 You drop a ball from a height of one metre and let it bounce until it lies still. The model is a dozen lines of text. It has two equations for the flight and an *event*, a moment at which the speed changes at once.
 
-![A plot of the height of a bouncing ball for two runs, the earlier one dashed.](../shots/articula-bouncing-ball-plot-light.webp)
+![A plot of the height of a bouncing ball for two runs in two colours.](../shots/articula-bouncing-ball-plot-light.webp)
 
-*The harder ball is dashed. The softer one comes to rest sooner.*
+*The softer ball bounces lower and comes to rest sooner.*
 
 ## Let the ball fall
 
@@ -23,7 +23,7 @@ end BouncingBall;
 
 3. Press {kbd}`Ctrl S`. The notch says **balanced**.
 4. Point at the notch, type `3` in its **stop** field and press {kbd}`Ctrl R`.
-5. The plot shows the height `h` and the speed `v`. Untick `v` in the list below it.
+5. A figure opens beside the model, with the height `h` and the speed `v`. Untick `v` in the list under the cards of the **Simulate** panel.
 
 `der` is the change with time: the speed is the change of the height, and gravity changes the speed. The ball passes the height 0 after 0.45 seconds and goes on falling, to 43 m below the floor. Nothing in the model speaks of a floor yet.
 
@@ -79,10 +79,11 @@ end BouncingBall;
 
 `e` is a parameter, so you can change it without touching the text:
 
-1. In the list below the plot, click `e` under **Parameters** and change it to `0.5`.
+1. Under the cards, click `e` under **Parameters** and change it to `0.5`.
 2. Press **Re-simulate** in the notch.
+3. Tick the card of the run before, the next one down.
 
-The new curve is solid, the one before is dashed. The softer ball climbs to 25 cm after its first bounce and lies still after 1.34 seconds.
+The figure now has both balls, each in its own colour. The softer ball climbs to 25 cm after its first bounce and lies still after 1.34 seconds.
 
 ## See also
 

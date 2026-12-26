@@ -99,9 +99,9 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-shared-${{ github.sha }}
 
-  # the docs hub (docs/, a Malachite hub) as the site and the release export it, with the Malachite release pinned here:
-  # --check is the docs' warnings-as-errors (a link or picture to nothing, a help id of docs/export/ no page documents),
-  # and the export must read offline, as Articula ships it for F1 (scripts/docs-offline.ts)
+  # the docs hub (docs/, a Malachite hub): the build exports it into dist/docs, which the release ships and F1 opens,
+  # failing on what --check finds (a link or picture to nothing, a help id of docs/export/ no page documents); then that
+  # export must read with no connection (scripts/docs-offline.ts)
   docs:
     name: Docs (hub check, offline)
     if: ${{ !inputs.browser }}
@@ -109,17 +109,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - id: hub
-        uses: paperboatlab/malachite/.github/actions/hub-site@v0.18.0
-        with:
-          malachite: v0.18.0 # with the action's tag above: a bump changes both
-          hub: docs
-          check: true
-          artifact: docs
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: node scripts/docs-offline.ts "${{ steps.hub.outputs.folder }}"
+      - run: npm ci && npm run build
+      - run: node scripts/docs-offline.ts dist/docs
+      - uses: actions/upload-artifact@v4
+        with: { name: docs, path: dist/docs, if-no-files-found: error, include-hidden-files: true }
 
   server:
     # omc comes from paperboatd (the omc runtime); without it the [omc] tests skip and the rest run.

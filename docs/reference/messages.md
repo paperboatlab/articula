@@ -15,7 +15,7 @@ Below its words, each entry says what kind it is:
 | Warning | It worked in part, or in another way than you may expect |
 | Error | It didn't work. The entry says why, and what helps |
 
-Names in braces, such as `{name}`, stand for what the message fills in. Two words come back in many entries: *omc* is OpenModelica's program, and the *workspace* is the folder or hub that you have open.
+A name in italics or in braces stands for what the message fills in. Two words come back in many entries: *omc* is OpenModelica's program, and the *workspace* is the folder or hub that you have open.
 
 These are the messages behind most questions:
 

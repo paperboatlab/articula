@@ -6,10 +6,10 @@ import type { Command, MenuEntry } from "@paperboatlab/ui";
 import type { FileEntry } from "@paperboatlab/ui/files";
 import { baseName, type RecentEntry } from "@paperboatlab/ui/workspace";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import type { OmcCalls } from "../omc/omc.ts";
+import type { OmcCalls, OmcClient } from "../omc/omc.ts";
 import { inWorkspace, treeRows, type Workspace } from "./workspace.ts";
 
-/** A shared hub's guest, and whether the hub was shared with --run-code. */
+/** A shared hub's guest, and whether they may run code there. */
 export type Guest = { run: boolean };
 
 /** The words, as Julix and Simplicial put them. */
@@ -18,8 +18,8 @@ const WHY = {
   desktop: "Available in desktop Articula.",
   // the computer that shares the hub: its programs, its libraries and its files outside the hub
   host: "Only on the computer that shares this hub.",
-  // allowed once the hub is shared with --run-code
-  run: "Running code needs host permission.",
+  // the host says for each person whether they may run code, also while they are in
+  run: "The host hasn't let you run code in this hub. Ask the host to allow it.",
 };
 /** The packages page's line over its greyed keys (Simplicial's Toolkits page). */
 export const PACKAGES_WHY = "Only the host can install or upgrade libraries.";
@@ -37,8 +37,8 @@ export const CONTROLS: Record<string, [keyof typeof WHY, ...string[]]> = {
   "station.serve": ["host", "export", "open_simplicial"], // it answers on the host's own localhost
   "make-machine": ["host", "make_machine"],
   simulate: ["run", "simulate", "runs_remove", "run_pin"], // and the cards of the runs, which have no × and no pin then
-  "file.export": ["run", "transfer"], // Export…, and every Export station…
-  "export-as": ["run", "transfer"],
+  // writing anything out. The Export window itself opens: Station's settings and block are edits of the model
+  export: ["run", "transfer"],
   cpp: ["run", "generate"],
 };
 
@@ -136,15 +136,20 @@ export const useIsGuest = () => !!useContext(GuestContext);
 /** `guestWhy` of this window. */
 export const useGuestWhy = (id: string) => guestWhy(useContext(GuestContext), id);
 
-/** This window's guest: undefined on the desktop. Running code is off until the server has said it is on. */
-export function useGuest(omc: OmcCalls, shared: boolean): Guest | undefined {
+/** This window's guest: undefined on the desktop. Running code is off until the server has said it is on. The host can
+ *  change a person's right while they are in: the share ends their connections, and the window that comes back asks
+ *  again. */
+export function useGuest(omc: OmcCalls & Partial<Pick<OmcClient, "onLine">>, shared: boolean): Guest | undefined {
   const [run, setRun] = useState(false);
   useEffect(() => {
     if (!shared) return;
-    void omc.op<{ shared?: { execute?: boolean } | null }>("about").then(
-      (about) => setRun(about.shared?.execute === true),
-      () => undefined,
-    );
+    const ask = () =>
+      void omc.op<{ shared?: { execute?: boolean } | null }>("about").then(
+        (about) => setRun(about.shared?.execute === true),
+        () => undefined,
+      );
+    ask();
+    return omc.onLine?.((up) => void (up && ask()));
   }, [omc, shared]);
   return useMemo(() => (shared ? { run } : undefined), [shared, run]);
 }

@@ -35,8 +35,9 @@ import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { articulaCommands, type Stage, type TextView } from "./commands.ts";
-import { f1Key, HELP, keyWords } from "./docs.ts";
-import { type Guest, guestCommands } from "./guest.ts";
+import { f1Key, HELP, keyWords, openDocs } from "./docs.ts";
+import { classAt } from "./f1.ts";
+import { type Guest, guestCommands, guestWhy } from "./guest.ts";
 import { omHelp } from "./help.ts";
 import { commandRows } from "./menus.ts";
 import { inWorkspace, type Workspace, type WorkspaceEntry } from "./workspace.ts";
@@ -95,6 +96,7 @@ export type StudioCommandsOf = {
   saveCurrent: (asked?: boolean) => Promise<void>;
   setEditor: (next: EditorSettings) => void;
   setSide: (f: (shown: boolean) => boolean) => void;
+  showVariables: () => void;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTheme: (t: Theme) => void;
   showFiles: () => void;
@@ -165,6 +167,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     setEditor,
     setSide,
     setStageView,
+    showVariables,
     setTheme,
     showFiles,
     showText,
@@ -179,7 +182,17 @@ export function useStudioCommands(o: StudioCommandsOf) {
     workspace,
   } = o;
   const { setQuestion, setMaking } = useWorkflow();
-  // F1: the selected text, else the class of the selected part, read when the key is pressed.
+  // F1: the docs window at the page of the panel or dialog with the focus (its help id, the kit's helpAtFocus), shown or
+  // hidden with nothing focused; on a part of the diagram, a class in the Library or a name in the text, Help with that
+  // class's documentation (classAt). The window's key, so Help… in a menu or Ctrl K always opens Help.
+  const latestHelp = useRef(openHelp);
+  latestHelp.current = openHelp;
+  useEffect(() => {
+    const on = f1Key(() => latestHelp.current(classAt(document.activeElement!) ?? ""));
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Help…: the selected text, else the class of the selected part, read when it is chosen.
   const latestApi = useRef(api);
   latestApi.current = api;
   const helpContext = () => {
@@ -189,14 +202,6 @@ export function useStudioCommands(o: StudioCommandsOf) {
     const part = now?.model?.components.find((c) => now.selection.includes(c.name));
     return part?.class ?? "";
   };
-  // F1 (the window's, so Help… in a menu or Ctrl K always opens Help): the docs' page of the panel or dialog with the
-  // focus (its help id, the kit's helpAtFocus); on the model itself, its diagram or text, or with nothing focused,
-  // Help with the class's documentation, as before
-  useEffect(() => {
-    const on = f1Key(() => openHelp(helpContext()));
-    addEventListener("keydown", on);
-    return () => removeEventListener("keydown", on);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // every render: the File menu's handlers close over the workspace and the open model
   // Screenshot and annotate (the kit's): Save writes into the folder's or hub's screenshots/ (the server's
@@ -234,7 +239,13 @@ export function useStudioCommands(o: StudioCommandsOf) {
     chosen: chosenFiles.length,
     makeWhy: keyWords(MAKE_WHY),
     stationWhy: exportWhy,
-    exportKinds: exportKinds({ model, canExport, stationWhy: exportWhy || undefined, run: lastRun }),
+    exportKinds: exportKinds({
+      model,
+      canExport,
+      stationWhy: exportWhy || undefined,
+      run: lastRun,
+      noRun: guestWhy(guest, "export"),
+    }),
     importKinds: importKinds(model),
     undo: {
       files: !!undoWords.files,
@@ -310,11 +321,13 @@ export function useStudioCommands(o: StudioCommandsOf) {
       runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
       search: () => openDialog("search"),
       toggle: (s) => fit.toggle(s),
+      variables: showVariables,
       console: toggleConsole,
       notch: () => notch.current?.toggle(),
       stage: setStageView,
       text: showText,
       setTheme,
+      docs: openDocs,
       help: () => openHelp(helpContext()),
       shortcuts: () => openSettings("shortcuts"),
       about: () => openDialog("about"),

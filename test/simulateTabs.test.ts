@@ -54,7 +54,7 @@ test("each model's tab shows its own run and failure card (#146)", {
 
     await show("Motor");
     await first("Motor");
-    await figure("Run 1").getByText("as the model").waitFor();
+    await figure("Run 1").waitFor();
     assert.equal(await page.getByText("Initialization failed").count(), 0, "Tank's failure card on Motor's tab");
     assert.equal(await filter.getAttribute("placeholder"), "Filter 1 variables", "Motor's run is kept");
     await show("Tank");

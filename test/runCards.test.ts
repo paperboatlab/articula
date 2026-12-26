@@ -10,10 +10,10 @@ import { runState, runWords, trace } from "../src/simulate/runWords.ts";
 import { buildPage, launch, shot, skipPage } from "./browser.ts";
 
 test("a run in words: its parameters, who ran it, how it ended", () => {
-  assert.equal(runWords({ over: {} }), "as the model");
+  assert.equal(runWords({ over: {} }), "");
   assert.equal(runWords({ over: { J: 0.3, d: 0.2, on: false } }), "J = 0.3 · d = 0.2 · on = false");
   assert.equal(runWords({ over: { J: 0.3 }, who: { name: "Ada", color: 2 }, mine: false }), "Ada · J = 0.3");
-  assert.equal(runWords({ over: {}, who: { name: "Bo", color: 3 }, mine: true }), "as the model");
+  assert.equal(runWords({ over: {}, who: { name: "Bo", color: 3 }, mine: true }), "");
   // a switch is compared as a number is; of what is written as an expression nothing is said
   assert.equal(runWords({ over: {}, values: { on: true } }, { on: false }), "on = true");
   assert.equal(runWords({ over: {}, values: { k: 2 } }, { k: null }), "");
@@ -69,7 +69,12 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     const now = <K extends keyof Win>(key: K) =>
       page.evaluate((k) => (window as unknown as Record<string, unknown>)[k], key) as Promise<Win[K]>;
     const variable = (name: string) => page.getByRole("checkbox", { name });
-    const parameter = (name: string) => page.locator(".var-row", { hasText: name });
+    const parameter = (name: string) => page.locator(`.val-name[title="${name}"]`);
+    const holds = (name: string, value: string) =>
+      page.waitForFunction(
+        ([n, v]) => document.querySelector<HTMLInputElement>(`.val input[aria-label="${n}"]`)?.value === v,
+        [name, value],
+      );
 
     // the newest first, another model's folded away; no figure until one is asked for
     await card("Run 4").waitFor();
@@ -100,13 +105,13 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     assert.equal(await face("Run 4").getAttribute("aria-pressed"), "false");
     await card("Run 3").locator("polyline[points*=',']").waitFor();
     // its parameters are the panel's
-    await parameter("J").getByText("0.3", { exact: true }).waitFor();
+    await holds("J", "0.3");
     await shot(page, "run-cards-open");
     // the open one again: the figure closes, and the variables stay
     await face("Run 3").click();
     await figure.waitFor({ state: "hidden" });
     assert.equal(await face("Run 3").getAttribute("aria-pressed"), "false");
-    await parameter("J").getByText("0.3", { exact: true }).waitFor();
+    await holds("J", "0.3");
 
     // another model's run: its card, its figure, its variables; the model to simulate stays
     await group("Rig").getByRole("button", { name: "Rig", exact: true }).click();
@@ -114,12 +119,11 @@ test("a model's runs are cards: one opens its figure, runs again, is stopped and
     await face("Run 1", "Rig").click();
     await figure.locator(".panel-head").getByText("Rig", { exact: true }).waitFor();
     assert.equal(await figure.getByRole("alert").count(), 0, "a person stopped it: nothing failed");
-    assert.equal(await parameter("J").count(), 0, "the parameters here are Drive's");
+    await holds("J", "0.3"); // the parameters stay those of the model to simulate
 
     // the next run goes on from the open one; it says how far it is, and its figure opens as it ends
     await face("Run 3").click();
     await parameter("J").waitFor();
-    await parameter("J").getByRole("button").first().click();
     await page
       .getByRole("textbox", { name: "J" })
       .or(page.getByRole("spinbutton", { name: "J" }))
@@ -264,8 +268,9 @@ test("a card gives the next run what was set by hand for its run, and the setup'
     await page.getByRole("region", { name: "Run 5" }).waitFor();
     // the list says what the next run takes, and what the open one had where that was another value
     const was = (name: string) =>
-      page.locator(".var-row", { has: page.locator("b", { hasText: new RegExp(`^${name}$`) }) }).locator("s.was");
-    assert.equal(await was("J").evaluate((e) => e.parentElement!.textContent), "34");
+      page.locator(".val", { has: page.locator(`.val-name[title="${name}"]`) }).locator(".val-was s");
+    const field = (name: string) => page.getByRole("textbox", { name, exact: true });
+    assert.deepEqual([await was("J").innerText(), await field("J").inputValue()], ["3", "4"]);
     assert.equal((await was("d").count()) + (await was("R").count()), 0);
     await page.getByRole("button", { name: "Simulate", exact: true }).click();
     const asked = () => page.evaluate(() => (window as unknown as { asked: { over: object; hand: string[] } }).asked);
@@ -290,11 +295,13 @@ test("an older run is told by what was kept with it, and its card by what the mo
     // the model says J = 2 now; the run had 5, though the model did then too
     await card("Run 5").getByText("J = 5").waitFor();
     await card("Run 4").getByText("R = 2").waitFor();
-    await card("Run 1").getByText("as the model").waitFor();
+    // changed in nothing: its number and its time, no words
+    assert.equal(await card("Run 1").locator(".pb-picture-card-sub").count(), 0);
     await card("Run 5").locator(".pb-picture-card-face").click();
     await page.getByRole("region", { name: "Run 5" }).getByText("J = 5").waitFor();
-    const was = page.locator(".var-row", { has: page.locator("b", { hasText: /^J$/ }) }).locator("s.was");
-    assert.equal(await was.evaluate((e) => e.parentElement!.textContent), "52");
+    const was = page.locator(".val", { has: page.locator('.val-name[title="J"]') }).locator(".val-was s");
+    const value = await page.getByRole("textbox", { name: "J", exact: true }).inputValue();
+    assert.deepEqual([await was.innerText(), value], ["5", "2"]);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -366,6 +373,21 @@ test("a run stopped while it is built leaves no run of somebody else under its v
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("deleting a run that leaves nothing to bring back offers no Undo", { skip: skipPage, timeout: 60_000 }, () =>
+  exporting("", async (page) => {
+    const remove = async (run: number) => {
+      const card = page.locator(".run-list .pb-picture-card", { hasText: `Run ${run}` });
+      await card.hover();
+      await card.getByRole("button", { name: `Delete Run ${run}` }).click();
+      await card.waitFor({ state: "detached" });
+      return page.evaluate(() => (window as unknown as Win).toast.actions?.map((a) => a.label) ?? []);
+    };
+    await page.evaluate(() => ((window as unknown as { lost: number[] }).lost = [2]));
+    assert.deepEqual(await remove(2), []);
+    assert.deepEqual(await remove(3), ["Undo"]);
+  }),
+);
 
 test("a run deleted and brought back has its curve again", { skip: skipPage, timeout: 60_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runback-"));
@@ -559,6 +581,15 @@ test("runs are compared: each has its colour, the table says what differs, every
   }
 });
 
+/** The plot as a person who ticked these left it: only what a person chose is said to be missing. */
+const chosen = async (page: Page, picks: string[]) => {
+  await page.evaluate(
+    (p) => localStorage.setItem("articula.plots:Drive", p),
+    JSON.stringify([{ name: "Plot 1", kind: "time", picks }]),
+  );
+  await page.reload();
+};
+
 test("a chosen variable that a run lacks is said in its plot, and another takes its place there", {
   skip: skipPage,
   timeout: 120_000,
@@ -571,6 +602,7 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     const wrong: string[] = [];
     page.on("pageerror", (e) => wrong.push(String(e)));
     await page.goto(url);
+    await chosen(page, ["load.phi", "load.w", "motor.i"]);
     const face = (name: string) =>
       page.locator(".run-list .pb-picture-card", { hasText: name }).locator("button").first();
     const title = (name: string) => page.getByRole("region", { name, exact: true });
@@ -632,12 +664,18 @@ test("a chosen variable that a run lacks is said in its plot, and another takes 
     // Choose…: the next tick takes the place; Cancel leaves all as it was
     await gone.getByRole("button", { name: "Choose…" }).click();
     await page.getByText("In the place of load.phi").waitFor();
-    assert.equal(await page.getByLabel("Filter variables").inputValue(), "phi");
+    // the filter follows the choosing a frame or two later (an effect of the list's)
+    const filtered = (words: string) =>
+      page.waitForFunction(
+        (w) => document.querySelector<HTMLInputElement>('[aria-label="Filter variables"]')?.value === w,
+        words,
+      );
+    await filtered("phi");
     assert.equal(await list.locator("input:checked").count(), 0);
     await shot(page, "run-cards-gone-choose");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await lost.waitFor();
-    assert.equal(await page.getByLabel("Filter variables").inputValue(), "");
+    await filtered("");
     await gone.getByRole("button", { name: "Choose…" }).click();
     await list.locator('label[title^="fan.phi"] input').click();
     await lost.waitFor({ state: "detached" });
@@ -682,6 +720,7 @@ test("Choose… lists what the run without the variable has, and its own name st
     const url = await buildPage("runCards", dir);
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
     await page.goto(`${url}?renamed`);
+    await chosen(page, ["fan.phi", "motor.i", "rotor.phi"]);
     const face = (name: string) =>
       page.locator(".run-list .pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
     const list = page.getByRole("group", { name: "Variables", exact: true });
@@ -747,7 +786,10 @@ test("what took a variable's place is remembered for the next run, also a model'
   }
 });
 
-test("another model's run leaves the variables with its figure", { skip: skipPage, timeout: 60_000 }, async () => {
+test("another model's figure leaves the parameters those of the model to simulate", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runother-"));
   const browser = await launch();
   try {
@@ -756,7 +798,7 @@ test("another model's run leaves the variables with its figure", { skip: skipPag
     await page.goto(url);
     const group = (name: string) => page.getByRole("group", { name: "Runs" }).getByRole("group", { name });
     const face = group("Rig").locator(".pb-picture-card-face");
-    const parameter = page.locator(".var-row", { hasText: "J" });
+    const parameter = page.locator('.val-name[title="J"]');
     await parameter.waitFor();
     await group("Rig").getByRole("button", { name: "Rig", exact: true }).click();
     // by the card again, and by the figure's own key
@@ -766,10 +808,10 @@ test("another model's run leaves the variables with its figure", { skip: skipPag
     ]) {
       await face.click();
       await page.locator(".figure .panel-head").getByText("Rig", { exact: true }).waitFor();
-      await parameter.waitFor({ state: "detached" });
+      await parameter.waitFor();
+      assert.equal(await page.locator(".val-was").count(), 0, "nothing is struck by another model's run");
       await close();
       await page.locator(".figure").waitFor({ state: "hidden" });
-      await parameter.waitFor();
     }
   } finally {
     await browser.close();
@@ -1169,7 +1211,7 @@ test("a card compares a switch too, and the model's with no value to compare lea
     await card("Run 1").getByText("on = true").waitFor();
     await page.goto(`${url}?flags&written`);
     await card("Run 2").getByText("J = 0.3").waitFor();
-    assert.equal(await card("Run 1").getByText("as the model").count(), 0);
+    await card("Run 1").getByText("on = true").waitFor(); // the switch still tells; the expression says nothing
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

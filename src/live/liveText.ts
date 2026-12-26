@@ -58,7 +58,12 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
   let shown: EditorView | null = null;
   const current = () => shown?.state ?? text;
   const heard = new Set<() => void>();
+  const recovery = link.recovery ?? new Set<string>();
+  const written = () => !session.pending && session.status().head === "saved" && !recovery.size;
+  /** Something typed or drawn here isn't in the file yet: the others' typing alone doesn't count. */
+  let mine = false;
   const changed = () => {
+    if (written()) mine = false;
     for (const fn of heard) fn();
   };
   const joined = () => session.status().joined;
@@ -70,6 +75,7 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     else text = text.update(spec).state;
   };
   const send = (changes: ChangeSet, breaks: Break[] = []) => {
+    mine = true;
     session.edit(formatted(changes, breaks));
     changed();
   };
@@ -97,7 +103,6 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     changed();
   });
   const unsubscribe = link.subscribe?.(changed) ?? session.subscribe(changed);
-  const recovery = link.recovery ?? new Set<string>();
   let revoked = false;
   link.onRevoked?.(() => {
     revoked = true;
@@ -128,7 +133,11 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
         update(u) {
           // typed, or taken back by Ctrl Z: fileTextHistory sends it
           for (const tr of u.transactions)
-            if (tr.docChanged && !tr.annotation(Transaction.remote)) draws.other(tr.changes);
+            if (tr.docChanged && !tr.annotation(Transaction.remote)) {
+              draws.other(tr.changes);
+              mine = true;
+              queueMicrotask(changed); // sent by then
+            }
         },
         destroy() {
           off();
@@ -184,7 +193,8 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     show: () => session.show(),
     part: () => session.part(),
     recovery,
-    written: () => !session.pending && session.status().head === "saved" && !recovery.size,
+    written,
+    unsaved: () => recovery.size > 0 || (mine && !written()),
     subscribe(fn) {
       heard.add(fn);
       return () => void heard.delete(fn);

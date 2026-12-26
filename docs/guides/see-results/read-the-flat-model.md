@@ -4,9 +4,13 @@ The flat model is what OpenModelica solves: one list of all variables and all eq
 
 ## Open the flat model
 
-The flat model stands at the right of the diagram, above the plots. If you see only plots there, choose {menu}`Model > Show the flat model`. **Source**, at the top, gives it the whole height.
+Choose **Text** at the top right of the model. Above the text stands a switch with **Model**, **Flat model** and **C++** (1): press **Flat model**. {menu}`View > Flat model` and {menu}`Model > Show the flat model` go there too.
 
-It follows the model as you change it. You can't edit it; **Copy** puts it on the clipboard.
+![The flat model of a circuit in the Text view, with a switch for Model, Flat model and C++ above it.](../../shots/articula-read-the-flat-model-view-light.webp)
+
+*The flat model stands in the Text view, beside the model's own text.*
+
+The flat model follows the model as you change it. You can't edit it; **Copy** (2) puts it on the clipboard. **Model** takes you back to the model's text.
 
 ## See what the wires do
 
@@ -39,7 +43,7 @@ Its temperature coefficient `alpha` is 0 until you set it, so here it is a plain
 
 ## See the equations of a station
 
-**Causal ODE (C++)**, beside **Flat model**, shows the C++ code that Articula writes when you export the model as a [[concepts/stations|station]]. It opens on the file with the equations. They are the same ones, in the order in which they are computed, each giving the value of one variable. When a model can't become a station, this is where you read why.
+**C++**, beside **Flat model**, shows the C++ code that Articula writes when you export the model as a [[concepts/stations|station]]. It opens on the file with the equations. They are the same ones, in the order in which they are computed, each giving the value of one variable. When a model can't become a station, this is where you read why.
 
 ## See also
 

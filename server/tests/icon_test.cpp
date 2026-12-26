@@ -110,6 +110,12 @@ json read_golden(const std::string& stem) {
   in >> doc;
   return doc;
 }
+const std::string kElectrical = "Modelica.Electrical.Analog.Interfaces.",
+                  kRotational = "Modelica.Mechanics.Rotational.Interfaces.";
+const std::string kPositivePin = kElectrical + "PositivePin", kNegativePin = kElectrical + "NegativePin",
+                  kPin = kElectrical + "Pin";
+const std::string kFlangeA = kRotational + "Flange_a", kFlangeB = kRotational + "Flange_b";
+const std::string kHeatPort = "Modelica.Thermal.HeatTransfer.Interfaces.HeatPort_a";
 }  // namespace
 
 TEST_CASE("checked-in MSL icon goldens obey contract §3 and §4 token tables", "[modelica]") {
@@ -121,31 +127,31 @@ TEST_CASE("checked-in MSL icon goldens obey contract §3 and §4 token tables", 
   const json resistor = read_golden("Resistor");
   const auto& rports = resistor["icon"]["ports"];
   REQUIRE(rports.size() == 3);
-  CHECK(rports[0] == json{{"id", "p"}, {"class", "PositivePin"}, {"side", "left"}, {"at", 50}, {"variant", "filled"}});
-  CHECK(rports[1] == json{{"id", "n"}, {"class", "NegativePin"}, {"side", "right"}, {"at", 50}, {"variant", "hollow"}});
+  CHECK(rports[0] == json{{"id", "p"}, {"class", kPositivePin}, {"side", "left"}, {"at", 50}, {"variant", "filled"}});
+  CHECK(rports[1] == json{{"id", "n"}, {"class", kNegativePin}, {"side", "right"}, {"at", 50}, {"variant", "hollow"}});
   CHECK(rports[2] == json{{"id", "heatPort"},
-                          {"class", "HeatPort_a"},
+                          {"class", kHeatPort},
                           {"side", "bottom"},
                           {"at", 50},
                           {"variant", "filled"},
                           {"if", "useHeatPort"}});
-  CHECK(resistor["connectors"]["PositivePin"]["potential"][0] == json{{"id", "v"}, {"unit", "V"}});
-  CHECK(resistor["connectors"]["PositivePin"]["flow"][0] == json{{"id", "i"}, {"unit", "A"}});
-  CHECK(resistor["connectors"]["HeatPort_a"]["dash"] == "dashed");
+  CHECK(resistor["connectors"][kPositivePin]["potential"][0] == json{{"id", "v"}, {"unit", "V"}});
+  CHECK(resistor["connectors"][kPositivePin]["flow"][0] == json{{"id", "i"}, {"unit", "A"}});
+  CHECK(resistor["connectors"][kHeatPort]["dash"] == "dashed");
 
   const json ground = read_golden("Ground");
   REQUIRE(ground["icon"]["ports"].size() == 1);
-  CHECK(ground["icon"]["ports"][0] == json{{"id", "p"}, {"class", "Pin"}, {"side", "top"}, {"at", 50}});
+  CHECK(ground["icon"]["ports"][0] == json{{"id", "p"}, {"class", kPin}, {"side", "top"}, {"at", 50}});
 
   const json inertia = read_golden("Inertia");
   const auto& iports = inertia["icon"]["ports"];
   REQUIRE(iports.size() == 2);
   CHECK(iports[0] ==
-        json{{"id", "flange_a"}, {"class", "Flange_a"}, {"side", "left"}, {"at", 50}, {"variant", "filled"}});
+        json{{"id", "flange_a"}, {"class", kFlangeA}, {"side", "left"}, {"at", 50}, {"variant", "filled"}});
   CHECK(iports[1] ==
-        json{{"id", "flange_b"}, {"class", "Flange_b"}, {"side", "right"}, {"at", 50}, {"variant", "hollow"}});
-  CHECK(inertia["connectors"]["Flange_a"]["size"] == 10);
-  CHECK(inertia["connectors"]["Flange_a"]["weight"] == 1.8);
+        json{{"id", "flange_b"}, {"class", kFlangeB}, {"side", "right"}, {"at", 50}, {"variant", "hollow"}});
+  CHECK(inertia["connectors"][kFlangeA]["size"] == 10);
+  CHECK(inertia["connectors"][kFlangeA]["weight"] == 1.8);
   CHECK(inertia["notice"]["simplified"] == 3);
 
   const json inductor = read_golden("Inductor");
@@ -353,9 +359,9 @@ end CustomThermal;
 )";
   const auto wall = mo::import_model(omc, tmp / "CustomThermal.mo", "CustomThermal.Wall");
   check_contract_tokens(wall.to_json());
-  REQUIRE(wall.connectors.contains("MyHeatNode"));
-  CHECK(wall.connectors.at("MyHeatNode").handle == "diamond");
-  CHECK(wall.connectors.at("MyHeatNode").dash == "dashed");
+  REQUIRE(wall.connectors.contains("CustomThermal.MyHeatNode"));
+  CHECK(wall.connectors.at("CustomThermal.MyHeatNode").handle == "diamond");
+  CHECK(wall.connectors.at("CustomThermal.MyHeatNode").dash == "dashed");
   CHECK(wall.notice.simplified >= 1);
   REQUIRE(wall.icon["ports"].size() == 2);
   CHECK(wall.icon["ports"][0]["id"] == "port_a");
@@ -372,10 +378,43 @@ end Shared;
 )";
   const json ports = mo::import_model(omc, tmp / "Shared.mo", "Shared").icon["ports"];
   REQUIRE(ports.size() == 3);
-  CHECK(ports[0] == json{{"id", "low"}, {"class", "RealInput"}, {"side", "left"}, {"at", 80}});
-  CHECK(ports[1] == json{{"id", "high"}, {"class", "RealInput"}, {"side", "left"}, {"at", 20}, {"if", "on"}});
-  CHECK(ports[2] == json{{"id", "y"}, {"class", "RealOutput"}, {"side", "right"}, {"at", 50}, {"if", "not on"}});
+  CHECK(ports[0] ==
+        json{{"id", "low"}, {"class", "Modelica.Blocks.Interfaces.RealInput"}, {"side", "left"}, {"at", 80}});
+  CHECK(ports[1] == json{{"id", "high"},
+                         {"class", "Modelica.Blocks.Interfaces.RealInput"},
+                         {"side", "left"},
+                         {"at", 20},
+                         {"if", "on"}});
+  CHECK(ports[2] == json{{"id", "y"},
+                         {"class", "Modelica.Blocks.Interfaces.RealOutput"},
+                         {"side", "right"},
+                         {"at", 50},
+                         {"if", "not on"}});
   fs::remove_all(tmp);
+}
+
+TEST_CASE("a rotational and a translational flange in one model are two connectors", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  const fs::path rack_mo = fs::temp_directory_path() / "Rack.mo";
+  std::ofstream(rack_mo) << R"(model Rack
+  Modelica.Mechanics.Rotational.Interfaces.Flange_a shaft annotation(Placement(transformation(extent = {{-110, -10}, {-90, 10}})));
+  Modelica.Mechanics.Translational.Interfaces.Flange_a rod annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
+end Rack;
+)";
+  const std::string turns = kRotational + "Flange_a", slides = "Modelica.Mechanics.Translational.Interfaces.Flange_a";
+  const json rack = mo::import_model(omc, rack_mo, "Rack").to_json();
+  check_contract_tokens(rack);
+  REQUIRE(rack["icon"]["ports"].size() == 2);
+  CHECK(rack["icon"]["ports"][0]["class"] == turns);
+  CHECK(rack["icon"]["ports"][1]["class"] == slides);
+  CHECK(rack["connectors"][turns]["potential"][0]["id"] == "phi");
+  CHECK(rack["connectors"][turns]["flow"][0]["id"] == "tau");
+  CHECK(rack["connectors"][slides]["potential"][0]["id"] == "s");
+  CHECK(rack["connectors"][slides]["flow"][0]["id"] == "f");
+  // the flange class itself, drawn as the plate of a model's own connector: it says what it holds too
+  CHECK(mo::import_class(omc, slides).to_json()["connectors"][slides]["flow"][0]["id"] == "f");
+  fs::remove(rack_mo);
 }
 
 namespace {
@@ -770,7 +809,7 @@ TEST_CASE("A class's icon and diagram are read without running what they call", 
     CHECK(art[1]["g"][i]["t"] == "Line");
     CHECK_FALSE(art[1]["g"][i].contains("visible"));
   }
-  CHECK(icon["result"]["connectors"]["Pin"]["color"] == "#0000ff");
+  CHECK(icon["result"]["connectors"]["Drawn.Pin"]["color"] == "#0000ff");
 
   const json diagram = op(omc, {{"id", 3}, {"op", "diagram"}, {"class", "Drawn.Shown"}});
   INFO(diagram.dump());

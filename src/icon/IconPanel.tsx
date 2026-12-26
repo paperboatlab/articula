@@ -17,6 +17,7 @@ import {
 } from "@paperboatlab/ui/canvas";
 import { describe, ItemList, Key, NumberField, Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
+import { short } from "../store/looks.ts";
 import { SideSelect } from "../variables/SideSelect.tsx";
 import { DrawnIcon, extentOf } from "./art.tsx";
 import { useIconEditor } from "./editor.tsx";
@@ -35,7 +36,7 @@ import {
   type PlateSizeKey,
 } from "./look.ts";
 import { DrawingTools, SaveKey } from "./tools.tsx";
-import "../variables/sheet.css";
+import "../variables/variables.css";
 
 const KIND: Record<Prim["t"], string> = {
   rect: "Rectangle",
@@ -436,9 +437,9 @@ function Connectors() {
           onChoose={(ids) => setPort(ids[0] ?? null)}
           items={ports.map((p) => ({
             id: p.id,
-            mark: <PinMark input={/Input/.test(p.class ?? "")} />,
+            mark: <PinMark input={/Input/.test(short(p.class ?? ""))} />,
             name: p.id,
-            sub: (p.class ?? "").split(".").pop(),
+            sub: short(p.class ?? ""),
             end: (
               <>
                 <SideSelect

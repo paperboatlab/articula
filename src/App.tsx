@@ -3,7 +3,7 @@
 // left; the model's views in the middle (diagram, icon, 3D, text) with the run notch in their foot (Simulate, the
 // check, the station: articula#100); the source and Simulate's plots at the right; the Console a window (Ctrl `).
 // Without a workspace, the Start page in the bay (the one file workflow: plans/2026-11-26_11-05_one_file_workflow.md).
-// Provides StudioContext; the popover opens on a component click, the interface sheet on Alt V. Studio holds what the
+// Provides StudioContext; the popover opens on a component click, the right card's Variables side on Alt V. Studio holds what the
 // window's parts share and hands it to them: the hooks in shell/, check/ and transfer/, the page's state in state/,
 // the parts as components (TopBar, Workbench, OpenDialogs, WindowDialogs).
 
@@ -21,6 +21,7 @@ import {
   useTheme,
   writeStored,
 } from "@paperboatlab/ui";
+import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import {
   type LoadedSettings,
@@ -37,6 +38,7 @@ import {
 } from "@paperboatlab/ui/workspace";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useCheck } from "./check/useCheck.ts";
 import { useClassIndex } from "./library/classIndex.ts";
 import { omcMake } from "./library/make.ts";
@@ -49,7 +51,7 @@ import { useFollowTree } from "./shell/followTree.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Stage, TextView } from "./shell/commands.ts";
-import { docsAt, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
+import { docsAt, docsWindow, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import type { AddedPart } from "./shell/FilesRail.tsx";
 import { useGit } from "./shell/git.ts";
@@ -71,6 +73,7 @@ import { useStudioCommands } from "./shell/studioCommands.ts";
 import { useSwitcher } from "./shell/switcher.tsx";
 import { useStrip } from "./shell/tabs.ts";
 import { TopBar } from "./shell/TopBar.tsx";
+import { useUnsaved } from "./shell/unsaved.ts";
 import { WindowDialogs } from "./shell/WindowDialogs.tsx";
 import { Workbench } from "./shell/Workbench.tsx";
 import { type Doc, openDoc, type Workspace } from "./shell/workspace.ts";
@@ -158,16 +161,14 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     filesW,
     focusMode,
     laid,
+    panelSide,
+    setPanelSide,
     setFigure,
     setFigureW,
     setFilesW,
     setHidden,
-    setSheetW,
     setSide,
     setSimWidth,
-    sheet,
-    sheetRoom,
-    sheetW,
     side,
     simWidth,
     toggle,
@@ -213,14 +214,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const onRunning = useCallback((r: boolean) => {
     setRunning(r);
     if (r) setHidden((h) => (h.r ? { ...h, r: false } : h));
+    if (r) setPanelSide("simulate"); // where the run's card is
     // a run started on the Icon tab is watched on the diagram, beside the plots; the drawing is kept
     if (r) setStageView((s) => (s === "icon" ? "diagram" : s));
   }, []);
   // the model's messages (state/messages.ts): Check's, the text's, the last run's and a stopped run's card
-  const { checked, parsed, ranSaid, lastCheck, stopped, selected: selectedMessage } = state.messages;
+  const { checked, parsed, ranSaid, drawn, lastCheck, stopped, selected: selectedMessage } = state.messages;
   const messages = useMemo(
-    () => listed({ stopped, parsed, checked, ranSaid }, stopCard),
-    [stopped, parsed, checked, ranSaid],
+    () => listed({ stopped, parsed, checked, ranSaid, drawn }, stopCard),
+    [stopped, parsed, checked, ranSaid, drawn],
   );
   const textWaits = parseWaits(state.messages);
   const [checking, setChecking] = useState(false);
@@ -228,7 +230,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [textDirty, setTextDirty] = useState(false);
   const editorHandle = useRef<TextEditorHandle | null>(null);
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
-  const leaving = useRef(false);
+  const [leaving, setLeaving] = useState(false);
   const leftAt = useRef(0);
   const { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
     actions,
@@ -400,14 +402,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     if (stageView === "text" && actions.dirty) void actions.save().catch((e) => fail(e, "articula.msg.not-saved"));
   }, [stageView, actions.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
-  useEffect(() => {
-    if (!fileDirty) return;
-    const ask = (e: BeforeUnloadEvent) => {
-      if (!leaving.current) e.preventDefault();
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [fileDirty]);
+  useUnsaved(fileDirty && !leaving ? workingFile : undefined, actions, editorHandle);
   useEffect(() => {
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";
   }, [workingFile, fileDirty]);
@@ -452,7 +447,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     fileDirty,
     guest: !!guest,
     home,
-    leaving,
     leftAt,
     malachite,
     model,
@@ -470,6 +464,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     setFileOpen,
     setLibs,
     setPinned,
+    setLeaving,
     setPlace,
     setShownLib,
     setWorkspaceTick,
@@ -530,7 +525,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const [elsewhere, setElsewhere] = useState<OpenPlace | null>(null);
   useEffect(() => omc.onElsewhere(setElsewhere), [omc]);
   const loadOpen = () => {
-    leaving.current = true;
     const url = new URL(location.href);
     for (const key of ["open", "example", "name", "to"]) url.searchParams.delete(key);
     url.hash = "";
@@ -727,6 +721,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     saveCurrent,
     setEditor,
     setSide,
+    // Alt V: the right card on its Variables side; the icon tools have no sides
+    showVariables: () => {
+      setStageView((s) => (s === "icon" ? "diagram" : s));
+      setPanelSide("variables");
+      fit.set("r", false);
+    },
     setStageView,
     setTheme,
     showFiles,
@@ -790,7 +790,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 own={place}
                 file={workingFile ?? "the model"}
                 back={() => omc.op("open_folder", { path: place?.root })}
-                discard={loadOpen}
+                discard={() => {
+                  flushSync(() => setLeaving(true)); // given up: the page doesn't ask about it
+                  loadOpen();
+                }}
                 text={() => (textDirty ? editorHandle.current?.text() : actions.changedText()) ?? null}
                 copy={(text) => void notes.copy(text, "Text")}
               />
@@ -981,7 +984,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 setLastRun,
                 setPopover,
                 setRail,
-                setSheetW,
                 setShapeRun,
                 setShownLib,
                 setSimSlot,
@@ -992,12 +994,11 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                 sharedHub,
                 shapeRun,
                 shared,
-                sheet,
-                sheetRoom,
-                sheetW,
                 show,
                 shown,
                 shownDocs,
+                panelSide,
+                onPanelSide: setPanelSide,
                 simSlot,
                 simWidth,
                 sourceLine,
@@ -1111,6 +1112,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             }}
           />
           {fileWindow}
+          {/* F1's window: the guide, on the docs the build made (dist/docs) */}
+          <DocsWindow docs={docsWindow} shortcuts={() => openSettings("shortcuts")} />
         </div>
       </DocsScope>
     </StudioContext.Provider>

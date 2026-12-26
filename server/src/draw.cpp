@@ -516,6 +516,18 @@ bool is_name(std::string_view w) {
   return !w.empty() && std::ranges::all_of(w, word_byte) && !std::isdigit(static_cast<unsigned char>(w[0]));
 }
 
+// Whether the words [from, to) name a connector: `u`, `R1.p`, `sum.u[3]`
+bool names_connector(const Code& c, std::size_t from, std::size_t to) {
+  if (from >= to || !is_name(c.at(from))) return false;
+  std::size_t at = from + 1;
+  while (at < to) {
+    if (c.at(at) == "." && is_name(c.at(at + 1))) at += 2;
+    else if (c.at(at) == "[") at = closer(c, at) + 1;
+    else return false;
+  }
+  return true;
+}
+
 struct Call {
   Code code;
   std::string_view name;
@@ -547,16 +559,8 @@ struct Call {
   }
   // addComponent with the part's values, `modification=$Code((k = 2))`, before its annotation
   bool valued() const { return args.size() > 3 && code.at(args[3].first) == "modification"; }
-  // `u`, `R1.p`, `sum.u[3]`
   bool is_connector(std::size_t i) const {
-    if (i >= args.size() || !is_name(code.at(args[i].first))) return false;
-    std::size_t at = args[i].first + 1;
-    while (at < args[i].second) {
-      if (code.at(at) == "." && is_name(code.at(at + 1))) at += 2;
-      else if (code.at(at) == "[") at = closer(code, at) + 1;
-      else return false;
-    }
-    return true;
+    return i < args.size() && names_connector(code, args[i].first, args[i].second);
   }
   // the record of `annotate=Placement(…)`, the argument `i`
   Part annotation(std::size_t i) const {
@@ -685,6 +689,56 @@ std::string disconnected(std::string text, std::string_view model, const Goes& g
     for (std::size_t b = wire->block; b != none && cls.blocks[b].inside == 1; b = cls.blocks[b].parent)
       first = cls.blocks[b].first, semi = cls.blocks[b].semi;
     text = without_statement(c, first, semi);
+  }
+}
+
+// A wire's end moved to another port (updateConnectionNames, as omc names it): each connect() of the two ports it
+// joined says the two it joins now, where it stands, with its words and comments. Its Line goes, which was drawn to the
+// port it left: omc's own call keeps that.
+std::string rewired(std::string text, std::string_view model, const Call& call) {
+  std::array<std::string, 4> ends;  // the two it joined, then the two it joins now
+  for (std::size_t i = 0; i < ends.size(); ++i) {
+    const std::string_view word = call.raw(i + 1);
+    if (word.size() < 2 || !word.starts_with('"') || !word.ends_with('"')) throw refused("that is no connection");
+    ends[i] = word.substr(1, word.size() - 2);
+    const Code path(ends[i]);
+    if (!names_connector(path, 0, path.size())) throw refused("that is no connection");
+  }
+  const auto& [a, b, to_a, to_b] = ends;
+  {
+    const Code c(text);
+    const Class cls = class_of(c, model);
+    for (const std::string& end : {to_a, to_b}) {
+      const std::string part(Code(end).at(0));
+      if (!declaration(cls, part).first && !cls.inherits) throw gone(part);
+    }
+    if (std::ranges::none_of(cls.connects, [&](const Connect& w) { return joins(w, a, b); })) throw no_wire(a, b);
+    if (std::minmax(a, b) == std::minmax(to_a, to_b)) return text;
+    // where the new wire is there already, the old one only goes
+    if (std::ranges::any_of(cls.connects, [&](const Connect& w) { return joins(w, to_a, to_b); }))
+      return disconnected(text, model, [&](const Connect& w) { return joins(w, a, b); });
+  }
+  for (;;) {
+    const Code c(text);
+    const Class cls = class_of(c, model);
+    const auto wire = std::ranges::find_if(cls.connects, [&](const Connect& w) { return joins(w, a, b); });
+    if (wire == cls.connects.end()) return text;
+    const std::size_t first = wire->first, close = closer(c, first + 1), comma = find(c, first + 2, {","});
+    std::size_t note = close + 1;  // past what is said of it, its annotation
+    while (c.at(note).starts_with('"') || c.at(note) == "+") ++note;
+    std::string out = text;
+    if (c.at(note) == "annotation" && c.at(note + 1) == "(") {
+      const std::vector<Part> said = arguments(c, note + 1);
+      const auto line = std::ranges::find(said, "Line", &Part::name);
+      if (line != said.end())
+        out = said.size() == 1 ? replaced(c, c.end(note - 1), c.end(closer(c, note + 1)), "")
+                               : without_item(c, said, static_cast<std::size_t>(line - said.begin()));
+    }
+    const bool same = wire->a == a;
+    // the later end first, so that the earlier one stays where it was
+    out.replace(c.begin(comma + 1), c.end(close - 1) - c.begin(comma + 1), same ? to_b : to_a);
+    out.replace(c.begin(first + 2), c.end(comma - 1) - c.begin(first + 2), same ? to_a : to_b);
+    text = std::move(out);
   }
 }
 
@@ -867,7 +921,7 @@ std::pair<std::string, std::string> taken_out(const Code& c, const Class& cls, c
                                : replaced(left, left.end(names[i - 1].end - 1), left.end(at), ";")};
 }
 
-// setComponentProperties as the Variables sheet sends it: a parameter, public or protected
+// setComponentProperties as Export station sends it: a parameter, public or protected
 std::string as_parameter(const std::string& text, std::string_view model, const Call& call) {
   const std::string flags = call.arg(2), name = call.arg(1);
   const bool hide = flags == "{false,false,false,true,false}";
@@ -1251,6 +1305,7 @@ constexpr Written written_calls[] = {{"addComponent", 2, 5},
                                      {"deleteComponent", 1, 2},
                                      {"addConnection", 2, 4},
                                      {"deleteConnection", 2, 3},
+                                     {"updateConnectionNames", 0, 5},
                                      {"setComponentModifierValue", 0, 3},
                                      {"setElementModifierValue", 0, 3},
                                      {"setParameterValue", 0, 3},
@@ -1294,6 +1349,7 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
     if (without == text) throw no_wire(a, b);
     return without;
   }
+  if (call.name == "updateConnectionNames") return rewired(text, model, call);
   if (call.name == "setComponentProperties")
     return call.arg(4) == "{true,false}" ? as_inner(text, model, call) : as_parameter(text, model, call);
   if (call.name == "renameComponentInClass") return renamed(c, cls, call);

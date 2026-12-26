@@ -94,7 +94,7 @@ import {
   syncPortsWithEntries,
   withTheirsIn,
 } from "../icon/look.ts";
-import { endOf, split } from "./wires.ts";
+import { endOf, split, without } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
 export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number; t0?: number; f?: number };
@@ -188,11 +188,11 @@ export type Actions = {
     items?: { head: string; code: string }[],
   ): Promise<void>;
   /** A wire to an array port's element (sum.u[2]); `grow` sets the sizes of its ends in the same edit (+ u[3]: nu = 3). */
-  wire(a: string, b: string, grow?: Grow[]): Promise<void>;
+  wire(a: string, b: string, grow?: Grow[], instead?: Connection): Promise<void>;
   /** The wire from `a` to `b`, one of them a bus, which takes the other as its signal `name`. `joins`: whoever named it
    *  was told that the bus has that signal. False, with nothing changed, where the name is something else by now: somebody
    *  took it meanwhile, and it is to be asked again. */
-  wireAs(name: string, joins: boolean, a: string, b: string, grow?: Grow[]): Promise<boolean>;
+  wireAs(name: string, joins: boolean, a: string, b: string, grow?: Grow[], instead?: Connection): Promise<boolean>;
   /** T, ▭, ╱: a Text, Rectangle or Line of the model's own Diagram at (x, y), in the diagram's units. Its place in the
    *  Diagram's list; null when it can't. */
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<number | null>;
@@ -272,7 +272,7 @@ export type Actions = {
   /** A model's, each time they change; returns stop. */
   onKeptRuns(fn: (of: string, kept: KeptRuns) => void): () => void;
   /** Deletes some of a model's runs, by their numbers, or brings those back that were. */
-  removeRuns(of: string, runs: number[], back?: boolean): Promise<void>;
+  removeRuns(of: string, runs: number[], back?: boolean): Promise<number[] | void>;
   /** Writes a run into the folder, where it stays, or takes it out again. */
   pinRun(of: string, run: number, pinned: boolean): Promise<void>;
   /** What `simulate` answered of one of them. */
@@ -391,22 +391,31 @@ export type Actions = {
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
 export type Trashed = { id: string; path: string; kind: "file" | "folder" };
 
-const asGraph = (m: StudioModel): Graph => ({
-  parts: Object.fromEntries(
-    m.components.map((c) => [
-      c.name,
-      { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
-    ]),
-  ),
-  wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
-  params: Object.fromEntries(
-    m.params.map((p) => [
-      p.id,
-      { class: p.modelica ?? "Real", value: p.written ?? String(p.default), private: !!p.private },
-    ]),
-  ),
-  drawn: m.drawn ?? [],
-});
+const asGraph = (m: StudioModel): Graph => {
+  const own = new Set(m.components.map((c) => c.name));
+  const pins = Object.fromEntries(
+    (syncPortsWithEntries(m.icon, m.entries).ports ?? [])
+      .filter((p) => own.has(p.id))
+      .map((p) => [p.id, { side: p.side, at: p.at }]),
+  );
+  return {
+    parts: Object.fromEntries(
+      m.components.map((c) => [
+        c.name,
+        { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
+      ]),
+    ),
+    wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
+    params: Object.fromEntries(
+      m.params.map((p) => [
+        p.id,
+        { class: p.modelica ?? "Real", value: p.written ?? String(p.default), private: !!p.private },
+      ]),
+    ),
+    drawn: m.drawn ?? [],
+    ...(Object.keys(pins).length ? { pins } : {}),
+  };
+};
 
 /** The selection `names` of the model `was` in `next`: one of the diagram's graphics goes by its place, which another has
  *  once some came or went before it. */
@@ -473,6 +482,8 @@ export function useStudioStore(
   drawing = false,
 ): { api: StudioApi | null; actions: Actions; error: string; stage: OpenStep; reread: () => void } {
   const [model, setShown] = useState<StudioModel | null>(null);
+  const drawingRef = useRef(drawing);
+  drawingRef.current = drawing;
   const [dirty, setDirtyState] = useState(false);
   const dirtyNow = useRef(false); // as of the queue's last job: a save queued behind an edit sees it
   /** The model's text as it was saved or opened, read at the first edit after: an undo back to it is clean (#252). */
@@ -1005,9 +1016,10 @@ export function useStudioStore(
       if (live === "outside") throw new Error("Nothing changed: this file is not in the shared hub");
       if (!live || live === "wait") throw new Error("Nothing changed: the shared hub doesn't answer");
       await change(live);
-      const { saved, why } = await live.save();
+      const { saved, movedOn, why } = await live.save();
       await own(refresh);
-      if (!saved) throw new Error(`Not in the file yet: ${why ?? "the shared hub doesn't answer"}`);
+      // moved on: the hub has this change, and somebody's newer words are on their way to the file
+      if (!saved && !movedOn) throw new Error(`Not in the file yet: ${why ?? "the shared hub doesn't answer"}`);
     },
     [live, own, refresh],
   );
@@ -1022,6 +1034,7 @@ export function useStudioStore(
       const due = () => asked.filter((one) => typeof one === "string" || !("part" in one) || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
+        await omc.line?.(); // what is drawn as the line is cut for a moment (a right that changes) waits for it
         const calls: string[] = [];
         const graphics: GraphicEdit[] = [];
         const free: string[] = [];
@@ -1079,6 +1092,26 @@ export function useStudioStore(
           await own(() => omc.op("set_graphic", { ...of, ...one, calls: calls() }));
           still();
           note(one);
+          continue;
+        }
+        if (typeof one !== "string" && "pin" in one) {
+          const ports = (syncPortsWithEntries(had?.icon, had?.entries ?? []).ports ?? []).map((p) =>
+            p.id === one.pin ? { ...p, side: one.side, at: one.at } : p,
+          );
+          const [expr] = had
+            ? await iconPortExprs(had, { ...(had.icon ?? NO_ICON), ports }, (part) => placeOf(of!, part))
+            : [];
+          if (!expr) continue;
+          const answer = await own(() => omc.call(expr, of));
+          if (answer === "false" || answer === "") {
+            const why = (await omc.call("getErrorString()").catch(() => ""))
+              .replace(/^"|"$/g, "")
+              .replace(/\\n/g, "\n")
+              .trim();
+            throw new Error(why || `omc refused ${expr.slice(0, expr.indexOf("("))}`);
+          }
+          still();
+          note({ expr });
           continue;
         }
         const expr = await callOf(one, of);
@@ -1161,7 +1194,7 @@ export function useStudioStore(
   /** The drawn icon `d` into the class, in omc or in the shared hub's live text: what was changed in it and nothing
    *  else. */
   const putIcon = useCallback(
-    async (m: StudioModel, d: NonNullable<typeof drawn.current>) => {
+    async (m: StudioModel, d: NonNullable<typeof drawn.current>, ownPins = false) => {
       const was = d.of.icon ?? NO_ICON;
       const clean = sanitizeIconDef(d.icon, m.entries);
       let made = false;
@@ -1190,7 +1223,7 @@ export function useStudioStore(
             journal.current.steps.push({ expr });
           }
           changed.current = await textOfModel(at);
-          await refresh();
+          await refresh(ownPins || undefined);
         }
       } catch (e) {
         if ((e as { id?: string }).id !== "articula.msg.draw-gone") throw e;
@@ -1211,9 +1244,9 @@ export function useStudioStore(
 
   /** Writes `m`'s file, the drawn icon with it. What can't be written stays unsaved. Run it queued. */
   const write = useCallback(
-    async (m: StudioModel, file?: string, asked = false, base?: string | null) => {
+    async (m: StudioModel, file?: string, asked = false, base?: string | null, ownPins = false) => {
       const d = drawn.current?.model === m.name ? drawn.current : null;
-      if (d) await putIcon(m, d);
+      if (d) await putIcon(m, d, ownPins);
       if (live) return; // a shared hub's text has every other edit already
       const { others, was, now, wrote } = await own(() =>
         omc.op<{ others?: boolean; was?: string; now?: string; wrote?: Wrote }>("save", {
@@ -1464,7 +1497,7 @@ export function useStudioStore(
       async setIcon(next: IconDef) {
         await writable();
         if (!drawn.current || !sameIcon(drawn.current.icon, next)) draw(() => next);
-        await enqueue(() => write(model));
+        await enqueue(() => write(model, undefined, false, undefined, !drawingRef.current));
       },
       async exportStation(
         mode: ExportMode,
@@ -1558,18 +1591,18 @@ export function useStudioStore(
         const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims, arraysOf(m));
         if (exprs.length) await edit(exprs);
       },
-      async wire(a, b, grow) {
+      async wire(a, b, grow, instead) {
         const m = current.current;
         if (!m) return;
-        const plan = connectExprs(m, a, b, grow);
+        const plan = connectExprs(m, a, b, grow, instead);
         if ("error" in plan) return say(plan.error, true);
         await edit(plan.exprs).catch(() => undefined);
       },
-      async wireAs(name, joins, a, b, grow) {
+      async wireAs(name, joins, a, b, grow, instead) {
         let again = false;
         /** Whether the name is what the person was told, in the model as it is by now. */
         const asTold = (m: StudioModel, into: { signal: string; bus: string }) => {
-          const now = nameIn(m, into.signal, into.bus, name);
+          const now = nameIn(without(m, instead), into.signal, into.bus, name);
           return !now.why && (joins || !now.joins);
         };
         // two people who name a signal at the same moment (as in `place`): the one the shared hub took second is asked again
@@ -1590,7 +1623,7 @@ export function useStudioStore(
             again = true;
             return [];
           }
-          const plan = connectExprs(m, ...(into ? namedEnds(m, into, name) : ([a, b] as const)), grow);
+          const plan = connectExprs(m, ...(into ? namedEnds(m, into, name) : ([a, b] as const)), grow, instead);
           if ("error" in plan) throw new Error(plan.error);
           return into && !joins
             ? [{ free: busesAt(m, into.bus).map((bus) => `${bus}.${name}`) }, ...plan.exprs]
@@ -1786,8 +1819,9 @@ export function useStudioStore(
       runResult: (file, run) => omc.read("run_result", { file, run }),
       runCurves: (file, run, vars, about) => omc.read("run_result", { file, run, vars, about }),
       runPicture: (file, run, name) => omc.read("run_result", { file, run, vars: [name], points: 54 }),
-      removeRuns: async (file, runs, back) => void (await omc.read("runs_remove", { file, runs, back: !!back })),
-      pinRun: async (file, run, pinned) => void (await omc.read("run_pin", { file, run, pinned })),
+      removeRuns: async (file, runs, back) =>
+        (await omc.once<{ lost: number[] }>("runs_remove", { file, runs, back: !!back })).lost,
+      pinRun: async (file, run, pinned) => void (await omc.once("run_pin", { file, run, pinned })),
       buildFresh: (of) => onFile(of, () => omc.op<{ fresh: boolean }>("build_fresh", of)).then((r) => r.fresh),
       async heldInputs(of) {
         const as = current.current;

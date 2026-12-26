@@ -54,7 +54,7 @@ test("a class that one person makes, renames or removes does so in the other's F
     await row(ada, "Fresh").click({ button: "right" });
     await ada.getByRole("menuitem", { name: /Rename/ }).click();
     await ada.getByLabel("New class name").fill("Gainer");
-    await ada.keyboard.press("Enter");
+    await ada.getByRole("button", { name: "Rename", exact: true }).click(); // once it knows what uses the class
     await row(ben, "Gainer").waitFor();
     assert.equal(await row(ben, "Fresh").count(), 0);
     await notice.getByText("Ada renamed Fresh.mo to Gainer.mo.").waitFor();

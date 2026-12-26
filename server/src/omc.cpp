@@ -1289,6 +1289,11 @@ bool Omc::library_acts(const std::string& cls) {
          impl_->acting(libraries).contains(cls.substr(cls.rfind('.') + 1));
 }
 
+std::vector<fs::path> Omc::libraries() {
+  const auto lock = impl_->turn();
+  return installed_libraries(*this, impl_->options.project, impl_->library_places());
+}
+
 std::unique_lock<std::recursive_timed_mutex> Omc::alone() { return impl_->turn(); }
 
 std::unique_lock<std::recursive_timed_mutex> Omc::if_free() { return {impl_->mutex, std::try_to_lock}; }

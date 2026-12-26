@@ -495,6 +495,7 @@ const std::map<std::string, Op>& ops() {
       {"create_class", {.run = route(op_create_class), .disk_only = false, .writes = true}},
       {"new_package", {.run = route(op_new_package), .disk_only = false, .writes = true}},
       {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false, .writes = true}},
+      {"class_uses", {.run = route(op_class_uses), .disk_only = false}},
       {"rename_class", {.run = route(op_rename_class), .disk_only = false, .writes = true}},
       {"delete_class", {.run = route(op_delete_class), .disk_only = false, .writes = true}},
       {"move_class", {.run = route(op_move_class), .disk_only = false, .writes = true}},

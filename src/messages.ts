@@ -839,6 +839,34 @@ export const MESSAGES = msg([
     fix: "Move or rename what is in the way, then undo again.",
   },
   {
+    id: "articula.msg.rename-left",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: {file} can't be changed, as {why}",
+    params: { file: "a model that uses the class", why: "it is read-only, has a mistake, or stands in an example" },
+    meaning:
+      "A rename changes the class's name in every model that uses it, all of them or none; this one can't be changed now.",
+    fix: "Mend the file or make it writable, then rename again: the question names what can't be changed.",
+  },
+  {
+    id: "articula.msg.rename-too-many",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: there are more than 20,000 model files here, too many to look through",
+    meaning:
+      "A rename looks through every .mo file of the folder or hub for uses of the class, and changes none rather than leave some out.",
+    fix: "Open the folder or hub that holds the models you work on, and rename there.",
+  },
+  {
+    id: "articula.msg.rename-taken",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: {name} is already used in {file}",
+    params: { name: "the new name", file: "the model where it does" },
+    meaning: "A class, a part or an import there has that name, so the renamed class couldn't be told from it.",
+    fix: "Choose another name.",
+  },
+  {
     id: "articula.msg.not-in-trash",
     level: "error",
     from: "server",
@@ -878,7 +906,7 @@ export const MESSAGES = msg([
     id: "articula.msg.names-identifiers",
     level: "error",
     from: "server",
-    title: "both names must be Modelica identifiers",
+    title: "both names must be Modelica identifiers, and none of Modelica's own words",
     meaning: "A duplicate or a rename needs a class name that is an identifier.",
     fix: "Change the new name: letters, digits and _, starting with a letter.",
   },

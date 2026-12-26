@@ -289,6 +289,8 @@ class Omc {
   // Whether `cls` is a class of an installed library that runs or writes something when it is called; for a guest who may
   // not run code, one that reads this computer's files too.
   bool library_acts(const std::string& cls);
+  // The installed libraries' folders, where omc looks for them.
+  std::vector<std::filesystem::path> libraries();
 
   // Where omc runs: the lease's backend, "podman", "docker" or "native".
   std::string mode() const;

@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-run-result"
-size = [1440, 850]
+size = [1600, 1056]
 
 [open]
 launch = "articula"

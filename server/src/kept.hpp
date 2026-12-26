@@ -83,7 +83,7 @@ class Kept {
   // What `simulate` answered of a run, with its row as `kept`; only `t` and the `series` of `vars` when those are named,
   // and of their rows only what a small picture shows, `points` across. A name the run lacks is left out. `about`: all of
   // its `names`, its `parameters` and the `units` with those. Without `points`, a long run has every k-th row and says
-  // its `rows`; `all`: every one. Throws run-gone.
+  // its `rows`; `all`: every one (requires non-empty `vars`). Throws run-gone.
   nlohmann::json result(const std::string& of, int run, const Person& person, const nlohmann::json& vars = nullptr,
                         int points = 0, bool about = false, bool all = false);
   // Every row of a run's time and of the curves of `vars` that it has (or every variable when `vars` is not an array),

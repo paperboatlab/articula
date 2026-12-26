@@ -68,13 +68,15 @@ Values read_values(std::istream& csv, std::size_t width, const std::filesystem::
   };
   for (std::string line; done + now < rows && std::getline(csv, line);) {
     if (blank(line)) continue;
+    if (line.back() == '\r') line.pop_back();
     const char *at = line.data(), *end = at + line.size();
     for (std::size_t c = 0; c < width; ++c) {
+      const char* cell_end = std::find(at, end, ',');
       double v = 0;
-      const bool is = double_from_chars(at, end, v).ec == std::errc() && std::isfinite(v);
+      const auto parsed = double_from_chars(at, cell_end, v);
+      const bool is = parsed.ec == std::errc() && parsed.ptr == cell_end && std::isfinite(v);
       held[c * block + now] = is ? v : std::nan("");
-      at = std::find(at, end, ',');
-      if (at != end) ++at;
+      at = cell_end != end ? cell_end + 1 : end;
     }
     if (++now == block) flush();
   }

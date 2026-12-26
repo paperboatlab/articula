@@ -524,26 +524,25 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
       if (!omc_own(names[i])) heads.push_back(std::move(names[i])), which.push_back(i);
     static std::atomic<std::uint64_t> parts{0};
     const fs::path tmp = out.parent_path() / (out.filename().string() + ".part-" + std::to_string(parts++));
+    struct Part {
+      fs::path file;
+      bool keep = false;
+      ~Part() {
+        if (!keep) {
+          std::error_code ec;
+          fs::remove(file, ec);
+        }
+      }
+    } part{tmp};
     std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
     write_csv(file, heads, only_columns(std::move(values), std::move(which)));
     file.close();
-    if (!file) {
-      std::error_code ec;
-      fs::remove(tmp, ec);
-      throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", "the disk is full"}});
-    }
-    if (session.stop.stop_requested()) {
-      std::error_code ec;
-      fs::remove(tmp, ec);
-      throw say("articula.msg.export-stopped");
-    }
+    if (!file) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", "the disk is full"}});
+    if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
     std::error_code ec;
     fs::rename(tmp, out, ec);
-    if (ec) {
-      const std::string why = ec.message();
-      fs::remove(tmp, ec);
-      throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", why}});
-    }
+    if (ec) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", ec.message()}});
+    part.keep = true;
   } else {
     throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
   }

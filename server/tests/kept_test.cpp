@@ -504,4 +504,28 @@ TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and str
   const auto [one_name, one_value] = kept.values("Conveyor", 1, {"time", "w"});
   CHECK(one_name == std::vector<std::string>{"time", "w"});
   CHECK(one_value.rows == kRows);
+
+  CHECK(refused([&] { kept.result("Conveyor", 1, {}, nullptr, 0, false, true); }) == "articula.msg.bad-request");
+  CHECK(refused([&] { kept.result("Conveyor", 1, {}, json::array(), 0, false, true); }) == "articula.msg.bad-request");
+  CHECK(refused([&] { kept.result("Conveyor", 1, {}, json::array({123}), 0, false, true); }) ==
+        "articula.msg.bad-request");
+}
+
+TEST_CASE("read_values rejects malformed cells and handles CRLF line endings", "[kept]") {
+  const Home home("articula_kept_malformed");
+  std::istringstream csv("0,123abc,2.5\r\n1,,inf\r\n2,-3.5,nan\r\n3,4.25x,5\r\n");
+  const mo::Values values = mo::read_values(csv, 3, home.at / "malformed.values");
+  REQUIRE(values.rows == 4);
+  const auto t = values.column(0);
+  const auto a = values.column(1);
+  const auto b = values.column(2);
+  CHECK(t == std::vector<double>{0.0, 1.0, 2.0, 3.0});
+  CHECK(std::isnan(a[0]));  // "123abc"
+  CHECK(std::isnan(a[1]));  // empty
+  CHECK(a[2] == -3.5);
+  CHECK(std::isnan(a[3]));  // "4.25x"
+  CHECK(b[0] == 2.5);       // trailing \r stripped
+  CHECK(std::isnan(b[1]));  // "inf"
+  CHECK(std::isnan(b[2]));  // "nan"
+  CHECK(b[3] == 5.0);
 }

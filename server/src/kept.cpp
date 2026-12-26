@@ -93,7 +93,7 @@ struct Written {
 std::uintmax_t columns_at(std::size_t line) { return (line + 1 + 7) / 8 * 8; }
 
 bool same_bytes(const Column& a, const Column& b) {
-  return a.size() == b.size() && !std::memcmp(a.data(), b.data(), a.size() * sizeof(double));
+  return a.size() == b.size() && (a.empty() || !std::memcmp(a.data(), b.data(), a.size() * sizeof(double)));
 }
 
 // `full`: hears the file's size when the disk doesn't take it, and then it is written once more.
@@ -852,6 +852,8 @@ std::shared_ptr<std::ifstream> Kept::open_file_of(const std::string& of, int n, 
 
 json Kept::result(const std::string& of, int n, const Person& person, const json& vars, int points, bool about,
                   bool all) {
+  if (all && (!vars.is_array() || std::ranges::none_of(vars, &json::is_string)))
+    throw say("articula.msg.bad-request", {{"why", "run_result with all needs vars"}});
   json kept;
   const auto in = open_file_of(of, n, person, &kept);
   json out = read_run(in, vars, static_cast<std::size_t>(std::clamp(points, 0, 10000)), about, all);

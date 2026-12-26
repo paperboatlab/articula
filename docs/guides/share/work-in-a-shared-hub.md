@@ -25,7 +25,7 @@ When the connection breaks, a line says *No connection · You can keep typing*. 
 
 ## See who else is there
 
-At the right of the bar stands a disc with an initial for each other person who has the hub open in a browser. Their list says which file each one has open, and the same disc stands beside that file in **Files**. On a diagram that you both have open, you see the other person's pointer with their name, and an outline round what they have picked.
+At the right of the bar stands a disc with an initial for each other person who has the hub open in a browser (1). Their list says which file each one has open, and the same disc stands beside that file in **Files** (2). On a diagram that you both have open, you see the other person's pointer with their name (3), and an outline round what they have picked (4).
 
 > [!note] Picture: articula-work-in-a-shared-hub-diagram
 > **Shows:** a diagram in a shared hub with another person's pointer and name, an outline round the part that they picked, and their disc in the bar.

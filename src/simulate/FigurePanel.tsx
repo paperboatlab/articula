@@ -20,6 +20,7 @@ import { HELP } from "../shell/docs.ts";
 import type { RunFailure } from "../store/index.tsx";
 import {
   COLOURS,
+  type Curves,
   type Drawn,
   differing,
   drawn,
@@ -205,6 +206,7 @@ export function FigurePanel({
   onUse,
   onChoose,
   onOpenLine,
+  readAll,
   onClose,
   ...panel
 }: ReturnType<ReturnType<typeof usePanelFit>["panel"]> & {
@@ -233,6 +235,7 @@ export function FigurePanel({
   onUse: (name: string, by: string) => void;
   onChoose: (name: string) => void;
   onOpenLine?: (failure: RunFailure) => void;
+  readAll?: (of: string, run: number, vars: string[]) => Promise<Curves>;
   onClose: () => void;
 }) {
   const plot = plots[Math.min(cur, plots.length - 1)];
@@ -279,11 +282,36 @@ export function FigurePanel({
     : PLOT_AXES;
   // a plot of its own for each tab and kind; new runs' numbers go into the one there, where a zoom stays (the kit's)
   const key = `${of} ${plots.indexOf(plot)} ${plot.kind}`;
-  const exportCsv = () =>
-    download(
-      `${model}-run${figure.picked.join("-")}-${plot.name.replace(/\s+/g, "").toLowerCase()}.csv`,
-      new Blob([plotCsv(plot, runs, figure)], { type: "text/csv" }),
-    );
+  const [savingCsv, setSavingCsv] = useState(false);
+  const exportCsv = async () => {
+    const file = `${model}-run${figure.picked.join("-")}-${plot.name.replace(/\s+/g, "").toLowerCase()}.csv`;
+    const needed = readAll
+      ? runs.flatMap((r) => {
+          if (!figure.picked.includes(r.id)) return [];
+          const total = rows.find((x) => x.run === r.id)?.rows ?? r.t.length;
+          if (total <= r.t.length) return [];
+          const vars = plot.picks.flatMap((n) => {
+            const own = n && nameIn(r, plot, n);
+            return own && r.series[own] ? [own] : [];
+          });
+          return vars.length ? [{ id: r.id, vars }] : [];
+        })
+      : [];
+    if (!needed.length || !readAll)
+      return download(file, new Blob([plotCsv(plot, runs, figure)], { type: "text/csv" }));
+    setSavingCsv(true);
+    try {
+      const got = await Promise.all(needed.map(async ({ id, vars }) => [id, await readAll(of, id, vars)] as const));
+      const byId = new Map(got);
+      const full = runs.map((r) => {
+        const one = byId.get(r.id);
+        return one ? { ...r, t: one.t, series: { ...r.series, ...one.series } } : r;
+      });
+      download(file, new Blob([plotCsv(plot, full, figure)], { type: "text/csv" }));
+    } finally {
+      setSavingCsv(false);
+    }
+  };
   const state = row && runState(row);
   const none = !names
     ? undefined
@@ -311,8 +339,8 @@ export function FigurePanel({
           kind="quiet"
           icon="desktop-download"
           label="Save the plotted curves (CSV)"
-          disabled={empty}
-          onClick={exportCsv}
+          disabled={empty || savingCsv}
+          onClick={() => void exportCsv()}
         />
       }
     >

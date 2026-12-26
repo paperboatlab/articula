@@ -451,3 +451,57 @@ TEST_CASE("what a killed server left goes with the next run, a running one's sta
   CHECK((fs::status(own).permissions() & fs::perms::group_all) == fs::perms::none);
 }
 #endif
+
+TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and streamed as CSV", "[kept]") {
+  const Home home("articula_kept_long");
+  const fs::path csv_file = home.at / "raw.csv";
+  constexpr std::size_t kRows = 25000;
+  {
+    std::ofstream out(csv_file, std::ios::binary | std::ios::trunc);
+    out << "time,w,k\n";
+    for (std::size_t i = 0; i < kRows; ++i) {
+      out << i << ',';
+      if (i == 5) out << "nan";
+      else out << (static_cast<double>(i) * 0.5);
+      out << ",7\n";
+    }
+  }
+  mo::Kept kept;
+  std::ifstream in(csv_file, std::ios::binary);
+  std::string header;
+  std::getline(in, header);
+  const mo::Values values = mo::read_values(in, 3, home.at / "raw.values");
+  REQUIRE(values.rows == kRows);
+  const json row = kept.add(kept.began(), {.model = "Conveyor"}, {{"names", {"w", "k"}}}, &values);
+  CHECK(row["rows"] == kRows);
+
+  const json capped = kept.result("Conveyor", 1, {});
+  CHECK(capped["rows"] == kRows);
+  CHECK(capped["kept"]["rows"] == kRows);
+  CHECK(capped["t"].size() == 8334);  // every 3rd row, plus the last
+  CHECK(capped["t"].front() == 0.0);
+  CHECK(capped["t"].back() == static_cast<double>(kRows - 1));
+  CHECK(capped["series"]["w"].size() == 8334);
+  CHECK(capped["series"]["k"].size() == 8334);
+  CHECK(capped["series"]["k"].front() == 7.0);
+
+  const json full = kept.result("Conveyor", 1, {}, {"w"}, 0, false, true);
+  CHECK_FALSE(full.contains("rows"));
+  CHECK(full["t"].size() == kRows);
+  CHECK(full["series"]["w"][5].is_null());
+  CHECK(full["series"]["w"][6] == 3.0);
+
+  const auto [all_names, all_values] = kept.values("Conveyor", 1, nullptr);
+  CHECK(all_names == std::vector<std::string>{"time", "w", "k"});
+  std::ostringstream dumped;
+  mo::write_csv(dumped, all_names, all_values);
+  const std::string text = dumped.str();
+  CHECK(static_cast<std::size_t>(std::ranges::count(text, '\n')) == kRows + 1);
+  CHECK(text.starts_with("time,w,k\n0,0,7\n"));
+  CHECK(text.find("\n5,,7\n") != std::string::npos);
+  CHECK(text.ends_with(std::to_string(kRows - 1) + "," + std::to_string((kRows - 1) / 2) + ".5,7\n"));
+
+  const auto [one_name, one_value] = kept.values("Conveyor", 1, {"time", "w"});
+  CHECK(one_name == std::vector<std::string>{"time", "w"});
+  CHECK(one_value.rows == kRows);
+}

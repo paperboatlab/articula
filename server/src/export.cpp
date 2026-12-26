@@ -1,6 +1,7 @@
 // Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results),
 // export --from-pst.
 
+#include "columns.hpp"
 #include "ops.hpp"
 #include "state.hpp"
 #include "temp_dir.hpp"
@@ -513,9 +514,36 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
       throw say("articula.msg.omc-failed", {{"call", "dumpXMLDAE"}, {"omc", omc.errors()}});
     copy(dump[1].atom);
   } else if (kind == "results") {
-    const std::string text = in.value("text", "");
-    if (text.empty()) throw say("articula.msg.no-results");
-    write(text);
+    if (!in.contains("run") || !in["run"].is_number_integer()) throw say("articula.msg.no-results");
+    if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
+    const std::string of = in.value("source", "").empty() ? model : in["source"].get<std::string>();
+    auto [names, values] = server_state().kept.values(of, in["run"].get<int>(), nullptr);
+    std::vector<std::string> heads;
+    std::vector<std::size_t> which;
+    for (std::size_t i = 0; i < names.size(); ++i)
+      if (!omc_own(names[i])) heads.push_back(std::move(names[i])), which.push_back(i);
+    static std::atomic<std::uint64_t> parts{0};
+    const fs::path tmp = out.parent_path() / (out.filename().string() + ".part-" + std::to_string(parts++));
+    std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
+    write_csv(file, heads, only_columns(std::move(values), std::move(which)));
+    file.close();
+    if (!file) {
+      std::error_code ec;
+      fs::remove(tmp, ec);
+      throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", "the disk is full"}});
+    }
+    if (session.stop.stop_requested()) {
+      std::error_code ec;
+      fs::remove(tmp, ec);
+      throw say("articula.msg.export-stopped");
+    }
+    std::error_code ec;
+    fs::rename(tmp, out, ec);
+    if (ec) {
+      const std::string why = ec.message();
+      fs::remove(tmp, ec);
+      throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", why}});
+    }
   } else {
     throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
   }

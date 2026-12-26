@@ -20,6 +20,16 @@
 
 namespace {
 
+mo::Values values_in(const json& run) {
+  const auto t = run.find("t");
+  return {t == run.end() ? 0 : t->size(), [&run](std::size_t col, std::size_t from, std::size_t count, double* to) {
+            const json& v =
+                col ? run.at("series").at(run.at("names")[col - 1].get<std::string>()) : run.at("t");
+            for (std::size_t i = 0; i < count; ++i)
+              to[i] = v[from + i].is_number() ? v[from + i].get<double>() : std::nan("");
+          }};
+}
+
 // Paperboat's home for a test, a folder to open, and a paperboat whose results files are the CSV itself.
 struct Lab {
   fs::path at = fs::temp_directory_path() / ("articula-pins-" + std::to_string(::getpid()));
@@ -121,7 +131,7 @@ TEST_CASE("a pinned run stays with the folder, and is there as it was when that 
     CHECK(mo::read_whole(lab.at / "title") == "Drive, Run 1\n");
     CHECK(mo::read_whole(lab.dir / "Drive" / "run-1-2026-12-25-130000.pbr") ==
           "t (s),load.w (rad/s),\"R.T[1,2] (kg.m2/(s.rad))\",\"'a \"\"(b)'.x\",none\n"
-          "0.0,0.1,,1.0,\n0.1,-0.0,2.0,1.0,\n1e+300,0.3333333333333333,,1.0,\n");
+          "0,0.1,,1,\n0.1,-0,2,1,\n1e+300,0.3333333333333333,,1,\n");
   }
   mo::Kept kept;
   kept.open(lab.pins(), lab.folder);
@@ -184,7 +194,8 @@ TEST_CASE("a pin never takes the name or the number of another", "[kept][pins]")
   CHECK(lab.files(lab.dir).size() == 6);
   // as two computers can: the same number and the same second
   const json about{{"model", "Drive"}, {"run", 2}, {"at", kNoon + 1}, {"rows", 3}};
-  const auto pin = lab.pins().put(about, a_run(9), lab.at / "scratch.csv");
+  const json run = a_run(9);
+  const auto pin = lab.pins().put(about, run, values_in(run), lab.at / "scratch.csv");
   CHECK(pin.file.filename() == "run-2-2026-12-25-130000-2.pbr");
   CHECK_FALSE(fs::exists(lab.at / "scratch.csv"));
   mo::Kept kept;
@@ -346,7 +357,10 @@ TEST_CASE("pinned runs are read and written through no link, and what is no run 
   const Lab lab;
   const fs::path outside = lab.at / "outside";
   const json about{{"model", "Drive"}, {"run", 1}, {"at", kNoon}, {"rows", 3}};
-  const auto put = [&] { lab.pins().put(about, a_run(1), lab.at / "scratch.csv"); };
+  const auto put = [&] {
+    const json run = a_run(1);
+    lab.pins().put(about, run, values_in(run), lab.at / "scratch.csv");
+  };
   for (const fs::path& link : {lab.folder / ".articula", lab.dir, lab.dir / "Drive"}) {
     CAPTURE(link);
     fs::remove_all(lab.folder / ".articula");
@@ -456,8 +470,10 @@ TEST_CASE("a folder made a hub keeps its pinned runs: they move as the hub opens
   mo::Omc omc;
   const fs::path old = store.hub / ".articula" / "runs", now = store.hub / ".paperboat" / "articula" / "runs";
   const auto pinned = [&](const fs::path& dir, int run) {
+    const json made = a_run(run);
     mo::Pins(store.hub, dir)
-        .put({{"model", "Decay"}, {"run", run}, {"at", kNoon}, {"rows", 3}}, a_run(run), lab.at / "scratch.csv");
+        .put({{"model", "Decay"}, {"run", run}, {"at", kNoon}, {"rows", 3}}, made, values_in(made),
+             lab.at / "scratch.csv");
   };
   pinned(old, 1), pinned(old, 2);  // while it was a folder
   pinned(now, 1);                  // and the hub has one of the first's name

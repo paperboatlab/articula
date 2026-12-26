@@ -1718,6 +1718,7 @@ export function Simulate({
             onUse={swap}
             onChoose={setSwapFor}
             onOpenLine={onOpenLine}
+            readAll={(m, n, vars) => acts.current.runCurves(m, n, vars, false, true)}
             onClose={() => setFigureOpen(false)}
           />,
           figure.slot,

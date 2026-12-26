@@ -18,8 +18,8 @@ namespace articula {
 inline constexpr const char* kSharedHeader = "X-Articula-Shared";
 
 struct Shared {
-  std::string token;     // ARTICULA_SHARED_TOKEN
-  bool run = false;      // ARTICULA_SHARED_RUN=1: the host allows running code; the front's word on each person goes first
+  std::string token;  // ARTICULA_SHARED_TOKEN
+  bool run = false;   // ARTICULA_SHARED_RUN=1: the host allows running code; the front's word on each person goes first
   std::string hold_url;  // ARTICULA_HOLD_URL: where the writer of the live text is told to wait
   fs::path root;         // the hub's folder as the disk has it: the workspace for as long as the server runs
   std::vector<std::string> home = {};  // the host's home, each way it is written

@@ -1077,7 +1077,8 @@ TEST_CASE("Code first typed in the live text of a hub shared for running it is a
   CHECK(held(omc)["held"] == false);
 }
 
-TEST_CASE("Each person of a shared hub runs code, allows it and is told so by their own right", "[articula][omc][shared]") {
+TEST_CASE("Each person of a shared hub runs code, allows it and is told so by their own right",
+          "[articula][omc][shared]") {
   if (!have_omc()) SKIP("omc not installed");
   const json code{{"op", "code"}};
   const json model{{"op", "omc"}, {"expr", "getModelInstance(Writes)"}};
@@ -1156,7 +1157,8 @@ TEST_CASE("What somebody who may only edit types runs for nobody until somebody 
   CHECK(held_for_ada());
 }
 
-TEST_CASE("A read of this computer's files that somebody who may only edit types is asked about", "[articula][omc][shared]") {
+TEST_CASE("A read of this computer's files that somebody who may only edit types is asked about",
+          "[articula][omc][shared]") {
   if (!have_omc()) SKIP("omc not installed");
   const std::string reads =
       "model Plain\n  parameter String s = Modelica.Utilities.Streams.readLine(\"/etc/hostname\", 1);\n"

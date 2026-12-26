@@ -396,8 +396,9 @@ struct Omc::Impl {
     std::optional<std::pair<allow::Contents, std::vector<std::string>>> from;  // the files, and the unsaved texts
   } live;
   // Each of the next two by whether what reads this computer's files counts too (strictly()).
-  std::array<std::optional<bool>, 2> acts;  // what judge() found of the code omc holds; unset once that may have changed
-  std::optional<std::set<std::string>> classes;  // the top-level classes omc holds; unset with `acts`
+  std::array<std::optional<bool>, 2>
+      acts;  // what judge() found of the code omc holds; unset once that may have changed
+  std::optional<std::set<std::string>> classes;               // the top-level classes omc holds; unset with `acts`
   std::array<std::optional<std::set<std::string>>, 2> names;  // the libraries' names it holds code against
   std::future<void> ahead;                                    // the libraries' names being read
   void forget_acts() { acts = {}, classes.reset(); }
@@ -424,10 +425,8 @@ struct Omc::Impl {
       if (!said.is_object()) continue;
       const fs::path file = (options.project / fs::path(said.value("file", ""))).lexically_normal();
       // a write with what somebody typed who may only edit: none before it leads on from what it left
-      if (said.value("run", true))
-        live.wrote[file].emplace(said.value("from", ""), said.value("to", ""));
-      else
-        live.wrote.erase(file), live.theirs = true;
+      if (said.value("run", true)) live.wrote[file].emplace(said.value("from", ""), said.value("to", ""));
+      else live.wrote.erase(file), live.theirs = true;
       any = true;
     }
     return any;
@@ -848,9 +847,8 @@ struct Omc::Impl {
   // The names the libraries' classes are looked into by, read beside omc's own load of them.
   void read_ahead(std::vector<fs::path> libraries) {
     if (ahead.valid() && ahead.wait_for(0s) != std::future_status::ready) return;
-    ahead = std::async(std::launch::async, [dirs = std::move(libraries), reading = strictly()] {
-      screen::acting_names(dirs, reading);
-    });
+    ahead = std::async(std::launch::async,
+                       [dirs = std::move(libraries), reading = strictly()] { screen::acting_names(dirs, reading); });
   }
 
   static void refuse_stopped() {

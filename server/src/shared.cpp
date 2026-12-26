@@ -438,8 +438,11 @@ const std::map<std::string, Rule>& rules() {
                            "package_make",  // making and packing: as Julix and Malachite answer a guest
                            "package_pack",
                            "package_plan",
+                           "prepare_save",  // no shared hub saves: its live text has every edit
                            "recent_forget",
                            "results_app",
+                           "save_prepared",
+                           "saved_prepared",
                            "sessions",
                            "settings_write"})
       rows.emplace(op, host);

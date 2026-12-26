@@ -185,8 +185,11 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_make",
       "package_pack",
       "package_plan",
+      "prepare_save",
       "recent_forget",
       "results_app",
+      "save_prepared",
+      "saved_prepared",
       "sessions",
       "settings_write"}},
 };

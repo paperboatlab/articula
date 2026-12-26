@@ -28,6 +28,7 @@ import type { Curves, Read } from "../simulate/plots.ts";
 import type { Wrote } from "../text/steps.ts";
 import { parseValue } from "../omc/parse.ts";
 import { markedLine } from "../text/textLint.ts";
+import { createFileQueue } from "./queue.ts";
 import {
   asWritten,
   goBack,
@@ -453,6 +454,28 @@ const LEFT = new Error("another model shows");
 /** Two windows with a class of one name in two files take it from each other: how often each is at it again. */
 const TURNS = 5;
 const WRITES_HELD = 50; // of those that the Text view hasn't taken in
+/** A model that omc took longer than this to read is saved from what it would write now, when a save is asked while it
+ *  reads it again after an edit (#597). */
+const SLOW_READ = 500;
+
+/** A job that changes the model, while it runs: `token` for what the server kept of the model as its edits left it (""
+ *  where nothing was: `prepared`), and `read` resolves once that is written (`saved`), before the job's end. */
+type Ahead = {
+  model?: string;
+  file?: string;
+  token: Promise<string>;
+  prepared: (token: string) => void;
+  read: Promise<void>;
+  saved: () => void;
+  writing?: Promise<boolean>; // the one write of it, for every save that is asked meanwhile
+};
+const newAhead = (of?: Of): Ahead => {
+  let prepared: Ahead["prepared"] = () => {};
+  let saved: Ahead["saved"] = () => {};
+  const token = new Promise<string>((done) => (prepared = done));
+  const read = new Promise<void>((done) => (saved = done));
+  return { model: of?.model, file: of?.from, token, prepared, read, saved };
+};
 /** `job`, and again after `load` each time omc's class of that name is another file's. */
 async function byTurns<T>(job: () => Promise<T>, load: () => Promise<unknown>): Promise<T> {
   for (let turn = 1; ; turn++) {
@@ -491,6 +514,9 @@ export function useStudioStore(
   /** What was changed since then, in order: made again on the file when omc's class is lost (`reload`). */
   const journal = useRef<Journal>({ steps: [] });
   const ownWrites = useRef<(Wrote & { file: string })[]>([]); // what saves here wrote that Text hasn't taken in
+  const editing = useRef<Ahead | null>(null); // of the job that changes the model now
+  const lastChange = useRef<Ahead | null>(null); // of the last one asked for, which may wait its turn
+  const readTook = useRef(new Map<string, number>()); // the last reading of each model, in ms
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
   const setDirty = useCallback((d: boolean) => {
@@ -627,8 +653,8 @@ export function useStudioStore(
     },
     [penned, readIcon, states],
   );
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const changes = useRef<Promise<unknown>>(Promise.resolve()); // the queue as far as its last job that may change a file
+  const fileQueue = useRef(createFileQueue());
+  const trackQueue = fileQueue.current;
 
   const say = useCallback((words: string, failed?: boolean) => setNotice(words ? { text: words, failed } : QUIET), []);
   // the shown model's file isn't in its place: what was last read stays, and nothing changes it (`writable`)
@@ -664,21 +690,25 @@ export function useStudioStore(
   }, []);
 
   // One edit at a time: the queue keeps an undo replay and a drag from interleaving.
-  const enqueue = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
-    const next = queue.current.then(job, job);
-    queue.current = next.catch(() => undefined);
-    changes.current = queue.current;
-    return next;
-  }, []);
+  const enqueue = useCallback(<T,>(job: () => Promise<T>): Promise<T> => trackQueue.enqueue(job), [trackQueue]);
   const [changing, setChanging] = useState(0);
   const changingNow = useRef(0);
   /** A job in the same queue that changes the model: `unsaved` from now on, and not only once omc has made it. */
   const change = useCallback(
-    <T,>(job: () => Promise<T>): Promise<T> => {
+    <T,>(job: () => Promise<T>, of?: Of): Promise<T> => {
       setChanging(++changingNow.current);
-      return enqueue(job).finally(() => setChanging(--changingNow.current));
+      const ahead = newAhead(of);
+      lastChange.current = ahead;
+      const done = trackQueue.change(() => {
+        editing.current = ahead;
+        return job().finally(() => {
+          ahead.prepared("");
+          editing.current = null;
+        });
+      }, ahead.read);
+      return done.finally(() => setChanging(--changingNow.current));
     },
-    [enqueue],
+    [trackQueue],
   );
   /** Whether the model of `of` still shows: a change that was asked for in it counts in no other one. */
   const shows = useCallback((of?: Of) => current.current?.name === of?.model && current.current?.file === of?.from, []);
@@ -688,11 +718,7 @@ export function useStudioStore(
     return m ? { model: m.name, from: m.file } : undefined;
   }, []);
   /** A job in the same queue that only asks omc: the model's file is as it was, so reading it waits for none. */
-  const ask = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
-    const next = queue.current.then(job, job);
-    queue.current = next.catch(() => undefined);
-    return next;
-  }, []);
+  const ask = useCallback(<T,>(job: () => Promise<T>): Promise<T> => trackQueue.ask(job), [trackQueue]);
 
   /** Each model's text as omc had it when it was read: another text later is somebody else's change. */
   const texts = useRef(new WeakMap<StudioModel, string | null>());
@@ -717,9 +743,11 @@ export function useStudioStore(
           () => null,
         );
         const at = writes.current;
+        const began = performance.now();
         const m = await readModel(asks.calls, name, file, looks.current, onPart).catch((e: Error) => {
           throw asks.other() ?? e;
         });
+        readTook.current.set(m.name, performance.now() - began);
         const other = asks.other();
         if (other) throw other;
         if (file) keep(file);
@@ -862,8 +890,8 @@ export function useStudioStore(
     [omc, own],
   );
 
-  // in a shared hub: what the host wrote of the live text is read back into the model
-  const reread = useCallback(() => void enqueue(() => own(refresh)).catch(() => {}), [enqueue, own, refresh]);
+  // in a shared hub: what the host wrote of the live text is read back into the model; reading the file waits for none
+  const reread = useCallback(() => void ask(() => own(refresh)).catch(() => {}), [ask, own, refresh]);
   const live = useLiveFile(omc, model?.file, reread);
   // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
   useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
@@ -1127,30 +1155,46 @@ export function useStudioStore(
         note({ expr });
       }
       setDirty(true);
-      const now = await refresh(step ?? true);
-      still();
-      // dirty while the model differs from what was saved: an undo back to it leaves the dot (#252)
-      const was = baseline.current;
-      if (had && before !== null)
-        keepEdited({
-          ...{ was: before, after: now, had: asGraph(had) },
-          ...{ ...did, anew: edits.some(isAnew) },
-        });
-      changed.current = now;
-      const rest = atRest(journal.current);
-      setDirty(was === null || now === null || now !== was);
-      if (!dirtyNow.current) journal.current = rest;
+      /** What the edits made of the model, `now` its text: kept for an undo, and dirty while it differs from what was
+       *  saved (an undo back to that leaves no dot, #252). */
+      const made = (now: string | null) => {
+        const was = baseline.current;
+        if (had && before !== null)
+          keepEdited({
+            ...{ was: before, after: now, had: asGraph(had) },
+            ...{ ...did, anew: edits.some(isAnew) },
+          });
+        changed.current = now;
+        const rest = atRest(journal.current);
+        setDirty(was === null || now === null || now !== was);
+        if (!dirtyNow.current) journal.current = rest;
+      };
+      const ahead = editing.current;
+      // omc takes long to read this model: what a save would write is worked out first, so that a save asked for while
+      // it is read, as Text is shown, waits for none of that (#597)
+      if (ahead && of && (readTook.current.get(of.model) ?? 0) > SLOW_READ && drawn.current?.model !== of.model) {
+        made(await textOfModel(of));
+        still();
+        const kept = omc.op<{ token?: string }>("prepare_save", { ...of, calls: calls() });
+        ahead.prepared((await kept.catch((): { token?: string } => ({}))).token ?? "");
+        await refresh(step ?? true);
+        still();
+      } else {
+        const now = await refresh(step ?? true);
+        still();
+        made(now);
+      }
       return step && !edits.length ? "Nothing to take back: it was changed elsewhere since" : "";
     },
-    [omc, live, inLive, own, calls, callOf, withInner, refresh, catchUp, setDirty, keepEdited],
+    [omc, live, inLive, own, calls, callOf, withInner, refresh, catchUp, textOfModel, setDirty, keepEdited],
   );
 
   const failed = useCallback(
     (e: Error) => {
       setNotice({ text: e.message, failed: true });
-      void enqueue(() => refresh(true)).catch(() => {}); // omc may have applied some of it; show what it has
+      void ask(() => refresh(true)).catch(() => {}); // omc may have applied some of it; show what it has
     },
-    [enqueue, refresh],
+    [ask, refresh],
   );
   /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it.
    *  `again`: given for a part added, asked once it is in: true when it was taken back and is to be added anew, from the
@@ -1180,7 +1224,7 @@ export function useStudioStore(
       };
       return locked.current
         ? writable()
-        : change(inItsTurn).then(
+        : change(inItsTurn, of).then(
             (words) => say(words),
             (e: Error) => {
               failed(e);
@@ -1242,6 +1286,19 @@ export function useStudioStore(
     [omc, live, inLive, own, placeOf, redraw, refresh, setDirty, setDrawn, textOfModel],
   );
 
+  /** A save wrote `into`: what it wrote over what (`wrote`), and the texts kept of it. Nothing is unsaved. */
+  const wroteFile = useCallback(
+    (into: string | undefined, { was, now, wrote }: { was?: string; now?: string; wrote?: Wrote }) => {
+      forgetOwn();
+      if (into) keep(into);
+      if (into && wrote) ownWrites.current = [...ownWrites.current, { file: into, ...wrote }].slice(-WRITES_HELD);
+      const { saves } = ledger.current;
+      ledger.current.saves = was && now ? withSave(journal.current, saves, was, now) : [];
+      setDirty(false);
+    },
+    [setDirty, forgetOwn, keep],
+  );
+
   /** Writes `m`'s file, the drawn icon with it. What can't be written stays unsaved. Run it queued. */
   const write = useCallback(
     async (m: StudioModel, file?: string, asked = false, base?: string | null, ownPins = false) => {
@@ -1263,16 +1320,24 @@ export function useStudioStore(
           setDrawn({ model: now.name, icon: now.icon, of: now, theirs: ledger.current.pen.theirs.length });
         throw e;
       });
-      forgetOwn();
-      const into = file ?? m.file;
-      if (into) keep(into);
-      if (into && wrote) ownWrites.current = [...ownWrites.current, { file: into, ...wrote }].slice(-WRITES_HELD);
-      const { saves } = ledger.current;
-      ledger.current.saves = was && now ? withSave(journal.current, saves, was, now) : [];
-      setDirty(false);
+      wroteFile(file ?? m.file, { was, now, wrote });
       if (others) await refresh(); // the file has what another program wrote, too (a guest of a shared hub's typing)
     },
-    [omc, live, putIcon, own, refresh, setDirty, forgetOwn, keep],
+    [omc, live, putIcon, own, refresh, wroteFile],
+  );
+
+  /** What prepare_save kept as `token`, written into `file` while omc reads the model again: false where it wasn't. */
+  const writeAhead = useCallback(
+    async (file: string, token: string) => {
+      type Written = { was: string; now: string; wrote: Wrote };
+      // long: a write given up on and made all the same would read as another program's to the save after it
+      const got = await omc.beside<Written>("save_prepared", { token }, 60_000);
+      if (!got) return false;
+      void omc.op("saved_prepared", { token }).catch(() => {}); // omc's turn: after what it reads now
+      wroteFile(file, got);
+      return true;
+    },
+    [omc, wroteFile],
   );
 
   // Open the server's model once the connection is up; none: the Start page or the folder alone. The reading is of
@@ -1558,14 +1623,41 @@ export function useStudioStore(
       // A save to the model's own file is in place even when a caller passed that same path.
       const destination = file && file !== m.file ? file : undefined;
       await writable();
-      await enqueue(async () => {
+      const saved = () => say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);
+      const saveInPlace = async (ahead?: Promise<boolean>) => {
+        if (await ahead) return; // written while omc read the model
         // a clean model in place: omc would only write it again, its final newline dropped (Ctrl S in the lock tab)
         if (!destination && !dirtyNow.current && drawn.current?.model !== m.name) return;
         await write(m, destination, asked, base);
-        say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);
+        saved();
+      };
+      // omc is reading the model that the one change on its way made: what was kept of it is written meanwhile (#597)
+      const ahead = lastChange.current;
+      if (
+        !ahead ||
+        !m.file ||
+        ahead.model !== m.name ||
+        ahead.file !== m.file ||
+        destination ||
+        base !== undefined ||
+        changingNow.current !== 1
+      )
+        return enqueue(() => saveInPlace());
+      const into = m.file;
+      ahead.writing ??= ahead.token.then(async (token) => {
+        if (!token || drawn.current?.model === m.name || !(await writeAhead(into, token).catch(() => false)))
+          return false;
+        ahead.saved();
+        saved();
+        return true;
       });
+      const early = ahead.writing;
+      // its place in the queue is kept: where nothing was written ahead, it saves there as ever; where it was, a read
+      // of the file stops waiting on it without dropping any later queued file-changing job
+      const inPlace = trackQueue.fallback(() => saveInPlace(early), early);
+      await early.then((written) => (written ? undefined : inPlace));
     },
-    [enqueue, say, writable, write],
+    [enqueue, say, trackQueue, writable, write, writeAhead],
   );
 
   const actions = useMemo<Actions>(
@@ -1825,7 +1917,7 @@ export function useStudioStore(
       buildFresh: (of) => onFile(of, () => omc.op<{ fresh: boolean }>("build_fresh", of)).then((r) => r.fresh),
       async heldInputs(of) {
         const as = current.current;
-        await queue.current; // an edit on its way goes first, and the model it leaves is asked about then
+        await trackQueue.tail(); // an edit on its way goes first, and the model it leaves is asked about then
         if (current.current !== as) throw new Error("edited since");
         return (await onFile(of, () => omc.op<{ inputs: Record<string, number[]> }>("inputs", of))).inputs;
       },
@@ -1849,6 +1941,7 @@ export function useStudioStore(
         if (!dirtyNow.current && !icon() && !changingNow.current) return;
         do {
           await save();
+          await trackQueue.tail(); // a save written ahead of a change's end leaves it still running
         } while (changingNow.current);
       },
       async saveAs(filePath: string) {
@@ -1974,7 +2067,7 @@ export function useStudioStore(
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
         const file = m.file;
         // after what was asked before and may write it (an edit's save, #418), not after what only asks omc
-        return changes.current.then(() => omc.readFile(file));
+        return trackQueue.waitChanges().then(() => omc.readFile(file));
       },
       parseText(text) {
         const m = current.current;

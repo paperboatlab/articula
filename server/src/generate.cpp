@@ -4645,6 +4645,7 @@ std::map<std::string, MeshFile> take_meshes(Omc& omc, nlohmann::json& shapes, st
 }
 
 std::string ok_call(Omc& omc, const std::string& expr, std::optional<std::chrono::milliseconds> timeout = {}) {
+  const auto turn = omc.alone();  // a refusal's reason is read by a second call
   std::string out = timeout ? omc.call(expr, *timeout) : omc.call(expr);
   if (out == "false" || out.empty()) {
     const std::string e = omc.errors();
@@ -5225,9 +5226,12 @@ CheckResult check(Omc& omc, const fs::path& source, const std::string& model) {
   CheckResult r;
   try {
     r.model = load(omc, source, model);
-    r.message = trim(parse_value(omc.call("checkModel(" + r.model + ")")).atom);
-    r.ok = r.message.find("completed successfully") != std::string::npos;
-    if (const std::string e = omc.errors(); !e.empty()) r.message += "\n" + e;
+    {
+      const auto turn = omc.alone();  // what omc says of the check is read by a second call
+      r.message = trim(parse_value(omc.call("checkModel(" + r.model + ")")).atom);
+      r.ok = r.message.find("completed successfully") != std::string::npos;
+      if (const std::string e = omc.errors(); !e.empty()) r.message += "\n" + e;
+    }
     // omc passes a class with too few equations, or too many, and says how many
     static const std::regex counts(R"((\d+) equation\(s\) and (\d+) variable\(s\))");
     std::smatch m;
@@ -5256,6 +5260,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
       o.live && !o.model.empty() && !trim(parse_value(omc.call("getClassRestriction(" + o.model + ")")).atom).empty();
   if (live) {
     r.model = o.model;
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const std::string said = trim(parse_value(omc.call("checkModel(" + r.model + ")")).atom);
     if (said.find("completed successfully") == std::string::npos) throw GenerateError(said + "\n" + omc.errors());
   } else {
@@ -5273,17 +5278,22 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   std::vector<std::string> mesh_notices;
   const auto meshes = take_meshes(omc, mb.shapes, mesh_notices);
   const auto equations_now = [&](const std::string& model, const std::set<std::string>& fixed) {
-    const OmValue dump =
-        parse_value(ok_call(omc, "dumpXMLDAE(" + model +
-                                     ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
-                                     "fileNamePrefix=\"" +
-                                     station_name(r.model) + "_dae\")"));
-    if (!dump.is_list || dump.size() < 2 || dump[0].atom != "true")
-      throw GenerateError("dumpXMLDAE failed: " + omc.errors());
-    // its initial equations, which the back-end dump leaves out
-    const std::string flat = parse_value(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))).atom;
-    if (trim(flat).empty()) throw GenerateError("instantiateModel failed (for the initial equations): " + omc.errors());
-    omc.errors();
+    const auto [dump, flat] = [&] {
+      const auto turn = omc.alone();  // a refusal's reason is read by a second call
+      OmValue dumped =
+          parse_value(ok_call(omc, "dumpXMLDAE(" + model +
+                                       ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
+                                       "fileNamePrefix=\"" +
+                                       station_name(r.model) + "_dae\")"));
+      if (!dumped.is_list || dumped.size() < 2 || dumped[0].atom != "true")
+        throw GenerateError("dumpXMLDAE failed: " + omc.errors());
+      // its initial equations, which the back-end dump leaves out
+      std::string initial = parse_value(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))).atom;
+      if (trim(initial).empty())
+        throw GenerateError("instantiateModel failed (for the initial equations): " + omc.errors());
+      omc.errors();
+      return std::pair{std::move(dumped), std::move(initial)};
+    }();
     const Dae dae = parse_dae(read_file(dump[1].atom));
     Externals externals = externals_of(dae);  // their C, found through omc (articula#184)
     find_c(omc, externals);

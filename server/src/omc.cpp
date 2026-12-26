@@ -1692,8 +1692,11 @@ void load_packages(Omc& omc, const std::filesystem::path& file, bool force) {
     if (!force && loaded.contains(key)) return;
     if (force) loaded.erase(key);
   }
-  if (omc.call("loadFile(" + quote(key) + ")") != "true")
-    throw OmcError("cannot load package " + top.parent_path().string() + ": " + omc.errors());
+  {
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
+    if (omc.call("loadFile(" + quote(key) + ")") != "true")
+      throw OmcError("cannot load package " + top.parent_path().string() + ": " + omc.errors());
+  }
   {
     std::lock_guard lock(mutex);
     loaded.insert(key);
@@ -1707,6 +1710,7 @@ void load_class_file(Omc& omc, const std::filesystem::path& file) {
   // omc may have restarted (or be another session) since the package was first loaded: reload it
   // once, then the class.
   load_packages(omc, std::filesystem::absolute(file), /*force=*/true);
+  const auto turn = omc.alone();  // a refusal's reason is read by a second call
   if (omc.call(expr) != "true") throw OmcError("cannot load " + file.string() + ": " + omc.errors());
 }
 

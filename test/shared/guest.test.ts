@@ -59,6 +59,21 @@ for (const execute of [false, true])
       ])
         assert.equal(await off(page, menu, item), execute ? "" : RUN, item);
 
+      // the Text view's switch: C++ is made by running code
+      await page.getByRole("radiogroup", { name: "View", exact: true }).getByRole("radio", { name: "Text" }).click();
+      const texts = page.getByRole("radiogroup", { name: "Text of the model" });
+      const cpp = texts.getByRole("radio", { name: "C++" });
+      assert.equal(await cpp.getAttribute("title"), execute ? "The code of the model's station" : RUN);
+      assert.equal(await cpp.locator(".seg-off").count(), execute ? 0 : 1);
+      if (!execute) {
+        await cpp.click();
+        assert.equal(
+          await texts.getByRole("radio", { name: "Model", exact: true }).getAttribute("aria-checked"),
+          "true",
+        );
+        assert.equal(await page.locator(".code-about").count(), 0, "the model's own text stays");
+      }
+
       // Files' row menu makes no package here
       await page.locator('.file-row[data-path$="/Pendulum.mo"]').click({ button: "right" });
       const make = page.getByRole("menuitem", { name: /^Make a package/ });

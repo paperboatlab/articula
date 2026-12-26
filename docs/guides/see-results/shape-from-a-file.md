@@ -110,7 +110,7 @@ When a file can't be drawn, a line in the **Log** of the Console says why. The k
 | --- | --- |
 | *arm.shape1 isn't drawn from modelica://Lab/Resources/am.obj: no file is there* | The address is wrong, or the file isn't where it says. |
 | *arm.shape1 is drawn as a box and not from modelica://Lab/Resources/arm.dxf: it is no 3D file of a kind shown here (STL, OBJ, PLY, GLB or glTF)* | Save the shape in one of these kinds. |
-| The part isn't seen, and the log says nothing | `extra` is 0 and the file is in millimetres, so the shape is a thousand times too large. Set `extra = 1` and the three sizes to `0.001`. |
+| The part isn't seen, and **Messages** says that *arm.stl is 112 m long* | `extra` is 0 and the file is in millimetres, so the shape is a thousand times too large. Set `extra = 1` and the three sizes to `0.001`. |
 | The shape lies on its side | The file was drawn with z up. Add `widthDirection = {0, 0, -1}`. |
 | *Export failed*, with the line *isn't drawn from …* | A station needs every file that its shapes name. Put the file back, or correct the address. |
 

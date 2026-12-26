@@ -1157,6 +1157,75 @@ TEST_CASE("What somebody who may only edit types runs for nobody until somebody 
   CHECK(held_for_ada());
 }
 
+TEST_CASE("Run and Export ask, too, about what somebody typed who may only edit", "[articula][omc][shared]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("press"), outside("press-told");
+  const fs::path dir = fs::canonical(f.dir), writes = dir / "Writes.mo", told = outside.dir / "writes";
+  put(writes, writing("Writes", "from outside"));
+  put(dir / ".paperboat" / "hub.toml", "id = \"h_press\"\n");
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  open(omc, dir, writes);  // as the host has it open, so that an export has a place to go
+  const fs::path marker = fs::path(omc.workdir()) / "ran";
+  const Serving serving(false, dir);
+  mo::server_state().shared->live_writes = told.string();
+  const json code{{"op", "code"}};
+  const json simulate{{"op", "simulate"}, {"model", "Writes"}, {"stop", 1}};
+  const json flat{{"op", "transfer"}, {"kind", "flat"}, {"model", "Writes"}, {"out", "flat.txt"}, {"replace", true}};
+  const json station{{"op", "transfer"}, {"kind", "station"}, {"model", "Writes"}, {"out", "Writes.pst"}};
+  const json served{{"op", "export"}, {"mode", "serve"}, {"model", "Writes"}};
+  const auto allow = [&] {
+    const json key = asks(omc, "Ada", true, code)["result"]["key"];
+    REQUIRE(asks(omc, "Ada", true, {{"op", "allow_code"}, {"key", key}})["ok"] == true);
+  };
+  const auto said = [&](const json& request) { return asks(omc, "Ada", true, request).value("msg", ""); };
+  allow();
+  fs::remove(marker);
+
+  typed(told, dir, writes, writing("Writes", "Ben typed"), false);
+  for (const json& press : {simulate, flat, station, served}) {
+    INFO(press.dump());
+    CHECK(said(press) == "articula.msg.code-not-run");
+  }
+  CHECK_FALSE(fs::exists(marker));
+  CHECK_FALSE(fs::exists(dir / "flat.txt"));
+  CHECK_FALSE(fs::exists(dir / "Writes.pst"));
+  // and the notice has what it shows: the file and the line
+  const json notice = asks(omc, "Ada", true, code)["result"];
+  CHECK(notice["held"] == true);
+  CHECK(notice["file"] == "Writes.mo");
+  CHECK(notice["line"].get<int>() > 0);
+
+  allow();
+  CHECK(asks(omc, "Ada", true, simulate)["ok"] == true);
+  CHECK(fs::exists(marker));
+  // what somebody who may run code types asks nothing
+  typed(told, dir, writes, writing("Writes", "Ada typed"));
+  CHECK(said(simulate) == "");
+
+  // a note alone, into a hub that has allowed code: asked once, for each way to press
+  const auto note = [&](const std::string& words) {
+    typed(told, dir, writes, writing("Writes", "Ada typed") + "// " + words + "\n", false);
+  };
+  note("Ben, before a run");
+  CHECK(said(simulate) == "articula.msg.code-not-run");
+  allow();
+  CHECK(said(simulate) == "");
+  CHECK(said(simulate) == "");
+  note("Ben, before an export");
+  CHECK(said(flat) == "articula.msg.code-not-run");
+  allow();
+  CHECK(said(flat) == "");
+  note("Ben, before a station");
+  CHECK(said(station) == "articula.msg.code-not-run");
+  allow();
+  // no Paperboat here to build it with: it is past the question
+  CHECK(said(station) != "articula.msg.code-not-run");
+
+  // a press allows as before where the code isn't held: nothing in the folder would act
+  typed(told, dir, writes, "model Writes\n  Real y = time;\nend Writes;\n", false);
+  CHECK(said(simulate) == "");
+}
+
 TEST_CASE("A read of this computer's files that somebody who may only edit types is asked about",
           "[articula][omc][shared]") {
   if (!have_omc()) SKIP("omc not installed");

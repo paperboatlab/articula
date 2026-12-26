@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { launch, tempDir } from "../browser.ts";
-import { ended } from "../run-cards.ts";
+import { cards, ended } from "../run-cards.ts";
 import { startFront } from "./front.ts";
 import { furutaLab } from "./hub.ts";
 import { needs } from "./needs.ts";
@@ -230,8 +230,15 @@ test("what somebody who may only edit types runs for nobody until somebody who m
     // nor after Ada typed on over it
     await adaTypes("// and by Ada again");
     assert.equal(await held(), true);
+    // a press on Simulate doesn't allow it either: the run is refused, and Allow stays
+    await ada.page.keyboard.press("ControlOrMeta+r");
+    await ada.page.getByText("Simulating Rig failed").first().waitFor();
+    assert.deepEqual(await cards(ada.page), []);
+    assert.equal(await held(), true);
     await allow.click();
     await notice.waitFor({ state: "detached" });
+    await ada.page.keyboard.press("ControlOrMeta+r");
+    await ended(ada.page, 1, 120_000);
     await adaTypes("// Ada, after allowing");
     assert.equal(await held(), false);
     assert.equal(await notice.count(), 0);

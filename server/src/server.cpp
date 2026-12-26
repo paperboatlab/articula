@@ -619,11 +619,20 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   // A shared hub's page is a guest (shared.hpp): what it may not do is refused before anything is read or written, and
   // what can write a .mo runs with the writer of the live text held, let go as this returns.
   std::optional<Held> held;
+  // what somebody who may only edit writes into the hub's code is theirs: it runs for nobody until it is allowed. Said
+  // before it is written, and again after: what was read in between was read without it
+  struct Theirs {
+    Omc& omc;
+    bool writes = false;
+    ~Theirs() {
+      if (writes) omc.wrote_without_run();
+    }
+  };
   try {
+    Theirs theirs{omc};
     if (shared && guest_op(*shared, in)) {
       held.emplace(*shared);
-      // what somebody who may only edit writes into the hub's code is theirs: it runs for nobody until it is allowed
-      if (guests_may_not_run()) omc.wrote_without_run();
+      if (guests_may_not_run()) omc.wrote_without_run(), theirs.writes = true;
     }
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
@@ -682,6 +691,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       const bool runs = entry->asked && !(mode != in.end() && (*mode == "status" || *mode == "stop"));
       const bool waits = shared && entry->runs;  // a shared hub's run, for its turn (op_simulate)
       if (runs) asked.emplace();
+      // a shared hub's export takes omc before it asks, and keeps it until its last call of it (done_with_omc): a right
+      // taken away while it waited counts, as for a run, and nothing else is read into omc meanwhile
+      if (runs && !waits && shared) its_turn = omc.alone();
       // a class the model names may be in a file that came into the folder since the model was opened
       if ((runs && !waits) || op == "check_model" || op == "instantiate_model" || op == "generate") load_named(omc);
       if (runs && !waits) {
@@ -695,7 +707,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       // what comes back from the trash wasn't written here: allowed code stays allowed with it, and it gives nothing
       if (before && op == "trash_restore" && !before->allowed) before.reset();
       const auto there = carries ? omc.read_files() : std::vector<fs::path>{};
-      out["result"] = entry->run(omc, in, session);
+      Session mine = session;
+      mine.done_with_omc = [&] {
+        if (its_turn) its_turn.unlock();
+      };
+      out["result"] = entry->run(omc, in, mine);
       omc.took_away(there);
       // a save that took in what another program wrote meanwhile: that wasn't written here
       if (out["result"].contains("others")) before.reset();

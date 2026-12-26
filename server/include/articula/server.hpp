@@ -144,6 +144,8 @@ struct Session {
   std::function<void(const std::string&)> tell = {};
   std::stop_token stop = {};
   std::function<bool()> there = {};
+  // said by an export that goes on for long with no more use for omc (a shared hub's holds it until then)
+  std::function<void()> done_with_omc = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).

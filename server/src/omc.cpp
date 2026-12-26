@@ -391,6 +391,7 @@ struct Omc::Impl {
   // write found to what it left (digests), and the folder's code as the last state they may go on from held it.
   struct Live {
     bool theirs = false;      // somebody who may only edit has written into the code (wrote_without_run)
+    bool unasked = false;     // and did since it was last a state the next writes go on from (follow)
     std::streamoff read = 0;  // of the writes it was told of
     std::map<fs::path, std::multimap<std::string, std::string>> wrote;
     std::optional<std::pair<allow::Contents, std::vector<std::string>>> from;  // the files, and the unsaved texts
@@ -426,10 +427,16 @@ struct Omc::Impl {
       const fs::path file = (options.project / fs::path(said.value("file", ""))).lexically_normal();
       // a write with what somebody typed who may only edit: none before it leads on from what it left
       if (said.value("run", true)) live.wrote[file].emplace(said.value("from", ""), said.value("to", ""));
-      else live.wrote.erase(file), live.theirs = true;
+      else live.wrote.erase(file), wrote_theirs();
       any = true;
     }
     return any;
+  }
+
+  // Somebody who may only edit wrote into the code: nothing they could go on from leads to it.
+  void wrote_theirs() {
+    live.theirs = live.unasked = true;
+    live.from.reset();
   }
 
   // Whether `now` is `was` but for what the live text alone wrote over it.
@@ -462,7 +469,10 @@ struct Omc::Impl {
       allow::allow(key, options.project, now);
       may = true;
     }
-    if (may || !files_would_act(options.project, code, acting, strictly())) live.from = {now, code.unsaved};
+    if (may || !files_would_act(options.project, code, acting, strictly())) {
+      live.from = {now, code.unsaved};
+      live.unasked = false;
+    }
     return may;
   }
 
@@ -1070,7 +1080,7 @@ Omc::Held Omc::held_code() { return look(true); }
 
 void Omc::wrote_without_run() {
   const std::lock_guard lock(impl_->mutex);
-  impl_->live.theirs = true;
+  impl_->wrote_theirs();
 }
 
 bool Omc::allow_code(const std::string& key) {
@@ -1084,7 +1094,11 @@ bool Omc::allow_code(const std::string& key) {
 
 void Omc::allow_code() {
   const auto lock = impl_->turn();
-  if (const Held now = look(false); !now.key.empty()) {
+  const Held now = look(false);
+  if (guests_may_run()) impl_->read_live();  // what was written while the folder was read
+  // what somebody who may only edit wrote is allowed by Allow, after a look at it, never by the press that runs it
+  if (now.held && impl_->live.unasked) throw say("articula.msg.code-not-run");
+  if (!now.key.empty()) {
     allow::allow(now.key, impl_->options.project, now.files);
     if (guests_may_run()) look(false);
   }

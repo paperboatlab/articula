@@ -166,6 +166,7 @@ json make_station(Omc& omc, const json& in, const Session& session, const fs::pa
 // `pst_path`.
 json pack_station(Omc& omc, const json& in, const Session& session, const fs::path& dir) {
   json out = make_station(omc, in, session, dir);
+  if (session.done_with_omc) session.done_with_omc();  // the build below takes long: the others go on
   const auto tell = [&](const std::string& line) {
     if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
   };

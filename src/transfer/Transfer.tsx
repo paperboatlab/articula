@@ -34,7 +34,7 @@ import { StationAsks } from "./Station.tsx";
 export type Exporting = { job: string; said: string; stopping?: boolean };
 /** The chosen file: its whole text once it is read, else why it isn't. */
 type Data = { file: string; text?: string; error?: string };
-export type Run = { t: number[]; series: Record<string, (number | null)[]>; kept?: { run: number } };
+export type Run = { t: number[]; rows?: number; series: Record<string, (number | null)[]>; kept?: { run: number } };
 /** What Export says of the results it writes. */
 export const resultsSay = (run: Run | null) =>
   `From ${run?.kept ? `Run ${run.kept.run}` : "the last run"}; nothing runs again`;
@@ -455,7 +455,7 @@ export function ArticulaTransfer({
     if (k === "linear" || k === "linear-station") return { ...base, set, at: Number(o.at) || 0, lang: o.lang };
     if (k === "fmu") return { ...base, fmuType: o.fmuType, fmu_solver: o.solver };
     if (k === "equations") return { ...base, stage: o.stage };
-    if (k === "results") return { ...base, text: run ? runCsv(run) : "" };
+    if (k === "results") return { ...base, run: run?.kept?.run };
     return base;
   };
   const command = (m: TransferMode, k: string) => {
@@ -893,7 +893,7 @@ export function ArticulaTransfer({
             <SettingsSection title="Results">
               <TransferPreview>
                 {run
-                  ? `${["time", ...besideTime(run)].join(", ")}\n${run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
+                  ? `${["time", ...besideTime(run)].join(", ")}\n${run.rows ?? run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
                   : "Simulate first"}
               </TransferPreview>
             </SettingsSection>

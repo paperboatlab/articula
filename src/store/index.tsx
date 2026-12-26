@@ -278,8 +278,8 @@ export type Actions = {
   pinRun(of: string, run: number, pinned: boolean): Promise<void>;
   /** What `simulate` answered of one of them. */
   runResult(of: string, run: number): ReturnType<Actions["simulate"]>;
-  /** The curves `vars` of one of them; a variable it lacks is left out. */
-  runCurves(of: string, run: number, vars: string[], about: boolean): Promise<Read>;
+  /** The curves `vars` of one of them; a variable it lacks is left out. `all`: every row of a long run. */
+  runCurves(of: string, run: number, vars: string[], about: boolean, all?: boolean): Promise<Read>;
   /** One curve of one of them, no finer than a card's picture shows. */
   runPicture(of: string, run: number, name: string): Promise<Curves>;
   /** Whether Re-simulate can run `of`'s last build: nothing it compiled has changed since (articula#109). */
@@ -1909,7 +1909,8 @@ export function useStudioStore(
           .then((all) => Object.fromEntries(all.map(({ file, ...kept }) => [file, kept]))),
       onKeptRuns: (fn) => omc.onKept(fn),
       runResult: (file, run) => omc.read("run_result", { file, run }),
-      runCurves: (file, run, vars, about) => omc.read("run_result", { file, run, vars, about }),
+      runCurves: (file, run, vars, about, all) =>
+        omc.read("run_result", { file, run, vars, about, ...(all ? { all } : {}) }),
       runPicture: (file, run, name) => omc.read("run_result", { file, run, vars: [name], points: 54 }),
       removeRuns: async (file, runs, back) =>
         (await omc.once<{ lost: number[] }>("runs_remove", { file, runs, back: !!back })).lost,

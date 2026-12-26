@@ -103,6 +103,7 @@ add_library(articula_lib
   src/shared.cpp
   src/guest_list.cpp
   src/runs.cpp
+  src/columns.cpp
   src/kept.cpp
   src/pins.cpp
   src/partial.cpp

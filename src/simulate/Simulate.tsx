@@ -1427,6 +1427,7 @@ export function Simulate({
                 ? (e) => onDragOut({ ...named(view), runs: rows.filter((r) => r.rows > 0), plot }, e)
                 : undefined
             }
+            readAll={(m, n, vars) => acts.current.runCurves(m, n, vars, false, true)}
             onClose={() => setFigureOpen(false)}
           />,
           figure.slot,

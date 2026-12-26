@@ -61,5 +61,5 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-two-tanks-plot.scene.toml` | `water` | tutorials/two-tanks.md |
 | `articula-use-a-library-class-card.scene.toml` | `motor` | guides/write/use-a-library-class.md, reference/interface.md |
 | `articula-view-in-3d-pendulum.scene.toml` | `pendulum` | guides/see-results/view-in-3d.md |
-| `articula-work-in-a-shared-hub-text.mjs` | `Furuta Lab` | guides/share/work-in-a-shared-hub.md |
+| `articula-work-in-a-shared-hub.mjs` | `Furuta Lab` | guides/share/work-in-a-shared-hub.md |
 | `articula-write-diagram.scene.toml` | `circuits` | guides/write/index.md |

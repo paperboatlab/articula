@@ -21,6 +21,7 @@ import {
   useTheme,
   writeStored,
 } from "@paperboatlab/ui";
+import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import {
   type LoadedSettings,
@@ -49,7 +50,7 @@ import { useFollowTree } from "./shell/followTree.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Stage, TextView } from "./shell/commands.ts";
-import { docsAt, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
+import { docsAt, docsWindow, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import type { AddedPart } from "./shell/FilesRail.tsx";
 import { useGit } from "./shell/git.ts";
@@ -1111,6 +1112,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             }}
           />
           {fileWindow}
+          {/* F1's window: the guide, on the docs the build made (dist/docs) */}
+          <DocsWindow docs={docsWindow} shortcuts={() => openSettings("shortcuts")} />
         </div>
       </DocsScope>
     </StudioContext.Provider>

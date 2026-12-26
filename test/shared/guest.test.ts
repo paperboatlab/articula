@@ -153,3 +153,40 @@ test("a guest opens the hub's files, saves a copy that replaces none, and copies
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("a guest reads the host's guide with F1, in the docs window over the work", {
+  skip: needs("share", "guestRules", "liveRoutes", "liveText"),
+  timeout: 180_000,
+}, async () => {
+  const tmp = tempDir("articula-shared-guest-docs-");
+  const root = furutaLab(tmp);
+  let front: Awaited<ReturnType<typeof startFront>> | undefined;
+  let browser: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    front = await startFront(root);
+    browser = await launch();
+    const { page, errors } = await signIn(browser, front, "Ada", { patience: 60_000 });
+    await page.locator('.file-row[data-path$="/Pendulum.mo"]').click();
+    assert.equal(await off(page, "help", "Articula docs"), "");
+    await page
+      .locator(".react-flow__pane")
+      .first()
+      .click({ position: { x: 20, y: 200 } }); // the keys on the diagram
+    await page.keyboard.press("F1");
+    // the guide is the host's build's, read through the hub: under the app's own path, at the diagram's page
+    const frame = page.frameLocator(".pb-docs-frame");
+    await frame.getByRole("heading", { name: "The model", exact: true }).waitFor();
+    const at = await page
+      .locator(".pb-docs-frame")
+      .evaluate((f: HTMLIFrameElement) => f.contentWindow!.location.pathname + f.contentWindow!.location.hash);
+    assert.ok(at.startsWith(`${new URL(page.url()).pathname}docs/`), at);
+    assert.ok(at.endsWith("reference/interface.html#the-model"), at);
+    await page.keyboard.press("F1");
+    await page.locator(".pb-docs-window.closed").waitFor({ state: "attached" });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await front?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

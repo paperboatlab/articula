@@ -277,7 +277,8 @@ export function FigurePanel({
         legend: { show: !several },
       }
     : PLOT_AXES;
-  const key = `${of} ${figure.picked.join()} ${plots.indexOf(plot)} ${plot.kind}`;
+  // a plot of its own for each tab and kind; new runs' numbers go into the one there, where a zoom stays (the kit's)
+  const key = `${of} ${plots.indexOf(plot)} ${plot.kind}`;
   const exportCsv = () =>
     download(
       `${model}-run${figure.picked.join("-")}-${plot.name.replace(/\s+/g, "").toLowerCase()}.csv`,

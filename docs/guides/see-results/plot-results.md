@@ -1,6 +1,6 @@
 # Plot results
 
-After a run, the list below the plot holds every variable of the model with its last value. Tick the ones you want to see. After the first run Articula has ticked up to three of them for you. You can draw variables over time or one against another, in as many plots as you like.
+When a run ends, a card for it appears in the **Simulate** panel at the right, and its figure opens beside the diagram. The list under the cards holds every variable of the model with its last value. Tick the ones you want to see. After the first run Articula has ticked up to three of them for you. You can draw variables over time or one against another, in as many plots as you like.
 
 The examples on this page are two models that come with Articula: a speed controller and a mass on a spring. [[guides/organise/open-examples|Open an example]] shows how to get them.
 
@@ -36,31 +36,33 @@ Some behaviour shows best without time. For the mass on a spring, *02 Mass-sprin
 1. Press **+** and choose **x–y**.
 2. Tick `x`, then `v`. The first goes across, the second up.
 
-![A plot of velocity over position: a spiral that winds in towards the origin.](../../shots/articula-plot-results-xy-light.webp)
-
-*Velocity over position. The spiral winds in towards the point where the mass is at rest.*
+> [!note] Picture: articula-plot-results-xy
+> **Shows:** the figure of a run with a second plot, **x–y**, that draws the velocity over the position as a spiral, and the pickers for the two axes above it.
+> **State:** the example 02 Mass-spring-damper after one run. **+**, **x–y**, then `x` and `v` ticked.
+> **Crop:** the figure.
+> **Alt:** A plot of velocity over position: a spiral that winds in towards the origin.
+> **Caption:** Velocity over position. The spiral winds in towards the point where the mass is at rest.
 
 Each turn of the spiral is one swing. Every turn is smaller than the one before, and in the middle the mass would be at rest. The pickers above the plot change what stands on each axis.
 
-## Compare runs
+## Read the figure and the card
 
-The last six runs of a model are kept. Each has a chip under the plot with its number and what was changed for it, such as *run 2 · d=2*. A click on a chip hides or shows the run in all plots. The newest run is drawn with solid lines, older ones are dashed.
-
-After a run with other parameter values, the plot shows it together with the one before. [[guides/run/change-parameters|Run again with other values]] has an example.
+The head of the figure names the run and its model, the values that were changed for it, the time it was made and its stop time. Press the card of the run to close the figure, and again to open it. Cards of earlier runs stay under the newest, and [[guides/see-results/compare-runs|Compare runs]] shows how to put several runs into one figure.
 
 ## Take the numbers with you
 
-**CSV** saves the curves you see, with one column for the time and one for each variable and run. [[guides/share/export-results|Export results]] shows what is in the file, and how to save everything a run computed.
+The key **Save the plotted curves (CSV)** at the head of the figure saves the curves of the runs that it shows. [[guides/share/export-results|Export results]] shows what is in the file, and how to save everything a run computed.
 
 ## Troubleshooting
 
 | Problem | Cause and fix |
 | --- | --- |
-| *Simulate (Ctrl R) to see the variables.* | The model hasn't run since you opened it. |
+| *Simulate (Ctrl R) to see the variables.* | The model hasn't run, or its runs are gone. |
+| *Check a variable at the right to plot it.* | The plot is empty. Tick a variable in the list under the cards. |
 | A variable isn't in the list | It is protected, or the **Variable filter** leaves it out. Both are on the **Output** tab of [[guides/run/set-up-a-simulation\|Simulation setup]]. |
 
 ## See also
 
-- **Topics:** [[guides/see-results/view-in-3d|Watch a model in 3D]], [[guides/share/export-results|Export results]]
+- **Topics:** [[guides/see-results/compare-runs|Compare runs]], [[guides/see-results/view-in-3d|Watch a model in 3D]], [[guides/share/export-results|Export results]]
 - **Concepts:** [[concepts/runs|Runs]]
 - **Reference:** [[reference/results|Results]]

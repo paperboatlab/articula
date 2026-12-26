@@ -27,7 +27,7 @@ The names are those of a model `TwoTanks` in a package `Tanks`:
 | **Flat model** | `out/TwoTanks.flat.mo` | People. [[reference/export-equations\|Equation export]] |
 | **Equations** | `out/TwoTanks.dae.xml` | A program of yours. [[reference/export-equations\|Equation export]] |
 | **Results** | `runs/2026-03-14_two-tanks/run.csv` | Scripts and spreadsheets. [[reference/results#the-two-files\|Results]] |
-| **CSV** of a plot | `Tanks.TwoTanks-plot1.csv` | The same. It goes to the downloads of the browser |
+| **CSV** of a plot | `Tanks.TwoTanks-run1-plot1.csv` | The same. It goes to the downloads of the browser |
 
 `stations` and `runs` are in the open folder, `out` is beside the model. You can type another place before you export. What you export from an example goes to `Documents/paperboat/articula/exports`, because nothing is written into an example.
 
@@ -89,6 +89,7 @@ D = [[0]]
 
 | Folder | What is in it |
 | --- | --- |
+| `.articula/runs` in a folder, `.paperboat/articula/runs` in a hub | The [[guides/see-results/compare-runs#how-long-runs-are-kept\|pinned runs]], one folder for each model: a `.pbr` file with the curves of a run and a `.toml` file with its values |
 | `.articula/trash` in a folder | What you deleted in **Files**, for 30 days |
 | `.paperboat/trash` in a hub | The same, for as long as **Keep in Trash** in the hub's settings says. All apps share it |
 | `Documents/paperboat/articula` | Models that you make while no folder is open, and the exports of examples |

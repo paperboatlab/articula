@@ -6,9 +6,13 @@ A simulation computes how the variables of a model change from a start time to a
 
 A model runs when it is **balanced**, which means that it has as many equations as unknowns. Check it first when you have changed its structure; the check is quick and names what is missing.
 
-![The text of a model and a plot of a damped oscillation.](../../shots/articula-run-result-light.webp)
-
-*A mass on a spring, let go 10 cm from rest: the model, and what it does in ten seconds.*
+> [!note] Picture: articula-run-result
+> **Shows:** the text of the mass on its spring, the figure of a run beside it with the two curves, and the card of the run.
+> **State:** the example 02 Mass-spring-damper, the **Text** view, run once, the card open.
+> **Crop:** the window below the top bar.
+> **Place:** also in `tutorials/index.md`, table *Examples*, 02 Mass-spring-damper.
+> **Alt:** The text of a model, a plot of a damped oscillation beside it and the card of the run.
+> **Caption:** A mass on a spring, let go 10 cm from rest: the model, and what it does in ten seconds.
 
 ## Topics
 
@@ -32,7 +36,7 @@ A model runs when it is **balanced**, which means that it has as many equations 
 ```
 
 - [[guides/run/simulate|Simulate a model]]: compute the curves from a start time to a stop time
-- [[guides/run/change-parameters|Run again with other values]]: try another value in a moment, and see both runs in one plot
+- [[guides/run/change-parameters|Run again with other values]]: try another value in a moment, and see both runs in one figure
 - [[guides/run/drive-inputs|Give an input a signal]]: drive a model that has inputs with a step, a ramp or a sine
 - [[guides/run/set-up-a-simulation|Set up a simulation]]: choose the solver, how exact it is and how many points you get
 
@@ -49,7 +53,7 @@ A model runs when it is **balanced**, which means that it has as many equations 
 | Example | What it shows |
 | --- | --- |
 | [[getting-started\|Getting started with Articula]] | A first run, and a second one with another value |
-| [[tutorials/bouncing-ball\|Write a bouncing ball]] | A run with events, and two runs in one plot |
+| [[tutorials/bouncing-ball\|Write a bouncing ball]] | A run with events, and two runs in one figure |
 | [[guides/run/fix-a-stopped-run\|Fix a stopped run]] | A model that stops early, and how to find the cause |
 
 ## Related information

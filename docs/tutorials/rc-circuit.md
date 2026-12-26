@@ -64,13 +64,16 @@ Now the notch says **balanced**. Point at it, and it shows `23 / 23`: there are 
 1. In the open notch, type `5` in the **stop** field.
 2. Press {kbd}`Ctrl R`.
 
-The plot has three curves. Articula chose them itself: the voltage of the capacitor, `C1.v`, and two currents. The currents are a thousand times smaller than the voltage, so they lie on the axis.
+A figure opens beside the diagram, with three curves. Articula chose them itself: the voltage of the capacitor, `C1.v`, and two currents. The currents are a thousand times smaller than the voltage, so they lie on the axis.
 
-3. In the list below the plot, open `C1` and `R1` and untick `i` in both.
+3. In the list under the cards of the **Simulate** panel, open `C1` and `R1` and untick `i` in both.
 
-![A plot of a voltage that rises to 5 V, and the variables below it.](../shots/articula-rc-circuit-plot-light.webp)
-
-*The capacitor charges to 5 V. After one second it has 63 % of it.*
+> [!note] Picture: articula-rc-circuit-plot
+> **Shows:** the figure with the voltage of the capacitor, and beside it the card of the run and the variables with `C1` opened.
+> **State:** the circuit `RC` of this page run to 5 s, only `C1.v` plotted, `C1` opened in the list.
+> **Crop:** the figure and the Simulate panel.
+> **Alt:** A plot of a voltage that rises to 5 V, beside the card of the run and the variables.
+> **Caption:** The capacitor charges to 5 V. After one second it has 63 % of it.
 
 The voltage climbs fast at first and then more and more slowly. After one second it is 3.16 V, 63 % of the 5 V of the battery. That is the time constant of the circuit, R · C = 1000 Ω · 0.001 F = 1 s. At the end of the run, 4.97 V are reached.
 
@@ -78,7 +81,7 @@ Press **+** beside **Plot 1** for a second plot and tick `i` under `C1`. The cur
 
 ## Change a part
 
-Click `R1` on the diagram, change `R` to `2k`, and press {kbd}`Ctrl R` again. Go back to **Plot 1** and click the chip **run 1** below it. Now both runs are in the plot, the earlier one dashed:
+Click `R1` on the diagram, change `R` to `2k`, and press {kbd}`Ctrl R` again. Go back to **Plot 1** and tick the card of *Run 1*. Now both runs are in one figure, each in its own colour:
 
 ![[data/rc-circuit.csv]]
 

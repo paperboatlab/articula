@@ -52,7 +52,7 @@ A wire between such parts is a rigid joint. The left side of the joint can't mov
 
 The arm falls from the horizontal, swings through and comes up on the other side, just as high. {kbd}`Space` stops it and starts it again. Drag to look from another side.
 
-For the numbers, look at the list below the plot. Articula has ticked three accelerations of the arm there. They belong to the end at the joint, which doesn't move, so untick them under `arm`, and tick `phi` under `joint`. The angle goes from 0 to −3.14 rad, half a turn, and back in 1.37 seconds, again and again, because nothing takes energy away. It is negative because a turn from x towards y counts as positive, and the arm falls the other way.
+For the numbers, look at the list under the cards. Articula has ticked three accelerations of the arm there. They belong to the end at the joint, which doesn't move, so untick them under `arm`, and tick `phi` under `joint`. The angle goes from 0 to −3.14 rad, half a turn, and back in 1.37 seconds, again and again, because nothing takes energy away. It is negative because a turn from x towards y counts as positive, and the arm falls the other way.
 
 ## Slow it down
 

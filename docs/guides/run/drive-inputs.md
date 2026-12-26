@@ -2,9 +2,12 @@
 
 A model with inputs waits for somebody to drive them: a controller in Simplicial, or a larger model. To try it on its own, give each input a signal for the run. Nothing changes in the model.
 
-![The row of an input with a step, above a plot of a level.](../../shots/articula-drive-inputs-stimuli-light.webp)
-
-*The inflow steps up, and the level follows.*
+> [!note] Picture: articula-drive-inputs-stimuli
+> **Shows:** the row of the input `q_in` with a step at the top of the Simulate panel, the card of the run below it, and the figure with the level that rises.
+> **State:** the model `Tank` of this page: **step** with height 0.01 at t 50, stop time 600, run once; `h` alone plotted.
+> **Crop:** the figure and the Simulate panel.
+> **Alt:** The row of an input with a step, above the card of a run, beside a plot of a rising level.
+> **Caption:** The inflow steps up, and the level follows.
 
 ## Step an input
 
@@ -21,7 +24,7 @@ equation
 end Tank;
 ```
 
-1. Above the plot, `q_in` has a row of its own. Choose **step**.
+1. At the top of the **Simulate** panel, `q_in` has a row of its own. Choose **step**.
 2. Type `0.01` as the **height** and `50` after **at t**.
 3. Type `600` as the stop time in the notch and press {kbd}`Enter`.
 

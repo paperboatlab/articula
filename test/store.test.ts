@@ -1113,8 +1113,8 @@ test("a connector standing in a model has one port, its own: a bus (an expandabl
     op: async () => ({ icon: { g: [] }, connectors: {} }),
   } as unknown as OmcCalls;
   const bus = await classLook(omc, new Map(), "Lab.Bus", "bus");
-  assert.deepEqual(bus.icon?.ports, [{ id: "bus", class: "Bus", side: "right", at: 50 }]);
-  assert.equal(bus.connectors.Bus?.kind, "expandable");
+  assert.deepEqual(bus.icon?.ports, [{ id: "bus", class: "Lab.Bus", side: "right", at: 50 }]);
+  assert.equal(bus.connectors["Lab.Bus"]?.kind, "expandable");
   assert.equal((await classLook(omc, new Map(), "Lab.Tank", "tank")).icon?.ports, undefined);
 });
 

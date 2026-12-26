@@ -3,6 +3,7 @@ import { isHeld, type Of, type OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { type ConnectorDef, type IconPort } from "@paperboatlab/ui/canvas";
 import { classRows, enabled } from "../component/dialog.ts";
+import { short } from "../store/looks.ts";
 import { freeSpot } from "../store/plans.ts";
 import type {
   ComponentInst,
@@ -314,7 +315,7 @@ export function detectDomainAndFix(
   const isTranslational =
     comp.class.includes("Translational") ||
     port.class.includes("Translational") ||
-    (/^Flange(_[ab])?$/i.test(port.class) &&
+    (/^Flange(_[ab])?$/i.test(short(port.class)) &&
       Boolean(
         connDef?.flow?.some((f) => f.unit === "N" || f.id === "f") ||
           connDef?.potential?.some((p) => p.unit === "m" || p.id === "s"),
@@ -338,7 +339,7 @@ export function detectDomainAndFix(
   const isRotational =
     comp.class.includes("Rotational") ||
     port.class.includes("Rotational") ||
-    /^Flange(_[ab])?$/i.test(port.class) ||
+    /^Flange(_[ab])?$/i.test(short(port.class)) ||
     Boolean(
       (oneFlow && connDef?.flow?.some((f) => f.unit === "N.m" || f.id === "tau")) ||
         (oneFlow && connDef?.potential?.some((p) => p.unit === "rad" || p.id === "phi")),

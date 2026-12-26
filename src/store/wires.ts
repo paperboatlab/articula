@@ -1,8 +1,16 @@
 // Which wires are valid, in the words the canvas shows. The rule itself is
 // `connectError` in @paperboatlab/ui/canvas; this only finds the two ends in the model.
 
-import { connectError, iconEnd, type Connectors, type IconPort, type WireEnd } from "@paperboatlab/ui/canvas";
+import {
+  connectError,
+  iconEnd,
+  type ConnectorDef,
+  type Connectors,
+  type IconPort,
+  type WireEnd,
+} from "@paperboatlab/ui/canvas";
 import type { ComponentInst, StudioModel } from "../model/types.ts";
+import { short } from "./looks.ts";
 
 /** "R1.p" is part R1, port p; "u" (no dot) is the connector component u, whose one port is its own name. An array's
  *  element is its plate: "R[1].p" is part R, port p. */
@@ -40,6 +48,42 @@ export function endOf(model: StudioModel, path: string): WireEnd | null {
   return end && isConnector(found.part) ? { ...end, inside: true } : end;
 }
 
+/** Whether two connector classes hold the same variables, by name: `connect` takes no others. A look that names none (a
+ *  built-in one) says nothing. */
+export function sameVariables(a: ConnectorDef | undefined, b: ConnectorDef | undefined): boolean {
+  const held = (c: ConnectorDef | undefined) =>
+    [c?.potential, c?.flow, c?.stream]
+      .map((vars) =>
+        (vars ?? [])
+          .map((v) => v.id)
+          .sort()
+          .join(),
+      )
+      .join(";");
+  return held(a) === ";;" || held(b) === ";;" || held(a) === held(b);
+}
+
+/** The package that says which connector of its name a class is: Rotational of `….Rotational.Interfaces.Flange_a`. */
+export const domainName = (cls: string) =>
+  cls
+    .split(".")
+    .slice(0, -1)
+    .filter((p) => p !== "Interfaces")
+    .at(-1) ?? "";
+
+/** `connectError`, of connector classes named in full: the kit compares their short names, and two of one name can hold
+ *  other variables, a rotational and a translational `Flange_a`. */
+export function joinError(connectors: Connectors, from: WireEnd, to: WireEnd): string | null {
+  const why = connectError({ ...from, cls: short(from.cls) }, { ...to, cls: short(to.cls) });
+  if (why || from.kind !== "acausal" || to.kind !== "acausal") return why;
+  if (sameVariables(connectors[from.cls], connectors[to.cls])) return null;
+  const named = (cls: string) => {
+    const name = `${domainName(cls)} ${short(cls)}`.trim();
+    return `${/^[AEIOU]/.test(name) ? "an" : "a"} ${name}`;
+  };
+  return `${named(from.cls)} does not join ${named(to.cls)}`;
+}
+
 /** The words why `a` (where the wire starts) can't join `b`, or null. */
 export function wireError(model: StudioModel, a: string, b: string): string | null {
   if (split(a).part === split(b).part && !isConnector(model.components.find((c) => c.name === split(a).part)!)) {
@@ -49,7 +93,7 @@ export function wireError(model: StudioModel, a: string, b: string): string | nu
   const to = endOf(model, b);
   if (!from || !to) return `no port ${!from ? a : b} to join`;
   // the kit refuses these: a bus joins a bus here, and any signal once it has a name there (bus.ts)
-  return from.kind === "expandable" || to.kind === "expandable" ? null : connectError(from, to);
+  return from.kind === "expandable" || to.kind === "expandable" ? null : joinError(model.connectors, from, to);
 }
 
 /** Does the wire a-b already exist (either way round)? */

@@ -1,6 +1,6 @@
 {
   "connectors": {
-    "NegativePin": {
+    "Modelica.Electrical.Analog.Interfaces.NegativePin": {
       "flow": [
         {
           "id": "i",
@@ -18,7 +18,7 @@
       "size": 8,
       "weight": 1.2
     },
-    "PositivePin": {
+    "Modelica.Electrical.Analog.Interfaces.PositivePin": {
       "alt": "filled",
       "flow": [
         {
@@ -107,14 +107,14 @@
     "ports": [
       {
         "at": 50,
-        "class": "PositivePin",
+        "class": "Modelica.Electrical.Analog.Interfaces.PositivePin",
         "id": "p",
         "side": "left",
         "variant": "filled"
       },
       {
         "at": 50,
-        "class": "NegativePin",
+        "class": "Modelica.Electrical.Analog.Interfaces.NegativePin",
         "id": "n",
         "side": "right",
         "variant": "hollow"

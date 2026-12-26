@@ -226,7 +226,7 @@ test("Ctrl Z on the Icon tab takes back the last change of the icon, and Redo br
     await page.waitForTimeout(700);
     await page.locator(".canvas").focus();
     await page.keyboard.press("ControlOrMeta+z");
-    await page.getByLabel("Name of k", { exact: true }).waitFor();
+    await page.locator(".modelvars .var-row-name b", { hasText: /^k$/ }).waitFor();
     await page.keyboard.press("ControlOrMeta+z");
     await page.keyboard.press("ControlOrMeta+s");
     await until(async () => /g\(k ?= ?1\)/.test(read()) && !(await marked()), "the value is taken back");

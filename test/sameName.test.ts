@@ -78,8 +78,7 @@ test("two files' models of one name each have their own run, and a run lands in 
     );
 
     // a value for a run, and a stop time: neither goes over
-    await page.locator(".vars-list").getByText("A", { exact: true }).click();
-    await page.getByLabel("A", { exact: true }).fill("3");
+    await page.getByRole("textbox", { name: "A", exact: true }).fill("3");
     await page.keyboard.press("Enter");
     await stop.fill("4");
     await page.getByText("1 changed").waitFor();

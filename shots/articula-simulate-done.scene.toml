@@ -48,7 +48,7 @@ hover = { css = ".notch-content .sep" }
 sleep = 2
 
 [shots.crop]
-on = [{ help = "articula.panel.stage" }, { css = ".notch-full" }, { css = "section.panel.figure" }]
+on = [{ help = "articula.panel.stage" }, { css = ".notch-full" }, { css = "section.panel.figure" }, { css = "section.panel.simside" }]
 pad = 4
 
 [[mark]]

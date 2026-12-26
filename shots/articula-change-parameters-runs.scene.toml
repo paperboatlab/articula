@@ -1,6 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-change-parameters-runs"
+size = [1440, 1100]
 
 [open]
 launch = "articula"
@@ -65,7 +66,13 @@ eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.q
 sleep = 3
 
 [[step]]
-click = { css = ".var-row-head", nth = 3 }
+eval = "document.querySelector('input[aria-label=\"Compare Run 1\"]').click()"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
 
 [[step]]
 sleep = 2
@@ -80,13 +87,13 @@ hover = { css = ".panel-head b", in = { css = "section.panel.simside" } }
 sleep = 2
 
 [shots.crop]
-on = [{ css = ".panel-head", in = { css = "section.panel.simside" } }, { css = ".var-row.open" }]
-pad = 6
+on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
+pad = -1
 
 [[mark]]
 kind = "number"
 n = 1
-on = { text = "d = 2", in = { css = "section.panel.simside" } }
+on = { text = "as the model", in = { css = "section.panel.simside" } }
 place = "right"
 
 [[mark]]

@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-bouncing-ball-plot"
-size = [1440, 540]
+size = [1440, 500]
 
 [open]
 launch = "articula"
@@ -111,6 +111,6 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = ".plot-bar" }, { css = ".sim-plot" }]
+on = [{ css = 'table[aria-label="What differs"]' }, { css = ".sim-plot" }]
 pad = 0
 ratio = "16:10"

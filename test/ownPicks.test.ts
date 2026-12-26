@@ -16,7 +16,7 @@ test("'is not in Run n' is said only of a variable that a person chose", {
     const page = await browser.newPage();
     const url = await buildPage("ownPicks", dir);
     await page.goto(url);
-    const plotted = async () => (await page.locator(".sim-plot").getByRole("listitem").allInnerTexts()).sort();
+    const plotted = async () => (await page.locator(".chips .chip b").allInnerTexts()).sort();
     let k = 1;
     const run = async (names: string[]) => {
       await page.evaluate((n) => Object.assign(window, { next: n }), names);
@@ -31,21 +31,21 @@ test("'is not in Run n' is said only of a variable that a person chose", {
       await page.getByRole("button", { name: "Simulate", exact: true }).click();
     };
     await run(["a", "b", "c"]);
-    await page.locator(".sim-plot").getByText("a", { exact: true }).waitFor();
+    await page.locator(".chips .chip b", { hasText: /^a$/ }).waitFor();
     assert.deepEqual(await plotted(), ["a", "b", "c"]);
 
     // the next run lacks one that nobody chose: the plot takes what this one has, and says nothing
     await run(["b", "c", "d"]);
-    await page.locator(".sim-plot").getByText("d", { exact: true }).waitFor();
+    await page.locator(".chips .chip b", { hasText: /^d$/ }).waitFor();
     assert.deepEqual(await plotted(), ["b", "c", "d"]);
-    assert.equal(await page.locator(".fig-gone").count(), 0);
+    assert.equal(await page.locator(".chip.gone").count(), 0);
     assert.equal(await page.getByText(/not in Run/i).count(), 0);
 
-    // once a person unticks one, the choice is theirs, after a reload too
-    await page.getByRole("checkbox", { name: "d" }).uncheck();
+    // once a person removes one, the choice is theirs, after a reload too
+    await page.getByRole("button", { name: "Take d out" }).click();
     await run(["c", "d", "e"]);
-    await page.locator(".fig-gone", { hasText: "b is not in Run 3" }).waitFor();
-    assert.deepEqual(await plotted(), ["c"]);
+    await page.locator(".chip.gone", { hasText: "b" }).filter({ hasText: "not in Run 3" }).waitFor();
+    assert.deepEqual(await plotted(), ["b", "c"]);
 
     // a plot kept from before loses OpenModelica's own names, and says nothing of them
     await page.evaluate(() =>
@@ -56,7 +56,7 @@ test("'is not in Run n' is said only of a variable that a person chose", {
     );
     await page.goto(url);
     await run(["c", "d"]);
-    await page.locator(".sim-plot").getByText("c", { exact: true }).waitFor();
+    await page.locator(".chips .chip b", { hasText: /^c$/ }).waitFor();
     assert.deepEqual(await plotted(), ["c"]);
     assert.equal(await page.getByText(/not in Run/i).count(), 0);
   } finally {

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
-import { ended, press } from "./run-cards.ts";
+import { ended, openPlotVars, press } from "./run-cards.ts";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("setup.test.ts", { omc: true });
@@ -77,7 +77,8 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     await openNotch(page);
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
     await ended(page, 1);
-    const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
+    const picker = await openPlotVars(page);
+    const x = Number(await picker.locator(".var", { hasText: /^x/ }).first().locator(".vv").innerText());
     assert.ok(Math.abs(x - Math.exp(-1)) < 0.01, `x(1) = ${x}`);
 
     // a new window reads it back from the model

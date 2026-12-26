@@ -132,6 +132,8 @@ class Omc {
   static constexpr std::chrono::milliseconds kToItsEnd = std::chrono::milliseconds::max();
   // Keeps omc for this thread while what it returns lives: no other request's call comes between two of its own.
   std::unique_lock<std::recursive_timed_mutex> alone();
+  // The same when nobody's call holds it, else none, at once: for what a reader can do without.
+  std::unique_lock<std::recursive_timed_mutex> if_free();
 
   // A piece of work that a person can stop: the calls this thread makes while it lives. Once `stop` is asked, none of
   // them is made any more, nor waits for its turn: OmcError "cancelled".

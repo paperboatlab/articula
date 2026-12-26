@@ -1209,10 +1209,12 @@ export function Simulate({
         : toast("articula.msg.runs-deleted", { count: numbers.length, model: name });
     const pinsStay = lists.current[m]?.some((r) => r.pinned && !numbers.includes(r.run));
     const detail = numbers.length > 1 && pinsStay ? "Those pinned are kept" : undefined;
-    const undo = () => void acts.current.removeRuns(m, numbers, true).catch(failed);
-    void acts.current
-      .removeRuns(m, numbers)
-      .then(() => void onToast?.({ ...said, detail, actions: [{ label: "Undo", run: undo }] }), failed);
+    void acts.current.removeRuns(m, numbers).then((lost) => {
+      // a pinned run whose results file was gone has nothing to bring back
+      const back = numbers.filter((n) => !lost?.includes(n));
+      const undo = () => void acts.current.removeRuns(m, back, true).catch(failed);
+      onToast?.({ ...said, detail, ...(back.length ? { actions: [{ label: "Undo", run: undo }] } : {}) });
+    }, failed);
   };
   // a large run takes a while to be written: its pin shows at once
   const [pinning, setPinning] = useState<Record<string, boolean>>({});

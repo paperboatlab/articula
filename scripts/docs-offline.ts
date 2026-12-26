@@ -12,6 +12,6 @@ await docsOffline(process.argv[2], {
     name: "a short pulse",
     to: "guides/run/set-up-a-simulation.html#catch-a-short-pulse",
   },
-  help: { "articula.panel.simulate": "reference/interface.html#source-and-simulate" },
+  help: { "articula.panel.simulate": "reference/interface.html#simulate" },
   messages: "articula",
 });

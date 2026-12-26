@@ -1,0 +1,164 @@
+version = 1
+app = "articula"
+name = "articula-compare-runs-figure"
+size = [1440, 900]
+[open]
+launch = "articula"
+folder = "spring"
+wait = { label = "Folder: spring \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "MassSpringDamper", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { css = '.var-row-head', nth = 3 }
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = 'input[aria-label="d"]' }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "1"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+sleep = 2
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = '[aria-label="Re-simulate"]' }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 2/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = 'input[aria-label="d"]' }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "2"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+sleep = 2
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = '[aria-label="Re-simulate"]' }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 3/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { css = '.pb-picture-card-face', nth = 3 }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.querySelector('input[aria-label=\"Compare Run 2\"]').click()"
+
+[[step]]
+eval = "document.querySelector('input[aria-label=\"Compare Run 3\"]').click()"
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+eval = "document.head.insertAdjacentHTML('beforeend', '<style>[aria-label^=\"Pin Run 3\"], [aria-label=\"Delete Run 3\"] { opacity: 1 !important } .pb-picture-card:has([aria-label^=\\\"Pin Run 3\\\"]) time { opacity: 0 !important }</style>')"
+
+[[step]]
+sleep = 1
+
+[shots.crop]
+on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
+pad = -1
+
+[[mark]]
+kind = "number"
+n = 1
+on = { css = "input[aria-label=\"Compare Run 2\"]" }
+place = "left"
+dx = -21
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = 'table[aria-label="What differs"]' }
+place = "left"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { css = ".fig-name" , nth = 1 }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 4
+on = { css = "button.pb-picture-card-pin", nth = 1 }
+place = "left"
+

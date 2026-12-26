@@ -1,10 +1,10 @@
 # Simulate a model
 
-A simulation computes every variable of a model from a start time to a stop time. You get the curves in a plot at the right, and all other results in the list below it.
+A simulation computes every variable of a model from a start time to a stop time. Each run gets a card in the **Simulate** panel at the right. Its curves stand in a figure beside the diagram, and all other results in the list under the cards.
 
-![The open notch with Simulate, the stop time and the solver, beside a plot.](../../shots/articula-simulate-done-light.webp)
+![The open notch with Simulate, the stop time and the solver, beside a plot and the card of a run.](../../shots/articula-simulate-done-light.webp)
 
-*The notch after a run, ready for the next one. The line above the plot says how long this run took.*
+*The notch after a run, ready for the next one.*
 
 ## Run a model
 
@@ -12,7 +12,7 @@ A simulation computes every variable of a model from a start time to a stop time
 2. Type the stop time in seconds (2).
 3. Press **Simulate** (1), or {kbd}`Ctrl R` from anywhere.
 
-A line above the plot says *compiling…*, then *simulating…* with the time that has passed, and at the end how long the run took. When the model has something to say meanwhile, its last line stands below, and all of it in **Messages**. The first run plots up to three variables; tick others in the list to add them. [[guides/see-results/plot-results|Plot results]] shows how.
+A card for the run appears at once. It says what the run is doing, for example *compiling… 1.4 s*, and then how far it is, as in *1.2 of 2 s*. When the model has something to say meanwhile, its last line stands at the top of the **Simulate** panel, and all of it in **Messages**. When the run ends, its figure opens beside the diagram. The first run plots up to three variables; tick others in the list to add them. [[guides/see-results/plot-results|Plot results]] shows how.
 
 The mass in the picture hangs on a spring and is let go 10 cm from rest. After five seconds it still swings 3 cm to each side, after ten seconds less than 1 cm.
 
@@ -24,7 +24,7 @@ The solver beside it (3) opens the [[guides/run/set-up-a-simulation|simulation s
 
 Nearly all of a first run goes into building a program from the model: a second or two for a small one, much longer for one with thousands of equations. The run itself takes a fraction of a second for most models. When you only change a number, the build can be left out: [[guides/run/change-parameters|Run again with other values]].
 
-A run may take as long as it needs. **Stop** in the notch ends it at any time, and so does {kbd}`Ctrl C` when nothing is selected. It also ends when you close the window or load it again; in a shared hub it goes on. When a small model runs for minutes, it may [[guides/run/fix-a-stopped-run#a-run-that-never-ends|never end]].
+A run may take as long as it needs. **Stop** in the notch or on the card ends it at any time, and so does {kbd}`Ctrl C` when nothing is selected. A run that you stop keeps what it has calculated until then. It also ends when you close the window or load it again; in a shared hub it goes on. When a small model runs for minutes, it may [[guides/run/fix-a-stopped-run#a-run-that-never-ends|never end]].
 
 ## Choose what runs
 
@@ -32,9 +32,9 @@ Only a model or a block can be simulated. A connector, a record, a function or a
 
 In a hub that you share, one model runs at a time and everyone sees the result: [[guides/share/work-in-a-shared-hub|Work in a shared hub]].
 
-## Make room for the plot
+## Make room for the figure
 
-{menu}`View > Plots only` gives the whole right side to the plots, **Source only** to the equations, and **Source and plots** shows both. Drag the edge of the panel to make it wider.
+Press the card of the run to close its figure, and again to open it. Drag the edge of the figure or of the panel to make one wider. The figure and the panels fold away to the edges with the keys in their heads, and {kbd}`Ctrl Shift F` folds all of them at once.
 
 ## Troubleshooting
 

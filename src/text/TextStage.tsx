@@ -443,8 +443,10 @@ function FileStage({
   shows.current = active;
   // while another view shows, what omc said as that view read the file: a large text isn't parsed twice
   const told = useRef<{ text: string; said: Promise<Message[] | null> }>(undefined);
-  // just shown, or another view's edit just saved: the text takes no typing until it has been read again
+  // just shown, or another view's edit just saved: the text takes no direct edit until it has been read again;
+  // anything typed meanwhile is kept and goes in as soon as it opens (#597)
   const [behind, setBehind] = useState(false);
+  const typedWhileWaiting = useRef("");
   /** The file's text becomes the editor's: only what differs is replaced, so the caret and scroll stay. */
   const take = useCallback((disk: string, chosen?: boolean) => {
     const before = nowSaved.current;
@@ -704,6 +706,56 @@ function FileStage({
     [keys],
   );
 
+  useEffect(() => {
+    if (!active || leaving || readOnly || made) {
+      typedWhileWaiting.current = "";
+      return;
+    }
+    if (!behind) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          (target.isContentEditable && !target.closest(".code-editor")))
+      )
+        return;
+      if (e.key === "Backspace") {
+        if (!typedWhileWaiting.current) return;
+        typedWhileWaiting.current = typedWhileWaiting.current.slice(0, -1);
+        e.preventDefault();
+      } else if (e.key === "Enter") {
+        typedWhileWaiting.current += "\n";
+        e.preventDefault();
+      } else if (e.key.length === 1) {
+        typedWhileWaiting.current += e.key;
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [active, behind, leaving, readOnly, made]);
+  useEffect(() => {
+    typedWhileWaiting.current = "";
+  }, [model.file]);
+  useEffect(() => {
+    if (behind || leaving || readOnly || made || !view || text === null || textOf !== model.file) return;
+    const buffered = typedWhileWaiting.current;
+    if (!buffered) return;
+    typedWhileWaiting.current = "";
+    const { from, to } = view.state.selection.main;
+    const caret = from + buffered.length;
+    view.dispatch({
+      changes: { from, to, insert: buffered },
+      selection: { anchor: caret },
+      scrollIntoView: true,
+    });
+    view.focus();
+  }, [behind, leaving, readOnly, made, view, text, textOf, model.file]);
+
   useLineSelect(view, line);
 
   return (
@@ -734,6 +786,9 @@ function FileStage({
         )}
       </Head>
       {made?.body}
+      {!made && behind && !leaving && text !== null && textOf === model.file && (
+        <p className="code-reading">{error || "reading…"}</p>
+      )}
       <div className="code-editor" inert={behind || leaving} hidden={!!made}>
         {text === null || textOf !== model.file ? (
           <p className="code-reading">{error || "reading…"}</p>

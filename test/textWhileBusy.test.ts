@@ -262,3 +262,63 @@ test("on the way to a model opened before, the text takes no letters that would 
     await close();
   }
 });
+
+test("typing during a fallback wait in Text is kept and applied once the fresh text opens", {
+  skip,
+  timeout: 120_000,
+}, async () => {
+  const tmp = tempDir("articula-text-buffered-");
+  const file = path.join(tmp, "work", "Tank.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, TANK);
+  const { page, url, close } = await startApp(file, tmp, { go: false });
+  let releaseSave = () => {};
+  try {
+    // force the fallback path (prepare_save returns {}), and hold save until the test releases it after typing
+    let holdSave = false;
+    let sawSave = () => {};
+    const saveStarted = new Promise<void>((done) => (sawSave = done));
+    const saveGate = new Promise<void>((done) => (releaseSave = done));
+    await page.routeWebSocket(url.replace("http:", "ws:"), (socket) => {
+      const server = socket.connectToServer();
+      const held = new Set<unknown>();
+      socket.onMessage((raw) => {
+        const request = JSON.parse(String(raw));
+        if (request.op === "packages" && request.action === "msl-offer")
+          return socket.send(JSON.stringify({ id: request.id, ok: true, result: { offer: "" } }));
+        if (holdSave && request.op === "prepare_save")
+          return socket.send(JSON.stringify({ id: request.id, ok: true, result: {} }));
+        if (holdSave && request.op === "save") {
+          held.add(request.id);
+          sawSave();
+        }
+        server.send(raw);
+      });
+      server.onMessage((raw) => {
+        if (held.has(JSON.parse(String(raw)).id)) void saveGate.then(() => socket.send(raw));
+        else socket.send(raw);
+      });
+    });
+    await page.goto(url);
+    await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 60_000 });
+    await page.locator('.react-flow__node[data-id="p"]').click();
+    const q = page.getByRole("dialog", { name: "p parameters" }).getByLabel("p.q", { exact: true });
+    await q.fill("3");
+    holdSave = true;
+    await q.press("Enter");
+    await page.getByRole("radio", { name: "Text" }).click();
+    await saveStarted;
+    await page.locator(".stage-text > .code-reading", { hasText: "reading…" }).waitFor({ timeout: 5_000 });
+    await page.keyboard.type("// kept");
+    releaseSave();
+    const editor = page.locator(".stage-text .code-editor:not([inert]) .cm-content");
+    await editor.locator(".cm-line", { hasText: "// kept" }).waitFor({ timeout: 10_000 });
+    const shown = await editor.innerText();
+    assert.match(shown, /q = 3/);
+    assert.match(shown, /\/\/ kept/);
+    assert.equal(await page.locator(".stage-text > .code-reading").count(), 0);
+  } finally {
+    releaseSave();
+    await close();
+  }
+});

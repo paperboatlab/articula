@@ -8,6 +8,7 @@ import type { ComponentInst, Placement, StudioModel } from "../src/model/types.t
 import type { OmcCalls } from "../src/omc/omc.ts";
 import { chip } from "../src/omc/omc.ts";
 import { parseValue } from "../src/omc/parse.ts";
+import { createFileQueue } from "../src/store/queue.ts";
 import {
   asWritten,
   goBack,
@@ -1320,4 +1321,66 @@ test("a parameter with another name is known by its place among the others", () 
   assert.deepEqual([...newNames(has("k", "j"), has("gain", "j"))], [["k", "gain"]]);
   for (const now of [has("j", "k"), has("k", "j", "i"), has("j"), has("k", "j")])
     assert.equal(newNames(has("k", "j"), now).size, 0);
+});
+
+test("an early save never drops a wait on a later queued file-changing job (#597)", async () => {
+  const q = createFileQueue();
+  let finishChange = () => {};
+  let savedEarly = () => {};
+  let finishLater = () => {};
+  let resolveEarly: (written: boolean) => void = () => {};
+  const changeDone = new Promise<void>((done) => (finishChange = done));
+  const earlyRead = new Promise<void>((done) => (savedEarly = done));
+  const earlyWritten = new Promise<boolean>((done) => (resolveEarly = done));
+  const laterDone = new Promise<void>((done) => (finishLater = done));
+
+  void q.change(() => changeDone, earlyRead);
+  let laterRan = false;
+  void q.enqueue(async () => {
+    laterRan = true;
+    await laterDone;
+  });
+  void q.fallback(async () => {}, earlyWritten);
+
+  let waited = false;
+  const reading = q.waitChanges().then(() => (waited = true));
+  savedEarly();
+  resolveEarly(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(waited, false, "waitChanges must still wait for the later queued job");
+  assert.equal(laterRan, false, "the later job still waits behind the running change");
+
+  finishChange();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(laterRan, true);
+  assert.equal(waited, false, "waitChanges must wait until the later job finishes");
+
+  finishLater();
+  await reading;
+  assert.equal(waited, true);
+
+  // when an early save falls back (false), waitChanges waits for the fallback save too
+  let finishSlow = () => {};
+  let finishFallback = () => {};
+  let resolveFallback: (written: boolean) => void = () => {};
+  const slowDone = new Promise<void>((done) => (finishSlow = done));
+  const fallbackDone = new Promise<void>((done) => (finishFallback = done));
+  void q.change(() => slowDone, new Promise<void>(() => {}));
+  const fb = new Promise<boolean>((done) => (resolveFallback = done));
+  let fbDone = false;
+  void q.fallback(async () => {
+    await fallbackDone;
+    fbDone = true;
+  }, fb);
+  let waitedFb = false;
+  const readingFb = q.waitChanges().then(() => (waitedFb = true));
+  resolveFallback(false);
+  finishSlow();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(waitedFb, false);
+  assert.equal(fbDone, false);
+  finishFallback();
+  await readingFb;
+  assert.equal(waitedFb, true);
+  assert.equal(fbDone, true);
 });

@@ -489,6 +489,7 @@ json work_in(Omc& omc, const Place& given) {
     server_state().workspace.place = next;
   }
   if (other) {  // the runs were of the folder that was open; those pinned in this one are there
+    clear_prepared();
     if (next.kind.empty() || next.example) server_state().kept.clear();
     else {
       // those pinned before the folder was a hub come along

@@ -1020,6 +1020,11 @@ void stay_in_workspace(const fs::path& file) {
 
 }  // namespace
 
+void clear_prepared() {
+  const std::lock_guard lock(prepared_mutex);
+  prepared.clear();
+}
+
 // What a save of the class's own file in place would write now, worked out and kept, not written: {token} for
 // save_prepared, {} where only the save itself can say. The page asks after an edit, before it reads the model again,
 // which takes omc seconds on a big one, so that a save asked for meanwhile needn't wait for that (#597).
@@ -1049,6 +1054,7 @@ json op_prepare_save(Omc& omc, const json& in) {
 // Writes what prepare_save kept, over the text it was made from. The disk alone, so it is answered while omc works.
 json op_save_prepared(const json& in) {
   const Prepared p = prepared_by(in);
+  refuse_in_example(p.file);
   stay_in_workspace(p.file);
   if (!write_over(p.file, p.was, p.text)) throw say("articula.msg.changed-on-disk", {{"path", p.file.string()}});
   return {{"file", p.file.string()},

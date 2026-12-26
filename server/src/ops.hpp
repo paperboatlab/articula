@@ -166,6 +166,7 @@ json op_save(Omc& omc, const json& in);
 json op_prepare_save(Omc& omc, const json& in);
 json op_save_prepared(const json& in);
 json op_saved_prepared(Omc& omc, const json& in);
+void clear_prepared();
 json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
 json trash_keep();

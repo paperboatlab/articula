@@ -154,7 +154,9 @@ TEST_CASE("a save worked out ahead is written while omc is busy, and omc takes i
   CHECK(op(omc, {{"op", "save_prepared"}, {"token", late}})["msg"] == "articula.msg.changed-on-disk");
   CHECK(text() == theirs);
   CHECK(prepare().empty());  // only the save itself can say what goes over it
+  // switching or closing the workspace clears any prepared tokens
   op(omc, {{"op", "close_workspace"}});
+  CHECK(op(omc, {{"op", "save_prepared"}, {"token", token}})["msg"] == "articula.msg.changed-on-disk");
   fs::remove_all(dir);
 }
 

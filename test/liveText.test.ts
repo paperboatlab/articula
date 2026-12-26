@@ -123,6 +123,8 @@ test("what is typed goes on in a text that is read again, and none goes into one
     // another file is asked for: past a moment the view says so, and until it is here this one takes no typing
     const name = stage.locator(".code-head b");
     await page.evaluate(() => window.liveComing({ file: "/Furuta Lab/Tank.mo", late: false }));
+    // what is typed before the page has drawn that is still the old file's, in the app too
+    await stage.locator(".code-editor[inert]").waitFor();
     await page.keyboard.type(" three");
     assert.equal(await name.innerText(), "Arm.mo");
     await page.evaluate(() => window.liveComing({ file: "/Furuta Lab/Tank.mo", late: true }));

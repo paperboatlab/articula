@@ -759,6 +759,7 @@ std::set<std::string> loaded_top_classes(Omc& omc) {
 void ensure_msl_if_needed(Omc& omc, std::string_view text) {
   if (text.find("Modelica") == std::string_view::npos) return;
   if (!loaded_top_classes(omc).contains("Modelica")) {
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
     if (trim(omc.call("loadModel(Modelica)")) != "true") {
       throw OmcError("loadModel(Modelica) failed: " + omc.errors());
     }
@@ -824,10 +825,13 @@ ImportedModel import_class(Omc& omc, std::string_view class_name) {
   if (cls.empty()) throw OmcError("empty Modelica class name");
   ensure_msl_if_needed(omc, cls);
 
-  const std::string r = unquote_all(parse_value(omc.call("getClassRestriction(" + cls + ")")).atom);
-  if (r.empty() || r.find("Error") != std::string::npos) {
-    const std::string err = omc.errors();
-    throw OmcError("no Modelica class \"" + cls + "\"" + (err.empty() ? "" : ": " + err));
+  {
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
+    const std::string r = unquote_all(parse_value(omc.call("getClassRestriction(" + cls + ")")).atom);
+    if (r.empty() || r.find("Error") != std::string::npos) {
+      const std::string err = omc.errors();
+      throw OmcError("no Modelica class \"" + cls + "\"" + (err.empty() ? "" : ": " + err));
+    }
   }
 
   ImportedModel out;

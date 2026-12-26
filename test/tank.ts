@@ -25,8 +25,6 @@ export function reply(m: { op: string; expr?: string }): unknown {
     if (/^getClassRestriction/.test(omc)) return '"model"';
     if (/Count\(/.test(omc)) return "0";
     if (/^getErrorString/.test(omc)) return '""';
-    if (/^checkModel/.test(omc))
-      return '"Check of Tank completed successfully.\nClass Tank has 1 equation(s) and 1 variable(s).\n1 of these are trivial equation(s)."';
     return "{}"; // no parts, no wires, no parameters; getModelInstance's {} makes it read them call by call
   }
   switch (m.op) {
@@ -43,6 +41,12 @@ export function reply(m: { op: string; expr?: string }): unknown {
       return { text: TANK };
     case "parse_text":
       return { messages: [] };
+    case "check_model":
+      return {
+        reply:
+          "Check of Tank completed successfully.\nClass Tank has 1 equation(s) and 1 variable(s).\n1 of these are trivial equation(s).",
+        messages: [],
+      };
     case "instantiate_model":
       return { text: TANK.replace("model", "class").replace("start = 1", "start = 1.0"), messages: [] };
     case "trash_list":

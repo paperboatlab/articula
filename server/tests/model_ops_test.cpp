@@ -557,6 +557,55 @@ end Bad;
   fs::remove_all(dir);
 }
 
+// omc's reason for a refusal is read by a second call. Another request that came in between read it instead, so that the
+// check answered with none, or a later one with another's.
+TEST_CASE("each check says its own reason while other requests go on beside it", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "paperboat-squero-reasons";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // each of the two lacks a variable of its own
+  for (const auto& [model, lacks] : {std::pair{"One", "yy"}, std::pair{"Two", "zz"}}) {
+    const fs::path file = dir / (std::string(model) + ".mo");
+    std::ofstream(file) << "model " << model << "\n  Real x;\nequation\n  x = " << lacks << ";\nend " << model << ";\n";
+    REQUIRE(op(omc, {{"id", 1}, {"op", "omc"}, {"expr", "loadFile(" + mo::quote(file.string()) + ")"}})["ok"] == true);
+  }
+
+  // an answer's errors, where they aren't its own
+  std::mutex mutex;
+  std::vector<std::string> wrong;
+  const auto ask = [&](const json& request, const std::string& own, const std::string& others) {
+    const json answer = op(omc, request);
+    std::string said;
+    for (const json& message : answer["result"]["messages"])
+      if (message["level"] == "error") said += message["text"].get<std::string>() + "\n";
+    if (said.find(own) != std::string::npos && said.find(others) == std::string::npos) return;
+    const std::lock_guard lock(mutex);
+    wrong.push_back(request["op"].get<std::string>() + " of " + request.value("model", "a text") + ": " + said);
+  };
+  const json unparsed{{"id", 4}, {"op", "parse_text"}, {"text", "model Three Real w = ; end Three;"}};
+  {
+    std::jthread lookups([&](const std::stop_token& stop) {  // a request that ends reads what omc has said
+      while (!stop.stop_requested()) op(omc, {{"id", 2}, {"op", "omc"}, {"expr", "getClassNames()"}});
+    });
+    std::jthread second([&](const std::stop_token& stop) {
+      while (!stop.stop_requested()) {
+        ask({{"id", 3}, {"op", "check_model"}, {"model", "Two"}}, "Variable zz not found", "yy");
+        ask(unparsed, "near token", "not found");
+      }
+    });
+    for (int round = 0; round < 40; ++round) {
+      ask({{"id", 5}, {"op", "check_model"}, {"model", "One"}}, "Variable yy not found", "zz");
+      ask({{"id", 6}, {"op", "instantiate_model"}, {"model", "One"}}, "Variable yy not found", "zz");
+    }
+  }
+  INFO(wrong.size() << " answers without their own reason, the first: " << (wrong.empty() ? "" : wrong.front()));
+  CHECK(wrong.empty());
+
+  fs::remove_all(dir);
+}
+
 TEST_CASE("visual_shapes reads omc's _visual.xml", "[articula]") {
   const std::string xml = R"(<visualization>
   <shape>

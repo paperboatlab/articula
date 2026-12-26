@@ -147,17 +147,16 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   const stub = (cls: string, reply: string) => ({
     model: { name: cls },
     omc: {
+      op: async <T>(op: string) => (asked.push(op), { reply, messages: [] } as T),
       call: async (e: string) => (
         asked.push(e),
-        e.startsWith("checkModel")
-          ? reply
-          : e.startsWith("getModelInstance")
-            ? JSON.stringify(JSON.stringify(instances[cls]))
-            : e === "getClassNames(Modelica.Mechanics.MultiBody.Frames.Orientation)"
-              ? "{equalityConstraint}"
-              : e.startsWith("getClassNames")
-                ? "{}"
-                : ""
+        e.startsWith("getModelInstance")
+          ? JSON.stringify(JSON.stringify(instances[cls]))
+          : e === "getClassNames(Modelica.Mechanics.MultiBody.Frames.Orientation)"
+            ? "{equalityConstraint}"
+            : e.startsWith("getClassNames")
+              ? "{}"
+              : ""
       ),
     },
   });
@@ -202,7 +201,7 @@ test("dock: balance parse handles balanced, under-determined, over-determined, a
   await checkModelBalance(
     stub("Lib.C", "Check of Lib.C completed successfully.\nClass Lib.C has 2 equation(s) and 2 variable(s)."),
   );
-  assert.deepEqual(asked, ["getErrorString()", "checkModel(Lib.C)"]);
+  assert.deepEqual(asked, ["check_model"]);
 
   // OMC Error rejection
   api.setCheckModelReply(new Error("omc session timed out"));
@@ -610,7 +609,10 @@ test("requiredParams: a part's parameter with no binding and no value set is nam
 test("a model that omc has no more, its file moved to the trash, is not counted as an error", async () => {
   // checkModel says nothing and no error, and the class has no restriction: it isn't there
   const gone = await checkModelBalance({
-    omc: { call: async (expr: string) => (expr.startsWith("getClassRestriction(") ? '""' : "") },
+    omc: {
+      op: async <T>() => ({ reply: "", messages: [] }) as T,
+      call: async (expr: string) => (expr.startsWith("getClassRestriction(") ? '""' : ""),
+    },
     model: { name: "Tank" },
   });
   assert.equal(gone.kind, "error");
@@ -618,23 +620,20 @@ test("a model that omc has no more, its file moved to the trash, is not counted 
   assert.doesNotMatch(gone.words, /equation count/);
 });
 
-test("omc's failed look for its package index, without a network, is no reason: its own error is, or the class is gone", async () => {
-  const index =
-    "Error: Curl error for URL https://libraries.openmodelica.org/index/v1/index.json: Couldn't resolve host name\nError: Failed to download package index https://libraries.openmodelica.org/index/v1/index.json to file /w/index.json.\n";
-  const said = (errors: string, restriction: string) => {
-    let asked = 0;
-    const call = async (expr: string) =>
-      expr.startsWith("getErrorString(")
-        ? `"${asked++ ? errors : ""}"`
-        : expr.startsWith("getClassRestriction(")
-          ? `"${restriction}"`
-          : '""';
-    return checkModelBalance({ omc: { call }, model: { name: "Tank" } });
-  };
-  const gone = await said(index, "");
+test("what a check's reply calls info is no reason: its error is, or the class is gone", async () => {
+  // omc's failed look for its package index, without a network, comes as info (omc_test.cpp)
+  const index = { level: "info", text: "Failed to download package index https://example.org/index.json to file /w/i" };
+  const said = (messages: { level: string; text: string }[], restriction: string) =>
+    checkModelBalance({
+      omc: {
+        op: async <T>() => ({ reply: "", messages }) as T,
+        call: async (expr: string) => (expr.startsWith("getClassRestriction(") ? `"${restriction}"` : '""'),
+      },
+      model: { name: "Tank" },
+    });
+  const gone = await said([index], "");
   assert.equal(gone.words, "not checked");
   assert.equal(gone.kind === "error" && gone.held, true);
-  assert.equal((await said(`${index}Error: Variable q not found.\n`, "model")).words, "Variable q not found.");
-  const other = "Curl error for URL https://example.org/data.csv: Couldn't resolve host name";
-  assert.equal((await said(`Error: ${other}\n`, "model")).words, other);
+  const own = { level: "error", text: "Variable q not found." };
+  assert.equal((await said([index, own], "model")).words, "Variable q not found.");
 });

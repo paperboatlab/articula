@@ -48,7 +48,7 @@ The line *model changed* between two cards says that the text or the diagram of 
 | A click | Opens the figure of the run, and closes it again |
 | The tick, or {kbd}`Ctrl` and a click | Puts the run into the open figure, or takes it out |
 | {kbd}`Shift` and a click | Puts all runs from the open one to this one into the figure |
-| The pin | Keeps the run with the folder, or lets it go |
+| The pin | Keeps the run with the folder, or lets it go. The cards of an example have none |
 | × | Deletes the run. **Undo** brings it back |
 
 The newest 20 runs of each model are kept until you open another folder or close Articula, and pinned runs besides. A new run is shown alone, except for pinned runs that are in the open figure. [[guides/see-results/compare-runs|Compare runs]] shows how to put several into one figure.

@@ -25,7 +25,7 @@ Change as many parameters as you like before a run. The notch counts them, as in
 
 ## Keep a value, or leave it
 
-A value you type here is for the runs only, and the model keeps its own. Click the parameter again to decide between them: **Keep in model** (3) writes the new value into the model's text, and **The model's 0.5** goes back. Where the [[guides/run/set-up-a-simulation|simulation setup]] gives the parameter a value of its own, the second key says **The setup's**.
+A value you type here is for the runs only, and the model keeps its own. Click the parameter again to decide between them: **Keep in model** (3) writes the new value into the model's text, and **The model's 0.5** goes back. Where the [[guides/run/set-up-a-simulation|simulation setup]] gives the parameter a value of its own, the second key says **The setup's**. An example can't be changed, so **Keep in model** is refused there: [[guides/organise/open-examples#copy-it-to-change-it|copy the example]] first.
 
 The list holds the numbers at the top of the model. To change a value inside a part this way, [[guides/write/set-parameters|join it to a parameter of the model]] first.
 

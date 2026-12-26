@@ -67,7 +67,7 @@ kind = "number"
 n = 3
 on = { text = "Rectangle", in = { css = ".icon-section", nth = 1 } }
 place = "right"
-dx = -300
+dx = -240
 
 [[mark]]
 kind = "number"
@@ -80,7 +80,7 @@ kind = "number"
 n = 5
 on = { text = "Connectors" }
 place = "right"
-dx = -290
+dx = -215
 
 [[mark]]
 kind = "number"

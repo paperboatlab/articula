@@ -57,7 +57,7 @@ One model runs at a time, and everyone who has it open takes part. The notch say
 | Make, rename and delete classes | yes | yes | yes |
 | Check a model, read its flat model | yes | yes | yes |
 | Copy an example into the hub, import parameters, a data table or a linear model | yes | yes | yes |
-| Run a model, export, see the C++ | no | yes | yes |
+| Run a model, pin or delete a run, export, see the C++ | no | yes | yes |
 | Install libraries, make a package | no | no | yes |
 | Try a model as a station in Simplicial | no | no | yes |
 | Open another folder or hub | no | no | yes |

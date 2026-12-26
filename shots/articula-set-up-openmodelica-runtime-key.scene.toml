@@ -26,5 +26,5 @@ click = { css = "[aria-label^=\"Runtimes\"]" }
 sleep = 3
 
 [shots.crop]
-on = [{ label = "Check the model (Ctrl Shift C)", pad = [14, 14] }, { label = "Panels: show or hide", pad = [14, 14] }, { css = ".popover.runtimes", pad = [1, 1] }]
+on = [{ label = "Check the model (Ctrl Shift C)", pad = [14, 14] }, { css = "button[aria-label^=\"Runtimes\"]", pad = [6, 14] }, { css = ".popover.runtimes", pad = [1, 1] }]
 pad = 0

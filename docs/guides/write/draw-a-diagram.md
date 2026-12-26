@@ -34,7 +34,7 @@ Click a wire to select it (3). It gets a small square on each of its stretches: 
 
 ## Put a part into a wire
 
-![A search box over a diagram with a list of parts.](../../shots/articula-draw-a-diagram-quick-add-light.webp)
+![A search box under a wire of a diagram, with a list of parts.](../../shots/articula-draw-a-diagram-quick-add-light.webp)
 
 *With a wire selected, the part goes into the wire.*
 

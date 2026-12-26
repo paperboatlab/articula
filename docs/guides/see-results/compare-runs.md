@@ -10,7 +10,7 @@ Put several runs of a model into one figure to see what a changed value did. Eac
 > **Alt:** A figure with swinging curves in three colours, a table of the values of d, and three ticked cards.
 > **Caption:** Three values of the damping in one figure.
 
-The runs on this page are those of *02 Mass-spring-damper* with the damping `d` at 0.5, 1 and 2. [[guides/organise/open-examples|Open an example]] shows how to get the model, and [[guides/run/change-parameters|Run again with other values]] how to make such runs.
+The runs on this page are those of *02 Mass-spring-damper* with the damping `d` at 0.5, 1 and 2. Work on a [[guides/organise/open-examples#copy-it-to-change-it|copy of the example]]: the example itself can't keep a run, so its cards have no pin. [[guides/run/change-parameters|Run again with other values]] shows how to make such runs.
 
 ## Find a run
 
@@ -63,6 +63,7 @@ The key **Save the plotted curves (CSV)** at the head of the figure saves the cu
 | --- | --- |
 | The figure shows the new run alone | Only pinned runs stay when a new run ends. Tick the earlier cards again, or pin the run that you compare with. |
 | A run is gone | It was older than the newest 20, or you opened another folder or closed Articula since. Pin the runs that you want to keep. |
+| A card has no pin | The model is an example, or no folder is open. Copy the example, or save the model into a folder. In a shared hub, only those who may run models can pin a run. |
 
 ## See also
 

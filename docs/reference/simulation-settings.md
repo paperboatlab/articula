@@ -56,7 +56,7 @@ These go to the program that OpenModelica builds from the model.
 | **Initialization** | **symbolic**, **none** | **symbolic** finds a state in which all equations hold. **none** takes the start values as they stand |
 | **Override** | `d=2, k=20` | Gives parameters other values in every run of this setup. The model keeps its own |
 | **More flags** | `-name` or `-name=value` | Any other option of the program, with spaces between them |
-| **Log** | **Statistics**, **Initialization**, **Solver steps**, **Nonlinear systems** | Writes down more about the run, in **Messages**. When a run stops, its card shows the log too |
+| **Log** | **Statistics**, **Initialization**, **Solver steps**, **Nonlinear systems** | Writes down more about the run, in **Messages**. When a run stops, its figure has the log too, behind **Show the log** |
 
 Two options that help now and then:
 
@@ -67,7 +67,7 @@ Two options that help now and then:
 
 The field turns red when you type a flag that the setup sets itself, and says so: *-s=ida is the setup's own: set it there*. A run refuses it, and it isn't kept in the model. That is so for `-s`, `-r` and `-override`, and for `-gbm` with a solver that takes one step per interval.
 
-An **Override** that isn't a number stays in the field and isn't written into the model, which would lose it: *Not kept in the model: the override k=2\*3 isn't a number.*
+While an **Override** isn't a number, nothing of the setup is written into the model, and the model keeps the setup it has: *Not kept in the model: the override k=2\*3 isn't a number.*
 
 ## Keep in the model
 

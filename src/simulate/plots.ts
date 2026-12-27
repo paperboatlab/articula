@@ -2,6 +2,7 @@
 // (OMEdit's parametric plot), of the open run; or of several runs compared (articula#653), each in its colour. Pure: the
 // curves a figure draws, the table of what the runs differ in and the CSV, for FigurePanel.tsx and the tests.
 
+import { csvLine } from "@paperboatlab/ui/pbr";
 import type { PlotSeries } from "@paperboatlab/ui/plot";
 
 export type Plot = {
@@ -340,9 +341,6 @@ export function differing(runs: Kept[]): Difference[] {
     });
 }
 
-/** A name as a CSV cell: quoted when it holds a comma (`x[1,2]`) or a quote. */
-export const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
-
 /** The figure's curves as CSV: per run its time (or x) column and its variables', side by side. */
 export function plotCsv(plot: Plot, runs: Kept[], figure: InFigure): string {
   const cols: { head: string; v: (number | null)[] }[] = [];
@@ -357,10 +355,9 @@ export function plotCsv(plot: Plot, runs: Kept[], figure: InFigure): string {
       cols.push(...(plot.kind === "xy" ? [] : [{ head: `time (${tag})`, v: r.t }]), ...all);
   }
   const rows = Math.max(0, ...cols.map((c) => c.v.length));
+  // the kit's writer: a name with a comma or a quote is quoted, a value that is missing is an empty cell
   return (
-    [
-      cols.map((c) => csvField(c.head)).join(","),
-      ...Array.from({ length: rows }, (_, i) => cols.map((c) => c.v[i] ?? "").join(",")),
-    ].join("\n") + "\n"
+    csvLine(cols.map((c) => c.head)) +
+    Array.from({ length: rows }, (_, i) => csvLine(cols.map((c) => c.v[i]?.toString() ?? null))).join("")
   );
 }

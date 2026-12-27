@@ -2,7 +2,7 @@
 // agent-docs rebrand/apps/articula/export.html). An export is the server's `transfer` op: it writes into the
 // workspace, and `articula export` is the same from a terminal. An import runs here, as one edit to the open model
 // (a component with its modifiers), so it undoes like any other edit.
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   type Ask,
   AskDialog,
@@ -19,11 +19,11 @@ import {
   type TransferKind,
   type TransferMode,
 } from "@paperboatlab/ui";
+import { type CsvCell, CsvParser, PbrError } from "@paperboatlab/ui/pbr";
 import { parse as parseToml } from "smol-toml";
 import type { Of, OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
-import { csvField } from "../simulate/plots.ts";
 import type { Actions } from "../store/index.tsx";
 import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
@@ -220,18 +220,6 @@ export function defaultOut(kind: string, model: string, modelDir: string, lang: 
 /** The run's series but its time, which the file and the preview put first. */
 const besideTime = (run: Run) => Object.keys(run.series).filter((n) => n !== "time");
 
-/** The run as CSV: time, then each series. */
-export function runCsv(run: Run): string {
-  const names = besideTime(run);
-  const cell = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? "" : String(v));
-  return (
-    [
-      ["time", ...names].map(csvField).join(","),
-      ...run.t.map((t, i) => [t, ...names.map((n) => cell(run.series[n][i]))].join(",")),
-    ].join("\n") + "\n"
-  );
-}
-
 /** Modelica's matrix literal: [1, 2; 3, 4]. */
 export function moMatrix(v: TomlValue): string {
   const rows = rowsOf(v);
@@ -250,14 +238,35 @@ const ROWS = 100_000,
 /** A number as a CSV cell may write it: 3, -0.5, .5, 1e-3, +2. */
 const csvNumber = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
-/** One line of a CSV as its cells: a quoted one may hold commas, and "" in it is a quote. */
-export const csvCells = (line: string): string[] =>
-  [...`,${line}`.matchAll(/,(\s*"(?:[^"]|"")*"\s*(?=,|$)|[^,]*)/g)].map(([, raw]) => {
-    const cell = raw.trim();
-    return cell.length > 1 && cell.startsWith('"') && cell.endsWith('"')
-      ? cell.slice(1, -1).replaceAll('""', '"')
-      : cell;
-  });
+/** A quoted cell with spaces round it: the kit's reader takes none outside the quotes, nor the mark that some programs
+ *  put before the first one. */
+const SPACED = /(^|[,\n])[^\S\r\n]*("[^"]*(?:""[^"]*)*")[^\S\r\n]*(?=[,\r\n]|$)/g;
+
+/** A CSV's rows by the kit's reader, blank lines left out: each one's cells without the spaces round them, and the
+ *  line of the file that it starts on. A quote out of place is a PbrError. */
+export function* csvRows(text: string) {
+  const parser = new CsvParser();
+  let line = 1;
+  const taken = function* (rows: CsvCell[][]) {
+    for (const row of rows) {
+      const cells = row.map((c) => c?.trim() ?? "");
+      if (cells.length > 1 || cells[0]) yield { line, cells };
+      line += row.join("").split("\n").length; // a quoted cell may hold line breaks
+    }
+  };
+  // a line at a time: who wants only the columns' names reads no further
+  for (const [part] of text.replace(SPACED, "$1$2").matchAll(/[^\n]*\n?/g)) yield* taken(parser.push(part));
+  yield* taken(parser.end(true));
+}
+
+/** A CSV's columns' names, its first row; none where that can't be read, and Import says why. */
+function csvHead(text = ""): string[] {
+  try {
+    return csvRows(text).next().value?.cells ?? [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Import ▸ Data table's modifiers on a CombiTimeTable (articula#257): the CSV's rows under its header written into
@@ -270,16 +279,22 @@ export function tableMods(
   columns: number[],
   smooth: "hold" | "linear" | "smooth",
 ): Record<string, string> | { why: string } {
-  const lines = text.split(/\r?\n/);
-  const width = csvCells(lines[0]).length;
+  let width = 0; // the header's
   const rows: string[][] = [];
-  for (const [i, line] of lines.entries()) {
-    if (i === 0 || line.trim() === "") continue;
-    const cells = csvCells(line);
-    const bad = cells.find((c) => !csvNumber.test(c));
-    if (bad !== undefined) return { why: `line ${i + 1} has ${bad ? `"${bad}"` : "an empty cell"}, not a number` };
-    if (cells.length !== width) return { why: `line ${i + 1} has ${cells.length} columns, not the header's ${width}` };
-    rows.push(cells.map((c) => c.replace(/^([+-]?)\./, "$10.")));
+  try {
+    for (const { line, cells } of csvRows(text)) {
+      if (!width) {
+        width = cells.length;
+        continue;
+      }
+      const bad = cells.find((c) => !csvNumber.test(c));
+      if (bad !== undefined) return { why: `line ${line} has ${bad ? `"${bad}"` : "an empty cell"}, not a number` };
+      if (cells.length !== width) return { why: `line ${line} has ${cells.length} columns, not the header's ${width}` };
+      rows.push(cells.map((c) => c.replace(/^([+-]?)\./, "$10.")));
+    }
+  } catch (e) {
+    if (e instanceof PbrError) return { why: e.message };
+    throw e;
   }
   if (!rows.length) return { why: "it has no rows under its header" };
   if (rows.length > ROWS || rows.length * width > NUMBERS) {
@@ -402,6 +417,7 @@ export function ArticulaTransfer({
   const [files, setFiles] = useState<string[]>([]);
   const [data, setData] = useState<Data>({ file: "" });
   const reading = useRef<Promise<Data>>(null); // of the file chosen last
+  const head = useMemo(() => csvHead(data.text), [data.text]); // once for a file: a long one takes a while
 
   // the workspace's files, for an import to pick from
   useEffect(() => {
@@ -522,7 +538,7 @@ export function ArticulaTransfer({
       if (changes.length) await api.setParams(changes.map((r) => [o.into ? `${o.into}.${r.name}` : r.name, r.value]));
       onDone(say("articula.msg.parameters-set", { count: changes.length, into: o.into || name, file }), "import");
     } else if (k === "table") {
-      const head = header(got),
+      const head = csvHead(got.text),
         cols = (o.columns.length ? o.columns : head.slice(1, 2)).map((c) => head.indexOf(c) + 1);
       const mods = tableMods(got.text, cols, o.smooth);
       if ("why" in mods) throw new Error(`${file}: ${mods.why}`);
@@ -545,7 +561,6 @@ export function ArticulaTransfer({
       onDone(say("articula.msg.block-added", { name: n, class: b.cls.split(".").pop() ?? b.cls, file }), "import");
     }
   };
-  const header = ({ text = "" }: Data) => csvCells(/^[^\r\n]*/.exec(text)![0]);
   const paramRows = ({ file, text = "" }: Data) => {
     let table: Record<string, TomlValue> = {};
     try {
@@ -683,7 +698,6 @@ export function ArticulaTransfer({
         );
       }
       if (k === "table") {
-        const head = header(data);
         return (
           <SettingsSection title="Data table">
             {filePick(k, ["csv"])}

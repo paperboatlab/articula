@@ -127,7 +127,6 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "duplicate_class",
       "example_copy",
       "examples",
-      "get_messages",
       "git",
       "icon",
       "instantiate_model",

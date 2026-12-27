@@ -180,12 +180,6 @@ json op_parse_text(Omc& omc, const json& in) {
   return {{"messages", messages_json(omc.messages())}};
 }
 
-json op_get_messages(Omc& omc) {
-  std::vector<OmcMessage> messages = omc.last_messages();
-  if (messages.empty()) messages = omc.messages();
-  return {{"messages", messages_json(messages)}};
-}
-
 json op_icon(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
   if (parts_of(cls).empty()) throw say("articula.msg.bad-request", {{"why", "icon needs a class name"}});

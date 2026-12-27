@@ -193,7 +193,6 @@ json messages_json(const std::vector<OmcMessage>& messages);
 json op_check_model(Omc& omc, const json& in);
 json op_instantiate_model(Omc& omc, const json& in);
 json op_parse_text(Omc& omc, const json& in);
-json op_get_messages(Omc& omc);
 json op_icon(Omc& omc, const json& in);
 json op_parts(Omc& omc, const json& in);
 json op_diagram(Omc& omc, const json& in);

@@ -57,6 +57,10 @@ function send(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
 }
 
+/** Whether a request says its body is JSON, in any letter case and with or without parameters. */
+const saysJson = (req: IncomingMessage) =>
+  req.headers["content-type"]?.split(";")[0].trim().toLowerCase() === "application/json";
+
 async function json(req: IncomingMessage) {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -182,6 +186,7 @@ export function liveModels(
         return void live.events(res, url.searchParams.get("window") ?? "", access);
       }
       if (req.method !== "POST" || !/^(join|steps|save|keep|leave|here)$/.test(route)) return send(res, 404, {});
+      if (!saysJson(req)) return send(res, 415, {});
       try {
         const body = await json(req);
         const window = live.window(body.window, access);

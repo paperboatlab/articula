@@ -99,12 +99,12 @@ A model with inputs has a row for each of them at the top of the **Simulate** pa
 
 | Signal | You give | The input is |
 | --- | --- | --- |
-| **constant** | **value** | That value, from start to end |
-| **step** | **height**, **at t** | 0, and from the time **at t** on the height |
-| **ramp** | **slope**, **at t** | 0, and from then on the slope times the seconds that have passed since |
-| **sine** | **amp**, **Hz** | *amp* · sin(2π · *Hz* · time) |
+| **constant** | A value | That value, from start to end |
+| **step** | A height, and **at** a time | 0, and from that time on the height |
+| **ramp** | A slope, and **at** a time | 0, and from that time on the slope times the seconds that have passed since |
+| **sine** | An amplitude, and a **frequency** in Hz | amplitude · sin(2π · frequency · time) |
 
-A Boolean input is true with any constant but 0. With **step** or **ramp** it turns true at the time **at t**. An input without a signal keeps its start value, or 0.
+A Boolean input is true with any constant but 0. With **step** or **ramp** it turns true at the time after **at**. An input without a signal keeps its start value, or 0.
 
 ## Limits
 
@@ -112,6 +112,7 @@ A Boolean input is true with any constant but 0. With **step** or **ramp** it tu
 | --- | --- |
 | The time a run may take | None. It ends at the stop time of the model, when you press **Stop**, or when you close its window. In a shared hub it goes on without you |
 | Output intervals that a model brings along in its `experiment` alone | 10,000. In the dialog you can set more |
+| Rows of a run that a plot draws | 10,001: of a longer run, every k-th row and the last. The [[reference/results#the-two-files\|CSV files]] have every row |
 | Runs that are kept | The newest 20 of each model, until you open another folder or close Articula. Pinned runs stay with the folder and don't count |
 | Runs at the same time | One. In a shared hub one for everybody |
 

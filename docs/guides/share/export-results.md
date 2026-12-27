@@ -4,7 +4,7 @@ Take the numbers of a run into a script, a spreadsheet or a report. There are tw
 
 ## Save the curves of a figure
 
-Press **Save the plotted curves (CSV)** at the head of the figure. It saves the plot that is open. For each run in the figure, the file has a column with the time and one for each curve. The names say which run it was and what was changed for it, for example `time (run 1)`, `T (run 1)`, `time (run 2 · tau=1800)`, `T (run 2 · tau=1800)`. Take this file to compare runs.
+Press **Save the plotted curves (CSV)** at the head of the figure. It saves the curves that the figure shows, with every row of the run, also where a long run is drawn with fewer points. For each run in the figure, the file has a column with the time and one for each curve. The names say which run it was and what was changed for it, for example `time (run 1)`, `T (run 1)`, `time (run 2 · tau=1800)`, `T (run 2 · tau=1800)`. Take this file to compare runs.
 
 ## Save everything
 
@@ -27,7 +27,7 @@ print(run[run["T"] < 60].index[0])
 
 It prints `338.4`: the coffee is below 60 °C after five and a half minutes. The rows are 7.2 seconds apart, because a run of an hour has 500 intervals unless you set another number in [[guides/run/set-up-a-simulation|Simulation setup]].
 
-The names of the columns are those of the list in Articula. A variable of a part has the name of the part in front, as in `load.w`. A name with a comma in it stands in quotation marks, `"x[1,2]"`.
+The names of the columns are those of the variables in Articula. A variable of a part has the name of the part in front, as in `load.w`. A name with a comma in it stands in quotation marks, `"x[1,2]"`.
 
 The file also goes back into a model, as a signal that plays the run: [[guides/share/import-data|Import parameters and data]].
 

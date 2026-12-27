@@ -4,7 +4,7 @@ What a run gives you: the list of variables, the runs that Articula keeps, and t
 
 ## The list of variables
 
-After a run, the list under the run cards has every variable of the model. A tick plots it, and the number at the right is its value at the end of the run.
+**+** over the plot opens the list of the run's variables. It has every variable that the run computed. A tick plots it, and the number at the right is its value at the end of the run, with its unit. Parameters aren't in the list, since they don't change during a run.
 
 | In the list | What it is |
 | --- | --- |
@@ -13,9 +13,8 @@ After a run, the list under the run cards has every variable of the model. A tic
 | `der(T)` | How fast `T` changes, per second |
 | `x[2]` | The second element of an array |
 | A value of 0 or 1 | A Boolean: 1 is true |
-| **Parameters** | The numbers you can change for the next run. [[guides/run/change-parameters\|Run again with other values]] shows how |
 
-**Filter variables** finds a name by its parts. With several words, a name must have all of them: `arm w` finds `arm.w` and `lowerArm.w_rel`.
+The filter at the head of the list finds a name by its parts. With several words, a name must have all of them: `arm w` finds `arm.w` and `lowerArm.w_rel`. In a run with more than 200 variables, the parts are folded until you type.
 
 Three things are left out of a result:
 
@@ -27,6 +26,8 @@ Three things are left out of a result:
 
 A result has one row for each output interval, and one for the start: with 500 intervals that is 501. An event adds two rows with the same time. The first has the values just before it, the second those just after, so a jump is drawn as a jump. The last moment can stand there twice as well. When a run stops early, the rows end there.
 
+A plot draws at most 10,001 rows of a run: of a longer one, every k-th row and the last. The two CSV files have every row.
+
 ## The runs
 
 Every run is a card in the **Simulate** panel, grouped by model, the pinned ones first and then the newest.
@@ -35,7 +36,7 @@ Every run is a card in the **Simulate** panel, grouped by model, the pinned ones
 | --- | --- |
 | A small picture | The curve of the run |
 | `Run 2` | The number of the run. A number isn't used again when a run is deleted |
-| `tau = 1800` | The values that were changed for the run, or *as the model* |
+| `tau = 1800` | The values that were changed for the run |
 | `Tomas · tau = 1800` | In a shared hub, who started the run, when it wasn't you |
 | A time | When it ran |
 | *stopped at 267.2 s*, *failed at 30.2 s* | The run didn't reach its stop time. Its curves end there |
@@ -55,7 +56,7 @@ The newest 20 runs of each model are kept until you open another folder or close
 
 | In a figure with several runs | How it looks |
 | --- | --- |
-| The table above the plots | A column for each run, a row for each parameter that differs |
+| The table at the head of the figure | A column for each run, a row for each parameter that differs |
 | Over time | A plot for each variable, with a curve for every run |
 | Colours | Each run has its own, the same on its card and in the table. From the seventh run on the colours come again, dashed |
 
@@ -64,9 +65,9 @@ The newest 20 runs of each model are kept until you open another folder or close
 | | Curves of a plot | All results |
 | --- | --- | --- |
 | How | **Save the plotted curves (CSV)** at the head of the figure | {kbd}`Ctrl E`, **Results** |
-| File | `Coffee-run1-2-plot1.csv`, with the numbers of the runs | `runs/2026-03-14_coffee/run.csv` |
+| File | `Coffee-run1-2.csv`, with the numbers of the runs | `runs/2026-03-14_coffee/run.csv` |
 | Goes to | The downloads of the browser | The open folder |
-| Has | The curves of the open plot, for every run in the figure | Every variable of the open run, or else of the newest |
+| Has | The curves of the plot, for every run in the figure | Every variable of the open run, or else of the newest |
 
 Both are text with commas between the columns and a line with the names at the top. Numbers have a decimal point. A name with a comma in it stands in quotation marks, such as `"x[1,2]"`. An empty cell means that there was no number at that moment.
 

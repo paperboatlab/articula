@@ -20,6 +20,13 @@ A new part gets a letter and a number for a name: a resistor becomes `R1`, a cap
 
 ## Join two parts
 
+> [!note] Picture: articula-draw-a-diagram-branch
+> **Shows:** a branch being pulled out of a wire, on its way to the port of a sensor.
+> **State:** model `RC` with `V1`, `R1`, `C1`, `G1` and a `VoltageSensor` called `v` at the right of `C1` (the model is in the report's notes); one branch to `v.p` made already; hold {kbd}`Ctrl`, press on the lower wire halfway between `V1` and `C1` and drag to `v.n`, and keep the button down over the port.
+> **Crop:** the circuit.
+> **Alt:** A circuit diagram with a dashed line pulled out of a wire towards the port of a voltage sensor, and a dot where two wires part.
+> **Caption:** A branch on its way to the sensor. The dot marks where the first branch leaves its wire.
+
 Drag from a connector of one part to a connector of the other. The wire takes the colour of what runs through it: blue for electricity, grey for turning shafts, green for sliding parts, red for heat. In the text it is one line:
 
 ```modelica
@@ -31,6 +38,16 @@ You can run several wires to one connector. They meet in one point, as in a circ
 Only connectors of the same kind fit together. When two don't, Articula draws no wire and says why, for example *an output joins only an input*. To read a voltage, a speed or a temperature as a signal, place a sensor between the part and the signal, such as `VoltageSensor` or `SpeedSensor`.
 
 Click a wire to select it (3). It gets a small square on each of its stretches: drag one to move that stretch.
+
+## Pull a branch or move an end
+
+A wire can also start on another wire. Hold {kbd}`Ctrl` and drag from the wire to a connector, or drag from it with the right button. A dot marks where the two part. In the circuit of the picture above, `C1.p` already has a wire to the resistor. To measure the voltage of the capacitor, place a `VoltageSensor` beside it, pull a branch from that wire to the upper pin `p` of the sensor, and one from the lower wire to its pin `n`. Each branch is a line like any other:
+
+```modelica
+connect(C1.p, v.p);
+```
+
+To move an end of a wire, drag the wire just beside the connector where it ends, and let go on another connector. Say the branch should measure the voltage of the resistor: drag the end at `n` of the sensor onto the left pin of `R1`. Let go on the empty diagram instead, and the wire is removed. {kbd}`Esc` before you let go leaves the wire as it was, and {kbd}`Ctrl Z` takes a move back. A wire that you have moved takes a new way, without the bends you had given it.
 
 ## Put a part into a wire
 
@@ -131,6 +148,7 @@ A wire from one bus to another joins them whole, with all their signals, and ask
 | --- | --- |
 | The Library has no parts | The Modelica Standard Library isn't installed: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
 | Parts can't be moved | The model is an example, which is read-only. Copy it to a folder of your own: [[guides/organise/open-examples\|Open an example]]. |
+| Dragging moves the end of a wire where you wanted a branch | You started close to a connector. Start the branch further along the wire. |
 | A part that the text declares isn't on the diagram | It stands in a `protected` section, or it comes from the class that this one extends. Both are in the model all the same: [[reference/modelica-support#the-diagram\|Modelica support]] lists what the diagram draws. |
 | *Nothing changed: its text is an expression …* | The words, the place or the size of this drawing are written as a formula. Change them in the **Text** view. |
 

@@ -4,25 +4,41 @@ Export a station to run your model in Simplicial. There it is a block with your 
 
 The example is the tank of [[guides/write/choose-the-interface|Choose inputs and outputs]]: a flow `q_in` goes in, the level `h` comes out.
 
-![The export dialog with the station chosen and the file it goes to.](../../shots/articula-export-a-station-dialog-light.webp)
-
-*The station goes to the folder `stations`.*
+> [!note] Picture: articula-export-a-station-dialog
+> **Shows:** the dialog **Export** with **Station** chosen.
+> **State:** as the scene of this name had it: the tank of *Choose inputs and outputs* in folder `tank`; {kbd}`Ctrl E`, **Station**.
+> **Crop:** the dialog.
+> **Alt:** The export dialog with the station chosen: ticks for its settings, the plate of its block and the file it goes to.
+> **Caption:** The station goes to the folder `stations`.
 
 ## Export the file
 
 1. Open the model and press {kbd}`Ctrl E`.
 2. Choose **Station** under **For Paperboat**.
-3. Press **Export station**.
+3. Look at **Settings in Simplicial** and **Block**, which the next two sections describe.
+4. Press **Export station**.
 
-Articula translates the equations to C++ and has them built in a container, which takes a minute or two the first time. [[guides/see-results/shape-from-a-file|Shapes from files]] go into the station too. Then a message names the file, `stations/tank.pst` in your folder, and says which parameters of the model [[reference/export-station#what-arrives-in-simplicial|became no property]], if there are any. **Stop** in the dialog ends an export that you don't want to wait for.
+Articula translates the equations to C++ and has them built in a container. For the tank this takes about ten seconds on a computer with 20 cores, and longer for a large model or one with moving bodies. The very first export on a computer also downloads the image that builds stations, which takes some minutes. [[guides/see-results/shape-from-a-file|Shapes from files]] go into the station too. Then a message names the file, `stations/tank.pst` in your folder, and says which parameters of the model [[reference/export-station#what-arrives-in-simplicial|became no property]], if there are any. **Stop** in the dialog ends an export that you don't want to wait for.
 
 To open it, click the file in **Files** and press **Open in Simplicial**. The window turns into Simplicial, in the same folder. There, press **New blank flow**. The flow starts with a test that is ready to run: a Step on the input `q_in`, the tank, and a Graph of its level `h`.
 
 The parameters `A` and `k` are properties of the tank on the Station page, and so is `h_start`, the level at the start. You can change them there without a new export. [[tutorials/station-for-simplicial|Control a model in Simplicial]] goes on from here and builds a controller around the tank.
 
+## Choose what Simplicial may change
+
+**Settings in Simplicial** lists the parameters of the model, each with its value. A ticked parameter is a property of the station, which whoever runs the flow can change. Untick one that has to keep its value, and Articula moves it into the `protected` part of the model.
+
+A parameter that the model has from a class it extends is ticked and can't be changed here. Change it in that class.
+
+## Place the pins
+
+**Block** shows the block with its pins: the inputs on the left and the outputs on the right, unless the icon of the model says otherwise. Drag a pin along its edge or onto another one. With the keyboard, select the pin and use the arrow keys. A pin that the model inherits stays where the class that declares it has put it.
+
+Both the ticks and the places of the pins are written into the model as you set them, so they are there for every later export. {kbd}`Ctrl Z` takes a change back. An example shows them and can't be changed.
+
 ## Try it while you work on the model
 
-A first try needs no file. Open the **⋮** menu of the notch at the foot of the model and choose **Start in Simplicial**. Articula builds the station in a temporary folder, which takes about a minute, and opens it in Simplicial when it runs. After a change in the model, **Restart the station** builds it again. **Stop the station** ends it.
+A first try needs no file. Open the **⋮** menu of the notch at the foot of the model and choose **Start in Simplicial**. Articula builds the station in a temporary folder and opens it in Simplicial when it runs. After a change in the model, **Restart the station** builds it again. **Stop the station** ends it.
 
 ## Export a linear station
 
@@ -31,6 +47,8 @@ A first try needs no file. Open the **⋮** menu of the notch at the foot of the
 ## Export again
 
 After a change in the model, export to the same file and confirm that it may be replaced. Flows that use the station go on working while its name, its parameters and its inputs and outputs stay the same.
+
+When only values, names or the icon have changed, the program of the station is the same, and nothing is built. The tank is done again in about three seconds. A model with moving bodies takes longer, because OpenModelica has more to work out before Articula can tell.
 
 If you have a station but no longer its model, this command makes the station again from the Modelica text inside it and keeps the old one as `tank.old.pst`:
 
@@ -47,6 +65,7 @@ articula export --from-pst tank.pst
 | **Station** is grey: *only a model or a block can be exported to Paperboat* | You have a package, a connector or a function open. Open the model. |
 | *the station isn't packed: …* | The build failed, and the message says why. It runs in a container, so Podman or Docker must be installed. |
 | *Simplicial isn't installed* | Install it from the **Apps** page of the Launcher. |
+| *can't read model.json beside descriptor.toml…* | The program that runs the station is too old for it. Update Simplicial or Julix on the **Apps** page of the Launcher. |
 
 ## See also
 

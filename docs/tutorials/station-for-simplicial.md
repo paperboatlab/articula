@@ -41,9 +41,9 @@ The notch says **balanced**, with 2 equations for 2 unknowns.
 
 An input needs a signal before the model can run by itself.
 
-1. At the top of the **Simulate** panel, choose **step** for `q_in`. Type `0.01` as the **height** and `50` after **at t**.
+1. At the top of the **Simulate** panel, choose **step** for `q_in`. Type `0.01` into the field beside it and `50` after **at**.
 2. Point at the notch, type `600` in the **stop** field and press {kbd}`Enter`.
-3. In the list under the cards, leave only `h` ticked.
+3. In the figure, leave only the curve of `h`: take out the other chips with their **×**, or add `h` with **+** if it isn't there.
 
 ![[data/tank-constant.csv]]
 
@@ -56,7 +56,7 @@ The level rises ever more slowly, because more and more drains away. After 202 s
 1. Press {kbd}`Ctrl E` and choose **Station** under **For Paperboat**.
 2. Press **Export station**.
 
-Articula writes the equations as a program and packs it into the file `stations/tank.pst`. This takes a minute or two.
+Articula writes the equations as a program and packs it into the file `stations/tank.pst`. This takes some seconds, and longer the first time on a computer, which downloads the image that builds stations.
 
 ## Open it in Simplicial
 

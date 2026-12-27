@@ -2,9 +2,12 @@
 
 A model with inputs waits for somebody to drive them: a controller in Simplicial, or a larger model. To try it on its own, give each input a signal for the run. Nothing changes in the model.
 
-![The row of an input with a step, above the card of a run, beside a plot of a rising level.](../../shots/articula-drive-inputs-stimuli-light.webp)
-
-*The inflow steps up, and the level follows.*
+> [!note] Picture: articula-drive-inputs-stimuli
+> **Shows:** the input of the tank as a step, above the card of its run, beside the plot of the level.
+> **State:** the tank of this page in folder `tank`; `q_in` set to **step**, height `0.01`, at `50`; stop `600`; run once; the plot with `h` alone.
+> **Crop:** the figure and the right panel.
+> **Alt:** The row of an input with a step, above the card of a run, beside a plot of a rising level.
+> **Caption:** The inflow steps up, and the level follows.
 
 ## Step an input
 
@@ -21,8 +24,8 @@ equation
 end Tank;
 ```
 
-1. At the top of the **Simulate** panel, `q_in` has a row of its own. Choose **step**.
-2. Type `0.01` as the **height** and `50` after **at t**.
+1. At the top of the **Simulate** panel, `q_in` has a row of its own under **Inputs**. Choose **step** in place of **constant**.
+2. Type `0.01` into the field beside it, which is the height of the step, and `50` after **at**.
 3. Type `600` as the stop time in the notch and press {kbd}`Enter`.
 
 The tank stays empty until the pump starts at 50 seconds. Then the level rises, fast at first and slower as more water drains: 0.71 m after 100 seconds of pumping, and close to 1 m at the end, where as much flows out as comes in.
@@ -32,9 +35,9 @@ The tank stays empty until the pump starts at 50 seconds. Then the level rises, 
 | Signal | What you give | What the input gets |
 | --- | --- | --- |
 | **constant** | A value | The same value all the time. Every input begins like this, at its start value or 0. |
-| **step** | A height and a time | 0 until that time, then the height |
-| **ramp** | A slope and a time | 0 until that time, then a straight line upwards |
-| **sine** | An amplitude and a frequency in Hz | A sine wave around 0 |
+| **step** | A height, and after **at** a time | 0 until that time, then the height |
+| **ramp** | A slope, and after **at** a time | 0 until that time, then a straight line with that slope |
+| **sine** | An amplitude, and after **frequency** a number of hertz | A sine wave around 0 |
 
 A Boolean input is always true, always false, or true from a time on.
 

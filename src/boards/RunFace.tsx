@@ -89,8 +89,6 @@ export function RunFace({
   copyAt,
   person,
   onPlot,
-  pinTick = 0,
-  retryPin,
 }: {
   card: BoardCard;
   /** Its name as the Board shows it. */
@@ -109,9 +107,6 @@ export function RunFace({
   person?: string;
   /** Called when the user edits the card's plotted variables, kind, or replacements. */
   onPlot?: (next: Plot) => void;
-  /** Bumped on server Board pushes so a card that saw null before op_board_keep_pin finished can retry. */
-  pinTick?: number;
-  retryPin?: () => void;
 }) {
   const of = keyOf(card, runs ?? {}, root);
   const row = card.pinned ? undefined : newestOf(runs?.[of]?.runs);
@@ -123,11 +118,6 @@ export function RunFace({
     // biome-ignore lint/correctness/useExhaustiveDependencies: a Board read again has the same cards as other objects
     [JSON.stringify([card.vars, card.xy, card.also])],
   );
-
-  // If a peer opened this Board between op_board_put and op_board_keep_pin, retry when op_board_keep_pin broadcasts.
-  useEffect(() => {
-    if (card.pinned && pin === null && pinTick > 0 && retryPin) retryPin();
-  }, [card.pinned, pin, pinTick, retryPin]);
 
   const keptRuns = useMemo<Kept[] | undefined>(() => {
     if (!copies) return undefined;

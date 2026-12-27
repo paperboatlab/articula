@@ -333,8 +333,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     read: readCurves,
     startDrag,
     changePlot,
-    pinTick,
-    retryPin,
   } = useBoards({
     omc,
     root: place?.root ?? null,
@@ -927,8 +925,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     backTo={model?.name ?? "the model"}
                     sides={boardSides}
                     onPlot={changePlot}
-                    pinTick={pinTick}
-                    retryPin={retryPin}
                   />
                 )
               }

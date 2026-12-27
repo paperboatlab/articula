@@ -6,9 +6,10 @@
 // and a page of its own (Origin), never another site's page nor a site whose DNS rebinds its name to 127.0.0.1.
 namespace {
 
-// The status line the server answers `method path` with, asked as `host` (and from `origin`, when given).
+// The status line the server answers `method path` with, asked as `host` (and from `origin`, when given), the body
+// said to be of `type` (when given).
 std::string answer_of(int port, const std::string& method, const std::string& path, const std::string& host,
-                      const std::string& origin = "", const std::string& body = "") {
+                      const std::string& origin = "", const std::string& body = "", const std::string& type = "") {
   const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
@@ -18,6 +19,7 @@ std::string answer_of(int port, const std::string& method, const std::string& pa
   if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
     const std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\n" +
                             (origin.empty() ? "" : "Origin: " + origin + "\r\n") +
+                            (type.empty() ? "" : "Content-Type: " + type + "\r\n") +
                             "Content-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
     (void)::send(fd, req.data(), req.size(), 0);
     char buf[512];
@@ -28,8 +30,8 @@ std::string answer_of(int port, const std::string& method, const std::string& pa
 }
 
 std::string status_of(int port, const std::string& method, const std::string& path, const std::string& host,
-                      const std::string& origin = "", const std::string& body = "") {
-  const std::string out = answer_of(port, method, path, host, origin, body);
+                      const std::string& origin = "", const std::string& body = "", const std::string& type = "") {
+  const std::string out = answer_of(port, method, path, host, origin, body, type);
   return out.substr(0, out.find("\r\n"));
 }
 
@@ -270,6 +272,8 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   fs::create_directories(tmp / "dist");
   fs::create_directories(tmp / "run");
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  std::ofstream(tmp / "dist" / "main.js") << "export {};\n";
+  fs::create_directories(tmp / "dist" / "docs");
   // paperboat's CLI: settings set records that it ran
   const fs::path written = tmp / "settings-set", cli = tmp / "paperboat";
   std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string()
@@ -348,14 +352,37 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
     }
   // a page's flush (POST /api/settings, a patch) is written from this server's own page, and from a rebound name
   // never: settings.json is written only by the CLI's settings set, which never runs
-  const std::string patch = R"({"theme": "dark"})";
-  CHECK(refused_write(
-      [&] { CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch) == "HTTP/1.1 200 OK"); }));
+  const std::string patch = R"({"theme": "dark"})", json_type = "application/json";
+  CHECK(refused_write([&] {
+    CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch, json_type) == "HTTP/1.1 200 OK");
+  }));
+  CHECK(refused_write([&] {
+    CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch, "Application/JSON; charset=utf-8") ==
+          "HTTP/1.1 200 OK");
+  }));
+  // and only as JSON: any other type, or none, is answered 415 and nothing is written
+  for (const std::string& type : {std::string(), std::string("text/plain"), std::string("application/jsonp"),
+                                  std::string("application/x-www-form-urlencoded")}) {
+    INFO("POST /api/settings as " << type);
+    CHECK_FALSE(refused_write([&] {
+      CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch, type) ==
+            "HTTP/1.1 415 Unsupported Media Type");
+    }));
+  }
+  // the page says which scripts may run: its own files, and no other; a file beside it says nothing of its own
+  for (const std::string path : {"/", "/index.html", "/docs/../index.html"}) {
+    INFO(path);
+    CHECK(answer_of(port, "GET", path, here)
+              .find("\r\nContent-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'none'\r\n") !=
+          std::string::npos);
+  }
+  CHECK(answer_of(port, "GET", "/main.js", here).find("Content-Security-Policy") == std::string::npos);
   for (const auto& [host, origin] : std::vector<std::pair<std::string, std::string>>{
            {evil, "http://" + evil}, {evil, ""}, {here, "http://" + evil}, {here, "http://evil.example"}}) {
     INFO("POST /api/settings, Host " << host << ", Origin " << origin);
-    CHECK_FALSE(refused_write(
-        [&] { CHECK(status_of(port, "POST", "/api/settings", host, origin, patch).starts_with("HTTP/1.1 403")); }));
+    CHECK_FALSE(refused_write([&] {
+      CHECK(status_of(port, "POST", "/api/settings", host, origin, patch, json_type).starts_with("HTTP/1.1 403"));
+    }));
   }
 
   // Screenshot and annotate's Save (POST /api/screenshot): from this server's own page, refused with no folder open,

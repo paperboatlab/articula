@@ -146,6 +146,7 @@ inline constexpr Message all[] = {
     {"articula.msg.run-gone", "that run's results are gone: simulate again"},
     {"articula.msg.run-not-kept", "the run's results can't be written to {folder}"},
     {"articula.msg.not-pinned", "the run can't be pinned: {why}"},
+    {"articula.msg.results-too-large", "its results are {size} GB, and Paperboat takes at most 1 GB"},
     {"articula.msg.pin-unread", "the pinned run can't be read from {path}: {why}"},
     {"articula.msg.use-draw", "a shared hub saves as you edit: a file isn't changed this way"},
     {"articula.msg.hold-failed", "the shared hub didn't pause its text: nothing was changed"},

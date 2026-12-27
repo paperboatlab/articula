@@ -282,9 +282,20 @@ Pins::Pin Pins::put(const json& about, const json& result, const Values& values,
 #else
     const std::string quote = "'";
 #endif
-    paperboat_json("pbr convert " + quoted_folder(csv.file.string()) + " --out " + quoted_folder(made.file.string()) +
-                       " --title " + quote + model + ", Run " + run + quote,
-                   "pbr convert");
+    try {
+      paperboat_json("pbr convert " + quoted_folder(csv.file.string()) + " --out " + quoted_folder(made.file.string()) +
+                         " --title " + quote + model + ", Run " + run + quote,
+                     "pbr convert");
+    } catch (const std::exception&) {
+      // Paperboat takes a CSV of 1 GiB at most (paperboat#1102), and of a longer one doesn't say that this is why
+      std::error_code ec;
+      const std::uintmax_t size = fs::file_size(csv.file, ec);
+      if (ec || size <= std::uintmax_t{1} << 30) throw;
+      // rounded up: a file just over the limit is never called 1.0 GB
+      char gb[24];
+      std::snprintf(gb, sizeof gb, "%.1f", std::ceil(static_cast<double>(size) / (1 << 30) * 10) / 10);
+      throw say("articula.msg.results-too-large", {{"size", gb}});
+    }
     folder.make_folder();
     const auto put = [&](const std::string& ending, const std::string& bytes) {
       const files::Beneath file = folder.in(name + ending);

@@ -6,6 +6,7 @@
 import {
   Background,
   ConnectionMode,
+  EdgeLabelRenderer,
   ReactFlow,
   applyNodeChanges,
   useReactFlow,
@@ -48,7 +49,8 @@ import {
 } from "react";
 import type { ClassIndex } from "../library/classIndex.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
-import type { ComponentInst, Connection, Placement, StudioApi, StudioModel, Xy } from "../model/types.ts";
+import { say } from "../messages.ts";
+import type { ArtGraphic, ComponentInst, Connection, Placement, StudioApi, StudioModel, Xy } from "../model/types.ts";
 import { snap, toUnits } from "../store/exprs.ts";
 import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
@@ -61,9 +63,9 @@ import { DiagramPeers } from "./DiagramPeers.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
-import { canvasBox, Changing, type DrawingNode, DrawingView, STEP } from "./Drawing.tsx";
+import { canvasBox, Changing, type DrawingNode, DrawingView, Reword, STEP } from "./Drawing.tsx";
 import { IconArt, mainHue, shown } from "../icon/art.tsx";
-import { drawingAt, drawingId } from "../model/drawings.ts";
+import { drawingAt, drawingId, textNow, type TextThere } from "../model/drawings.ts";
 import { wireLook } from "./wireLook.ts";
 
 type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors };
@@ -535,20 +537,34 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     front,
   );
 
-  // the text of the diagram that is reworded, for as long as it is that one, and says that
-  const [held, setHeld] = useState<{ id: string; words?: string } | null>(null);
-  const rewording = held && model.drawn?.[drawingAt(held.id)!] === held.words ? held.id : null;
+  // the text of the diagram that is typed over. The field is the person's until Enter, Escape or a press elsewhere:
+  // it doesn't go with a reading of the class that moves the text, words it anew or doesn't have it
+  const [held, setHeld] = useState<(TextThere & { model: string; key: number }) | null>(null);
+  const opened = useRef(0);
+  const here = held?.model === model.name ? textNow(model, held) : undefined;
+  if (held && held.model !== model.name) setHeld(null);
+  else if (held && here && (here.at !== held.at || here.words !== held.words)) setHeld({ ...held, ...here });
+  const rewording = here ? drawingId(here.at) : null;
+  const reword = (mine: number, text: string | null) => {
+    // the field stays until the model says the new words, so that the old ones don't show again
+    const close = () => setHeld((now) => (now?.key === mine ? null : now));
+    if (text === null) return close();
+    if (here) return void actions.redraw(here.at, { text }).finally(close);
+    actions.say(say("articula.msg.draw-gone", { name: "that drawing" }).title, true);
+    close();
+  };
+  /** Where the field stands: the middle of the text, with its node where a drag has it by now. */
+  const fieldAt = (g: ArtGraphic): Xy => {
+    const box = canvasBox(g);
+    const { x, y } = nodes.find((n) => n.id === rewording)?.position ?? { x: box.left, y: box.top };
+    return [x + box.width / 2, y + box.height / 2];
+  };
   const changing = useMemo(
     () => ({
       locked,
       open: !locked && selection.length === 1 && drawingAt(selection[0]!) !== null ? selection[0]! : null,
       rewording,
       reshape: (id: string, points: Xy[]) => actions.redraw(drawingAt(id)!, { points }),
-      // the field stays until the model says the new words, so that the old ones don't show again
-      reword: (id: string, text: string | null) =>
-        void (text === null ? Promise.resolve() : actions.redraw(drawingAt(id)!, { text })).finally(() =>
-          setHeld(null),
-        ),
     }),
     [locked, selection, rewording, actions],
   );
@@ -598,8 +614,11 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
               if (n.type === "part") onOpen(n.id);
             }}
             onNodeDoubleClick={(_, n) => {
-              if (n.type === "part") onEdit(n.id);
-              else if (!locked && n.data.g.t === "Text") setHeld({ id: n.id, words: model.drawn?.[drawingAt(n.id)!] });
+              if (n.type === "part") return onEdit(n.id);
+              const at = drawingAt(n.id);
+              const words = at === null ? undefined : model.drawn?.[at];
+              if (locked || words === undefined || n.data.g.t !== "Text") return;
+              setHeld({ at: at!, words, g: n.data.g, model: model.name, key: ++opened.current });
             }}
             onEdgeClick={(_, e) => {
               const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
@@ -681,6 +700,17 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
                 </Key>
               ))}
             </Panel>
+            {held && (
+              // beside the nodes: a reading that leaves out its node, or numbers it anew, leaves the field as it is
+              <EdgeLabelRenderer>
+                <Reword
+                  key={held.key}
+                  g={here?.g ?? held.g}
+                  at={fieldAt(here?.g ?? held.g)}
+                  onDone={(words) => reword(held.key, words)}
+                />
+              </EdgeLabelRenderer>
+            )}
           </ReactFlow>
         </CanvasWires>
       </Changing.Provider>

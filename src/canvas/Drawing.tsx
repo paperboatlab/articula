@@ -22,10 +22,9 @@ type Changes = {
   locked: boolean;
   /** The one that has squares to take: selected, and alone. */
   open: string | null;
+  /** The text whose words are typed over, which the field stands in for. */
   rewording: string | null;
   reshape(id: string, points: Xy[]): Promise<void>;
-  /** `words`: null keeps what it says. */
-  reword(id: string, words: string | null): void;
 };
 /** What the canvas lets its wires and its drawings do. */
 export const Changing = createContext<Changes>({
@@ -33,7 +32,6 @@ export const Changing = createContext<Changes>({
   open: null,
   rewording: null,
   reshape: () => Promise.resolve(),
-  reword: () => undefined,
 });
 
 /** The graphic's box on the canvas, in its px. A flat line has some height too: a box of none is in every other. */
@@ -67,8 +65,9 @@ function Press({ g }: { g: ArtGraphic }) {
 }
 
 /** The words of a text, typed over where they stand. A line break is written `\n`, as in Modelica. */
-function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string | null): void }) {
-  const said = g.text ?? "";
+export function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string | null): void }) {
+  // what it opened with: a text that somebody else words meanwhile is not taken for typing here
+  const [said] = useState(g.text ?? "");
   const broken = said.includes("\n");
   const shown = broken ? said.replaceAll("\n", "\\n") : said;
   const done = useRef(false);
@@ -107,7 +106,7 @@ function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string
 }
 
 export function DrawingView({ id, data, selected, positionAbsoluteX, positionAbsoluteY }: NodeProps<DrawingNode>) {
-  const { open, rewording, reshape, reword } = useContext(Changing);
+  const { open, rewording, reshape } = useContext(Changing);
   const { screenToFlowPosition } = useReactFlow();
   const [draft, setDraft] = useState<Xy[] | null>(null);
   const grab = useRef<{ i: number; from: ArtGraphic; made: Xy[] | null } | null>(null);
@@ -181,11 +180,6 @@ export function DrawingView({ id, data, selected, positionAbsoluteX, positionAbs
               />
             );
           })}
-        </EdgeLabelRenderer>
-      )}
-      {typing && (
-        <EdgeLabelRenderer>
-          <Reword g={g} at={centre} onDone={(words) => reword(id, words)} />
         </EdgeLabelRenderer>
       )}
     </>

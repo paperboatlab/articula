@@ -530,7 +530,6 @@ const std::map<std::string, Op>& ops() {
       {"catch_up", {.run = route(op_catch_up), .disk_only = false}},
       {"check_model", {.run = route(op_check_model), .disk_only = false}},
       {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},
-      {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
       {"parse_text", {.run = route(op_parse_text), .disk_only = false}},
       {"icon", {.run = route(op_icon), .disk_only = false}},
       {"parts", {.run = route(op_parts), .disk_only = false}},
@@ -755,7 +754,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "open_simplicial, manage_runtimes, make_machine, examples, example_open, example_copy, create_class, "
             "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
-            "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
+            "move_class, read_file, save, catch_up, check_model, instantiate_model, parse_text, icon, "
             "diagram, "
             "put_back, set_graphic, set_icon, generate, export, simulate, runs, run_result, runs_remove, run_pin, "
             "boards, board_put, board_rename, board_remove, board_pin, board_keep_pin, board_forget_pin, cancel"}});

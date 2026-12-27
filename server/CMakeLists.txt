@@ -122,7 +122,7 @@ target_link_libraries(articula_lib
   PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::local articula_miniz articula_warnings ${CMAKE_DL_LIBS}
 )
 if(WIN32)
-  # processes, LoadLibrary and the environment on Windows; the POSIX code stays in place
+  # processes and the environment on Windows; the POSIX code stays in place
   target_sources(articula_lib PRIVATE src/win32.cpp)
   target_link_libraries(articula_lib PRIVATE ws2_32)
   # std::getenv and friends: the server reads, never keeps, what they return

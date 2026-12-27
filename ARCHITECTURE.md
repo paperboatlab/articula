@@ -81,7 +81,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `pst.cpp`, `pst.hpp` | Reads a station package (`.pst`, a zip) for `articula export --from-pst`. |
 | `boards.cpp`, `boards.hpp` | The Boards of the open folder or hub, as texts with a revision (the kit's `BoardTexts`): `.articula/boards/<board>.toml`, in a hub `.paperboat/articula/boards/`, and what a pinned card keeps in `<board>/<card>.json`. A change made on an older text is answered with the one there now; a text that can't be written is held and tried again. |
 | `write.cpp` | A user's file read (`open_file`) and written in one step (`write_file`), with Paperboat's `paperboat::files`: beneath its folder, in a shared hub beneath the hub and through no link. The library is built from paperboat's `src/files` at the commit in `cmake/pins.cmake`. The trash is Paperboat's `paperboat::trash` (`src/trash`, at the same commit), the same format and rules as the kit's; `files.cpp` holds a file while it goes there and while it comes back. |
-| `win32.cpp`, `win32.hpp` | The Windows branches for processes, libraries and the environment. |
+| `win32.cpp`, `win32.hpp` | The Windows branches for processes and the environment. |
 | `posix.hpp` | The POSIX calls that differ between Linux and macOS (a close-on-exec socket and pipe, `close_from`, `processes_in`: the processes working in a folder, from `/proc` or libproc), and a file time as system time. |
 | `text.hpp` | Small text helpers the server's files share: `trim`, `unquote_all`, `short_name`, `parse_num`, `split_named`. |
 | `said.hpp` | Generated: the server's messages from `src/messages.ts`. Do not edit; run `npm run docs:export`. |

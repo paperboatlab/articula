@@ -183,11 +183,11 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
     mo::Omc omc(mo::Omc::Options{.project = dir});
     const auto op = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
     REQUIRE(op({{"id", 1}, {"op", "omc"}, {"expr", "loadModel(Modelica)"}})["ok"] == true);
-    const json broken = op({{"id", 2}, {"op", "get_messages"}});
+    const json broken = op({{"id", 2}, {"op", "parse_text"}, {"text", "model A end A;"}});
     CHECK(broken["ok"] == false);
     CHECK_THAT(broken["error"].get<std::string>(), Catch::Matchers::ContainsSubstring("omc answer ended early"));
     CHECK(acquires == 1);
-    const json next = op({{"id", 3}, {"op", "get_messages"}});
+    const json next = op({{"id", 3}, {"op", "parse_text"}, {"text", "model A end A;"}});
     CHECK(next["ok"] == true);
     CHECK(acquires == 2);
     omc.shutdown();

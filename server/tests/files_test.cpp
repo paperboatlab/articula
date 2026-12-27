@@ -1,6 +1,8 @@
 // Class files: the tree, create, rename, duplicate and delete, read and save, and that every write stays in the workspace.
 #include "support.hpp"
 
+#include <paperboat/files/files.hpp>
+
 TEST_CASE("an import reads a data file whole, or says that it is too large", "[server]") {
   mo::Omc omc;  // never started: read_data only reads the disk
   const auto dir = fs::temp_directory_path() / "articula_read_data_test";
@@ -737,6 +739,7 @@ TEST_CASE("Delete moves a class or a package to the trash; restore puts it back 
   REQUIRE(gone["ok"] == true);
   const std::string id = gone["result"]["id"];
   CHECK(gone["result"]["path"] == "P/A.mo");
+  CHECK_FALSE(gone["result"].contains("changed"));
   CHECK_FALSE(fs::exists(dir / "P" / "A.mo"));
   CHECK(read_text(dir / ".articula" / "trash" / id / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
   const json meta = json::parse(read_text(dir / ".articula" / "trash" / id / "trashed.json"));
@@ -755,6 +758,7 @@ TEST_CASE("Delete moves a class or a package to the trash; restore puts it back 
   REQUIRE(back["ok"] == true);
   CHECK(back["id"] == 41);
   CHECK(back["result"]["path"] == "P/A.mo");
+  CHECK_FALSE(back["result"].contains("expect"));
   CHECK(read_text(dir / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
   CHECK(read_text(dir / "P" / "package.order") == "B\nA\n");
   CHECK_FALSE(fs::exists(dir / ".articula" / "trash" / id));
@@ -797,6 +801,20 @@ TEST_CASE("Delete moves a class or a package to the trash; restore puts it back 
   REQUIRE(call({{"op", "trash_restore"}, {"entry", pkg["result"]["id"]}})["ok"] == true);
   CHECK(fs::exists(dir / "P" / "package.mo"));
   CHECK(fs::exists(dir / "P" / "B.mo"));
+
+  // beside a new folder that took its name, both kept; deleted for ever, the whole folder goes and only it
+  fs::create_directories(dir / "Q");
+  std::ofstream(dir / "Q" / "package.mo") << "package Q\nend Q;\n";
+  const std::string whole = call({{"op", "delete_package"}, {"dir", (dir / "Q").string()}})["result"]["id"];
+  fs::create_directories(dir / "Q");
+  std::ofstream(dir / "Q" / "new.txt") << "new";
+  CHECK(call({{"op", "trash_restore"}, {"entry", whole}})["result"]["path"] == "Q (restored)");
+  CHECK(read_text(dir / "Q" / "new.txt") == "new");
+  CHECK(fs::exists(dir / "Q (restored)" / "package.mo"));
+  const std::string beside = call({{"op", "delete_package"}, {"dir", (dir / "Q (restored)").string()}})["result"]["id"];
+  REQUIRE(call({{"op", "trash_delete"}, {"entry", beside}})["ok"] == true);
+  CHECK_FALSE(fs::exists(dir / ".articula" / "trash" / beside));
+  CHECK(read_text(dir / "Q" / "new.txt") == "new");
 
   // an entry whose trashed.json names a path out of it: refused, nothing moves
   fs::create_directories(dir / ".articula" / "trash" / "bad-1");
@@ -874,3 +892,219 @@ TEST_CASE("items trashed by Articula 0.11.2 and 0.12.0 restore cleanly (#661)", 
   call({{"op", "close_workspace"}});
   fs::remove_all(dir);
 }
+
+#ifndef _WIN32
+TEST_CASE("a Delete that the disk refuses leaves the file where it was, and says why by its name (#415, #661)",
+          "[server][trash]") {
+  if (::geteuid() == 0) SKIP("an administrator moves it regardless");
+  mo::Omc omc;  // never started: the trash ops only touch the disk
+  const auto dir = fs::temp_directory_path() / "articula_trash_refused";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "Held" / "P");
+  std::ofstream(dir / "Held" / "Tank.mo") << "model Tank\nend Tank;\n";
+  std::ofstream(dir / "Held" / "P" / "package.mo") << "package P\nend P;\n";
+  const auto call = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+  REQUIRE(call({{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const auto entries = [&] { return call({{"op", "trash_list"}})["result"]["list"].size(); };
+
+  // a class and a package in a folder that takes no change: neither moves, nothing is in the trash, and the page's words
+  // are the trash's own, by the path in the workspace
+  fs::permissions(dir / "Held", fs::perms::owner_write, fs::perm_options::remove);
+  const json one = call({{"op", "delete_class"}, {"file", (dir / "Held" / "Tank.mo").string()}, {"name", "Tank"}});
+  const json whole = call({{"op", "delete_package"}, {"dir", (dir / "Held" / "P").string()}});
+  fs::permissions(dir / "Held", fs::perms::owner_write, fs::perm_options::add);
+  CHECK(one["msg"] == "articula.msg.not-trashed");
+  CHECK(one["error"] == "Held/Tank.mo couldn't go to the trash: permission is denied");
+  CHECK(whole["msg"] == "articula.msg.not-trashed");
+  CHECK(whole["error"] == "Held/P couldn't go to the trash: permission is denied");
+  CHECK(fs::exists(dir / "Held" / "Tank.mo"));
+  CHECK(fs::exists(dir / "Held" / "P" / "package.mo"));
+  CHECK(entries() == 0);
+
+  // back into a folder that takes no change: refused, and the entry keeps the file
+  const std::string id =
+      call({{"op", "delete_class"}, {"file", (dir / "Held" / "Tank.mo").string()}, {"name", "Tank"}})["result"]["id"];
+  fs::permissions(dir / "Held", fs::perms::owner_write, fs::perm_options::remove);
+  const json back = call({{"op", "trash_restore"}, {"entry", id}});
+  fs::permissions(dir / "Held", fs::perms::owner_write, fs::perm_options::add);
+  CHECK(back["ok"] == false);
+  CHECK(entries() == 1);
+  CHECK(call({{"op", "trash_restore"}, {"entry", id}})["ok"] == true);
+  CHECK(read_text(dir / "Held" / "Tank.mo") == "model Tank\nend Tank;\n");
+
+  // a package.order that can't take the class back: a restore is whole, so the file is in the trash again
+  const fs::path order = dir / "Held" / "P" / "package.order";
+  std::ofstream(dir / "Held" / "P" / "A.mo") << "within P;\nmodel A\nend A;\n";
+  std::ofstream(order) << "A\n";
+  const std::string a =
+      call({{"op", "delete_class"}, {"file", (dir / "Held" / "P" / "A.mo").string()}, {"name", "A"}})["result"]["id"];
+  fs::permissions(order, fs::perms::owner_write, fs::perm_options::remove);
+  const json unlisted = call({{"op", "trash_restore"}, {"entry", a}});
+  fs::permissions(order, fs::perms::owner_write, fs::perm_options::add);
+  CHECK(unlisted["msg"] == "articula.msg.cannot-write");
+  CHECK_FALSE(fs::exists(dir / "Held" / "P" / "A.mo"));
+  REQUIRE(entries() == 1);
+  const std::string again = call({{"op", "trash_list"}})["result"]["list"][0]["id"];
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", again}})["ok"] == true);
+  CHECK(read_text(dir / "Held" / "P" / "A.mo") == "within P;\nmodel A\nend A;\n");
+  CHECK(read_text(order) == "A\n");
+  call({{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a Restore through a link, where none is followed, is refused as the trash refuses it (#661)",
+          "[server][trash]") {
+  mo::Omc omc;  // never started: the trash ops only touch the disk
+  const auto dir = fs::canonical(fs::temp_directory_path()) / "articula_trash_through_link";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "parts");
+  fs::create_directories(dir / "other");
+  std::ofstream(dir / "parts" / "Arm.mo") << "model Arm\nend Arm;\n";
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const json gone = op(omc, {{"op", "delete_class"}, {"file", (dir / "parts" / "Arm.mo").string()}, {"name", "Arm"}});
+  REQUIRE(gone["ok"] == true);
+  fs::remove(dir / "parts");
+  fs::create_directory_symlink(dir / "other", dir / "parts");
+  paperboat::files::no_links_in(dir);  // as a shared server has its hub
+
+  const json back = op(omc, {{"op", "trash_restore"}, {"entry", gone["result"]["id"]}});
+  INFO(back.dump());
+  CHECK(back["reason"] == "refused");
+  CHECK_FALSE(fs::exists(dir / "other" / "Arm.mo"));
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["list"].size() == 1);
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(dir);
+}
+
+TEST_CASE("Delete and Restore stay out of what a hub keeps for itself (#661)", "[server][trash]") {
+  const Store store;
+  mo::Omc omc;
+  fs::create_directories(store.hub / ".paperboat" / "log");
+  std::ofstream(store.hub / ".paperboat" / "log" / "Old.mo") << "model Old\nend Old;\n";
+  const fs::path entry = store.hub / ".paperboat" / "trash" / "made-1";
+  fs::create_directories(entry / ".paperboat" / "history");
+  std::ofstream(entry / ".paperboat" / "history" / "config") << "theirs";
+  std::ofstream(entry / "trashed.json") << R"({"path":".paperboat/history/config","kind":"file"})";
+  REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
+
+  const json gone = op(
+      omc, {{"op", "delete_class"}, {"file", (store.hub / ".paperboat" / "log" / "Old.mo").string()}, {"name", "Old"}});
+  CHECK(gone["reason"] == "refused");
+  CHECK(fs::exists(store.hub / ".paperboat" / "log" / "Old.mo"));
+  CHECK(op(omc, {{"op", "trash_restore"}, {"entry", "made-1"}})["reason"] == "refused");
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "history"));
+  CHECK(fs::exists(entry / ".paperboat" / "history" / "config"));
+  op(omc, {{"op", "close_workspace"}});
+}
+#endif
+
+#ifndef _WIN32
+namespace {
+
+/** Everything under `dir`: each path with its file's text. */
+std::map<std::string, std::string> all_of(const fs::path& dir) {
+  std::map<std::string, std::string> out;
+  for (const auto& e : fs::recursive_directory_iterator(dir))
+    out[e.path().lexically_relative(dir).generic_string()] = e.is_directory() ? "/" : read_text(e.path());
+  return out;
+}
+
+/** A trash entry written by hand: `path`, holding "kept", trashed at `time` (long ago unless said). */
+void entry_at(const fs::path& at, const std::string& path, const std::string& time = "2000-01-01T00:00:00.000Z") {
+  fs::create_directories((at / path).parent_path());
+  std::ofstream(at / path) << "kept";
+  std::ofstream(at / "trashed.json") << json{{"path", path}, {"kind", "file"}, {"time", time}, {"actor", "Julix"}};
+}
+
+}  // namespace
+
+TEST_CASE("a hub uses .paperboat/trash and .paperboat/hub.toml, with no .malachite fallback", "[server][trash]") {
+  const Store store;
+  mo::Omc omc;
+  fs::create_directories(store.hub / ".paperboat");
+  std::ofstream(store.hub / ".paperboat" / "hub.toml") << "name = \"tank-lab\"\nkeep = \"90d\"\n";
+  fs::create_directories(store.hub / ".malachite");
+  std::ofstream(store.hub / ".malachite" / "hub.toml") << "name = \"legacy\"\nkeep = \"1y\"\n";
+  std::ofstream(store.hub / "Tank.mo") << "model Tank\nend Tank;\n";
+  // opening the hub sweeps what its own trash kept longer than `keep`, and only that: an entry of the year 2000 in
+  // each folder, and one of the year 2999 in `.paperboat/`; the old folder is never swept, and stays as it was
+  entry_at(store.hub / ".malachite" / "trash" / "old-1", "Old.mo");
+  entry_at(store.hub / ".paperboat" / "trash" / "old-2", "Old.mo");
+  entry_at(store.hub / ".paperboat" / "trash" / "young-1", "Young.mo", "2999-01-01T00:00:00.000Z");
+  const auto theirs = [&] { return all_of(store.hub / ".malachite"); };
+  const auto before = theirs();
+
+  REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "trash" / "old-2"));
+  CHECK(fs::exists(store.hub / ".paperboat" / "trash" / "young-1" / "Young.mo"));
+  CHECK(theirs() == before);
+
+  const json gone = op(omc, {{"op", "delete_class"}, {"file", (store.hub / "Tank.mo").string()}, {"name", "Tank"}});
+  REQUIRE(gone["ok"] == true);
+  const std::string id = gone["result"]["id"];
+  CHECK(fs::exists(store.hub / ".paperboat" / "trash" / id / "Tank.mo"));
+  CHECK(theirs() == before);
+
+  const json listed = op(omc, {{"op", "trash_list"}})["result"];
+  REQUIRE(listed["list"].size() == 2);
+  std::set<std::string> ids;
+  for (const json& e : listed["list"]) ids.insert(e["id"].get<std::string>());
+  CHECK(ids == std::set<std::string>{id, "young-1"});
+  CHECK(listed["keep"] == 90LL * 86400000LL);
+
+  REQUIRE(op(omc, {{"op", "trash_restore"}, {"entry", id}})["ok"] == true);
+  CHECK(fs::exists(store.hub / "Tank.mo"));
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "trash" / id));
+  CHECK(theirs() == before);
+  op(omc, {{"op", "close_workspace"}});
+}
+
+// 21 December 2026 (owner): no compatibility for `.malachite/`. What an earlier Malachite left there is never read,
+// written, listed or cleared by this build, and so never lost.
+TEST_CASE("a folder with only .malachite/ keeps it as it was: read by nothing, changed by nothing", "[server][trash]") {
+  const Store store;
+  mo::Omc omc;
+  const auto leave = [](const fs::path& root) {
+    fs::create_directories(root / ".malachite" / "views");
+    std::ofstream(root / ".malachite" / "hub.toml") << "id = \"h_legacy\"\nname = \"legacy\"\nkeep = \"1y\"\n";
+    std::ofstream(root / ".malachite" / "views" / "plot.toml") << "kind = \"plot\"\n";
+    entry_at(root / ".malachite" / "trash" / "old-1", "Old.mo");  // a year 2000 entry: a sweep would take it
+    std::ofstream(root / "Tank.mo") << "model Tank\nend Tank;\n";
+  };
+  const auto theirs = [](const fs::path& root) { return all_of(root / ".malachite"); };
+  const auto trash_and_back = [&](const fs::path& root) {
+    const json gone = op(omc, {{"op", "delete_class"}, {"file", (root / "Tank.mo").string()}, {"name", "Tank"}});
+    REQUIRE(gone["ok"] == true);
+    const std::string id = gone["result"]["id"];
+    REQUIRE(op(omc, {{"op", "trash_restore"}, {"entry", id}})["ok"] == true);
+    CHECK(fs::exists(root / "Tank.mo"));
+    return id;
+  };
+
+  // not a hub to paperboat: a folder like any other, its own `.articula/trash/` and 30 days
+  const fs::path folder = store.base / "plain";
+  leave(folder);
+  const auto folder_before = theirs(folder);
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", folder.string()}})["result"]["kind"] == "folder");
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["list"].empty());
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["keep"] == 30LL * 86400000LL);
+  trash_and_back(folder);
+  CHECK(fs::exists(folder / ".articula"));
+  CHECK_FALSE(fs::exists(folder / ".paperboat"));
+  CHECK(theirs(folder) == folder_before);
+
+  // still listed as a hub (a paperboat from before the rename): its own `.paperboat/trash/`, `keep` as when there is
+  // no hub.toml in it, which is for ever; the old folder is never the trash, so what is in it is not swept
+  leave(store.hub);
+  const auto hub_before = theirs(store.hub);
+  REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["list"].empty());
+  CHECK(op(omc, {{"op", "trash_list"}})["result"]["keep"].is_null());
+  const std::string id = trash_and_back(store.hub);
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "trash" / id));
+  CHECK_FALSE(fs::exists(store.hub / ".paperboat" / "hub.toml"));
+  CHECK_FALSE(fs::exists(store.hub / ".articula"));
+  CHECK(theirs(store.hub) == hub_before);
+  op(omc, {{"op", "close_workspace"}});
+}
+#endif

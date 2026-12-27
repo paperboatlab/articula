@@ -254,7 +254,6 @@ files::Beneath at(const fs::path& path) { return files::Beneath::to_write(path);
 
 // ── The trash (paperboat-ui#205): Delete… moves a class or a package there, and it comes back (Restore, Ctrl Z in
 // Files). In a hub the hub's `.paperboat/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
-/** How long the trash keeps things, in ms (null: until emptied): 30 days in a folder, a hub's `keep` in a hub. */
 /** A path in the workspace as the trash names it: relative to the root, with `/`. */
 std::string in_root(const fs::path& abs) {
   return abs.lexically_relative(real_path(workspace_root())).generic_string();
@@ -267,6 +266,39 @@ void write_order(const fs::path& order_file, const std::vector<std::string>& nam
   std::string text;
   for (const auto& name : names) text += name + '\n';
   write_file(order_file, text);
+}
+
+// A file or folder of the workspace to the trash, held as by any writer meanwhile: what is written into it by now goes
+// with it, and nothing puts it back.
+json to_trash(const fs::path& abs) {
+  const std::string path = in_root(abs);
+  std::optional<FileHold> held;
+  try {
+    held.emplace(abs);
+  } catch (const Unwritten& e) {  // said as the trash says what it can't move
+    const bool denied = e.code == std::errc::permission_denied || e.code == std::errc::operation_not_permitted;
+    throw say("articula.msg.not-trashed", {{"path", path}, {"why", denied ? "permission is denied" : e.why}});
+  }
+  json out = trash_here().put(path);
+  out.erase("changed");  // for an undo that says what it expects, which this page's doesn't
+  return out;
+}
+
+// The place a trash entry goes back to, held as by any writer: one that found no file there, and is about to make one,
+// would write over what came back.
+void hold_return(const trash::Folder& bin, const std::string& id, std::optional<FileHold>& held) {
+  for (const json& entry : bin.list()) {
+    if (entry["id"] != id) continue;
+    const std::string path = entry["path"];
+    const fs::path to = bin.inside(path);
+    if (to == bin.root()) continue;  // nothing is beside the folder itself to hold it by
+    try {
+      at(to).what();  // a link on the way, where none is followed: refused as the trash does, not as a file not written
+    } catch (const files::Refused& e) {
+      throw trash::Refused(path + ": " + e.what(), "refused");
+    }
+    held.emplace(to);
+  }
 }
 
 // The files one step writes or moves, held for all of it: in one order, so that no two steps wait for each other.
@@ -739,15 +771,13 @@ json op_delete_class(const json& in) {
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   if (file.extension() != ".mo") throw say("articula.msg.delete-mo-only");
   refuse_in_example(file);
-  const FileHold held(file);  // what is written into it by now goes with it, and nothing puts it back
   if (!fs::exists(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   Undo undo;
   if (!name.empty() && fs::exists(file.parent_path() / "package.mo")) {
     // out of the list first: a list that can't be written leaves the class where it is
     order_without(file.parent_path(), name, undo);
   }
-  held.check();
-  json out = trash_here().put(in_root(file));  // to the trash: it can come back
+  json out = to_trash(file);  // it can come back
   undo.keep();
   out["file"] = file.string();
   return out;
@@ -769,7 +799,7 @@ json op_delete_package(const json& in) {
   for (; b != root.end(); ++a, ++b)
     if (a == dir.end() || *a != *b)
       throw say("articula.msg.outside-folder", {{"path", dir.string()}, {"root", root.string()}});
-  json out = trash_here().put(in_root(dir));  // to the trash, with everything in it: it can come back
+  json out = to_trash(dir);  // with everything in it: it can come back
   out["dir"] = dir.string();
   return out;
 }
@@ -787,7 +817,13 @@ json op_trash_restore(const json& in) {
   const std::string id = in.value("entry", "");
   refuse_in_example(workspace_root());
   trash::Folder bin = trash_here();
-  json out = bin.restore(id);
+  json out;
+  {
+    std::optional<FileHold> held;
+    hold_return(bin, id, held);
+    out = bin.restore(id);
+  }
+  out.erase("expect");  // as `changed` in to_trash; and a guest learns nothing of where a link leads
   const fs::path abs = real_path(bin.root() / fs::path(out["path"].get<std::string>()));
   const fs::path dir = abs.parent_path();
   const bool mo_file = abs.extension() == ".mo" && abs.stem() != "package";
@@ -796,7 +832,7 @@ json op_trash_restore(const json& in) {
   const std::string name = mo_file ? abs.stem().string() : abs.filename().string();
   if ((mo_file || package) && identifier(name) && fs::exists(dir / "package.mo")) {
     Undo undo;
-    undo.add([&bin, abs] { bin.put(in_root(abs)); });  // back to the trash: a restore is whole
+    undo.add([abs] { to_trash(abs); });  // back to the trash: a restore is whole
     order_add(dir, name);
     undo.keep();
   }

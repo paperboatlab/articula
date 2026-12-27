@@ -1226,6 +1226,41 @@ TEST_CASE("a class that is made, renamed, moved or deleted takes nothing back th
   CHECK(no_leftovers(ws));
 }
 
+TEST_CASE("what comes back from the trash isn't written over by a class that is being made (#661)", "[articula]") {
+  const Store store;
+  fs::create_directories(store.base / "ws");
+  const fs::path ws = fs::canonical(store.base / "ws"), tank = ws / "Tank.mo";
+  const std::string old = "model Tank\n  Real kept;\nend Tank;\n";
+  put(tank, old);
+  mo::Omc omc, other;  // never started: these ops only touch the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+  const json gone = op(omc, {{"op", "delete_class"}, {"file", tank.string()}, {"name", "Tank"}});
+  REQUIRE(gone["ok"] == true);
+  // the first such request looks the libraries up, which takes a while: not between the two below
+  REQUIRE(op(other, {{"op", "trash_restore"}, {"entry", "none"}})["ok"] == false);
+
+  // New model has seen that there is no Tank.mo, and is about to write it when another person takes the old one back
+  std::future<json> back;
+  json made;
+  {
+    const Meanwhile then(tank, [&] {
+      back = std::async(std::launch::async,
+                        [&] { return op(other, {{"op", "trash_restore"}, {"entry", gone["result"]["id"]}}); });
+      back.wait_for(std::chrono::seconds(2));  // done by then, unless it has to wait (a hold is left after 5 s)
+    });
+    made = op(omc, {{"op", "create_class"}, {"file", tank.string()}, {"name", "Tank"}});
+  }
+  REQUIRE(made["ok"] == true);
+  const json restored = back.get();
+  INFO(restored.dump());
+  REQUIRE(restored["ok"] == true);
+  CHECK(restored["result"]["path"] == "Tank (restored).mo");
+  CHECK(read_text(ws / "Tank (restored).mo") == old);
+  CHECK(read_text(tank) != old);
+  CHECK(no_leftovers(ws));
+  op(omc, {{"op", "close_workspace"}});
+}
+
 TEST_CASE("a file is held by one at a time, and a hold that stays behind is taken away", "[articula]") {
   const Store store;
   const fs::path file = store.base / "Tank.mo", mark = store.base / ".Tank.mo.writing";

@@ -1,0 +1,40 @@
+version = 1
+app = "articula"
+name = "articula-draw-a-diagram-branch"
+size = [1440, 700]
+
+[open]
+launch = "articula"
+folder = "branch"
+wait = { label = "Folder: branch \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "RC", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { label = "Fit to view" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+eval = "document.head.insertAdjacentHTML('beforeend', '<style>.react-flow__minimap, .react-flow__panel, .react-flow__controls { visibility: hidden !important }</style>')"
+
+[[step]]
+eval = "(async () => { const s = (ms) => new Promise((ok) => setTimeout(ok, ms)); const path = [...document.querySelectorAll('.react-flow__edge[data-id=\"V1.n|C1.n\"] path')]; const p = path[0]; const n = p.getTotalLength(); const m = p.getScreenCTM(); const pts = []; for (let l = 0; l <= n; l += 2) { const q = p.getPointAtLength(l); pts.push({ x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f }); } const low = Math.max(...pts.map((q) => q.y)); const flat = pts.filter((q) => q.y > low - 2); const mid = (Math.min(...flat.map((q) => q.x)) + Math.max(...flat.map((q) => q.x))) / 2; const at = flat.reduce((a, b) => Math.abs(b.x - mid) < Math.abs(a.x - mid) ? b : a); const o = (x, y, more) => ({ bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, ctrlKey: true, clientX: x, clientY: y, ...more }); const on = document.elementFromPoint(at.x, at.y); on.dispatchEvent(new PointerEvent('pointerdown', o(at.x, at.y, { button: 0, buttons: 1 }))); await s(200); window.dispatchEvent(new PointerEvent('pointermove', o(at.x + 20, at.y - 10, { buttons: 1 }))); await s(600); const h = document.querySelector('.react-flow__node[data-id=\"v\"] .react-flow__handle[data-handleid=\"n\"]').getBoundingClientRect(); const x = h.x + h.width / 2, y = h.y + h.height / 2; for (const k of [0.5, 1, 1]) { window.dispatchEvent(new PointerEvent('pointermove', o(at.x + (x - at.x) * k, at.y + (y - at.y) * k, { buttons: 1 }))); await s(600); } window.addEventListener('pointermove', (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true); })()"
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".react-flow__node[data-id=\"V1\"]" }, { css = ".react-flow__node[data-id=\"R1\"]" }, { css = ".react-flow__node[data-id=\"v\"]" }, { css = ".react-flow__node[data-id=\"G1\"]" }]
+pad = 30

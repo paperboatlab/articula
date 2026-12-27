@@ -12,10 +12,9 @@ What all apps of Paperboat share, such as the menus, the search, the trash and t
 
 The model stands in the middle, and what you need for it around it.
 
-> [!note] Picture: articula-getting-started-window
-> **Shows:** the same picture as in [[getting-started|Getting started with Articula]].
-> **Alt:** The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.
-> **Caption:** An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.
+![The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.](../shots/articula-getting-started-window-light.webp)
+
+*An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.*
 
 | Part | What it is for | Show and hide |
 | --- | --- | --- |
@@ -33,13 +32,9 @@ A hidden part leaves a slim bar at its side, which brings it back. In a narrow w
 
 {kbd}`Ctrl Shift F` is the *focus mode*: the model gets the whole window, and the same key brings the rest back.
 
-> [!note] Picture: articula-interface-top-bar
-> **Shows:** the bar at the top of the window.
-> **State:** as the scene of this name had it (a shared hub named *Furuta Lab*), with the **Board** key at the right.
-> **Labels:** 1 the menus, 2 the folder or hub, 3 **Check**, 4 the key of the runtimes, 5 the key of the Console, 6 the notifications, 7 **Board**, 8 the key of the panels.
-> **Crop:** the bar, the whole width.
-> **Alt:** The top bar of Articula with its menus, the folder, Check, and a row of keys with Board among them.
-> **Caption:** The menus and the folder at the left, the keys at the right.
+![The top bar of Articula with its menus, the folder, Check, and a row of keys with Board among them.](../shots/articula-interface-top-bar-light.webp)
+
+*The menus and the folder at the left, the keys at the right.*
 
 The bar has the menus (1) and the folder or hub (2) at the left, as [in every app](pb:paperboat/reference/interface#the-bar). At its right end are these keys:
 
@@ -229,13 +224,9 @@ The panel at the right has two sides, and the switch at its head goes from one t
 
 **Simulate** holds what the next run takes, and below it the runs of each model, each on a card. The figure of a run opens between this panel and the diagram.
 
-> [!note] Picture: articula-interface-simulate
-> **Shows:** the right panel with its switch, the setup in columns and the run cards.
-> **State:** a copy of the example *04 DC motor* in folder `motor`; run; `J_load` set to `0.1`, **Re-simulate**; then `0.2` typed into `J_load` and not run, so that the row shows `0.1` struck through beside `0.2`.
-> **Labels:** 1 the switch **Simulate**/**Variables**, 2 the heading **Parameters** with *1 changed*, 3 the changed row `J_load`, 4 the heading of the model with its number of runs and **×**, 5 a run card with its tick, its changed value, pin and **×**.
-> **Crop:** the right panel.
-> **Alt:** The right panel of Articula: a switch with Simulate and Variables, a table of parameters with one changed value, and two run cards.
-> **Caption:** The **Simulate** side. A changed value stands beside the value of the run that you see.
+![The right panel of Articula: a switch with Simulate and Variables, a table of parameters with one changed value, and two run cards.](../shots/articula-interface-simulate-light.webp)
+
+*The **Simulate** side. A changed value stands beside the value of the run that you see.*
 
 | In the panel | What it does |
 | --- | --- |
@@ -265,10 +256,9 @@ Tasks: [[guides/see-results/plot-results|Plot results]], [[guides/see-results/co
 
 The other side of the right panel: what the model declares and what it inherits, and the variables of its parts. {kbd}`Alt V` opens it.
 
-> [!note] Picture: articula-choose-the-interface-sheet
-> **Shows:** the same picture as in [[guides/write/choose-the-interface|Choose inputs and outputs]].
-> **Alt:** A list of the parameters, the input, the output and the components of a tank.
-> **Caption:** **Variables** lists what the model declares, with its inputs and outputs.
+![A list of the parameters, the input, the output and the components of a tank.](../shots/articula-choose-the-interface-sheet-light.webp)
+
+***Variables** lists what the model declares, with its inputs and outputs.*
 
 | On **Variables** | What it does |
 | --- | --- |
@@ -285,10 +275,9 @@ Task: [[guides/write/choose-the-interface|Choose inputs and outputs]].
 
 A page of cards that keeps runs side by side. It takes the place of the model, and {kbd}`Alt B` or **Board** at the top right goes there and back.
 
-> [!note] Picture: articula-build-a-board-cards
-> **Shows:** the same picture as in [[guides/see-results/build-a-board|Build a Board of results]].
-> **Alt:** A Board with three cards, each with a plot of a speed that rises, more slowly from left to right.
-> **Caption:** Three loads side by side. Each card keeps its run.
+![A Board with three cards, each with a plot of a speed that rises, more slowly from left to right.](../shots/articula-build-a-board-cards-light.webp)
+
+*Three loads side by side. Each card keeps its run.*
 
 | Part | What it does |
 | --- | --- |
@@ -472,10 +461,9 @@ Every setting: [[reference/simulation-settings|Simulation settings]]. Task: [[gu
 
 {menu}`Model > Export…` ({kbd}`Ctrl E`), {menu}`Model > Export as` and {menu}`Model > Import` open one dialog. The kinds stand at the left, the options of the chosen one at the right. A grey kind can't be chosen now, and says why when you point at it.
 
-> [!note] Picture: articula-export-a-station-dialog
-> **Shows:** the same picture as in [[guides/share/export-a-station|Export a station]].
-> **Alt:** The export dialog with the station chosen: ticks for its settings, the plate of its block and the file it goes to.
-> **Caption:** The station goes to the folder `stations`.
+![The export dialog with the station chosen: ticks for its settings, the plate of its block and the file it goes to.](../shots/articula-export-a-station-dialog-light.webp)
+
+*The station goes to the folder `stations`.*
 
 | Control | What it does |
 | --- | --- |

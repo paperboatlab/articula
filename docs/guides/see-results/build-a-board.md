@@ -20,13 +20,9 @@ Then put each run on the Board:
 
 Press {kbd}`Alt B`, or **Board** (1) at the top right, to see the Board. The same key brings you back to the model.
 
-> [!note] Picture: articula-build-a-board-cards
-> **Shows:** a Board with three runs of the DC motor side by side, each a card of its own with the speed of the load.
-> **State:** a copy of the example *04 DC motor* in folder `motor`; three runs with `J_load` at `0.05` (the model's), `0.1` and `0.2`, the plot with `load.w` alone. Then drag the card of *Run 1*, of *Run 2* and of *Run 3* onto the Board, one after the other, only one card ticked at a time. **Arrange** and put the three in one row, size **M**, from left to right; **Done**.
-> **Labels:** 1 the key **Board**, 2 a card with its chips, 3 the run and the changed value under the card, 4 the pin with the time of the run, 5 **Arrange**.
-> **Crop:** the top bar and the Board, without the empty rows below the cards.
-> **Alt:** A Board with three cards, each with a plot of a speed that rises, more slowly from left to right.
-> **Caption:** Three loads side by side. Each card keeps its run.
+![A Board with three cards, each with a plot of a speed that rises, more slowly from left to right.](../../shots/articula-build-a-board-cards-light.webp)
+
+*Three loads side by side. Each card keeps its run.*
 
 To move a card or change its size, press **Arrange** (5).
 

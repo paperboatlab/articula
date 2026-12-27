@@ -2,12 +2,9 @@
 
 Another program sees your model as a block: pins at its sides, a few properties, and nothing of what is inside. This page shows how you choose the pins and the properties. Do it before you [[guides/share/export-a-station|export a station]] or an [[guides/share/export-an-fmu|FMU]].
 
-> [!note] Picture: articula-choose-the-interface-sheet
-> **Shows:** the **Variables** side of the right panel for the tank.
-> **State:** the tank of this page (parameters `A` and `k`, input `q_in`, output `h`) in folder `tank`; {kbd}`Alt V`.
-> **Crop:** the right panel.
-> **Alt:** A list of the parameters, the input, the output and the components of a tank.
-> **Caption:** **Variables** lists what the model declares, with its inputs and outputs.
+![A list of the parameters, the input, the output and the components of a tank.](../../shots/articula-choose-the-interface-sheet-light.webp)
+
+***Variables** lists what the model declares, with its inputs and outputs.*
 
 ## What becomes what
 
@@ -51,12 +48,9 @@ The names of parameters are what other people will see, so make them clear befor
 
 You do both in the dialog that exports the station: press {kbd}`Ctrl E` and choose **Station**.
 
-> [!note] Picture: articula-choose-the-interface-pins
-> **Shows:** the ticks and the block in the dialog **Export**.
-> **State:** the tank of this page in folder `tank`; {kbd}`Ctrl E`, **Station**.
-> **Crop:** the two boxes **Settings in Simplicial** and **Block**.
-> **Alt:** Two ticked parameters beside the plate of a block with a pin at the left and one at the right.
-> **Caption:** The ticks choose the settings of the block, and the plate shows where its pins are.
+![Two ticked parameters beside the plate of a block with a pin at the left and one at the right.](../../shots/articula-choose-the-interface-pins-light.webp)
+
+*The ticks choose the settings of the block, and the plate shows where its pins are.*
 
 Under **Settings in Simplicial**, a ticked parameter is a property: whoever uses the station can change `A` without Articula. Untick one to keep its value inside the model. In the text, the parameter becomes `protected`.
 

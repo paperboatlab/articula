@@ -4,14 +4,9 @@ Articula is the Paperboat app for physical modelling. You write the equations of
 
 On this page you write a model of a cup of coffee that cools down, run it, try a better cup and save the result. It takes about ten minutes, and the first start of OpenModelica takes a few more.
 
-> [!note] Picture: articula-getting-started-window
-> **Shows:** the whole window on the RC circuit after a run.
-> **State:** as the scene of this name had it (folder `circuits`, model `RC`, one run of 5 s, the plot with `C1.v`; take the variables that were ticked out with their **×** and add `C1.v` with **+**). **Files** open, the **Simulate** side of the right panel.
-> **Labels:** 1 the menu bar, 2 the folder, 3 **Files** and **Library**, 4 **Diagram**, **Icon**, **Text**, 5 the model on the canvas, 6 the notch, 7 the switch **Simulate**/**Variables** at the head of the right panel, 8 **Board** and the other keys at the top right.
-> **Crop:** the whole window.
-> **Place:** getting-started.md. The same picture stands in reference/interface.md.
-> **Alt:** The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.
-> **Caption:** An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.
+![The Articula window with the diagram of an electric circuit, a plot of a voltage beside it and the card of a run.](shots/articula-getting-started-window-light.webp)
+
+*An electric circuit after a run: its parts in the middle, the voltage of its capacitor in a figure, and the card of the run at the right.*
 
 ## The Articula window
 
@@ -74,13 +69,9 @@ A thermos cup loses its heat three times more slowly.
 
 The program is built already, so the second run takes a moment. Its figure opens alone, and with the tick it shows both cups, each in its own colour, below a table of the two values of `tau`. In the thermos cup the coffee still has 70 °C after ten minutes.
 
-> [!note] Picture: articula-getting-started-result
-> **Shows:** the two runs of the coffee in one figure, beside the panel.
-> **State:** model `Coffee` of this page run for 3600 s, `tau` set to `1800` in the panel, **Re-simulate**, the card of *Run 1* ticked. The plot has `T` alone (take `der(T)` out if it is there).
-> **Labels:** 1 the tick on the card of *Run 1*, 2 the row `tau` under **Parameters**, 3 the key **Save the plotted curves (CSV)** at the head of the figure.
-> **Crop:** the figure and the right panel.
-> **Alt:** A figure with two falling curves in two colours, a table of the values of tau, the parameters and two run cards.
-> **Caption:** The two cups in one figure. In the thermos cup the coffee stays warm longer.
+![A figure with two falling curves in two colours, a table of the values of tau, the parameters and two run cards.](shots/articula-getting-started-result-light.webp)
+
+*The two cups in one figure. In the thermos cup the coffee stays warm longer.*
 
 To make the new value part of the model, right-click the row `tau` and choose **Keep in model**.
 

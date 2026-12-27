@@ -39,13 +39,10 @@ eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.q
 sleep = 3
 
 [[step]]
-eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const panel = document.querySelector('section.panel.simside'); const input = panel.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const shown = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...shown])]) { await set(n); const box = document.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); const now = [...document.querySelectorAll('.pb-plot2d-legend-btn')].map((b) => b.textContent.trim()); if (now.sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['T'])"
+eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const fig = document.querySelector('section.panel.figure'); const chips = () => [...fig.querySelectorAll('.chips .chip:not(.add)')].map((c) => c.querySelector('b').textContent.trim()); for (const n of chips()) if (!want.includes(n)) { fig.querySelector('[aria-label=\"Take ' + n + ' out\"]').click(); await s(); } const miss = want.filter((n) => !chips().includes(n)); if (miss.length) { fig.querySelector('.chip.add').click(); await s(); const input = document.querySelector('.choose input[aria-label=\"Filter variables\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; for (const n of miss) { await set(n); const box = document.querySelector('.choose label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); box.click(); await s(); } fig.querySelector('.chip.add').click(); await s(); } const now = chips(); if (now.slice().sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['T'])"
 
 [[step]]
 sleep = 3
-
-[[step]]
-eval = "[...document.querySelectorAll('.var-row-head')].find((h) => h.querySelector('b').textContent === 'tau').click()"
 
 [[step]]
 sleep = 1
@@ -99,24 +96,25 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = "section.panel.figure" }, { css = "label[title=\"der(T)\"]" }]
-pad = 8
+on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
+pad = -1
 
 [[mark]]
 kind = "number"
 n = 1
-on = { text = "as the model", in = { css = "section.panel.simside" } }
-place = "right"
+on = { css = "input[aria-label=\"Compare Run 1\"]" }
+place = "left"
+dx = -21
 
 [[mark]]
 kind = "number"
 n = 2
-on = { css = ".var-row b", nth = 2 }
-place = "right"
-dx = -347
+on = { css = ".val-name[title=\"tau\"]" }
+place = "left"
 
 [[mark]]
 kind = "number"
 n = 3
 on = { label = "Save the plotted curves (CSV)" }
 place = "top"
+

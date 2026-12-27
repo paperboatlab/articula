@@ -4,12 +4,9 @@ Export a station to run your model in Simplicial. There it is a block with your 
 
 The example is the tank of [[guides/write/choose-the-interface|Choose inputs and outputs]]: a flow `q_in` goes in, the level `h` comes out.
 
-> [!note] Picture: articula-export-a-station-dialog
-> **Shows:** the dialog **Export** with **Station** chosen.
-> **State:** as the scene of this name had it: the tank of *Choose inputs and outputs* in folder `tank`; {kbd}`Ctrl E`, **Station**.
-> **Crop:** the dialog.
-> **Alt:** The export dialog with the station chosen: ticks for its settings, the plate of its block and the file it goes to.
-> **Caption:** The station goes to the folder `stations`.
+![The export dialog with the station chosen: ticks for its settings, the plate of its block and the file it goes to.](../../shots/articula-export-a-station-dialog-light.webp)
+
+*The station goes to the folder `stations`.*
 
 ## Export the file
 

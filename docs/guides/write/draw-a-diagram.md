@@ -20,12 +20,9 @@ A new part gets a letter and a number for a name: a resistor becomes `R1`, a cap
 
 ## Join two parts
 
-> [!note] Picture: articula-draw-a-diagram-branch
-> **Shows:** a branch being pulled out of a wire, on its way to the port of a sensor.
-> **State:** model `RC` with `V1`, `R1`, `C1`, `G1` and a `VoltageSensor` called `v` at the right of `C1` (the model is in the report's notes); one branch to `v.p` made already; hold {kbd}`Ctrl`, press on the lower wire halfway between `V1` and `C1` and drag to `v.n`, and keep the button down over the port.
-> **Crop:** the circuit.
-> **Alt:** A circuit diagram with a dashed line pulled out of a wire towards the port of a voltage sensor, and a dot where two wires part.
-> **Caption:** A branch on its way to the sensor. The dot marks where the first branch leaves its wire.
+![A circuit diagram with a dashed line pulled out of a wire towards the port of a voltage sensor, and a dot where two wires part.](../../shots/articula-draw-a-diagram-branch-light.webp)
+
+*A branch on its way to the sensor. The dot marks where the first branch leaves its wire.*
 
 Drag from a connector of one part to a connector of the other. The wire takes the colour of what runs through it: blue for electricity, grey for turning shafts, green for sliding parts, red for heat. In the text it is one line:
 

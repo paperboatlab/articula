@@ -1,14 +1,15 @@
 version = 1
 app = "articula"
 name = "articula-interface-simulate"
-size = [1440, 900]
+size = [1440, 560]
+
 [open]
 launch = "articula"
-folder = "spring"
-wait = { label = "Folder: spring \u00b7 switch or close" }
+folder = "motor"
+wait = { label = "Folder: motor \u00b7 switch or close" }
 
 [[step]]
-dblclick = { text = "MassSpringDamper", in = { help = "articula.panel.files" } }
+dblclick = { text = "DCMotor", in = { help = "articula.panel.files" } }
 
 [[step]]
 wait = { css = ".notch-peek" }
@@ -23,31 +24,19 @@ press = "Control+r"
 eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
-sleep = 2
+sleep = 3
 
 [[step]]
-click = { css = '.var-row-head', nth = 3 }
-
-[[step]]
-sleep = 1
-
-[[step]]
-eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
-
-[[step]]
-sleep = 1
-
-[[step]]
-click = { css = 'input[aria-label="d"]' }
+click = { css = 'input[aria-label="J_load"]' }
 
 [[step]]
 press = "Control+a"
 
 [[step]]
-type = "2"
+type = "0.1"
 
 [[step]]
-press = "Enter"
+press = "Tab"
 
 [[step]]
 sleep = 2
@@ -68,112 +57,74 @@ sleep = 2
 eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 2/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
-sleep = 2
+sleep = 3
 
 [[step]]
-click = { css = '.pb-picture-card-face', nth = 2 }
+click = { css = 'input[aria-label="J_load"]' }
 
 [[step]]
-sleep = 2
+press = "Control+a"
 
 [[step]]
-eval = "document.querySelector('input[aria-label=\"Compare Run 2\"]').click()"
+type = "0.2"
 
 [[step]]
-sleep = 2
-
-[[step]]
-click = { label = "New plot" }
-
-[[step]]
-sleep = 1
-
-[[step]]
-eval = "document.querySelector('.vars-list label[title=\"x\"] input').click()"
-
-[[step]]
-sleep = 1
-
-[[step]]
-click = { text = "Plot 1", in = { css = "section.panel.figure" } }
+press = "Tab"
 
 [[step]]
 sleep = 2
-
-[[step]]
-eval = "if (document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
-
-[[step]]
-sleep = 1
 
 [[step]]
 eval = "document.activeElement && document.activeElement.blur()"
 
 [[step]]
-eval = "document.head.insertAdjacentHTML('beforeend', '<style>[aria-label^=\"Pin Run 2\"], [aria-label=\"Delete Run 2\"] { opacity: 1 !important } .pb-picture-card:has([aria-label^=\\\"Pin Run 2\\\"]) time { opacity: 0 !important }</style>')"
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.head.insertAdjacentHTML('beforeend', '<style>[aria-label^=\"Pin Run 2\"], [aria-label=\"Delete Run 2\"], [aria-label=\"Compare Run 2\"] { opacity: 1 !important; visibility: visible !important } .pb-picture-card:has([aria-label^=\"Pin Run 2\"]) time { opacity: 0 !important }</style>')"
 
 [[step]]
 sleep = 1
 
 [shots.crop]
-on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
-pad = -1
+on = { css = "section.panel.simside" }
+pad = 0
 
 [[mark]]
 kind = "number"
 n = 1
-on = { css = ".pb-picture-card-name b", nth = 2 }
+on = { css = "[aria-label=\"Panel\"]" }
 place = "right"
+dx = 6
 
 [[mark]]
 kind = "number"
 n = 2
-on = { css = "button.pb-picture-card-pin", nth = 1 }
+on = { text = "1 changed", in = { css = "section.panel.simside" } }
 place = "left"
+dx = -18
+dy = -4
 
 [[mark]]
 kind = "number"
 n = 3
-on = { css = ".vars-find" }
-place = "left"
-dx = 170
+on = { css = ".val-name[title=\"J_load\"]" }
+place = "right"
+dx = -26
 
 [[mark]]
 kind = "number"
 n = 4
-on = { css = ".var-group-title" }
+on = { text = "DCMotor", in = { css = ".run-list" } }
 place = "right"
-dx = -270
+dx = 18
 
 [[mark]]
 kind = "number"
 n = 5
-on = { css = "label[title=\"der(v)\"]" }
+on = { text = "Run 2", in = { css = ".run-list" } }
 place = "right"
-dx = -270
-
-[[mark]]
-kind = "number"
-n = 6
-on = { label = "Save the plotted curves (CSV)" }
-place = "left"
-
-[[mark]]
-kind = "number"
-n = 7
-on = { label = "New plot" }
-place = "right"
-
-[[mark]]
-kind = "number"
-n = 8
-on = { css = "[aria-label=\"Plot kind\"].seg" }
-place = "left"
-dx = -8
-
-[[mark]]
-kind = "number"
-n = 9
-on = { css = 'table[aria-label="What differs"]' }
-place = "left"
-
+dx = -140

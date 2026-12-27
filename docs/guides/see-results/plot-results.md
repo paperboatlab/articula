@@ -6,13 +6,9 @@ The examples on this page are two models that come with Articula: a speed contro
 
 ## Choose the curves
 
-> [!note] Picture: articula-plot-results-chips
-> **Shows:** the chips over a plot, and the open list of variables beside the figure.
-> **State:** a copy of the example *04 DC motor* in folder `motor`; run once; take the plotted variables out with **×**; **+ Variables**, filter `load.w`, tick `w`; clear the filter, filter `rotor.w`, tick `w`; clear the filter, so that the list shows the groups with `load` unfolded. The list stays open.
-> **Labels:** 1 a chip with its **×**, 2 **+**, 3 the switch **time**/**x–y**, 4 the filter, 5 a ticked variable with its last value and unit.
-> **Crop:** the figure and the list, with the panel behind it cut off where the list ends.
-> **Alt:** A plot of two speeds with a chip for each, and beside it a list of variables with their last values.
-> **Caption:** The chips name the curves. The list opened by + has every variable of the run.
+![A plot of two speeds with a chip for each, and beside it a list of variables with their last values.](../../shots/articula-plot-results-chips-light.webp)
+
+*The chips name the curves. The list opened by + has every variable of the run.*
 
 A chip names a variable and shows the colour of its curve. The **×** on it (1) takes the variable out. **+** (2) opens the list of all variables of the run beside the figure, where a tick puts one in. The list is grouped by part, because most variables belong to one.
 
@@ -49,12 +45,9 @@ Some behaviour shows best without time. For the mass on a spring, *02 Mass-sprin
 1. Press **+** and choose **x–y** (3) at the head of the list.
 2. Tick `x`, then `v`. The first goes across, the second up.
 
-> [!note] Picture: articula-plot-results-xy
-> **Shows:** velocity over position as a spiral, with the two chips of an x–y plot above it.
-> **State:** a copy of the example *02 Mass-spring-damper*; run once; **+** over the plot, **x–y**, tick `x`, then `v`; the picker closed.
-> **Crop:** the figure alone.
-> **Alt:** A plot of velocity over position: a spiral that winds in towards the origin.
-> **Caption:** Velocity over position. The spiral winds in towards the point where the mass is at rest.
+![A plot of velocity over position: a spiral that winds in towards the origin.](../../shots/articula-plot-results-xy-light.webp)
+
+*Velocity over position. The spiral winds in towards the point where the mass is at rest.*
 
 Each turn of the spiral is one swing. Every turn is smaller than the one before, and in the middle the mass would be at rest. The chips say which variable is on which axis. To change one, take its chip out and tick another. **time** in the list goes back to curves over time.
 

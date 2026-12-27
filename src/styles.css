@@ -78,8 +78,11 @@ body {
 .board-run .fig-plots {
   padding-top: 4px;
 }
-.board-run .fig-name {
+.board-run :is(.fig-name, .fig-fewer) {
   margin-block: 0;
+}
+.board-run .fig-fewer {
+  padding-top: 2px;
 }
 .board-run .fig-one > .sim-plot {
   flex-basis: 72px;
@@ -1556,6 +1559,12 @@ body.dragging-card .library {
 }
 .fig-name small {
   font: inherit;
+}
+/* that the plot shows fewer times than its runs have (articula#647) */
+.fig-fewer {
+  margin: 2px 12px;
+  font: var(--size-2xs) var(--font-mono);
+  color: var(--text-muted);
 }
 .fig-name > span {
   overflow: hidden;

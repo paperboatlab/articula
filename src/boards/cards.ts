@@ -126,7 +126,12 @@ export const CARDS: BoardCards<BoardCard, Dragged> = {
 };
 
 /** A run as a card shows it and its copy keeps it: its row in the list, and its curves. */
-export type RunCopy = Curves & Pick<KeptRun, "run" | "at" | "start" | "stop" | "over" | "failure"> & { by?: string };
+export type RunCopy = Curves &
+  Pick<KeptRun, "run" | "at" | "start" | "stop" | "over" | "failure"> & {
+    by?: string;
+    /** How many times the run has; the copy's curves may have fewer. A copy made by Articula 0.13 doesn't say. */
+    rows?: number;
+  };
 /** What a pinned card keeps beside its Board. */
 export type PinnedRuns = { runs: RunCopy[] };
 
@@ -136,6 +141,7 @@ export const isCopyOf = (c: Pick<BoardCard, "pinned">, pin: PinnedRuns) => pinne
 /** A run of the list with what was read of it. */
 export const copyOf = (row: KeptRun, { t, series }: Curves): RunCopy => ({
   run: row.run,
+  rows: row.rows,
   at: row.at,
   start: row.start,
   stop: row.stop,
@@ -166,7 +172,8 @@ export function readPinned(v: unknown): PinnedRuns {
       const [at, start, stop] = [r.at, r.start, r.stop];
       if (typeof at !== "number" || typeof start !== "number" || typeof stop !== "number")
         return f.fail("at, start and stop must be numbers");
-      const by = f.text("by");
+      const by = f.text("by"),
+        rows = f.whole("rows", 0);
       return {
         run: f.whole("run", 1) ?? f.fail("run is missing"),
         at,
@@ -175,6 +182,7 @@ export function readPinned(v: unknown): PinnedRuns {
         over: isTable(over) ? (over as KeptRun["over"]) : {},
         ...(isTable(failure) ? { failure: failure as KeptRun["failure"] } : {}),
         ...(by ? { by } : {}),
+        ...(rows === undefined ? {} : { rows }),
         t: t as number[],
         series: series as Curves["series"],
       };

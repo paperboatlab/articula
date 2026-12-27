@@ -93,8 +93,8 @@ test("every solver of the list runs, as itself, and a model's own setup is read"
       const given = { start: 0.5, tolerance: 1e-5, intervals: 20 };
       assert.deepEqual(await read("Alone"), { solver: { method: "dassl", ...given }, stop: 1 });
       assert.deepEqual(await read("Stop"), { solver: { method: "dassl" }, stop: 3 });
-      // 200000 intervals: more than a run can show
-      assert.deepEqual(await read("Fine"), { solver: { method: "dassl", intervals: 10_000 }, stop: 20 });
+      // 200000 intervals: more than a plot shows, and the run has them all (articula#647)
+      assert.deepEqual(await read("Fine"), { solver: { method: "dassl", intervals: 200_000 }, stop: 20 });
       const both = await read("Both");
       assert.deepEqual(both, { solver: { method: "heun", ...given, lv: ["LOG_STATS"], flags: undefined }, stop: 1 });
       assert.deepEqual(await read("Flags"), { solver: { method: "impeuler", flags: undefined }, stop: undefined });

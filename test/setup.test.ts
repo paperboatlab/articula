@@ -228,3 +228,70 @@ test("an override in the model that is no number is told, and Done leaves the mo
     await close();
   }
 });
+
+test("a model runs with the output intervals it asks for, and its plot says that it shows fewer times (#647)", {
+  skip,
+  timeout: 600_000,
+}, async () => {
+  const tmp = tempDir("articula-setup-fine-");
+  const file = path.join(tmp, "work", "Decay.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(
+    file,
+    MODEL.replace("end Decay", "  annotation(experiment(StopTime = 1, Interval = 5e-5));\nend Decay"),
+  );
+  const { page, close } = await startApp(file, tmp);
+  try {
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+      timeout: 180_000,
+    });
+    await openNotch(page);
+    await page.locator(".notch-full .run-solver").click();
+    const dlg = page.getByRole("dialog", { name: "Simulation setup" });
+    assert.equal(await dlg.getByRole("textbox", { name: "Output intervals" }).inputValue(), "20000");
+    // Keep in the model writes the setup, and leaves the interval as the model has it
+    await dlg.getByRole("textbox", { name: "Tolerance" }).fill("1e-7");
+    await dlg.getByRole("textbox", { name: "Tolerance" }).press("Tab");
+    await dlg.getByRole("button", { name: "Simulate", exact: true }).click();
+    await ended(page, 1);
+    await page.keyboard.press("ControlOrMeta+s");
+    for (let i = 0; i < 100 && !/Tolerance/.test(fs.readFileSync(file, "utf8")); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    const saved = fs.readFileSync(file, "utf8");
+    assert.match(saved, /Tolerance\s*=\s*1e-0?7\b/);
+    assert.match(saved, /Interval\s*=\s*5e-0?5\b/);
+    const figure = page.locator(".figure");
+    await figure.locator(".fig-fewer").waitFor();
+    // the run has a row for each interval and one for the start, and the last moment can stand there twice
+    const said = await figure.locator(".fig-fewer").innerText();
+    const [, shown, all] = /^([\d,]+) of (20,00[12]) times shown$/.exec(said) ?? [];
+    assert.ok(all, said);
+    assert.ok(Number(shown.replace(",", "")) <= 10_001, said);
+    await shot(page, "fewer-times");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Save the plotted curves (CSV)" }).click(),
+    ]);
+    const lines = fs
+      .readFileSync(await download.path(), "utf8")
+      .trimEnd()
+      .split("\n").length;
+    assert.equal(lines, Number(all.replace(",", "")) + 1, "the CSV has them all, under its head");
+
+    // on a Board the card shows fewer still, and says it
+    await page.locator(".run-list .pb-picture-card-face", { hasText: "Run 1" }).hover();
+    await page.mouse.down();
+    await page.mouse.move(700, 400, { steps: 6 });
+    const board = page.locator(".board-layer-board");
+    await board.locator(".board-tabs-drop").waitFor();
+    await page.mouse.move(200, 300, { steps: 4 });
+    await page.mouse.up();
+    await page.locator(".toast", { hasText: "added to" }).getByRole("button", { name: "Show" }).click();
+    await board.locator(".board-run .pb-plot2d canvas").first().waitFor();
+    const onCard = await board.locator(".fig-fewer").innerText();
+    assert.match(onCard, new RegExp(`^1,\\d{3} of ${all} times shown$`));
+    await shot(page, "fewer-times-board");
+  } finally {
+    await close();
+  }
+});

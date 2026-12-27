@@ -173,17 +173,11 @@ export async function readSetup(call: (expr: string) => Promise<string>, model: 
   return out;
 }
 
-/** The most output intervals a model gets from its experiment(…) alone. */
-const MOST = 10_000;
-
 /** A setup from the model's annotations, over `base`; null when the model has neither. */
 export function fromAnnotations(base: SolverChoice, read: ModelSetup): { solver: SolverChoice; stop?: number } | null {
   if (!read.experiment && !read.flags) return null;
   const { stop, ...given } = read.experiment ?? {};
   if (base.browser) return { solver: base, stop };
-  // Some of the library's examples ask for 200000 intervals and more: with their hundreds of variables neither the
-  // server nor the page holds such a run. An experiment alone gets as many as they hold; a setup that was kept, all.
-  if (given.intervals && !read.flags) given.intervals = Math.min(given.intervals, MOST);
   const v: SolverChoice = { ...base, ...given };
   const { s, gbm, gbctrl } = read.flags ?? {};
   // GBODE at a constant step with a method of the list (what forOmc sends): that method

@@ -1,6 +1,6 @@
 // One plot with its variables as chips over it and the variable picker opened beside it (+).
 // Reusable by the figure pane (FigurePanel.tsx) and Board cards: takes `runs`, `plot`, and `onChange`.
-import { Icon, Key, Segmented, Spinner } from "@paperboatlab/ui";
+import { Icon, Key, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
 import { Plot2D, type PlotAxes, type PlotSeries } from "@paperboatlab/ui/plot";
 import { type CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -101,7 +101,7 @@ function VariablePicker({
   swapFor: string | null;
   onCancelSwap: () => void;
   onChange: (next: Plot) => void;
-  onClose: (reason?: "key" | "pointer") => void;
+  onClose: (reason?: "outside" | "escape") => void;
 }) {
   const [filter, setFilter] = useState(swapFor ? lastName(swapFor) : "");
   const deferred = useDeferredValue(filter);
@@ -156,25 +156,8 @@ function VariablePicker({
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (!t || boxRef.current?.contains(t) || t.closest("[data-add], .chip")) return;
-      onClose("pointer");
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      onClose("key");
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [onClose]);
+  // a press on a chip or a + changes the list, so it doesn't close it
+  useDismiss(boxRef, onClose, { counts: (t) => !(t as Element | null)?.closest?.("[data-add], .chip") });
 
   const allNames = useMemo(() => (lead.names ?? []).filter((n) => n !== "time"), [lead.names]);
   const pickIndexByName = useMemo(() => {
@@ -510,9 +493,9 @@ export function RunPlot({
   const called = plot.picks.map((n) => (n && newest && nameIn(newest, plot, n)) || n);
   const visiblePicks = xy ? plot.picks.slice(0, 2) : plot.picks;
 
-  const closePicker = (reason?: "key" | "pointer") => {
+  const closePicker = (reason?: "outside" | "escape") => {
     setPicker({ open: false, swapFor: null });
-    if (reason === "pointer") setTimeout(() => addBtnRef.current?.focus(), 0);
+    if (reason === "outside") setTimeout(() => addBtnRef.current?.focus(), 0);
     else addBtnRef.current?.focus();
   };
 

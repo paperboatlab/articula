@@ -153,6 +153,24 @@ test("F1 by where one is: the guide's page of a panel or dialog, a class's own d
     await stands(page, place("articula.panel.stage"));
     await shot(page, "f1-diagram");
     await part.click();
+    // the window is read beside the work: moving or sizing it leaves the part's popover open, and so does a right
+    // click elsewhere (paperboat-ui#818)
+    const popover = page.locator(".studio-popover");
+    await popover.waitFor();
+    const docs = page.locator(".pb-docs-window:not(.closed)");
+    for (const handle of [".pb-docs-grip, .pb-docs-head", ".pb-docs-edge.se"]) {
+      const before = await docs.boundingBox();
+      const box = (await page.locator(handle).first().boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 30, y - 20, { steps: 5 });
+      await page.mouse.up();
+      assert.notDeepEqual(await docs.boundingBox(), before, `${handle} moves or sizes the window`);
+      assert.equal(await popover.count(), 1, `the popover stays after ${handle}`);
+    }
+    await page.locator(".react-flow__pane").click({ button: "right", position: { x: 20, y: 200 } });
+    assert.equal(await popover.count(), 1, "the popover stays after a right click");
     asked.length = 0;
     await page.keyboard.press("r");
     await assertSoon(() => asked.some((e) => /^updateComponent/.test(e)), `R turns the part: ${asked.join("\n")}`);

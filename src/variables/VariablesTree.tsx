@@ -3,7 +3,7 @@
 // into the model.
 
 import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { NumberField, PictureCardGroup, RemoveKey, typeLine, VariableGroup, VariableRow } from "@paperboatlab/ui";
+import { PictureCardGroup, RemoveKey, TextField, typeLine, VariableGroup, VariableRow } from "@paperboatlab/ui";
 import type { OmcClient } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import type { ComponentInst, EntryPoint, ModelVar, Param } from "../model/types.ts";
@@ -92,13 +92,14 @@ const groupOf = (v: ModelVar): (typeof GROUPS)[number] =>
         ? "Parameters"
         : "Variables";
 
-/** The field that changes a parameter's value: written as it is left, or Enter. */
+/** What a number's field takes: anything else is not set, and the value shows again. */
+const NUMBER = String.raw`\s*[+\-]?(\d+(\.\d*)?|\.\d+)([eE][+\-]?\d+)?\s*`;
+
+/** The field that changes a parameter's value: written as it is left, or Enter; Escape gives it up. */
 function Value({ param, onError }: { param: Param; onError: (words: string) => void }) {
   const api = useStudio();
   const ro = api.readOnly; // an example: the value shows, it doesn't change
-  const [draft, setDraft] = useState<string | null>(null);
   const commit = (next: string) => {
-    setDraft(null);
     if (next === String(param.default)) return;
     void api.setParam(param.id, next).catch((e: Error) => onError(e.message));
   };
@@ -119,13 +120,16 @@ function Value({ param, onError }: { param: Param; onError: (words: string) => v
   if (param.type === "number") {
     return (
       <label className="well sm var-edit-value">
-        <NumberField
+        <TextField
           aria-label={`Value of ${param.id}`}
           readOnly={!!ro}
           title={ro}
-          value={Number(param.default)}
-          onChange={(v) => setDraft(String(v))}
-          onBlur={() => draft !== null && commit(draft)}
+          inputMode="decimal"
+          spellCheck={false}
+          required
+          pattern={NUMBER}
+          value={String(Number(param.default))}
+          onDone={(text) => commit(String(Number(text)))}
         />
         {param.unit && <em>{param.unit}</em>}
       </label>
@@ -133,14 +137,12 @@ function Value({ param, onError }: { param: Param; onError: (words: string) => v
   }
   return (
     <label className="well sm var-edit-value">
-      <input
+      <TextField
         aria-label={`Value of ${param.id}`}
         readOnly={!!ro}
         title={ro}
-        value={draft ?? String(param.default)}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => draft !== null && commit(draft)}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        value={String(param.default)}
+        onDone={commit}
       />
     </label>
   );
@@ -153,18 +155,17 @@ function Edit({ param, onError }: { param: Param; onError: (words: string) => vo
   return (
     <div className="var-edit">
       <label className="well sm">
-        <input
+        <TextField
           aria-label={`Name of ${param.id}`}
           readOnly={!!ro}
           title={ro}
-          defaultValue={param.id}
+          value={param.id}
           spellCheck={false}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          onBlur={(e) => {
-            const to = e.currentTarget.value.trim();
-            if (to && to !== param.id)
-              void api.renameVariable(param.id, to).catch((err: Error) => onError(err.message));
-            else e.currentTarget.value = param.id;
+          // left empty, the old name shows again
+          required
+          onDone={(text) => {
+            const to = text.trim();
+            if (to !== param.id) void api.renameVariable(param.id, to).catch((err: Error) => onError(err.message));
           }}
         />
       </label>

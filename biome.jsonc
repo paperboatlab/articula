@@ -42,7 +42,8 @@
         "noArrayIndexKey": "warn"
       },
       "a11y": {
-        "noLabelWithoutControl": "warn",
+        // the kit's TextField is an input
+        "noLabelWithoutControl": { "level": "warn", "options": { "inputComponents": ["TextField"] } },
         "useSemanticElements": "warn",
         "noSvgWithoutTitle": "warn",
         "useAriaPropsSupportedByRole": "warn",

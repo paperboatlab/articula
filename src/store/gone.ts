@@ -9,10 +9,3 @@ export const goneTitle = ({ entry }: Gone) => (entry ? "Moved to the trash" : "T
 /** What a change is told. */
 export const goneRefused = (gone: Gone) =>
   `${goneTitle(gone)}: ${gone.entry ? "Restore it, or " : ""}Save as… to go on`;
-
-/** The newest entry of the trash (`list`, newest first, its paths from `root`) that holds `file`. */
-export const trashedAs = (list: { id: string; path: string }[], root: string, file: string): string | undefined =>
-  list.find(({ path }) => {
-    const at = `${root.replace(/[\\/]+$/, "")}/${path}`;
-    return file === at || file.startsWith(`${at}/`);
-  })?.id;

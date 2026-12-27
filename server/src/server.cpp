@@ -219,8 +219,22 @@ ix::HttpResponsePtr respond(int code, const std::string& type, std::string body)
                                             code == 200   ? "OK"
                                             : code == 403 ? "Forbidden"
                                             : code == 409 ? "Conflict"
+                                            : code == 415 ? "Unsupported Media Type"
                                                           : "Not Found",
                                             ix::HttpErrorCode::Ok, headers, std::move(body));
+}
+
+// The page's policy: its own script files run, its worker among them, and no other script.
+constexpr const char* kPagePolicy = "script-src 'self'; object-src 'none'; base-uri 'none'";
+
+// Whether a request says its body is JSON, in any letter case and with or without parameters.
+bool says_json(const ix::WebSocketHttpHeaders& headers) {
+  const auto said = headers.find("Content-Type");
+  if (said == headers.end()) return false;
+  std::string type = said->second.substr(0, said->second.find(';'));
+  std::erase_if(type, [](unsigned char c) { return std::isspace(c); });
+  std::ranges::transform(type, type.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return type == "application/json";
 }
 
 // This server by this computer's name: localhost, 127.0.0.1 or [::1], at its own port.
@@ -310,6 +324,7 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
   // a page's settings flush as it goes (a keepalive request outlives it; the socket's ops wait in turn and go with
   // it); this_computer() has already turned away another site's page
   if (request->method == "POST" && path == "/api/settings") {
+    if (!says_json(request->headers)) return respond(415, "text/plain", "a patch, as application/json\n");
     const json patch = json::parse(request->body, nullptr, false);
     if (!patch.is_object()) return respond(400, "text/plain", "a patch: the settings that changed\n");
     try {
@@ -412,7 +427,9 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
     if (const auto at = text.find("<html"); (theme == "light" || theme == "dark") && at != std::string::npos)
       text.insert(at + 5, " data-theme=\"" + theme + "\"");
   }
-  return respond(200, type == types.end() ? "application/octet-stream" : type->second, text);
+  auto response = respond(200, type == types.end() ? "application/octet-stream" : type->second, text);
+  if (inside == "index.html") response->headers["Content-Security-Policy"] = kPagePolicy;
+  return response;
 }
 
 // One articula/0 op: what answers it, and whether it only reads or writes files. A disk-only op never starts omc for

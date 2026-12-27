@@ -236,7 +236,7 @@ async function typing(t: TestContext, files: Record<string, string>, execute = f
   const post = async (route: string, body: Record<string, unknown>) => {
     const reply = await fetch(`${at}/live/${route}`, {
       method: "POST",
-      headers,
+      headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify({ ...body, window }),
     });
     return { status: reply.status, body: await reply.json() };
@@ -264,6 +264,24 @@ test("what a signed-in person types reaches the model's file, its line ends as t
   assert.equal(join.body.text, model);
   assert.equal((await hub.post("steps", typed(join.body, "// swing\n"))).status, 200);
   assert.match(hub.disk("Models/Pendulum.mo"), /^\/\/ swing\r?\nmodel Pendulum\r\n/);
+});
+
+test("a live route takes its words as JSON only", { skip }, async (t) => {
+  const hub = await typing(t, { "A.mo": model });
+  const join = await hub.post("join", { path: "A.mo" });
+  const words = JSON.stringify({ ...typed(join.body, "// marker\n"), window: hub.window });
+  const steps = (body: BodyInit, type?: string) =>
+    fetch(`${hub.at}/live/steps`, {
+      method: "POST",
+      headers: { "x-who": "ada", ...(type && { "content-type": type }) },
+      body,
+    });
+  for (const type of ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"])
+    assert.equal((await steps(words, type)).status, 415, type);
+  assert.equal((await steps(new TextEncoder().encode(words))).status, 415, "no type said");
+  assert.equal(hub.disk("A.mo"), model);
+  assert.equal((await steps(words, "Application/JSON; charset=utf-8")).status, 200);
+  assert.match(hub.disk("A.mo"), /^\/\/ marker/);
 });
 
 test("where guests may run code, the server is told what each write found and left", { skip }, async (t) => {
@@ -415,7 +433,7 @@ test("typing and pointers go over a window's socket, and end with the sign-in", 
   const join = await hub.post("join", { path: "A.mo" });
   await fetch(`${hub.at}/live/join`, {
     method: "POST",
-    headers,
+    headers: { ...headers, "content-type": "application/json" },
     body: JSON.stringify({ path: "A.mo", window: second }),
   });
   const open = async (window: string) => {

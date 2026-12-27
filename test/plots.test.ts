@@ -9,6 +9,7 @@ import {
   COLOURS,
   differing,
   drawn,
+  fewerTimes,
   isPlots,
   lacking,
   likely,
@@ -277,6 +278,27 @@ test("a figure's CSV: per run its time and variables, side by side", () => {
     plotCsv({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, alone(2)),
     "x (run 2 · k=1),v (run 2 · k=1)\n1,0\n1.5,\n2,-2\n",
   );
+});
+
+test("a plot that shows fewer times than its runs have says how many, and of several runs which (#647)", () => {
+  const long = (id: number, rows?: number): Kept => ({ ...run(id), rows });
+  const x: Plot = { name: "P", kind: "time", picks: ["x"] };
+  const both = choose(NO_FIGURE, [1, 2]);
+  assert.equal(fewerTimes(x, [long(1, 2)], alone(1)), "", "all of them");
+  assert.equal(fewerTimes(x, [long(1)], alone(1)), "", "a copy that doesn't say");
+  assert.equal(fewerTimes(x, [long(1, 200_001)], alone(1)), "2 of 200,001 times shown");
+  assert.equal(fewerTimes(x, [long(1, 200_001), long(2, 2)], both), "2 of 200,001 times shown in Run 1");
+  assert.equal(
+    fewerTimes(x, [long(1, 200_001), long(2, 200_001)], both),
+    "2 of 200,001 times shown in Run 1, Run 2",
+    "once, for those that are alike",
+  );
+  assert.equal(
+    fewerTimes(x, [long(1, 200_001), long(2, 500)], both),
+    "2 of 200,001 times shown in Run 1 · 2 of 500 times shown in Run 2",
+  );
+  assert.equal(fewerTimes({ ...x, picks: ["y"] }, [long(1, 200_001)], alone(1)), "", "nothing of it is drawn");
+  assert.equal(fewerTimes(x, [long(2, 200_001)], alone(1)), "", "not in the figure");
 });
 
 test("an x–y plot's pickers set x or y, the other stays", () => {

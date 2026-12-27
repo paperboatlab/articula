@@ -134,6 +134,10 @@ test("what a pinned card keeps, as it is read back; what is none is refused in w
   const pin = { runs: [copy(1), failed] };
   assert.deepEqual(readPinned(JSON.parse(JSON.stringify(pin))), pin);
   assert.equal(failed.by, "Ada");
+  // how many times the run has, which a plot of fewer says; a copy made before it was kept is still read
+  assert.equal(failed.rows, 3);
+  const { rows: _, ...older } = failed;
+  assert.deepEqual(readPinned(JSON.parse(JSON.stringify({ runs: [older] }))), { runs: [older] });
   assert.equal(isCopyOf(dropped(dragged([row(1), row(4)])), pin), true);
   assert.equal(isCopyOf(dropped(dragged([row(1)])), pin), false);
   const run = JSON.parse(JSON.stringify(copy(1)));
@@ -145,6 +149,7 @@ test("what a pinned card keeps, as it is read back; what is none is refused in w
     [{ runs: [{ ...run, series: { "load.w": [0, "1", 2] } }] }, /a number for each time/],
     [{ runs: [{ ...run, at: "today" }] }, /at, start and stop must be numbers/],
     [{ runs: [{ ...run, run: 0 }] }, /run/],
+    [{ runs: [{ ...run, rows: "many" }] }, /rows/],
   ] as const)
     assert.throws(() => readPinned(bad), why);
 });

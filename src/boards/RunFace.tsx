@@ -137,6 +137,7 @@ export function RunFace({
         id: r.run,
         over: r.over,
         t: r.t,
+        rows: r.rows,
         series: r.series,
         names: about?.names ?? Object.keys(r.series),
         units: about?.units,

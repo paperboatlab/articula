@@ -40,6 +40,8 @@ export type Kept = Read & {
   /** Which version of the model it ran. */
   version?: string;
   pinned?: boolean;
+  /** How many times the run has; the curves here may have fewer (articula#647). Unknown of a Board's older copy. */
+  rows?: number;
 };
 
 /** A variable of a plot in a run: under its own name, or under one that takes its place there; none that it has. */
@@ -300,6 +302,22 @@ export function drawn(plot: Plot, runs: Kept[], figure: InFigure, color: (k: num
       ),
     },
   ];
+}
+
+/** What a plot says when a curve it draws has fewer times than its run: "10,001 of 200,001 times shown", and of several
+ *  runs which. "" when each has all of them. */
+export function fewerTimes(plot: Plot, runs: Kept[], figure: InFigure): string {
+  const by = new Map<string, number[]>();
+  const shown = runs.filter((r) => isIn(figure, r));
+  for (const r of shown) {
+    const drawn = plot.picks.some((n) => !apart(plot, runs, figure, r, n) && r.series[nameIn(r, plot, n) ?? ""]);
+    if (!r.rows || r.t.length >= r.rows || !drawn) continue;
+    const words = `${r.t.length.toLocaleString("en-US")} of ${r.rows.toLocaleString("en-US")} times shown`;
+    by.set(words, [...(by.get(words) ?? []), r.id]);
+  }
+  return [...by]
+    .map(([words, ids]) => (shown.length > 1 ? `${words} in ${ids.map((n) => `Run ${n}`).join(", ")}` : words))
+    .join(" · ");
 }
 
 /** The time that plots one under the other all show: from the first moment a run has to the last one. */

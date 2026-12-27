@@ -275,6 +275,7 @@ const forFigure = ({ run, list, read }: Pick<Session, "run" | "list" | "read">):
     pinned: r.pinned,
     ...(r.mine === false ? { by: r.who?.name } : {}),
     ...((run?.kept?.run === r.run ? run : read[r.run]) ?? { t: [], series: {} }),
+    rows: r.rows,
   }));
 const unusedValues = (unused: NonNullable<Run["unused"]>) => unused.map((u) => `${u.name} = ${u.value}`).join(", ");
 /** What a run says in the Messages list: the values it went without, then what omc said as it built the model. */

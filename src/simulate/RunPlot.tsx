@@ -9,6 +9,7 @@ import {
   COLOURS,
   type Drawn,
   drawn,
+  fewerTimes,
   groupOf,
   type InFigure,
   type Kept,
@@ -502,6 +503,7 @@ export function RunPlot({
 
   const made = drawn(plot, runs, fig, seriesColor);
   const empty = made.every((d) => !d.series.length);
+  const fewer = empty ? "" : fewerTimes(plot, runs, fig);
   const lostList = missing(plot, shownRuns);
   const lostByName = new Map(lostList.map((m) => [m.name, m]));
   const unitDiffs = otherUnits(plot, runs, fig);
@@ -619,6 +621,8 @@ export function RunPlot({
           {!visiblePicks.length && <span>Variables</span>}
         </button>
       </div>
+
+      {fewer && <p className="fig-fewer">{fewer}</p>}
 
       {several && !xy && made.some((d) => d.series.length > 0) ? (
         <Compared

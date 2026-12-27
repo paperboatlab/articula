@@ -148,10 +148,9 @@ test("a model's experiment sets what it names and no more, and a choice that is 
   const read = { experiment: { stop: 4, intervals: 20 } };
   assert.deepEqual(fromAnnotations(mine, read), { stop: 4, solver: { ...mine, intervals: 20 } });
   assert.deepEqual(fromAnnotations({ ...mine, browser: true }, read), { stop: 4, solver: { ...mine, browser: true } });
-  // more intervals than a run can show: from the experiment alone not all of them, from a setup that was kept all
+  // the library's examples ask for up to 720000: all of them, though a plot shows fewer (articula#647)
   const fine = { experiment: { intervals: 200_000 } };
-  assert.equal(fromAnnotations(mine, fine)?.solver.intervals, 10_000);
-  assert.equal(fromAnnotations(mine, { ...fine, flags: { s: "euler" } })?.solver.intervals, 200_000);
+  assert.equal(fromAnnotations(mine, fine)?.solver.intervals, 200_000);
 });
 
 test("a model's variable filter goes to the Variable filter field, not to the flags, which a run refuses (#815)", () => {

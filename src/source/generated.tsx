@@ -4,11 +4,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Key, Tabs } from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
+import { goneTitle } from "@paperboatlab/ui/files";
 import type { StudioModel } from "../model/types.ts";
 import { isHeld } from "../omc/omc.ts";
 import { useGuestWhy } from "../shell/guest.ts";
 import type { TextView } from "../shell/commands.ts";
-import { goneTitle } from "../store/gone.ts";
 import type { Actions } from "../store/index.tsx";
 import { CodeView } from "./CodeView.tsx";
 
@@ -70,7 +70,8 @@ export function useGenerated(o: {
       body: (
         <CodeView
           code={
-            flat.value ?? (away ? `// ${goneTitle(away)}` : flat.held ? NOT_FLATTENED : flat.error || "flattening…")
+            flat.value ??
+            (away ? `// ${goneTitle(!!away.entry)}` : flat.held ? NOT_FLATTENED : flat.error || "flattening…")
           }
           lang="mo"
           ariaLabel="Flat Modelica"
@@ -97,7 +98,7 @@ export function useGenerated(o: {
                 <b>{cpp.value.path}</b> · {cpp.value.reason}
               </>
             ) : away ? (
-              goneTitle(away)
+              goneTitle(!!away.entry)
             ) : (
               "checking…"
             ))}

@@ -23,6 +23,7 @@ import {
 } from "@paperboatlab/ui";
 import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
+import { GoneBanner } from "@paperboatlab/ui/files";
 import {
   type LoadedSettings,
   loadSettings,
@@ -86,7 +87,6 @@ import type { ConsoleTab } from "./state/console.ts";
 import type { Dialog } from "./state/dialogs.ts";
 import { listed, parseWaits } from "./state/messages.ts";
 import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
-import { goneTitle } from "./store/gone.ts";
 import { exampleWords, UNREAD, useStudioStore } from "./store/index.tsx";
 import type { TextEditorHandle } from "./text/TextStage.tsx";
 import { useTransfer } from "./transfer/useTransfer.ts";
@@ -937,28 +937,15 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   banner: (
                     <>
                       {actions.gone && (
-                        <Banner
-                          keys={
-                            <>
-                              {actions.gone.entry && (
-                                <Key
-                                  size="sm"
-                                  onClick={() => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))}
-                                >
-                                  Restore
-                                </Key>
-                              )}
-                              <Key size="sm" onClick={saveAs}>
-                                Save as…
-                              </Key>
-                              <Key size="sm" onClick={downloadCopy}>
-                                Download copy
-                              </Key>
-                            </>
+                        <GoneBanner
+                          onRestore={
+                            actions.gone.entry
+                              ? () => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))
+                              : undefined
                           }
-                        >
-                          {goneTitle(actions.gone)}
-                        </Banner>
+                          onSaveAs={saveAs}
+                          onDownload={downloadCopy}
+                        />
                       )}
                       {banner}
                       {held}

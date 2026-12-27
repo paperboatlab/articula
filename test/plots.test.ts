@@ -278,6 +278,12 @@ test("a figure's CSV: per run its time and variables, side by side", () => {
     plotCsv({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, alone(2)),
     "x (run 2 · k=1),v (run 2 · k=1)\n1,0\n1.5,\n2,-2\n",
   );
+  // a name with a comma or a quote is quoted
+  const odd = [{ ...run(1), series: { "x[1,2]": [1, 2], 'a"b': [3, null] } }];
+  assert.equal(
+    plotCsv({ name: "Plot 3", kind: "time", picks: ["x[1,2]", 'a"b'] }, odd, alone(1)),
+    'time (run 1),"x[1,2] (run 1)","a""b (run 1)"\n0,1,3\n1,2,\n',
+  );
 });
 
 test("a plot that shows fewer times than its runs have says how many, and of several runs which (#647)", () => {

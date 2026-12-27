@@ -77,5 +77,3 @@ export async function classLook(
     icon && icon.g.length === 0 ? { ...icon, g: [{ t: "text", x: 50, y: 50, s: name }] } : icon;
   return { icon: drawn, art, connectors: merged, inner };
 }
-
-export const connectorOf = (connectors: Connectors, cls: string): ConnectorDef | undefined => connectors[cls];

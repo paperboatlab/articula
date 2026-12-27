@@ -288,14 +288,6 @@ std::string which(const std::string& name) {
 
 void set_env(const std::string& name, const std::string& value) { _putenv_s(name.c_str(), value.c_str()); }
 
-void* load_library(const fs::path& path) {
-  return LoadLibraryExW(path.wstring().c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-}
-
-void* symbol(void* library, const char* name) {
-  return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(library), name));
-}
-
 }  // namespace articula::win32
 
 #endif

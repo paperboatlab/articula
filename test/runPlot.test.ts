@@ -49,9 +49,13 @@ test("RunPlot: chips, missing variable, unit mismatch, x–y picker, focus retur
     await picker.waitFor({ state: "hidden" });
     assert.ok(await addBtn.evaluate((e) => e === document.activeElement), "Esc returns focus to +");
 
-    // Outside click closes picker and returns focus to +
+    // Outside click closes picker and returns focus to +; a right click leaves it open, and so does a press on a chip,
+    // which changes it (paperboat-ui#818)
     await addBtn.click();
     await picker.waitFor();
+    await page.mouse.click(5, 5, { button: "right" });
+    await page.locator(".chip b").first().click();
+    assert.ok(await picker.isVisible(), "a right click and a press on a chip leave the picker open");
     await page.mouse.click(5, 5);
     await picker.waitFor({ state: "hidden" });
     await page.waitForTimeout(50);

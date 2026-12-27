@@ -82,10 +82,16 @@ export function Viewport3D({
   // the view: fitted to the shapes over the whole run, the floor under them
   const { view, reach } = useMemo(() => {
     const [lo, hi] = runBounds(shapes, run.t, run.series, (s) => files.get(s.file ?? "")?.bounds);
-    const centre = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2) as [number, number, number];
-    const size = Math.max(0.5, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
-    const eye = [centre[0] + 0.6 * size, centre[1] + 0.5 * size, centre[2] + size] as [number, number, number];
-    const view: View = { mode: "3d", floor: lo[1] - 0.01, camera: { eye, target: centre, fov: FOV } };
+    const across = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    const size = Math.max(0.5, across); // what is smaller than half a metre isn't blown up to fill the view
+    const more = (size - across) / Math.sqrt(12);
+    const min = lo.map((v) => v - more) as [number, number, number];
+    const max = hi.map((v) => v + more) as [number, number, number];
+    const view: View = {
+      mode: "3d",
+      floor: lo[1] - 0.01,
+      camera: { box: { min, max }, from: [0.6, 0.5, 1], fov: FOV },
+    };
     return { view, reach: size * 0.3 };
   }, [run, shapes, files]);
 

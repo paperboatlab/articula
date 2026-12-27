@@ -22,7 +22,8 @@ const box = {
   extra: 0,
   color: [0, 0, 255],
 };
-const run = { t: [0, 100], series: {}, shapes: [box] };
+// it begins after 0, as a model with a StartTime runs
+const run = { t: [5, 105], series: {}, shapes: [box] };
 
 function Page() {
   const [view, setView] = useState<"text" | "3d">("text");

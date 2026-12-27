@@ -1,8 +1,9 @@
 // The 3D view of a MultiBody run (#44): omc's visual shapes on the kit's stage (@paperboatlab/ui/stage), played back
 // against the run's time with a scrubber. Orbit with the left button, pan with the right, zoom on wheel.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Key, type Message, Select } from "@paperboatlab/ui";
+import { type Playhead, playOn, startOrStop, usePlayClock } from "@paperboatlab/ui/plot";
 import { AXIS_COLORS, SceneView, type Entity, type View } from "@paperboatlab/ui/stage";
 import { coloured, type Say, useShapeFiles } from "./shapeFiles.ts";
 import { say as words } from "../messages.ts";
@@ -48,8 +49,10 @@ export function Viewport3D({
   say?: Say;
   onMessages?: (messages: Message[]) => void;
 }) {
-  const [time, setTime] = useState(0);
-  const [playing, setPlaying] = useState(true);
+  // the run's own time: it may begin after 0
+  const start = run.t[0] ?? 0;
+  const end = run.t[run.t.length - 1] ?? 0;
+  const [head, setHead] = useState<Playhead>({ time: start, playing: true });
   const [speed, setSpeed] = useState(1);
   const [loop, setLoop] = useState(true);
   const [projection, setProjection] = useState<"persp" | "iso">("persp");
@@ -58,7 +61,10 @@ export function Viewport3D({
   // F remounts the stage: the camera goes back to the fitted view, which the cube takes as Home
   const [fits, setFits] = useState(0);
   const runNo = useMemo(() => ++runs, [run]); // the stage reads its view once: a new run remounts it
-  const end = run.t[run.t.length - 1] ?? 0;
+  const { playing } = head;
+  const time = Math.min(end, Math.max(start, head.time)); // the run before may have been at another time
+  const toggle = useCallback(() => setHead((h) => startOrStop(h, { from: start, to: end }, !h.playing)), [start, end]);
+  const seek = (to: number) => setHead({ time: to, playing: false });
 
   // the World's own arrows and letters (world.x_arrowLine, world.gravityArrow…): the plain axes stand in
   const shapes = useMemo(() => (run.shapes ?? []).filter((s) => !s.ident.startsWith("world.")), [run]);
@@ -140,23 +146,7 @@ export function Viewport3D({
   }, [run, shapes, files, time, axes, reach]);
 
   // the clock: simulation time runs at `speed` × wall time
-  useEffect(() => {
-    if (!playing) return;
-    let last = performance.now();
-    let frame = requestAnimationFrame(function tick(now) {
-      const dt = ((now - last) / 1000) * speed;
-      last = now;
-      setTime((t) => {
-        const next = t + dt;
-        if (next <= end) return next;
-        if (loop) return 0;
-        setPlaying(false);
-        return end;
-      });
-      frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [playing, speed, loop, end]);
+  usePlayClock(playing, (seconds) => setHead((h) => playOn(h, { from: start, to: end, loop }, seconds * speed)));
 
   // Space pauses from the View switch that brought this view up too: there the key would only choose 3D again
   useEffect(() => {
@@ -164,14 +154,14 @@ export function Viewport3D({
       const at = e.target as Element;
       if (e.key !== " " || !(at === document.body || at.matches('[aria-label="View"] [aria-checked="true"]'))) return;
       e.preventDefault();
-      setPlaying((p) => !p);
+      toggle();
     };
     addEventListener("keydown", space);
     return () => removeEventListener("keydown", space);
-  }, []);
+  }, [toggle]);
 
   if (!run.shapes?.length) return null;
-  const step = end / Math.max(1, run.t.length - 1);
+  const step = (end - start) / Math.max(1, run.t.length - 1);
   return (
     <section
       className="viewport3d"
@@ -179,7 +169,7 @@ export function Viewport3D({
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "f" || e.key === "F") setFits((n) => n + 1);
-        if (e.key === " ") e.preventDefault(), setPlaying((p) => !p);
+        if (e.key === " ") e.preventDefault(), toggle();
       }}
     >
       <div className="viewport3d-bar" role="toolbar" aria-label="Playback">
@@ -188,24 +178,24 @@ export function Viewport3D({
           round
           icon={playing ? "debug-pause" : "play"}
           label={playing ? "Pause" : "Play"}
-          onClick={() => (time >= end && setTime(0), setPlaying(!playing))}
+          onClick={toggle}
         />
         <Key
           size="sm"
           round
           icon="debug-step-over"
           label="Step forward"
-          onClick={() => (setPlaying(false), setTime((t) => Math.min(end, t + step)))}
+          onClick={() => seek(Math.min(end, time + step))}
         />
         <input
           type="range"
           className="viewport3d-scrub"
           aria-label="Time"
-          min={0}
+          min={start}
           max={end}
           step={step || 0.001}
           value={time}
-          onChange={(e) => (setPlaying(false), setTime(Number(e.target.value)))}
+          onChange={(e) => seek(Number(e.target.value))}
         />
         <span className="lbl mono">{time.toFixed(2)} s</span>
         <Select

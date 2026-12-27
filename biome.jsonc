@@ -18,7 +18,7 @@
     "formatter": { "enabled": false }
   },
   "yaml": {
-    // Off: the workflows align their comments; scripts/lint-workflows.sh checks they parse.
+    // Off: the workflows align their comments; the lint-workflows action checks they parse.
     "formatter": { "enabled": false }
   },
   "linter": {

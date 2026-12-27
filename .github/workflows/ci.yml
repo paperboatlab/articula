@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: scripts/lint-workflows.sh  # a workflow GitHub can't parse never runs, and says so nowhere
+      - uses: paperboatlab/paperboat/.github/actions/lint-workflows@8bba267637fe2fa89b6e514d6512fac52cf62ea2  # a workflow GitHub can't parse never runs, and says so nowhere
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci

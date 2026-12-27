@@ -11,9 +11,9 @@ set(PIN_IXWEBSOCKET_SHA256 55f3a5d3a1a2c5f19d737c24e6aced28d1200f8f5deb45ecd8e5d
 set(PIN_MINIZ_URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip)
 set(PIN_MINIZ_SHA256 ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5)
 # paperboat at the commit the server builds paperboat::files, paperboat::local and paperboat::trash from
-set(PAPERBOAT_COMMIT 8881140f99c61b53b52df30d5c50b11e1a3d4159)
+set(PAPERBOAT_COMMIT 006adc08b6e4dda9b9310d7dbc334641dd031f9f)
 set(PIN_PAPERBOAT_URL https://github.com/paperboatlab/paperboat/archive/${PAPERBOAT_COMMIT}.tar.gz)
-set(PIN_PAPERBOAT_SHA256 41cd20ceec0bf610a555c31ce98f2fff01039b87e9931c76bd867c4395e38fd1)
+set(PIN_PAPERBOAT_SHA256 b81770044c4766820607b136d170239ab93c42d1d4ff2de13f5ebcf5b32de9a3)
 set(PIN_CATCH2_URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz)
 set(PIN_CATCH2_SHA256 d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d)
 

@@ -205,6 +205,27 @@ TEST_CASE("a pin never takes the name or the number of another", "[kept][pins]")
   CHECK(kept.list("Drive", {})["next"] == 5);
 }
 
+TEST_CASE("a run too large for a results file is refused with its size as the reason", "[kept][pins]") {
+  const Lab lab;
+  const json run = a_run(1);
+  const auto pin = [&] {
+    try {
+      lab.pins().put({{"model", "Drive"}, {"run", 1}, {"at", kNoon}, {"rows", 3}}, run, values_in(run),
+                     lab.at / "scratch.csv");
+    } catch (const std::exception& e) {
+      return std::string(e.what());
+    }
+    return std::string();
+  };
+  // Paperboat takes a CSV of 1 GiB at most, and of a longer one says nothing: this one is a hole, not on the disk
+  lab.says("dd if=/dev/null of=\"$3\" bs=1 seek=1300000000 2>/dev/null; exit 141", "true");
+  CHECK(pin() == "the run can't be pinned: its results are 1.3 GB, and Paperboat takes at most 1 GB");
+  // a shorter one that fails says what it did before
+  lab.says("exit 141", "true");
+  CHECK(pin() == "the run can't be pinned: paperboat pbr convert failed; is paperboat on PATH or PAPERBOAT_BIN set?");
+  CHECK(lab.files(lab.folder).empty());
+}
+
 TEST_CASE("a pinned run that is deleted leaves the folder, and Undo brings it back there", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;

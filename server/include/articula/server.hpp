@@ -94,7 +94,7 @@
 //   run_result {file, run, vars?, points?,      → what simulate answered of one of them; {t, series} alone for `vars`,
 //               about?, all?}                      of their rows what a picture `points` across shows; without `points`
 //                                                  or `all` (requires non-empty `vars`), a run over 10,001 rows carries
-//                                                  every k-th row and `rows`; with `about` the run's {names, parameters,
+//                                                  10,001 rows and `rows`; with `about` the run's {names, parameters,
 //                                                  units} too
 //   runs_remove {file, runs, back?}             → {}  deletes those of these numbers, or brings them back while there is
 //                                                  room for them

@@ -32,8 +32,8 @@ Values read_values(std::istream& csv, std::size_t width, const std::filesystem::
 // The columns `which` of `values`, in that order.
 Values only_columns(Values values, std::vector<std::size_t> which);
 
-// The rows that a page gets of a run: none named for all of them, and of one with more than 10,001 every k-th and the
-// last.
+// The rows that a page gets of a run: none named for all of them, and of one with more than 10,001 as many, evenly
+// spaced from the first to the last.
 std::vector<std::size_t> page_rows(std::size_t rows);
 
 // A column's values at `rows`, all of them when none are named: null where there is no number.

@@ -101,9 +101,9 @@ Values only_columns(Values values, std::vector<std::size_t> which) {
 std::vector<std::size_t> page_rows(std::size_t rows) {
   std::vector<std::size_t> out;
   if (rows <= kMostRows) return out;
-  const std::size_t step = (rows - 1 + kMostRows - 2) / (kMostRows - 1);
-  for (std::size_t row = 0; row < rows - 1; row += step) out.push_back(row);
-  out.push_back(rows - 1);
+  // evenly spaced from the first to the last: a whole step would leave half of them out just past a multiple
+  out.reserve(kMostRows);
+  for (std::size_t i = 0; i < kMostRows; ++i) out.push_back(i * (rows - 1) / (kMostRows - 1));
   return out;
 }
 

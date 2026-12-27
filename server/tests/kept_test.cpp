@@ -1,6 +1,9 @@
 // The runs a server keeps (kept.hpp): the newest 20 of a model, on disk, read back as they were, until the folder closes.
 #include "support.hpp"
 
+#include <algorithm>
+#include <functional>
+
 #include "../src/kept.hpp"
 
 #ifndef _WIN32
@@ -478,11 +481,13 @@ TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and str
   const json capped = kept.result("Conveyor", 1, {});
   CHECK(capped["rows"] == kRows);
   CHECK(capped["kept"]["rows"] == kRows);
-  CHECK(capped["t"].size() == 8334);  // every 3rd row, plus the last
+  CHECK(capped["t"].size() == 10001);  // evenly spaced
   CHECK(capped["t"].front() == 0.0);
+  CHECK(capped["t"][1] == 2.0);
+  CHECK(capped["t"][5000] == 12499.0);
   CHECK(capped["t"].back() == static_cast<double>(kRows - 1));
-  CHECK(capped["series"]["w"].size() == 8334);
-  CHECK(capped["series"]["k"].size() == 8334);
+  CHECK(capped["series"]["w"].size() == 10001);
+  CHECK(capped["series"]["k"].size() == 10001);
   CHECK(capped["series"]["k"].front() == 7.0);
 
   const json full = kept.result("Conveyor", 1, {}, {"w"}, 0, false, true);
@@ -509,6 +514,19 @@ TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and str
   CHECK(refused([&] { kept.result("Conveyor", 1, {}, json::array(), 0, false, true); }) == "articula.msg.bad-request");
   CHECK(refused([&] { kept.result("Conveyor", 1, {}, json::array({123}), 0, false, true); }) ==
         "articula.msg.bad-request");
+}
+
+TEST_CASE("a page gets 10,001 rows of a longer run, also of one just past it", "[kept]") {
+  CHECK(mo::page_rows(0).empty());
+  CHECK(mo::page_rows(10001).empty());  // none named: all of them
+  for (const std::size_t rows : {std::size_t{10002}, std::size_t{20002}, std::size_t{200002}, std::size_t{1000001}}) {
+    CAPTURE(rows);
+    const auto some = mo::page_rows(rows);
+    CHECK(some.size() == 10001);
+    CHECK(some.front() == 0);
+    CHECK(some.back() == rows - 1);
+    CHECK(std::ranges::adjacent_find(some, std::greater_equal{}) == some.end());  // each one once, in order
+  }
 }
 
 TEST_CASE("read_values rejects malformed cells and handles CRLF line endings", "[kept]") {

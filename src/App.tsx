@@ -514,7 +514,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const held = useCodeNotice(omc, place?.root, showCode, reread, fail, actions.openFile);
   const {
     apps,
-    describeFile,
     onDrop,
     openRecent,
     openSwitcher,
@@ -1097,7 +1096,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               api,
               closeDialog,
               copyExample,
-              describeFile,
               dialogs,
               example,
               canExport,

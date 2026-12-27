@@ -1,7 +1,7 @@
 // The workflow's dialogs: a question, the trash, Open, the pickers over a hub, Make a package,
 // a typed path in a browser, the unsaved work on leaving, Export and Import.
 import { AskDialog, HelpScope, hubsWindow, type Log, type useToasts, writeStored } from "@paperboatlab/ui";
-import { type FileEntry, TrashDialog } from "@paperboatlab/ui/files";
+import { TrashDialog } from "@paperboatlab/ui/files";
 import { OpenFile, SaveFile } from "@paperboatlab/ui/hub";
 import { type MakeCalls, MakePackage } from "@paperboatlab/ui/packages";
 import {
@@ -13,7 +13,7 @@ import {
   Unsaved,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
-import { useState, type Dispatch, type JSX, type RefObject, type SetStateAction } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { madeLibraries, MAKE_LEAD, makeLicenceHint } from "../library/make.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
@@ -35,7 +35,6 @@ export type OpenDialogsProps = {
   api: StudioApi | null;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
   copyExample: (to?: string) => void;
-  describeFile: (e: FileEntry) => JSX.Element;
   dialogs: DialogsView;
   example: PlaceExample | null;
   canExport: boolean;
@@ -75,7 +74,6 @@ export function OpenDialogs(o: OpenDialogsProps) {
     api,
     closeDialog,
     copyExample,
-    describeFile,
     dialogs,
     example,
     canExport,
@@ -183,7 +181,6 @@ export function OpenDialogs(o: OpenDialogsProps) {
             kinds="Models"
             hub={picked}
             list={() => hubList(omc, place.root, guest)}
-            describe={describeFile}
             onClose={() => setAsk(null)}
             onOpen={(path) => (setAsk(null), void openDocument(`${place.root}/${path}`))}
           />
@@ -320,7 +317,7 @@ export function OpenDialogs(o: OpenDialogsProps) {
             what="the export"
             types={exportPick.types}
             hub={hub}
-            list={() => omc.op<FileEntry[]>("hub_files", { root: place.root })}
+            list={() => hubList(omc, place.root, guest)}
             name={exportPick.name}
             onClose={() => (exportPick.done(null), setExportPick(null))}
             onSave={(path) => (exportPick.done(path), setExportPick(null))}

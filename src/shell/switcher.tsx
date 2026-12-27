@@ -1,8 +1,7 @@
 // The ways to other files and apps: a deep link's file, Show files, Switch app (Alt A),
 // another app's file (Files, Ctrl K: the kit's preview window, or straight to its app, as Settings says), the recent
 // list, and a .mo dropped on the Start page.
-import { formatBytes, type useToasts } from "@paperboatlab/ui";
-import type { FileEntry } from "@paperboatlab/ui/files";
+import type { useToasts } from "@paperboatlab/ui";
 import { useFilePreview } from "@paperboatlab/ui/preview";
 import {
   type AppEntry,
@@ -16,7 +15,6 @@ import {
   serverFetch,
   type SharedSettings,
   switchItems,
-  when,
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type DragEvent, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
@@ -200,26 +198,6 @@ export function useSwitcher(o: SwitcherOf) {
     openRecent,
     clearRecent,
   );
-  /** Our picker's preview of a hub file: when it changed, its size (the server's `at`, `size`). */
-  const describeFile = (e: FileEntry) => {
-    const { at, size } = e as FileEntry & { at?: number; size?: number };
-    return (
-      <dl className="facts">
-        {at !== undefined && (
-          <>
-            <dt>changed</dt>
-            <dd>{when(at, Date.now() / 1000)}</dd>
-          </>
-        )}
-        {size !== undefined && (
-          <>
-            <dt>size</dt>
-            <dd>{formatBytes(size)}</dd>
-          </>
-        )}
-      </dl>
-    );
-  };
   /** A .mo dropped on the Start page: its text lands in Articula's own folder (a page gets no real path). */
   const onDrop = (e: DragEvent) => {
     const f = [...e.dataTransfer.files].find((one) => one.name.endsWith(".mo"));
@@ -229,7 +207,6 @@ export function useSwitcher(o: SwitcherOf) {
   return {
     apps,
     preview: preview.window,
-    describeFile,
     onDrop,
     openRecent,
     openSwitcher,

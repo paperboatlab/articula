@@ -4,7 +4,7 @@
 // Library or a name in the text, F1 is the class's documentation (shell/f1.ts). A message's Learn more opens the
 // window at its entry in Messages. `npm run docs:export` writes INTERFACE and the catalogue (src/messages.ts) to
 // docs/export/help-ids.json.
-import { appDocs, describe, type GuidePage, guideItems } from "@paperboatlab/ui";
+import { appDocs, type GuidePage, guideItems } from "@paperboatlab/ui";
 import type { HelpEntry } from "@paperboatlab/ui/export";
 import { MESSAGES } from "../messages.ts";
 import { classAt } from "./f1.ts";
@@ -70,20 +70,11 @@ export const F1_DOES =
  *  elsewhere; `failed`, which keeps the server's message when the error names one), the docs window (`docsWindow`,
  *  `openDocs`) and F1 (`f1Key(help)`: the docs window at the page of the panel or dialog with the focus, shown or
  *  hidden with nothing focused; on a class, `help`): the kit's appDocs. */
-/** Words with their keys as this machine shows them: "Ctrl S" is "⌘ S" on a Mac (the kit's describe). The catalogue,
- *  the Files tree's empty words and Make's why keep the registry's form, which the docs show and node tests read. */
-export const keyWords = (text: string) => text.replace(/\bCtrl\b/g, () => describe("Ctrl"));
-const SHOWN = MESSAGES.map((m: { title: string; detail?: string }) => ({
-  ...m,
-  title: keyWords(m.title),
-  ...(m.detail !== undefined ? { detail: keyWords(m.detail) } : {}),
-})) as unknown as typeof MESSAGES;
-
 const docs = appDocs({
   app: APP,
   version: typeof __DOCS__ === "string" ? __DOCS__ : undefined,
   ids: INTERFACE,
-  messages: SHOWN,
+  messages: MESSAGES,
   keep: (el) => classAt(el) !== undefined,
 });
 export const { HELP, docsAt, docsUrl, toast, news, failed, f1Key, openDocs, docsWindow, guideHelp } = docs;

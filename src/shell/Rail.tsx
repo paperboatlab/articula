@@ -1,7 +1,7 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages, then its other folders and files)
 // and Library (the component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, readStored, Spinner, Tabs, writeStored, type MenuEntry } from "@paperboatlab/ui";
+import { Icon, keyWords, readStored, Spinner, Tabs, writeStored, type MenuEntry } from "@paperboatlab/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FilesPanel, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
@@ -19,7 +19,7 @@ import {
   type Workspace,
   type WorkspaceEntry,
 } from "./workspace.ts";
-import { HELP, keyWords } from "./docs.ts";
+import { HELP } from "./docs.ts";
 import { useGuestWhy } from "./guest.ts";
 
 /** Files' width, as it opens. */

@@ -56,8 +56,8 @@ target_compile_definitions(articula_miniz PUBLIC MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 set_target_properties(articula_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # From paperboat at PAPERBOAT_COMMIT (cmake/pins.cmake): paperboat::files, a file of the folder or hub is opened and put in
-# place beneath it, paperboat::local, whose program a connection to the server is, and paperboat::trash, the trash every
-# Paperboat app shares.
+# place beneath it, paperboat::local, whose program a connection to the server is, paperboat::trash, the trash every
+# Paperboat app shares, and paperboat::shares, the running share of a hub.
 # -DFETCHCONTENT_SOURCE_DIR_PAPERBOAT_SRC=<a paperboat checkout> builds another.
 pinned_url(paperboat_url PAPERBOAT)
 FetchContent_Declare(paperboat_src
@@ -67,6 +67,14 @@ FetchContent_Declare(paperboat_src
 FetchContent_MakeAvailable(paperboat_src)
 add_subdirectory(${paperboat_src_SOURCE_DIR}/src/local ${paperboat_src_BINARY_DIR}-local)
 add_subdirectory(${paperboat_src_SOURCE_DIR}/src/trash ${paperboat_src_BINARY_DIR}-trash)
+# cpp-httplib, which src/shares declares too: declared here first, so that it comes from the kept copy
+pinned_url(httplib_url HTTPLIB)
+FetchContent_Declare(paperboat_httplib
+  URL ${httplib_url}
+  URL_HASH SHA256=${PIN_HTTPLIB_SHA256}
+  DOWNLOAD_EXTRACT_TIMESTAMP ON
+  SOURCE_SUBDIR "cmake/do-not-build")
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/shares ${paperboat_src_BINARY_DIR}-shares)
 
 add_library(articula_warnings INTERFACE)
 if(MSVC)
@@ -87,6 +95,7 @@ add_library(articula_lib
   src/generate.cpp
   src/pst.cpp
   src/server.cpp
+  src/live_share.cpp
   src/paperboat_cli.cpp
   src/workspace.cpp
   src/examples.cpp
@@ -119,7 +128,8 @@ if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) beh
 endif()
 target_link_libraries(articula_lib
   PUBLIC nlohmann_json::nlohmann_json paperboat::files paperboat::trash
-  PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::local articula_miniz articula_warnings ${CMAKE_DL_LIBS}
+  PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::local paperboat::shares articula_miniz articula_warnings
+          ${CMAKE_DL_LIBS}
 )
 if(WIN32)
   # processes and the environment on Windows; the POSIX code stays in place
@@ -156,6 +166,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/boards_test.cpp
     tests/generate_test.cpp
     tests/http_test.cpp
+    tests/live_share_test.cpp
     tests/icon_test.cpp
     tests/kept_test.cpp
     tests/pins_test.cpp
@@ -181,7 +192,8 @@ if(ARTICULA_BUILD_TESTS)
     ARTICULA_SANDBOX="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/sandbox.sh"
     ARTICULA_SERVER_BIN="$<TARGET_FILE:articula-server>")
   add_dependencies(articula_tests articula-server)
-  target_link_libraries(articula_tests PRIVATE articula_lib articula_miniz ixwebsocket tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings)
+  target_link_libraries(articula_tests PRIVATE articula_lib articula_miniz ixwebsocket tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings
+    paperboat_httplib)  # live_share_test.cpp's stand-in for a share
   include(Catch)
   catch_discover_tests(articula_tests)
 endif()

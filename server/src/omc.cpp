@@ -40,6 +40,15 @@
 #include <nlohmann/json.hpp>
 
 namespace articula {
+
+std::filesystem::path paperboat_runtime_dir() {
+  const char* run = std::getenv("PAPERBOAT_RUNTIME_DIR");
+  if (run && *run) return run;
+  const char* xdg = std::getenv("XDG_RUNTIME_DIR");
+  if (xdg && *xdg) return std::filesystem::path(xdg) / "paperboat";
+  return std::filesystem::temp_directory_path() / ("paperboat-" + std::to_string(getuid()));
+}
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -53,13 +62,7 @@ std::string env(const char* name) {
 }
 
 // paperboatd's socket (paperboat/docs/control.md).
-fs::path control_socket() {
-  fs::path dir = !env("PAPERBOAT_RUNTIME_DIR").empty() ? fs::path(env("PAPERBOAT_RUNTIME_DIR"))
-                 : !env("XDG_RUNTIME_DIR").empty()
-                     ? fs::path(env("XDG_RUNTIME_DIR")) / "paperboat"
-                     : fs::temp_directory_path() / ("paperboat-" + std::to_string(getuid()));
-  return dir / "control.sock";
-}
+fs::path control_socket() { return paperboat_runtime_dir() / "control.sock"; }
 
 // paperboatd: $PAPERBOATD, else beside `paperboat` on PATH.
 std::string daemon_path() {

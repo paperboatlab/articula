@@ -151,7 +151,8 @@ TEST_CASE("no page reaches an app's kept runs, the host's own or a guest's", "[r
     return json::parse(itself.take({"POST", "write", {}, {}, run.dump()}));
   };
   const json kept = begin();
-  itself.take({"POST", "write/" + kept.at("id").get<std::string>() + "/finish", {}, {}, "{}"});
+  itself.take(
+      {"POST", "write/" + kept.at("id").get<std::string>() + "/finish", {{"root", "spool:articula"}}, {}, "{}"});
   const std::string run = kept.at("path").get<std::string>(), writing = begin().at("id").get<std::string>();
   std::string at = run;
   for (std::size_t space; (space = at.find(' ')) != std::string::npos;) at.replace(space, 1, "%20");

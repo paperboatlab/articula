@@ -44,9 +44,11 @@ function keptEnds(changes: ChangeSet, doc: Text, endings: string[]): Break[] {
   return breaks;
 }
 
+let made = 0;
+
 export function liveText(path: string, link: Link): LiveFile & { close(): void } {
   const { session, socket, close } = link;
-  const id = crypto.randomUUID();
+  const id = `live-${++made}`; // counted: crypto.randomUUID is for https and this computer only
   /** The file's name now, and before it was moved. */
   let at = path,
     before: string | undefined;

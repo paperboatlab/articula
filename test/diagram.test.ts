@@ -36,6 +36,45 @@ equation
 end Mixer;
 `;
 
+const HEATED = `model Heated "A wire at the bottom of a part that has tags"
+  parameter Boolean heated = true;
+  Modelica.Electrical.Analog.Basic.Resistor heaterBank[3](each R = 10, each useHeatPort = true) if heated ${at(0, 20)};
+  Modelica.Thermal.HeatTransfer.Sources.FixedTemperature room[3](each T = 293.15) ${at(0, -40)};
+equation
+  connect(heaterBank.heatPort, room.port);
+end Heated;
+`;
+
+test("a wire at the bottom puts the part's name beside it, and its array and condition tags stay at the plate", {
+  skip,
+  timeout: 600_000,
+}, async () => {
+  const tmp = tempDir("articula-diagram-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, "Heated.mo"), HEATED);
+  const { page, close } = await startApp(path.join(work, "Heated.mo"), tmp);
+  try {
+    const node = page.locator('.react-flow__node[data-id="heaterBank"]');
+    await node.locator(".compact-block.name-beside").waitFor({ timeout: 180_000 });
+    const box = async (part: string) => (await node.locator(part).boundingBox())!;
+    const [plate, name, dims, when] = [
+      await box(".plate"),
+      await box(".plate-cap"),
+      await box(".part-dims"),
+      await box(".part-if"),
+    ];
+    const right = plate.x + plate.width;
+    assert.ok(name.x > plate.x + plate.width / 2, "the name stands right of the wire");
+    assert.ok((await node.boundingBox())!.width > plate.width * 1.2, "and the block's box is wider for it");
+    assert.ok(when.x > right && when.x - right < plate.width / 4, `"if" ${when.x - right} from the plate`);
+    assert.ok(dims.x < right && dims.x + dims.width - right < plate.width / 2, `[3] ${dims.x - right} from the plate`);
+    await shot(page, "diagram-heated");
+  } finally {
+    await close();
+  }
+});
+
 test("the diagram draws an array as a stack and a conditional with its condition; no false unconnected (gap 05)", {
   skip,
   timeout: 600_000,

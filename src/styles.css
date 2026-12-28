@@ -1056,6 +1056,22 @@ body.dragging-card .library {
   top: 18px;
   color: var(--accent-text);
 }
+/* with a wire at the bottom the kit sets the name beside it and widens the block's box by that: the tags stay at the
+   plate, not at the box's edge */
+.canvas .react-flow__node-part:has(> .name-beside) {
+  anchor-scope: --plate;
+}
+.canvas .react-flow__node-part > .name-beside > .plate {
+  anchor-name: --plate;
+}
+.canvas .react-flow__node-part:has(> .name-beside) > .part-tag {
+  position-anchor: --plate;
+  left: calc(anchor(right) + 6px);
+}
+.canvas .react-flow__node-part:has(> .name-beside) > .part-tag.part-dims {
+  left: auto;
+  right: calc(anchor(right) - 14px);
+}
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .react-flow__node-drawing {
   z-index: -1 !important; /* a selected one too, which React Flow would lift over the parts */

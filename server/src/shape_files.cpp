@@ -287,11 +287,13 @@ std::optional<LibraryPicture> library_picture(Omc& omc, const std::string& addre
   const fs::path at = place_of(omc, std::string(scheme) + address.substr(scheme.size()));
   std::error_code ec;
   if (!at.is_absolute() || !fs::is_regular_file(at, ec)) return std::nullopt;
-  // where both really are: a link may stay in the library, none may lead out of it, and to a picture only
+  // where both really are: a link may stay in the library, none may lead out of it, and to a picture only. Nothing of a
+  // hidden folder (the hub's .paperboat with its trash, .git), which a guest reads no file of either
   const fs::path library = real_path(package.parent_path()), file = real_path(at);
   const fs::path below = file.lexically_relative(library);
   const auto type = kPictureTypes.find(ending(file.string()));
-  if (below.empty() || *below.begin() == ".." || type == kPictureTypes.end()) return std::nullopt;
+  const auto hidden = [](const fs::path& part) { return part.string().starts_with('.'); };  // ".." among them
+  if (below.empty() || std::ranges::any_of(below, hidden) || type == kPictureTypes.end()) return std::nullopt;
   if (const auto& shared = server_state().shared) {  // a guest hears of the hub and the installed libraries only
     const auto holds = [&](const std::string& dir) { return at_or_inside(library, real_path(dir)); };
     if (!at_or_inside(library, shared->root) && !std::ranges::any_of(libraries_dirs(omc), holds)) return std::nullopt;

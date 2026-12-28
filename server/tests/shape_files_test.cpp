@@ -249,6 +249,9 @@ TEST_CASE("a picture a library's documentation names is served from the library'
   std::ofstream(dir / "Resources" / "Images" / "two words.svg") << "<svg/>";
   std::ofstream(dir / "Resources" / "notes.txt") << "notes";
   std::ofstream(outside / "secret.png") << "the host's";
+  fs::create_directories(dir / ".trash");
+  std::ofstream(dir / ".trash" / "old.png") << "thrown away";
+  fs::create_symlink(dir / ".trash" / "old.png", dir / "Resources" / "Images" / "kept.png");
   fs::create_symlink(outside / "secret.png", dir / "Resources" / "Images" / "out.png");
   fs::create_symlink(dir / "Resources" / "Images" / "rig.png", dir / "Resources" / "Images" / "again.png");
   fs::create_symlink(dir / "Resources" / "notes.txt", dir / "Resources" / "Images" / "notes.png");
@@ -269,9 +272,10 @@ TEST_CASE("a picture a library's documentation names is served from the library'
   for (const char* refused : {"modelica://Lab/Resources/notes.txt", "modelica://Lab/Resources/Images/notes.png",
                               "modelica://Lab/Resources/Images/none.png", "modelica://Lab/Resources/Images/out.png",
                               "modelica://Lab/../private/secret.png", "modelica://Lab/%2e%2e/private/secret.png",
-                              "modelica://Lab.Parts/../../private/secret.png",
-                              "modelica://Nowhere/Resources/Images/rig.png", "modelica://Lab\") ; system(\"/rig.png",
-                              "modelica://Lab", "modelica:///etc/passwd.png", "file:///etc/passwd.png"}) {
+                              "modelica://Lab.Parts/../../private/secret.png", "modelica://Lab/.trash/old.png",
+                              "modelica://Lab/Resources/Images/kept.png", "modelica://Nowhere/Resources/Images/rig.png",
+                              "modelica://Lab\") ; system(\"/rig.png", "modelica://Lab", "modelica:///etc/passwd.png",
+                              "file:///etc/passwd.png"}) {
     INFO(refused);
     CHECK(got(refused) == "none");
   }

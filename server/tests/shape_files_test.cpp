@@ -286,6 +286,10 @@ TEST_CASE("a picture a library's documentation names is served from the library'
   CHECK(got("modelica://Lab/Resources/Images/rig.png") == "none");
   mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(base)};
   CHECK(got("modelica://Lab/Resources/Images/rig.png") == "image/png a picture");
+  // and one that is installed, wherever the hub is
+  mo::server_state().shared = mo::Shared{"token", true, "", outside};
+  REQUIRE(omc.call("setModelicaPath(\"" + fs::canonical(base).string() + "\")") == "true");
+  CHECK(got("modelica://Lab/Resources/Images/rig.png") == "image/png a picture");
   mo::server_state().shared.reset();
   fs::remove_all(base);
 }

@@ -217,16 +217,18 @@ test("a guest sees the pictures of a library class's documentation in Help (arti
 }, async () => {
   const tmp = tempDir("articula-shared-guest-pictures-");
   const root = furutaLab(tmp);
-  // a package of the hub, its documentation with a picture of its own
+  // a package of the hub, its documentation with a picture of its own. No class of the Standard Library: the job that
+  // runs these scenarios installs none (the C++ tests have the guest's rule for an installed library)
   const picture = `<img src=\\"modelica://Lab/Resources/rig.png\\"/>`;
   fs.mkdirSync(path.join(root, "Lab/Resources"), { recursive: true });
   fs.writeFileSync(path.join(root, "Lab/package.mo"), "package Lab\nend Lab;\n");
   fs.writeFileSync(path.join(root, "Lab/Resources/rig.png"), PNG);
+  fs.writeFileSync(path.join(root, "Lab/Dot.mo"), "within Lab;\nmodel Dot\nend Dot;\n");
   fs.writeFileSync(
     path.join(root, "Lab/Rig.mo"),
     `within Lab;
 model Rig
-  Modelica.Electrical.Analog.Basic.Resistor r(R = 1) annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+  Lab.Dot r annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
   annotation(Documentation(info = "<html>${picture}</html>"));
 end Rig;
 `,
@@ -241,23 +243,17 @@ end Rig;
     await page.locator('.react-flow__node[data-id="r"]').click();
     await page.keyboard.press("F1");
     const help = page.getByRole("dialog", { name: "Help" });
-
-    /** Opens `cls` in Help once every picture of it has loaded, at least `least` of them. */
-    const shows = async (cls: string, least: number) => {
-      await help.getByRole("searchbox", { name: "Search help" }).fill(cls);
-      await help.getByRole("option").filter({ hasText: cls }).first().click();
-      await help.locator(".help-page h2").getByText(cls, { exact: true }).waitFor();
-      await page.waitForFunction(
-        (least) => {
-          const all = [...document.querySelectorAll<HTMLImageElement>(".help-html img")];
-          return all.length >= least && all.every((i) => i.complete && i.naturalWidth > 0);
-        },
-        least,
-        { timeout: 60_000 },
-      );
-    };
-    await shows("Lab.Rig", 1);
-    await shows("Modelica.UsersGuide.Overview", 10);
+    await help.getByRole("searchbox", { name: "Search help" }).fill("Lab.Rig");
+    await help.getByRole("option").filter({ hasText: "Lab.Rig" }).first().click();
+    await help.locator(".help-page h2").getByText("Lab.Rig", { exact: true }).waitFor();
+    await page.waitForFunction(
+      () => {
+        const picture = document.querySelector<HTMLImageElement>(".help-html img");
+        return !!picture?.complete && picture.naturalWidth === 1;
+      },
+      null,
+      { timeout: 60_000 },
+    );
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

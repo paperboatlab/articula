@@ -55,6 +55,10 @@ test("what is renamed or trashed is said to every window, by the sharer's own wi
     assert.ok(await until(async () => (await heard(ben.page)).length === 1), `${await heard(ben.page)}`);
     assert.deepEqual(await heard(ben.page), [["Pendulum.mo", "Rod.mo"]]);
 
+    // Rod is the only class at the top of the folder now, which is not trashed while it shows: Balance shows instead
+    await ada.page.locator(".file-row", { hasText: "Control" }).click();
+    await ada.page.locator('.file-row[data-path$="/Balance.mo"]').click();
+    await ada.page.waitForFunction(() => document.title.includes("Balance"));
     await row("Rod").press("Delete");
     assert.ok(await until(async () => (await heard(ben.page)).length === 2), `${await heard(ben.page)}`);
     assert.deepEqual((await heard(ben.page))[1], ["Rod.mo", null]);

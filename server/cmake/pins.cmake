@@ -11,9 +11,9 @@ set(PIN_IXWEBSOCKET_SHA256 55f3a5d3a1a2c5f19d737c24e6aced28d1200f8f5deb45ecd8e5d
 set(PIN_MINIZ_URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip)
 set(PIN_MINIZ_SHA256 ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5)
 # paperboat at the commit the server builds paperboat::files, ::local, ::trash and ::shares from
-set(PAPERBOAT_COMMIT 57dfe7e2430d378192d347b985dac9aaf7047aed)
+set(PAPERBOAT_COMMIT d26bf85eccb679f29b8f6a82fa65eb6779eed032)
 set(PIN_PAPERBOAT_URL https://github.com/paperboatlab/paperboat/archive/${PAPERBOAT_COMMIT}.tar.gz)
-set(PIN_PAPERBOAT_SHA256 01ce5a48e3dba8cb36383d36abc589da51c89f7e0fb82080961719a31776a8ca)
+set(PIN_PAPERBOAT_SHA256 038b1a98bbd59774bab809d3bfc25662788bf5e16db97c8e7b02377de53f8016)
 # cpp-httplib, as that commit's src/shares pins it
 set(PIN_HTTPLIB_URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.67.0.tar.gz)
 set(PIN_HTTPLIB_SHA256 be711ddaf7a3655d8f23aa5655709250b24d247aedd4b2629989d18b6164e5be)

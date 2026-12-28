@@ -109,6 +109,32 @@ test("a page that the hub lets in no more says so on the diagram, in place of a 
   assert.deepEqual(errors, []);
 });
 
+// the host removes a person whose page is open, and their stream stays: the page must not ask to join without pause
+test("a page whose joins are refused asks at one pace", { skip, timeout: 120_000 }, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  await openText(page, "Pendulum.mo");
+  let asked = 0;
+  await page.route("**/live/join", (route) => {
+    asked++;
+    return route.fulfill({ status: 401, contentType: "application/json", body: "{}" });
+  });
+  // each time the stream is back, the page joins
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+    });
+    await page.waitForTimeout(250);
+  }
+  await page.waitForTimeout(2000);
+  const before = asked;
+  await page.waitForTimeout(5000);
+  assert.ok(asked - before <= 12, `${asked - before} joins in 5 s`);
+  assert.deepEqual(errors, []);
+});
+
 test("signed out and in again in another tab: back in the page, the text goes on", {
   skip,
   timeout: 120_000,

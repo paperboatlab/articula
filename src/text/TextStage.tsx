@@ -38,7 +38,7 @@ import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import { goneRefused } from "../store/gone.ts";
 import { type Actions, notWritten, written } from "../store/index.tsx";
-import { ENDED } from "../live/hub.ts";
+import { endedWords } from "../live/hub.ts";
 import { between } from "../live/draw.ts";
 import { carriedOf, closedWith, inFile, textHeld, tookCarried } from "../live/host.ts";
 import { minimal } from "../live/liveText.ts";
@@ -347,7 +347,7 @@ export function TextStage({ coming: next, ...props }: Props) {
 /** What Articula says of a live text in place of how it stands (the kit's LiveStatus), when it has something to. */
 function ownWords(live: LiveFile) {
   const s = live.status();
-  if (live.revoked()) return ENDED;
+  if (live.revoked()) return endedWords();
   if (s.off) return "Copy what you need, then reload Articula.";
   if (s.gone) return "This file is gone. Copy what you need.";
 }

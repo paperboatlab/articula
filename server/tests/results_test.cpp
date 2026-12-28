@@ -137,6 +137,71 @@ TEST_CASE("the page reads and writes results files by Paperboat's service, in th
   CHECK(page.write("new.pbr") == 403);
 }
 
+TEST_CASE("no page reaches an app's kept runs, the host's own or a guest's", "[results][shared]") {
+  const Store store;
+  const Service service(store.socket.parent_path());
+  // one kept run that is finished and one still being written, as a server writes them: the runs of any folder
+  const paperboat::pbr::Client itself(store.socket.parent_path() / "pbr.sock");
+  const auto begin = [&] {
+    const json run{{"kind", "results"},
+                   {"spool", "articula"},
+                   {"name", "secret"},
+                   {"keep", 3},
+                   {"manifest", {{"origin", {{"app", "articula"}}}}}};
+    return json::parse(itself.take({"POST", "write", {}, {}, run.dump()}));
+  };
+  const json kept = begin();
+  itself.take({"POST", "write/" + kept.at("id").get<std::string>() + "/finish", {}, {}, "{}"});
+  const std::string run = kept.at("path").get<std::string>(), writing = begin().at("id").get<std::string>();
+  std::string at = run;
+  for (std::size_t space; (space = at.find(' ')) != std::string::npos;) at.replace(space, 1, "%20");
+  const auto there = [&] { return itself.ask({"GET", "head", {{"root", "spool:articula"}, {"path", run}}}).status; };
+  REQUIRE(there() == 200);
+
+  const auto tries = [&](Asked& page) {
+    // a spool that the page names as its root is not heard: the root is the open folder's
+    CHECK(page.ask("GET", "head?root=spool:articula&path=" + at).status == 404);
+    CHECK(page.ask("GET", "results/rows?root=spool:articula&table=main&path=" + at).status == 404);
+    const Reply found = page.ask("GET", "find?root=spool:articula&deep=true");
+    CHECK(found.status == 200);
+    CHECK(found.body.find("secret") == std::string::npos);
+    CHECK(page.ask("DELETE", "runs?root=spool:articula&path=" + at).status >= 400);
+    // nor one that a request's body names
+    for (const char* route : {"subset", "export"}) {
+      INFO(route);
+      CHECK(page.ask("POST", route,
+                     {{"app", "articula"},
+                      {"app_version", "1"},
+                      {"source", {{"spool", "articula"}, {"run", run}}},
+                      {"to", {{"path", "taken.pbr"}}}})
+                .status == 403);
+    }
+    CHECK(page.ask("POST", "write",
+                   {{"kind", "results"},
+                    {"spool", "articula"},
+                    {"name", "mine"},
+                    {"manifest", {{"origin", {{"app", "articula"}}}}}})
+              .status == 403);
+    // and a write that is under way is its root's
+    CHECK(page.ask("POST", "write/" + writing + "/finish", json::object()).status == 404);
+    CHECK(page.ask("DELETE", "write/" + writing).status == 404);
+  };
+
+  mo::Omc omc;
+  REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
+  Asked host;
+  tries(host);
+  const fs::path hub = fs::canonical(store.hub);
+  fs::create_directories(hub / ".paperboat");
+  std::ofstream(hub / ".paperboat" / "hub.toml") << "id = \"h1\"\n";  // a guest who may write
+  mo::server_state().shared = mo::Shared{"token", false, "", hub};
+  Asked ada{.person = "Ada"};
+  tries(ada);
+  mo::server_state().shared.reset();
+  CHECK(there() == 200);
+  CHECK_FALSE(fs::exists(hub / "taken.pbr"));
+}
+
 TEST_CASE("a guest reads the hub's results files and writes them where they may write a model, under their own name",
           "[results][shared]") {
   const Store store;

@@ -434,7 +434,10 @@ function LiveStage({
   });
   const s = live.status();
   const waits = !s.joined && !view;
-  const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked();
+  // in the trash, what shows is read and copied, not changed. A file that only looks gone for a moment, as one that is
+  // being renamed does, keeps taking what is typed
+  const binned = s.trash !== undefined || !!actions.gone?.entry;
+  const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked() || binned;
   const said = ownWords(live);
   const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, nth]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl S and `:w` have nothing to save: they write what was just typed without waiting
@@ -460,8 +463,10 @@ function LiveStage({
           )
         }
       >
-        {/* the kit's line, beside the keys that keep the text */}
-        {!said && (s.joined || s.away) && <LiveStatus status={s} answered={answered} onSave={save} />}
+        {/* the kit's line, beside the keys that keep the text; nothing is written to a file in the trash: no Retry save */}
+        {!said && (s.joined || s.away) && (
+          <LiveStatus status={{ ...s, joined: s.joined && s.trash === undefined }} answered={answered} onSave={save} />
+        )}
         <DraftKeys
           size="sm"
           // the text is written out only for a download

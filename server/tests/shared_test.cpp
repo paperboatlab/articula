@@ -885,10 +885,22 @@ TEST_CASE("the writer is told to wait before a write and to go on after it", "[s
     mo::server_state().shared = hub.shared;
     json told;
     const mo::Session ada{{}, {}, {"a1", "Ada", 2}, [&](const std::string& text) { told = json::parse(text); }};
-    REQUIRE(op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada)["ok"] == true);
+    const json binned = op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada);
+    REQUIRE(binned["ok"] == true);
     CHECK(told == json{{"op", "files"}, {"by", "Ada"}, {"gone", {{{"file", "/furuta-lab/Tank.mo"}}}}});
-    // what went to the trash is said with the release, for the windows that show it
-    CHECK(said() == std::vector<std::string>{held, "/_hold token-1 {\"held\":false,\"moved\":[[\"Tank.mo\",null]]}"});
+    // what went to the trash, what came back and what left it for good is said with the release, for the windows on it
+    const std::string entry = binned["result"]["id"];
+    const auto released = [](const std::string& item) {
+      return "/_hold token-1 {\"by\":\"Ada\",\"held\":false,\"moved\":[" + item + "]}";
+    };
+    CHECK(said() == std::vector<std::string>{held, released("[\"Tank.mo\",null,\"" + entry + "\"]")});
+    REQUIRE(op(omc, {{"op", "trash_restore"}, {"entry", entry}}, ada)["ok"] == true);
+    CHECK(said() == std::vector<std::string>{held, released("[\"Tank.mo\",\"Tank.mo\",\"" + entry + "\"]")});
+    const std::string again =
+        op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada)["result"]["id"];
+    said();
+    REQUIRE(op(omc, {{"op", "trash_delete"}, {"entry", again}}, ada)["ok"] == true);
+    CHECK(said() == std::vector<std::string>{held, released("[null,null,\"" + again + "\"]")});
     mo::server_state().shared.reset();
     op(omc, {{"op", "close_workspace"}});
   }

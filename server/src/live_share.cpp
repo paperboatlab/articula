@@ -48,20 +48,13 @@ std::optional<shares::Share> open_share() {
   return share;
 }
 
-void tell_share(const std::vector<std::pair<fs::path, fs::path>>& gone) {
+void tell_share(const std::vector<Moved>& moved) {
   const auto share = open_share();
   if (!share) return;
-  const fs::path root = current_place().root;
-  const auto named = [&](const fs::path& file) {
-    return file.lexically_normal().lexically_relative(root).generic_string();
-  };
-  json moved = json::array();
-  for (const auto& [from, to] : gone)
-    moved.push_back(json::array({named(from), to.empty() ? json() : json(named(to))}));
   shares::pass_on(*share, {"POST",
                            "/articula/live/moved",
                            {{"content-type", "application/json"}},
-                           json{{"moved", std::move(moved)}}.dump()});
+                           json{{"moved", moved_said(current_place().root, moved)}}.dump()});
 }
 
 json share_message(const std::optional<shares::Share>& share) {

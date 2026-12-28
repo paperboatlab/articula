@@ -223,17 +223,36 @@ TEST_CASE("the host's page is told of a share of the open hub, and its live rout
   CHECK(Client(setup.port, std::string("/live/furuta/socket?window=") + kWindow).close_code() == 4503);
 }
 
-TEST_CASE("what this window puts in the trash is said to the share, by its path in the hub") {
+TEST_CASE("what this window puts in the trash, restores and deletes is said to the share, by its path in the hub") {
   const Setup setup;
   StandIn share(setup.socket, setup.root.string());
   Client page(setup.port, "/");
   REQUIRE(page.hears(kShared));
   page.ws.sendText(
       json{{"id", 1}, {"op", "delete_class"}, {"file", (setup.root / "Tank.mo").string()}, {"name", "Tank"}}.dump());
-  const std::string said = R"(POST /articula/live/moved {"moved":[["Tank.mo",null]]})";
-  for (int i = 0; i < 100 && !share.was_asked(said); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  CHECK(share.was_asked(said));
+  const auto heard = [&](const std::string& said) {
+    for (int i = 0; i < 100 && !share.was_asked(said); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    return share.was_asked(said);
+  };
+  const auto moved = [](const std::string& item) { return "POST /articula/live/moved {\"moved\":[" + item + "]}"; };
+  const articula::trash::Folder bin(setup.root, setup.root / ".paperboat" / "trash", "Articula");
+  const auto entry = [&] {
+    for (int i = 0; i < 100 && bin.list().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    return bin.list().at(0).at("id").get<std::string>();
+  };
+  const std::string first = entry();
+  CHECK(heard(moved("[\"Tank.mo\",null,\"" + first + "\"]")));
   CHECK_FALSE(fs::exists(setup.root / "Tank.mo"));
+  page.ws.sendText(json{{"id", 2}, {"op", "trash_restore"}, {"entry", first}}.dump());
+  CHECK(heard(moved("[\"Tank.mo\",\"Tank.mo\",\"" + first + "\"]")));
+  CHECK(fs::exists(setup.root / "Tank.mo"));
+  page.ws.sendText(
+      json{{"id", 3}, {"op", "delete_class"}, {"file", (setup.root / "Tank.mo").string()}, {"name", "Tank"}}.dump());
+  for (int i = 0; i < 100 && fs::exists(setup.root / "Tank.mo"); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const std::string second = entry();
+  page.ws.sendText(json{{"id", 4}, {"op", "trash_empty"}}.dump());
+  CHECK(heard(moved("[null,null,\"" + second + "\"]")));
 }
 
 TEST_CASE("the page's live sockets are joined to the share's, until either ends") {

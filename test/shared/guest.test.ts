@@ -4,6 +4,7 @@
 // Needs: the app shared (share/), the server's guest rules, the live routes and live text in the Text view.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { launch, tempDir } from "../browser.ts";
@@ -17,6 +18,11 @@ import { openText, textSeen, typeAfter } from "./text.ts";
 const DESKTOP = "Available in desktop Articula.";
 const HOST = "Only on the computer that shares this hub.";
 const RUN = "The host hasn't let you run code in this hub. Ask the host to allow it.";
+// one dot, 1 × 1
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 /** Why the menu's item is off, or "" when it works. */
 async function off(page: Page, menu: string, item: string) {
@@ -197,6 +203,57 @@ test("a guest reads the host's guide with F1, in the docs window over the work",
     assert.ok(at.endsWith("reference/interface.html#the-model"), at);
     await page.keyboard.press("F1");
     await page.locator(".pb-docs-window.closed").waitFor({ state: "attached" });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await front?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a guest sees the pictures of a library class's documentation in Help (articula#866)", {
+  skip: needs("share", "guestRules", "liveRoutes", "liveText"),
+  timeout: 180_000,
+}, async () => {
+  const tmp = tempDir("articula-shared-guest-pictures-");
+  const root = furutaLab(tmp);
+  // a package of the hub, its documentation with a picture of its own. No class of the Standard Library: the job that
+  // runs these scenarios installs none (the C++ tests have the guest's rule for an installed library)
+  const picture = `<img src=\\"modelica://Lab/Resources/rig.png\\"/>`;
+  fs.mkdirSync(path.join(root, "Lab/Resources"), { recursive: true });
+  fs.writeFileSync(path.join(root, "Lab/package.mo"), "package Lab\nend Lab;\n");
+  fs.writeFileSync(path.join(root, "Lab/Resources/rig.png"), PNG);
+  fs.writeFileSync(path.join(root, "Lab/Dot.mo"), "within Lab;\nmodel Dot\nend Dot;\n");
+  fs.writeFileSync(
+    path.join(root, "Lab/Rig.mo"),
+    `within Lab;
+model Rig
+  Lab.Dot r annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})));
+  annotation(Documentation(info = "<html>${picture}</html>"));
+end Rig;
+`,
+  );
+  let front: Awaited<ReturnType<typeof startFront>> | undefined;
+  let browser: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    front = await startFront(root);
+    browser = await launch();
+    const { page, errors } = await signIn(browser, front, "Ada", { patience: 60_000 });
+    await page.locator('.file-row[data-path$="/Rig.mo"]').click();
+    await page.locator('.react-flow__node[data-id="r"]').click();
+    await page.keyboard.press("F1");
+    const help = page.getByRole("dialog", { name: "Help" });
+    await help.getByRole("searchbox", { name: "Search help" }).fill("Lab.Rig");
+    await help.getByRole("option").filter({ hasText: "Lab.Rig" }).first().click();
+    await help.locator(".help-page h2").getByText("Lab.Rig", { exact: true }).waitFor();
+    await page.waitForFunction(
+      () => {
+        const picture = document.querySelector<HTMLImageElement>(".help-html img");
+        return !!picture?.complete && picture.naturalWidth === 1;
+      },
+      null,
+      { timeout: 60_000 },
+    );
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

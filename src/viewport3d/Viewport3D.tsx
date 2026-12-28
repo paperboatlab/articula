@@ -14,7 +14,9 @@ import {
   KIT_SIZE,
   kitShape,
   meshMatrix,
-  runBounds,
+  around,
+  leastView,
+  runPoints,
   sampleAt,
   type Shape,
   type Value,
@@ -25,6 +27,7 @@ export type ShapeRun = { t: number[]; series: Record<string, (number | null)[]>;
 const SPEEDS = [0.5, 1, 2, 5];
 let runs = 0;
 const FOV = 45;
+const FROM: [number, number, number] = [0.6, 0.5, 1]; // the side the view opens from
 const hex = (c: number) =>
   Math.round(Math.max(0, Math.min(255, c)))
     .toString(16)
@@ -87,17 +90,12 @@ export function Viewport3D({
   }, [settled, files]); // eslint-disable-line react-hooks/exhaustive-deps
   // the view: fitted to the shapes over the whole run, the floor under them
   const { view, reach } = useMemo(() => {
-    const [lo, hi] = runBounds(shapes, run.t, run.series, (s) => files.get(s.file ?? "")?.bounds);
+    const points = runPoints(shapes, run.t, run.series, (s) => files.get(s.file ?? "")?.bounds);
+    const [lo, hi] = around(points);
     const across = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-    const size = Math.max(0.5, across); // what is smaller than half a metre isn't blown up to fill the view
-    const more = (size - across) / Math.sqrt(12);
-    const min = lo.map((v) => v - more) as [number, number, number];
-    const max = hi.map((v) => v + more) as [number, number, number];
-    const view: View = {
-      mode: "3d",
-      floor: lo[1] - 0.01,
-      camera: { box: { min, max }, from: [0.6, 0.5, 1], fov: FOV },
-    };
+    const size = Math.max(0.5, across);
+    points.push(...leastView(lo, hi, FROM, 0.5)); // what is smaller than half a metre isn't blown up to fill the view
+    const view: View = { mode: "3d", floor: lo[1] - 0.01, camera: { points, from: FROM, fov: FOV } };
     return { view, reach: size * 0.3 };
   }, [run, shapes, files]);
 

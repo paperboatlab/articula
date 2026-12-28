@@ -1,9 +1,11 @@
 #pragma once
 
-// The meshes a run's MultiBody shapes are drawn from, and the files such a mesh names itself (shape_files.cpp).
+// The meshes a run's MultiBody shapes are drawn from, and the files such a mesh names itself; and the pictures that a
+// library's documentation shows (shape_files.cpp).
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -39,5 +41,13 @@ bool mesh_has_colours(const std::filesystem::path& mesh);
 void give_shape_files(Omc& omc, nlohmann::json& shapes, bool wait = true);
 // The bytes of a mesh of a run, or of a file it names, by the name give_shape_files gave it.
 std::string shape_bytes(const std::string& name);
+
+// A picture that a library's documentation names by its modelica:// address (articula#866), and what it is served as.
+// None where the address is no picture's, where its file is not below the folder of the library it names, or, in a shared
+// hub, where that library is neither the hub's nor installed.
+struct LibraryPicture {
+  std::string bytes, type;
+};
+std::optional<LibraryPicture> library_picture(Omc& omc, const std::string& address);
 
 }  // namespace articula

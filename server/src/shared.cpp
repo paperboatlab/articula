@@ -658,7 +658,8 @@ void guest_http(const Shared& shared, std::string_view method, std::string_view 
   if (path == "/api/screenshot" && method == "GET") return;
   if (path == "/api/screenshot" && method == "POST") return refuse_hosts_place(shared, shared.root / "screenshots");
   if (path == "/api/file" && method == "GET") return void(hub_path(shared, name, true));
-  if (path == "/api/shape-file" && method == "GET") return;  // a run's own, which shape_file gave a guest
+  if (path == "/api/shape-file" && method == "GET") return;       // a run's own, which shape_file gave a guest
+  if (path == "/api/library-picture" && method == "GET") return;  // library_picture keeps the host's to the host
   if ((method != "GET" && method != "HEAD") || path.starts_with("/api/")) throw say("articula.msg.host-only");
 }
 

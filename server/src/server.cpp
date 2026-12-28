@@ -274,7 +274,7 @@ ix::HttpResponsePtr refused_guest(const ix::HttpRequestPtr& request, const std::
 
 // The built app's files, only from inside `app`; `/` is index.html.
 
-ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request) {
+ix::HttpResponsePtr http(Omc& omc, const fs::path& app, const ix::HttpRequestPtr& request) {
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
   std::string path = request->uri.substr(0, request->uri.find('?'));
   if (const auto no = refused_guest(request, path)) return no;
@@ -351,6 +351,21 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
       return response;
     } catch (const Said& e) {
       return respond(404, "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
+    } catch (const std::exception& e) {
+      return respond(500, "application/json", wire({{"error", e.what()}}));
+    }
+  }
+  // a picture that a library's documentation names: GET /api/library-picture?name=<its modelica:// address>
+  if (request->method == "GET" && path == "/api/library-picture") {
+    const auto q = request->uri.find("?name=");
+    try {
+      auto picture =
+          library_picture(omc, q == std::string::npos ? std::string() : unescape(request->uri.substr(q + 6)));
+      if (!picture) return respond(404, "text/plain", "no such picture\n");
+      auto response = respond(200, picture->type, std::move(picture->bytes));
+      response->headers["X-Content-Type-Options"] = "nosniff";
+      response->headers["Content-Security-Policy"] = "sandbox";  // an SVG opened by itself runs no script
+      return response;
     } catch (const std::exception& e) {
       return respond(500, "application/json", wire({{"error", e.what()}}));
     }
@@ -873,14 +888,14 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     push(wire(one));
   });
   server.setOnConnectionCallback(
-      [&app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>& from) {
+      [&omc, &app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>& from) {
         if (!this_computer(request->headers, port) || !fronted(request->headers))
           return respond(403, "text/plain", "only for this computer's own page\n");
         if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
         const auto asked = request->headers.find(kServerHeader);
         auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
                             ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
-                            : http(app, request);
+                            : http(omc, app, request);
         response->headers[kServerHeader] = server_id();
         return response;
       });

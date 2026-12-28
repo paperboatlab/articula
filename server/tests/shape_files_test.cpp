@@ -234,3 +234,54 @@ end )" + name + ";\n");
                     "gone isn't drawn from " + lost + ": no file is there");
   CHECK_FALSE(fs::exists(nowhere));
 }
+
+TEST_CASE("a picture a library's documentation names is served from the library's folder and nowhere else",
+          "[shapes][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path base = fs::temp_directory_path() / ("articula-pictures-" + std::to_string(mo::free_port()));
+  fs::create_directories(base / "Lab" / "Resources" / "Images");
+  fs::create_directories(base / "Lab" / "Parts");
+  fs::create_directories(base / "private");
+  const fs::path dir = fs::canonical(base) / "Lab", outside = fs::canonical(base) / "private";
+  std::ofstream(dir / "package.mo") << "package Lab\nend Lab;\n";
+  std::ofstream(dir / "Parts" / "package.mo") << "within Lab;\npackage Parts\nend Parts;\n";
+  std::ofstream(dir / "Resources" / "Images" / "rig.png") << "a picture";
+  std::ofstream(dir / "Resources" / "Images" / "two words.svg") << "<svg/>";
+  std::ofstream(dir / "Resources" / "notes.txt") << "notes";
+  std::ofstream(outside / "secret.png") << "the host's";
+  fs::create_symlink(outside / "secret.png", dir / "Resources" / "Images" / "out.png");
+  fs::create_symlink(dir / "Resources" / "Images" / "rig.png", dir / "Resources" / "Images" / "again.png");
+  fs::create_symlink(dir / "Resources" / "notes.txt", dir / "Resources" / "Images" / "notes.png");
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadFile(\"" + (dir / "package.mo").string() + "\")") == "true");
+  const auto got = [&](const std::string& address) {
+    const auto picture = mo::library_picture(omc, address);
+    return picture ? picture->type + " " + picture->bytes : std::string("none");
+  };
+
+  CHECK(got("modelica://Lab/Resources/Images/rig.png") == "image/png a picture");
+  CHECK(got("Modelica://Lab/Resources/Images/rig.png") == "image/png a picture");
+  CHECK(got("modelica://Lab.Parts/../Resources/Images/rig.png") == "image/png a picture");  // from a class in it
+  CHECK(got("modelica://Lab/Resources/Images/two%20words.svg") == "image/svg+xml <svg/>");
+  CHECK(got("modelica://Lab/Resources/Images/two words.svg") == "image/svg+xml <svg/>");
+  CHECK(got("modelica://Lab/Resources/Images/again.png") == "image/png a picture");  // a link that stays in it
+
+  for (const char* refused : {"modelica://Lab/Resources/notes.txt", "modelica://Lab/Resources/Images/notes.png",
+                              "modelica://Lab/Resources/Images/none.png", "modelica://Lab/Resources/Images/out.png",
+                              "modelica://Lab/../private/secret.png", "modelica://Lab/%2e%2e/private/secret.png",
+                              "modelica://Lab.Parts/../../private/secret.png",
+                              "modelica://Nowhere/Resources/Images/rig.png", "modelica://Lab\") ; system(\"/rig.png",
+                              "modelica://Lab", "modelica:///etc/passwd.png", "file:///etc/passwd.png"}) {
+    INFO(refused);
+    CHECK(got(refused) == "none");
+  }
+  CHECK(got("modelica://Lab/Resources/Images/" + std::string(5000, 'a') + ".png") == "none");
+
+  // a guest of a hub elsewhere: nothing of a folder that is neither the hub's nor installed; the hub's own, yes
+  mo::server_state().shared = mo::Shared{"token", true, "", outside};
+  CHECK(got("modelica://Lab/Resources/Images/rig.png") == "none");
+  mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(base)};
+  CHECK(got("modelica://Lab/Resources/Images/rig.png") == "image/png a picture");
+  mo::server_state().shared.reset();
+  fs::remove_all(base);
+}

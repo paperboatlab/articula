@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -157,6 +158,13 @@ fs::path place_of(Omc& omc, const std::string& address) {
   return omc.host_path(address.starts_with("file://") ? unescape(address.substr(7)) : address);
 }
 
+// The kinds of picture that a documentation page shows, by the end of their names, and what each is served as.
+const std::map<std::string, std::string, std::less<>> kPictureTypes = {
+    {".png", "image/png"}, {".jpg", "image/jpeg"},  {".jpeg", "image/jpeg"},   {".gif", "image/gif"},
+    {".bmp", "image/bmp"}, {".webp", "image/webp"}, {".svg", "image/svg+xml"},
+};
+constexpr std::uint64_t kPictureMost = 20 << 20;
+
 }  // namespace
 
 ShapeIn shape_in(const std::string& type) {
@@ -260,6 +268,39 @@ std::string shape_bytes(const std::string& name) {
     if (!mesh.empty()) return mesh_bytes(mesh, file);
   } catch (const std::runtime_error&) {}
   throw say("articula.msg.no-file", {{"path", file}});
+}
+
+std::optional<LibraryPicture> library_picture(Omc& omc, const std::string& address) {
+  constexpr std::string_view scheme = "modelica://";
+  // no longer than a path can be; it goes to omc, its class's name into an expression
+  if (address.size() > 4096 || lower(address.substr(0, scheme.size())) != scheme) return std::nullopt;
+  const auto slash = address.find('/', scheme.size());
+  if (slash == std::string::npos) return std::nullopt;
+  const std::string cls = address.substr(scheme.size(), slash - scheme.size());
+  const auto named = [](unsigned char c) { return std::isalnum(c) != 0 || c == '_' || c == '.'; };
+  if (cls.empty() || !std::ranges::all_of(cls, named) || !kPictureTypes.contains(ending(address))) return std::nullopt;
+  const auto turn = omc.alone();  // what omc says of a name it finds no file for is read by a second call
+  // the library is the class's first name and its folder that of the file it is in, which omc has of a loaded one only
+  const fs::path package = text_of(omc.call("getSourceFile(" + cls.substr(0, cls.find('.')) + ")"));
+  if (!package.is_absolute()) return std::nullopt;
+  // the scheme may be written "Modelica://"; place_of and omc know the small one
+  const fs::path at = place_of(omc, std::string(scheme) + address.substr(scheme.size()));
+  std::error_code ec;
+  if (!at.is_absolute() || !fs::is_regular_file(at, ec)) return std::nullopt;
+  // where both really are: a link may stay in the library, none may lead out of it, and to a picture only
+  const fs::path library = real_path(package.parent_path()), file = real_path(at);
+  const fs::path below = file.lexically_relative(library);
+  const auto type = kPictureTypes.find(ending(file.string()));
+  if (below.empty() || *below.begin() == ".." || type == kPictureTypes.end()) return std::nullopt;
+  if (const auto& shared = server_state().shared) {  // a guest hears of the hub and the installed libraries only
+    const auto holds = [&](const std::string& dir) { return at_or_inside(library, real_path(dir)); };
+    if (!at_or_inside(library, shared->root) && !std::ranges::any_of(libraries_dirs(omc), holds)) return std::nullopt;
+  }
+  try {
+    return LibraryPicture{files::Beneath::under(library, below.generic_string()).whole(kPictureMost), type->second};
+  } catch (const std::runtime_error&) {
+    return std::nullopt;
+  }
 }
 
 }  // namespace articula

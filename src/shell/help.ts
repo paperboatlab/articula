@@ -27,6 +27,18 @@ Type a class name (\`Resistor\`) or a full path (\`Modelica.Blocks.Continuous.PI
   },
 ];
 
+/** A library's documentation names its pictures by modelica://, which no browser loads: each is asked of the server
+ *  (GET /api/library-picture, articula#866), by a whole address, as the kit's sanitizer lets a picture through. */
+function withPictures(html: string): string {
+  const page = new DOMParser().parseFromString(html, "text/html");
+  const named = page.querySelectorAll('img[src^="modelica:" i]');
+  for (const img of named) {
+    const name = encodeURIComponent(img.getAttribute("src")!);
+    img.setAttribute("src", new URL(`api/library-picture?name=${name}`, document.baseURI).href);
+  }
+  return named.length ? page.body.innerHTML : html;
+}
+
 const CLASS = "class:";
 const NAME = /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/;
 
@@ -96,7 +108,7 @@ function classHelp(omc: OmcCalls): HelpProvider {
       return {
         title: cls,
         kind: restriction || "class",
-        ...(html ? { html } : { text: "No documentation in this class." }),
+        ...(html ? { html: withPictures(html) } : { text: "No documentation in this class." }),
       };
     },
   };

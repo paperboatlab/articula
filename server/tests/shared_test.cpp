@@ -695,6 +695,8 @@ TEST_CASE("over HTTP a guest gets the app, a hub file's preview and the screensh
   CHECK(http("GET", "/api/file", ".paperboat/hub.toml") == "outside-workspace");
   CHECK(http("GET", "/api/file", "../outside/Secret.mo") == "outside-workspace");
   CHECK(http("GET", "/api/file") == "outside-workspace");
+  CHECK(http("GET", "/api/library-picture").empty());  // what of it is a guest's, library_picture says (#866)
+  CHECK(http("POST", "/api/library-picture") == "host-only");
   CHECK(http("POST", "/api/settings") == "host-only");
   CHECK(http("GET", "/api/settings") == "host-only");
   CHECK(http("POST", "/api/file", "Tank.mo") == "host-only");

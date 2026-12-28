@@ -174,6 +174,8 @@ export function useLiveFile(
       window.removeEventListener("focus", back);
     };
   }, [shared]);
+  const savedNow = useRef(saved);
+  savedNow.current = saved;
   // the share ended, or the folder is another: ahead of the effect below, which would leave each file as if it went on
   useEffect(() => {
     if (share === null || root === undefined) return;
@@ -181,6 +183,7 @@ export function useLiveFile(
       endShare(root);
       setLive(undefined);
       setOver(undefined);
+      savedNow.current(); // the file may be gone, and the word of that with it
     };
   }, [share, root]);
   const path = root !== undefined && file ? inHub(root, file) : undefined;

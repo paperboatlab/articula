@@ -50,7 +50,7 @@ import { type Gone, goneRefused, trashedAs } from "./gone.ts";
 import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
 import { inSharedHub, saveUnwritten, useLiveFile } from "../live/hub.ts";
 import { inTrash, rejoinLive } from "../live/open.ts";
-import { typingFits } from "../live/host.ts";
+import { closedWith, forgetClosed, typingFits } from "../live/host.ts";
 import {
   atRest,
   callsOf,
@@ -681,6 +681,7 @@ export function useStudioStore(
     (file: string) =>
       void (async () => {
         onDisk.current = { file, text: await omc.readFile(file) };
+        forgetClosed(file); // read since: what showed as its live text closed is old now
       })().catch(() => {}),
     [omc],
   );
@@ -999,7 +1000,7 @@ export function useStudioStore(
             if (await missing(m.file)) {
               isGone(m.file, goneWords(m.file, taken.current));
               void lose(m.file).catch(() => {});
-            }
+            } else forgetClosed(m.file);
             return none;
           }
           const began = performance.now();
@@ -1011,7 +1012,10 @@ export function useStudioStore(
             isGone(m.file, goneWords(m.file, taken.current));
             // the class may only have been renamed in it: the file itself is what counts
             if (await missing(m.file)) void lose(m.file).catch(() => {});
-          } else setNotice((now) => (said && now.text === said ? QUIET : now));
+          } else {
+            forgetClosed(m.file);
+            setNotice((now) => (said && now.text === said ? QUIET : now));
+          }
           // a part of it may be of a class written since it was read (a model kept under its tab)
           const stale = (readAt.current.get(m) ?? writes.current) !== writes.current;
           if (state === "read") forgetOwn(); // the other classes of the file changed too
@@ -2024,7 +2028,9 @@ export function useStudioStore(
       lastText() {
         const m = current.current;
         if (!m) return "";
-        const disk = onDisk.current.file === m.file ? onDisk.current.text : undefined;
+        // what showed as its live text closed is newer than what was read of it
+        const disk =
+          (m.file && closedWith(m.file)) ?? (onDisk.current.file === m.file ? onDisk.current.text : undefined);
         const text = texts.current.get(m);
         if (disk !== undefined && (!dirtyNow.current || !text)) return disk;
         // with something unsaved here: the class as it was last listed, in its package

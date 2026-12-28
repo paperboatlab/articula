@@ -173,7 +173,6 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     moved(path) {
       [before, at] = [at, path];
       session.moved(path);
-      session.again(); // what was said of it under the new name before this went by unheard
       changed();
     },
     state: current,

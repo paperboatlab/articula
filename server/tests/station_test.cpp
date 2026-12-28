@@ -2428,6 +2428,41 @@ TEST_CASE("a slider-crank and a four-bar turn as in OpenModelica, and one that c
   fs::remove_all(dir);
 }
 
+// A four-bar whose crank joint the time turns. The SDK's read() is asked after the run; from the Simplicial that has
+// NumericModel::read_at() (simplicial#973) it is of the run's end. An older one asks at t = 0, and the line isn't
+// checked then.
+TEST_CASE("a closed chain that the time moves logs its outputs as they are when the run ends (simplicial#973)",
+          "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const char* sdk = std::getenv("Paperboat_DIR");
+  if (!sdk || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-turned-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Turned.mo")
+      << "model Turned\n  parameter Real a = 0.3, b = 0.6, c = 0.45, g = 0.5;\n  Real phi(unit = \"rad\");\n"
+         "  Real th2(unit = \"rad\", start = 0.9), th3(unit = \"rad\", start = 1.9);\n"
+         "  Real s(start = 0, fixed = true);\n  output Real y = th3;\nequation\n  phi = 1.2 + 4*time;\n"
+         "  a*cos(phi) + b*cos(th2) - g - c*cos(th3) = 0;\n  a*sin(phi) + b*sin(th2) - c*sin(th3) = 0;\n"
+         "  der(s) = 1;\nend Turned;\n";
+  mo::Omc omc(in_tmp());
+  REQUIRE(mo::generate(omc, {.source = dir / "Turned.mo", .model = "Turned", .out = dir / "turned"}).path == "ode");
+  const auto y = run_station(dir / "turned", "turned", chain_flow(dir, "turned", "y"), "graph");
+  REQUIRE(y.size() > 1490);
+  const double first = y.begin()->second, last = y.rbegin()->second;
+  CHECK(std::abs(last - omc_run(omc, "Turned", "1e-10")("y", 1.5)) < 1e-5);
+  CHECK(std::abs(last - first) > 0.1);  // so that a line of t = 0 can't pass for the end's
+  if (read_text(fs::path(sdk) / "../../../include/paperboat/toolkit/model.hpp").find("read_at(") == std::string::npos) {
+    WARN("this SDK has no NumericModel::read_at(): the run's last line is not checked");
+  } else {
+    char line[64];
+    std::snprintf(line, sizeof line, "\"turned-1: y = %.4g\"", last);
+    CHECK_THAT(read_text(dir / "turned" / "run.jsonl"), Catch::Matchers::ContainsSubstring(line));
+  }
+  fs::remove_all(dir);
+}
+
 // The run that gives a closed chain's starts keeps the protected variables whatever flags the model has of its own
 // (#816): a filter of the model's would leave them out, and omc takes -emit_protected once.
 TEST_CASE("a model's own run flags don't take a closed chain's starts away", "[modelica][omc]") {

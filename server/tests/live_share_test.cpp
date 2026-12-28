@@ -66,6 +66,7 @@ struct StandIn {
   std::vector<std::string> events;  // to be sent on the stream
   bool ended = false;               // the stream is
   int refuse = 0;                   // what the stream is refused with
+  bool old = false;                 // a Paperboat 0.17's: no route that says who the host is
 
   StandIn(const fs::path& socket, const std::string& root) {
     server.set_address_family(AF_UNIX);
@@ -77,8 +78,9 @@ struct StandIn {
       res.set_content(json{{"version", 1}, {"hub", "furuta"}, {"root", root}, {"live", {{"articula", {"mo"}}}}}.dump(),
                       "application/json");
     });
-    server.Get("/auth/people", [](const httplib::Request&, httplib::Response& res) {
-      res.set_content(R"({"me": "host"})", "application/json");
+    server.Get("/auth/people", [this](const httplib::Request&, httplib::Response& res) {
+      if (old) res.status = 404;
+      else res.set_content(R"({"me": "ada"})", "application/json");
     });
     server.Post("/articula/live/.*", [heard](const httplib::Request& req, httplib::Response& res) {
       heard(req);
@@ -238,12 +240,18 @@ TEST_CASE("the page's live sockets are joined to the share's, until either ends"
   {
     Client events(setup.port, "/live/furuta/events" + query);
     REQUIRE(events.hears("open"));
-    CHECK(share.was_asked("GET /articula/live/events" + query + "&actor=host"));
+    CHECK(share.was_asked("GET /articula/live/events" + query + "&actor=ada"));
     share.send(R"({"type":"saved"})");
     CHECK(events.hears(R"({"type":"saved"})"));
     CHECK(events.said.front() == "open");
     share.end();
     CHECK(events.close_code() == 1000);
+  }
+  share.old = true;
+  {
+    Client events(setup.port, "/live/furuta/events" + query);
+    REQUIRE(events.hears("open"));
+    CHECK(share.was_asked("GET /articula/live/events" + query + "&actor=host"));
   }
   share.refuse = 403;
   CHECK(Client(setup.port, "/live/furuta/events" + query).close_code() == 4403);

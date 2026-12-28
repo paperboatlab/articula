@@ -31,6 +31,8 @@ std::optional<shares::Share> share_of(const std::string& hub) {
 // its events are only for who asks as that.
 std::optional<std::string> who_am_i(const shares::Share& share) {
   const auto answer = shares::pass_on(share, {"GET", "/auth/people", {}, {}});
+  // Paperboat 0.17 has no such route on the socket, and there the host is "host"
+  if (answer.status == 404) return "host";
   const auto said = json::parse(answer.body, nullptr, false);
   if (answer.status != 200 || !said.is_object() || !said.contains("me") || !said["me"].is_string()) return std::nullopt;
   return said["me"].get<std::string>();

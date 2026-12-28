@@ -4464,6 +4464,8 @@ std::map<std::string, std::string> external_files(const Spec& s) {
   return out;
 }
 
+// The installed SDK is asked for by no version (simplicial#811): it takes a request for its own major one only, so a
+// number would be refused by 0.x or by 1.x, and Articula writes a station without knowing which one builds it.
 std::string cmake(const Spec& s) {
   std::string
       c_sources;  // the external functions' C (articula#184), compiled as C, as the station's module compiles it
@@ -4493,7 +4495,7 @@ if(PAPERBOAT_ENGINE_DIR)
   set(PAPERBOAT_ENGINE_DIR "${PAPERBOAT_ENGINE_DIR}" CACHE PATH "Paperboat engine sources")
   add_subdirectory(${PAPERBOAT_ENGINE_DIR} paperboat EXCLUDE_FROM_ALL)
 else()
-  find_package(Paperboat 0.1 CONFIG REQUIRED)
+  find_package(Paperboat CONFIG REQUIRED)
 endif()
 # The program lands in build/ under every generator (station.toml's run), also multi-config ones.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")

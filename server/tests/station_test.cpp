@@ -1822,6 +1822,40 @@ static std::map<double, double> signal_of(const fs::path& out, const std::string
   }
   return v;
 }
+
+// A station's project asks for no version of the SDK (simplicial#811). A stand-in for the SDK of each major, which says
+// its version by Simplicial's rule (SameMajorVersion) and has only the two targets a station links, answers a configure:
+// of a station written now, and of the example's.
+TEST_CASE("a station's project configures against a 0.x SDK and a 1.x one", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (std::system("command -v cmake >/dev/null 2>&1") != 0) SKIP("cmake not on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-sdk-version-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Lag.mo") << "model Lag\n  input Real u;\n  output Real y(start = 0, fixed = true);\n"
+                                << "equation\n  der(y) = u - y;\nend Lag;\n";
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Lag.mo", .model = "Lag", .out = dir / "lag"});
+  for (const std::string version : {"0.16.0", "1.0.0"}) {
+    const fs::path sdk = dir / ("sdk-" + version), log = sdk / "cmake.log";
+    fs::create_directories(sdk);
+    std::ofstream(sdk / "PaperboatConfig.cmake") << "add_library(paperboat::core INTERFACE IMPORTED)\n"
+                                                    "add_library(paperboat::warnings INTERFACE IMPORTED)\n";
+    std::ofstream(sdk / "version.cmake") << "include(CMakePackageConfigHelpers)\nwrite_basic_package_version_file(\""
+                                         << (sdk / "PaperboatConfigVersion.cmake").string() << "\" VERSION " << version
+                                         << " COMPATIBILITY SameMajorVersion)\n";
+    REQUIRE(std::system(("cmake -P '" + (sdk / "version.cmake").string() + "'").c_str()) == 0);
+    for (const fs::path& project : {dir / "lag", fs::path(PAPERBOAT_TEST_DATA) / "../../../examples/dc-drive-cpp"}) {
+      const int configured =
+          std::system(("cmake -S '" + project.string() + "' -B '" + (sdk / project.filename()).string() +
+                       "' -DPaperboat_DIR='" + sdk.string() + "' >'" + log.string() + "' 2>&1")
+                          .c_str());
+      INFO(version << " " << project.string() << "\n" << read_text(log));
+      CHECK(configured == 0);
+    }
+  }
+}
+
 // A station generated into `out`, built against Simplicial's SDK ($Paperboat_DIR, which CMake's find_package reads)
 // and run headless on `flow`: each sample of `node`'s signal, by time.
 static std::map<double, double> run_station(const fs::path& out, const std::string& name, const fs::path& flow,

@@ -52,6 +52,8 @@ function installApps(home: string) {
 export const passesMoved = () => fs.readFileSync(gateway!, "utf8").includes("POST /live/moved");
 
 export interface Share {
+  /** Stops it answering, its socket still open: what is typed from here on isn't taken. `kill` it next. */
+  pause(): void;
   child: ChildProcess;
   /** Articula's address for the hub's people, and this run's developer code. */
   url: string;
@@ -78,12 +80,13 @@ async function share(root: string): Promise<Share> {
   const url = /Shared hub (\S+)/.exec(said)![1]!;
   const given = /Developer code (?:in )?(\S+)/.exec(said)![1]!;
   const code = fs.existsSync(given) ? fs.readFileSync(given, "utf8").trim() : given;
+  const pause = () => void child.kill("SIGSTOP");
   const end = (signal: NodeJS.Signals) => async () => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill(signal);
     await ended;
   };
-  return { child, url: `${url}articula/`, code, stop: end("SIGTERM"), kill: end("SIGKILL") };
+  return { child, url: `${url}articula/`, code, stop: end("SIGTERM"), kill: end("SIGKILL"), pause };
 }
 
 /** The hub, the host's own window on it, and whoever joins. `start` shares the hub; `join` signs a guest in to the

@@ -214,3 +214,48 @@ test("a class the host renames goes on in the renamed file for the guests, in th
     await hub.close();
   }
 });
+
+test("a share killed after the host went on to a second file: the first has its words, the second one's are asked about", {
+  skip: needsShare(...parts),
+  timeout: 240_000,
+}, async () => {
+  const hub = await hostAndShare();
+  try {
+    const file = path.join(hub.root, "Pendulum.mo");
+    const other = path.join(hub.root, "Control/Balance.mo");
+    const running = await hub.start();
+    const host = await hub.open("Pendulum.mo");
+    await host.page.locator(".file-row", { hasText: "Control" }).click();
+    assert.ok(await until(() => isLive(host)), "the host's window didn't join");
+
+    // on to the next file at once: a window leaves a file only once its words are written
+    const first = "// typed in the first file";
+    await typeAfter(host.page, "parameter Real l", first);
+    await openText(host.page, "Balance.mo");
+    await host.page.waitForFunction(() => document.title.includes("Balance"));
+    assert.equal(times(read(file), first), 1, read(file));
+    assert.ok(await until(() => isLive(host)), "the second file isn't live");
+
+    const second = "// typed in the second file";
+    running.pause();
+    await typeAfter(host.page, "parameter Real kd", second);
+    await running.kill();
+    await delay(5000); // the window hears that the share is gone
+    assert.doesNotMatch(read(other), /second file/);
+    assert.equal(times(read(file), first), 1, read(file));
+
+    await host.page.keyboard.press("ControlOrMeta+Comma");
+    const settings = host.page.getByRole("dialog", { name: "Settings" });
+    await settings.getByText("Hub", { exact: true }).click();
+    await settings.getByRole("button", { name: "Close hub" }).click();
+    await host.page
+      .getByRole("dialog", { name: "Save changes to Balance.mo?" })
+      .getByRole("button", { name: "Save", exact: true })
+      .click();
+    assert.ok(await until(() => times(read(other), second) === 1), read(other));
+    assert.equal(times(read(file), first), 1, read(file));
+    assert.deepEqual(host.errors, []);
+  } finally {
+    await hub.close();
+  }
+});

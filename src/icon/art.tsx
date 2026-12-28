@@ -7,9 +7,11 @@
 //  - text: the UI sans, or its mono for a Courier; `%name` is left to the plate's caption.
 // The plate (kit CompactBlock) still sizes the block and draws its connector ports.
 
-import { useId, useSyncExternalStore, type ReactNode } from "react";
-import { FONT, plateSize, type IconDef } from "@paperboatlab/ui/canvas";
-import type { ArtGraphic, ArtLayer, Placement, Rgb, Xy } from "../model/types.ts";
+import { createElement, useId, useSyncExternalStore, type ReactNode } from "react";
+import { FONT, iconNodes, plateSize, type IconDef, type Prim } from "@paperboatlab/ui/canvas";
+import type { ArtGraphic, ArtLayer, Placement, Rgb, StudioModel, Xy } from "../model/types.ts";
+import { plateExtent } from "../store/read.ts";
+import { type Area, areaOn, plateSizeKey, unitOn } from "./look.ts";
 
 // ---------------------------------------------------------------- colour (OKLCH)
 
@@ -373,11 +375,65 @@ function graphic(
   );
 }
 
-const PAD = 8; // the kit's plate inset for icon art (icon.ts)
+/** The SVG attributes that place the shape `p`, whose grid of 0 to 100 lies on `area`. */
+export function placed(p: Prim, [left, top, w, h]: Area): Record<string, string | number> {
+  const r = (n: number) => +n.toFixed(2);
+  const [X, Y] = [(x: number) => r(left + (x * w) / 100), (y: number) => r(top + (y * h) / 100)];
+  const [W, H] = [(n: number) => r((n * w) / 100), (n: number) => r((n * h) / 100)];
+  switch (p.t) {
+    case "line":
+    case "poly":
+      return { points: p.p.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ") };
+    case "rect":
+      return { x: X(p.x), y: Y(p.y), width: W(p.w), height: H(p.h) };
+    case "ellipse":
+      return { cx: X(p.x + p.w / 2), cy: Y(p.y + p.h / 2), rx: W(p.w / 2), ry: H(p.h / 2) };
+    case "arc": {
+      const at = (a: number) => {
+        const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+        return `${X(p.x + (p.w / 2) * (1 + c))},${Y(p.y + (p.h / 2) * (1 - s))}`;
+      };
+      const large = (((p.a1 - p.a0) % 360) + 360) % 360 > 180 ? 1 : 0;
+      return { d: `M${at(p.a0)}A${W(p.w / 2)},${H(p.h / 2)} 0 ${large} 0 ${at(p.a1)}` };
+    }
+    case "text":
+      return { x: X(p.x), y: Y(p.y) };
+  }
+}
 
-/** The pixels a unit of the coordinate system `extent` has on a plate `w` by `h`: one scale for both axes. */
-export function unitOn([x1, y1, x2, y2]: ArtLayer["extent"], w: number, h: number): number {
-  return Math.min((w - 2 * PAD) / (Math.abs(x2 - x1) || 200), (h - 2 * PAD) / (Math.abs(y2 - y1) || 200));
+/** The coordinate system that `drawn`, the model's icon as it is by now, is saved in. */
+export const extentOf = ({ icon, iconExtent }: Pick<StudioModel, "icon" | "iconExtent">, drawn: IconDef) =>
+  (plateSizeKey(icon) === plateSizeKey(drawn) && iconExtent) || plateExtent(drawn);
+
+/** `icon` as it is drawn in the Icon view, before a save: the kit's drawing of it, its shapes where IconArt will have
+ *  them in the coordinate system `extent`, and its texts as high, with the values `params`. */
+export function DrawnIcon({
+  icon,
+  extent,
+  params,
+}: {
+  icon: IconDef;
+  extent: ArtLayer["extent"];
+  params: Record<string, unknown>;
+}) {
+  const { w, h } = plateSize(icon);
+  const [unit, area] = [unitOn(extent, w, h), areaOn(extent, w, h)];
+  const camel = (key: string) => key.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+  return (
+    <svg className="icon-art" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      {iconNodes(icon)?.map(({ tag, attrs }, i) => {
+        const p = icon.g[i]!;
+        const text = p.t === "text" && {
+          size: +(textHeight(p.size ?? 12) * unit).toFixed(2),
+          words: fillText(p.s.replaceAll("%", "%%").replace(/\{(\w+)\}/g, "%$1"), params),
+        };
+        const props = Object.fromEntries(
+          Object.entries({ ...attrs, ...placed(p, area) }).map(([k, v]) => [camel(k), v]),
+        );
+        return createElement(tag, { ...props, key: i, ...(text && { fontSize: text.size }) }, text ? text.words : null);
+      })}
+    </svg>
+  );
 }
 
 /**

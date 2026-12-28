@@ -43,22 +43,35 @@ FetchContent_Declare(ixwebsocket SYSTEM
 
 FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 
-# paperboat::pbr, from paperboat's src/pbr at PAPERBOAT_COMMIT (cmake/pins.cmake): the page's requests go by it to Paperboat's
-# results service. It brings paperboat::files: a file of the folder or hub is opened and put in place beneath it.
+# From paperboat at PAPERBOAT_COMMIT (cmake/pins.cmake): paperboat::files, a file of the folder or hub is opened and put in
+# place beneath it, paperboat::local, whose program a connection to the server is, paperboat::trash, the trash every
+# Paperboat app shares, paperboat::shares, the running share of a hub, and paperboat::pbr, by which the page's requests
+# go to Paperboat's results service.
 # -DFETCHCONTENT_SOURCE_DIR_PAPERBOAT_SRC=<a paperboat checkout> builds another.
-# miniz (MIT), its amalgamated release, is declared here first, so that it comes from the kept copy.
+pinned_url(paperboat_url PAPERBOAT)
+FetchContent_Declare(paperboat_src
+  URL ${paperboat_url}
+  URL_HASH SHA256=${PIN_PAPERBOAT_SHA256}
+  SOURCE_SUBDIR src/files)
+FetchContent_MakeAvailable(paperboat_src)
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/local ${paperboat_src_BINARY_DIR}-local)
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/trash ${paperboat_src_BINARY_DIR}-trash)
+# cpp-httplib, which src/shares declares too: declared here first, so that it comes from the kept copy
+pinned_url(httplib_url HTTPLIB)
+FetchContent_Declare(paperboat_httplib
+  URL ${httplib_url}
+  URL_HASH SHA256=${PIN_HTTPLIB_SHA256}
+  DOWNLOAD_EXTRACT_TIMESTAMP ON
+  SOURCE_SUBDIR "cmake/do-not-build")
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/shares ${paperboat_src_BINARY_DIR}-shares)
+# miniz (MIT), its amalgamated release, which src/pbr declares too: the same
 pinned_url(miniz_url MINIZ)
 FetchContent_Declare(paperboat_miniz
   URL ${miniz_url}
   URL_HASH SHA256=${PIN_MINIZ_SHA256}
   DOWNLOAD_EXTRACT_TIMESTAMP ON
   SOURCE_SUBDIR "cmake/do-not-build")
-pinned_url(paperboat_url PAPERBOAT)
-FetchContent_Declare(paperboat_src
-  URL ${paperboat_url}
-  URL_HASH SHA256=${PIN_PAPERBOAT_SHA256}
-  SOURCE_SUBDIR src/pbr)
-FetchContent_MakeAvailable(paperboat_src)
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/pbr ${paperboat_src_BINARY_DIR}-pbr)
 # The program's one miniz is that library's, built with the functions for zips: a .pst is one (export --from-pst,
 # articula#186)
 FetchContent_GetProperties(paperboat_miniz)
@@ -87,6 +100,7 @@ add_library(articula_lib
   src/generate.cpp
   src/pst.cpp
   src/server.cpp
+  src/live_share.cpp
   src/paperboat_cli.cpp
   src/workspace.cpp
   src/examples.cpp
@@ -95,17 +109,23 @@ add_library(articula_lib
   src/git.cpp
   src/model.cpp
   src/simulate.cpp
+  src/shape_files.cpp
   src/export.cpp
-  src/trash.cpp
   src/write.cpp
   src/splice.cpp
+  src/uses.cpp
   src/draw.cpp
   src/shared.cpp
   src/guest_list.cpp
   src/runs.cpp
+  src/columns.cpp
+  src/kept.cpp
+  src/pins.cpp
+  src/partial.cpp
   src/run_log.cpp
   src/results.cpp
   src/stops.cpp
+  src/boards.cpp
 )
 target_include_directories(articula_lib PUBLIC include)
 if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) behind this flag, as paperboat's
@@ -113,11 +133,12 @@ if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) beh
   target_link_options(articula_lib PUBLIC -fexperimental-library)
 endif()
 target_link_libraries(articula_lib
-  PUBLIC nlohmann_json::nlohmann_json paperboat::files
-  PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::pbr articula_miniz articula_warnings ${CMAKE_DL_LIBS}
+  PUBLIC nlohmann_json::nlohmann_json paperboat::files paperboat::trash
+  PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::local paperboat::shares paperboat::pbr articula_miniz
+          articula_warnings ${CMAKE_DL_LIBS}
 )
 if(WIN32)
-  # processes, LoadLibrary and the environment on Windows; the POSIX code stays in place
+  # processes and the environment on Windows; the POSIX code stays in place
   target_sources(articula_lib PRIVATE src/win32.cpp)
   target_link_libraries(articula_lib PRIVATE ws2_32)
   # std::getenv and friends: the server reads, never keeps, what they return
@@ -148,9 +169,14 @@ if(ARTICULA_BUILD_TESTS)
     tests/git_test.cpp
     tests/guard_test.cpp
     tests/allow_test.cpp
+    tests/boards_test.cpp
     tests/generate_test.cpp
     tests/http_test.cpp
+    tests/live_share_test.cpp
     tests/icon_test.cpp
+    tests/kept_test.cpp
+    tests/pins_test.cpp
+    tests/partial_test.cpp
     tests/model_ops_test.cpp
     tests/omc_test.cpp
     tests/packages_test.cpp
@@ -159,12 +185,13 @@ if(ARTICULA_BUILD_TESTS)
     tests/run_log_test.cpp
     tests/station_test.cpp
     tests/streamed_answer_test.cpp
-    tests/trash_test.cpp
     tests/workspace_test.cpp
     tests/write_test.cpp
     tests/splice_test.cpp
+    tests/uses_test.cpp
     tests/draw_test.cpp
     tests/shared_test.cpp
+    tests/shape_files_test.cpp
   )
   target_compile_definitions(articula_tests PRIVATE
     ARTICULA_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
@@ -172,7 +199,8 @@ if(ARTICULA_BUILD_TESTS)
     ARTICULA_SANDBOX="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/sandbox.sh"
     ARTICULA_SERVER_BIN="$<TARGET_FILE:articula-server>")
   add_dependencies(articula_tests articula-server)
-  target_link_libraries(articula_tests PRIVATE articula_lib articula_miniz ixwebsocket tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings)
+  target_link_libraries(articula_tests PRIVATE articula_lib articula_miniz ixwebsocket tomlplusplus::tomlplusplus Catch2::Catch2WithMain articula_warnings
+    paperboat_httplib)  # live_share_test.cpp's stand-in for a share
   include(Catch)
   catch_discover_tests(articula_tests)
 endif()

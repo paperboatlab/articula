@@ -4,16 +4,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { hasOmc, root, serverBin, tempDir } from "./browser.ts";
+import { serverBin, skipServer, tempDir } from "./browser.ts";
 import {
   relPath,
   defaultOut,
+  resultsSay,
   exportKinds,
   importKinds,
   linearBlock,
   moMatrix,
   parseSet,
-  runCsv,
   tableMods,
 } from "../src/transfer/Transfer.tsx";
 
@@ -35,19 +35,19 @@ test("exports land where they belong: stations/, the model's out/, runs/", () =>
   assert.match(defaultOut("results", "DCMotor", "models"), /^runs\/\d{4}-\d\d-\d\d_dc-motor\/run\.csv$/);
 });
 
-test("a run as CSV: time, then each series; a missing value is empty", () => {
-  assert.equal(
-    runCsv({ t: [0, 0.5], series: { theta: [0, 0.1], alpha: [3, null] } }),
-    "time,theta,alpha\n0,0,3\n0.5,0.1,\n",
-  );
-});
-
-test("a run as CSV has one time column, quotes a name with a comma, and reads back into a data table", () => {
-  const csv = runCsv({ t: [0, 1], series: { time: [0, 1], "x[1,2]": [3, 4], 'a"b': [5, 6] } });
-  assert.equal(csv, 'time,"x[1,2]","a""b"\n0,3,5\n1,4,6\n');
-  const mods = tableMods(csv, [2], "linear");
-  assert.ok(!("why" in mods), JSON.stringify(mods));
-  assert.equal(mods.table, "[0, 3, 5; 1, 4, 6]");
+test("a data table from a CSV as programs write it: a heading on two lines, spaces round a quoted cell (#820)", () => {
+  const table = (csv: string) => {
+    const mods = tableMods(csv, [2], "hold");
+    return "why" in mods ? mods.why : mods.table;
+  };
+  // Excel's: the mark first, a heading with a line break, CRLF
+  assert.equal(table('\uFEFF"time\r\n(s)","speed\r\n(rad/s)"\r\n0,1\r\n1,2\r\n'), "[0, 1; 1, 2]");
+  assert.equal(table('time,"x[1,2]","a""b"\n0,3,5\n1,4,6\n'), "[0, 3, 5; 1, 4, 6]");
+  assert.equal(table(' "t" , "a, ""b"""\n 0 , "1" \n"2" ,3'), "[0, 1; 2, 3]");
+  // a line is the file's, however many the headings take
+  assert.equal(table('"t\n(s)","a\n(m)"\n\n0,1\n1,x\n'), 'line 6 has "x", not a number');
+  assert.equal(table('t,a\n0,"1\n'), "a quoted cell not closed, line 3");
+  assert.equal(table('t,a\n0,1"\n'), "a quote inside an unquoted cell, line 2");
 });
 
 test("a linear import: K alone is u = −K x, A, B, C, D a StateSpace", () => {
@@ -149,12 +149,8 @@ test("a data table goes into the model: its rows inline, each number as the file
 
 // A model made by Import ▸ Data table exports on the ODE path under Auto (#257): the table the import writes, generated
 // as a station by omc (Paperboat's omc runtime, in the sandbox npm test runs in).
-const skipOmc = !fs.existsSync(serverBin)
-  ? "no server (npm run build:server)"
-  : !hasOmc() && "no omc (paperboat's omc runtime)";
+const skipOmc = skipServer("transfer.test.ts", { omc: true });
 test("an imported data table exports on the ODE path (#257)", { skip: skipOmc, timeout: 600_000 }, () => {
-  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
   const mods = tableMods("time,u\n0,0\n0.5,1\n0.5,3\n1.25,0\n", [2], "linear");
   assert.ok(!("why" in mods));
   const dir = tempDir("articula-import-table-");
@@ -180,7 +176,7 @@ test("an imported data table exports on the ODE path (#257)", { skip: skipOmc, t
       r.stdout,
       /\(ODE: its events on the Model's discrete state; its external functions compiled from their C sources\)/,
     );
-    assert.ok(fs.existsSync(path.join(dir, "out", "domain", "played.cpp")));
+    assert.ok(fs.existsSync(path.join(dir, "out", "domain", "model.cpp")));
     assert.ok(!fs.existsSync(path.join(dir, "out", "fmu")));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -191,8 +187,6 @@ test("each FMI version the export offers is one OpenModelica makes, and 3.0 says
   skip: skipOmc,
   timeout: 600_000,
 }, () => {
-  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
   const articula = (...args: string[]) => spawnSync(serverBin, args, { encoding: "utf8" });
   const versions = /--fmi (\S+)/.exec(articula("--help").stdout)![1].split("|");
   assert.ok(versions.length && !versions.includes("3.0"), versions.join());
@@ -221,8 +215,6 @@ test("an FMU gets the file name that a person gives it, whatever is in it (#655)
   skip: skipOmc,
   timeout: 600_000,
 }, async () => {
-  if (spawnSync(path.join(root, "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
-    throw new Error("transfer.test.ts: not in a sandbox: npm test runs in one");
   const dir = tempDir("articula-fmu-");
   try {
     const file = path.join(dir, "Decay.mo");
@@ -240,4 +232,10 @@ test("an FMU gets the file name that a person gives it, whatever is in it (#655)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Export names the run whose results it writes", () => {
+  const run = { t: [0], series: {} };
+  assert.equal(resultsSay({ ...run, kept: { run: 3 } }), "From Run 3; nothing runs again");
+  assert.equal(resultsSay(run), "From the last run; nothing runs again", "one that couldn't be kept has no number");
 });

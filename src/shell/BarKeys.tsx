@@ -1,16 +1,21 @@
-// The bar's right end: Check (with a model open), the Console key (its badge: the log's errors and the messages'),
-// the runtimes key (omc: its state, where it runs; the libraries), the notifications, the Panels key and the window's
-// keys. The Console key reads and toggles the page's state (src/state/console.ts).
-import type { ComponentProps, RefObject } from "react";
+// The bar's right end, in the order every app has: Check (with a model open), the others in a shared hub, the runtimes
+// key (omc: its state, where it runs; the libraries), the Console key (its badge: the log's errors and the messages'),
+// the notifications, the Board key (with a folder open), the Panels key and the window's keys. The Console key reads and
+// toggles the page's state (src/state/console.ts).
+import type { ComponentProps, ReactNode, RefObject } from "react";
 import { describe, Icon, Key, Notifications, PanelsKey, RuntimesKey, WindowKeys } from "@paperboatlab/ui";
+import { BoardKey } from "@paperboatlab/ui/board";
 import type { OmcStatus } from "../omc/omc.ts";
 import { logErrors } from "../state/console.ts";
 import { usePage } from "../state/page.tsx";
+import { BOARD_KEYS } from "./commands.ts";
 import { useIsGuest } from "./guest.ts";
 
 type Panels = ComponentProps<typeof PanelsKey>;
 
 export function BarKeys({
+  people,
+  board,
   modelOpen,
   checking,
   onCheck,
@@ -23,6 +28,10 @@ export function BarKeys({
   layout,
   onToggle,
 }: {
+  /** The others in the shared hub this page is of. */
+  people?: ReactNode;
+  /** The Board in place of the model, and back; none without a folder. */
+  board?: { on: boolean; onToggle: () => void };
   modelOpen: boolean;
   checking: boolean;
   onCheck: () => void;
@@ -55,18 +64,7 @@ export function BarKeys({
           <span className="bar-label">{checking ? "Checking…" : "Check"}</span>
         </Key>
       )}
-      <button
-        ref={consoleKey}
-        type="button"
-        className="key round"
-        aria-label={`Console (${describe("Ctrl `")})`}
-        title={`Console (${describe("Ctrl `")})`}
-        aria-pressed={state.console.shown}
-        onClick={() => dispatch({ type: "console/toggle" })}
-      >
-        <Icon name="a-console" />
-        {errors > 0 && <b className="badge bad">{errors}</b>}
-      </button>
+      {people}
       <RuntimesKey
         scope="this workspace"
         runtimes={[
@@ -103,7 +101,20 @@ export function BarKeys({
           </>
         )}
       />
+      <button
+        ref={consoleKey}
+        type="button"
+        className="key round"
+        aria-label={`Console (${describe("Ctrl `")})`}
+        title={`Console (${describe("Ctrl `")})`}
+        aria-pressed={state.console.shown}
+        onClick={() => dispatch({ type: "console/toggle" })}
+      >
+        <Icon name="a-console" />
+        {errors > 0 && <b className="badge bad">{errors}</b>}
+      </button>
       <Notifications {...notes} />
+      {board && <BoardKey {...board} back="the model" keys={describe(BOARD_KEYS)} />}
       <PanelsKey panels={panels} layout={layout} onToggle={onToggle} />
       <WindowKeys />
     </span>

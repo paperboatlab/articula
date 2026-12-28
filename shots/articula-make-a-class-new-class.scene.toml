@@ -1,0 +1,52 @@
+# corners 14
+version = 1
+app = "articula"
+name = "articula-make-a-class-new-class"
+
+[open]
+launch = "articula"
+folder = "water"
+wait = { label = "Folder: water \u00b7 switch or close" }
+
+[[step]]
+click = { text = "Tanks", in = { help = "articula.panel.files" } }
+
+[[step]]
+click = { text = "Tank", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 6
+
+[[step]]
+press = "Control+Shift+n"
+
+[[step]]
+wait = { css = "#new-class-name" }
+
+[[step]]
+click = { css = "#new-class-name" }
+
+[[step]]
+type = "Valve"
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".dialog-head h2" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = ".dialog" }
+pad = 0

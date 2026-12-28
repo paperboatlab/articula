@@ -1,6 +1,8 @@
 // The workspace: open a folder or hub, recent.json, settings, the hub's other apps, Simplicial and the Launcher.
 #include "support.hpp"
 
+#include "../src/state.hpp"
+
 TEST_CASE("an export stays in a hub, sets only name = number", "[transfer]") {
   mo::Omc omc;  // never started: each refusal comes before omc is asked
   const auto root = std::filesystem::temp_directory_path() / "articula_transfer_test";
@@ -17,10 +19,10 @@ TEST_CASE("an export stays in a hub, sets only name = number", "[transfer]") {
   REQUIRE_THROWS_WITH(
       mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a", "1\" -s=x"}}}},
                           root),
-      ContainsSubstring("name = number"));
+      ContainsSubstring("a needs a number"));
   REQUIRE_THROWS_WITH(
       mo::transfer_export(omc, {{"kind", "linear"}, {"model", "M"}, {"out", "m.jl"}, {"set", {{"a,b", "1"}}}}, root),
-      ContainsSubstring("name = number"));
+      ContainsSubstring("not a parameter name: a,b"));
   REQUIRE_THROWS_WITH(
       mo::transfer_export(omc, {{"kind", "flat"}, {"model", "Modelica.Blocks.Math.Gain"}, {"out", "g.mo"}}, root),
       ContainsSubstring("not a model"));
@@ -283,9 +285,32 @@ TEST_CASE("the hub's other apps: the CLI's apps and sessions, another app's page
   CHECK(op(omc, {{"op", "app_open"}, {"app", "x; rm"}, {"root", root}, {"path", "notes/step 1.md"}})["ok"] == false);
   CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "../x.md"}})["ok"] == false);
   CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}, {"path", "gone.md"}})["ok"] == false);
+  // with no file, the app on the folder; with no folder either, its Start page
+  fs::remove(store.home.parent_path() / "app-open-root");
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"root", root}})["result"]["url"] ==
+        "http://127.0.0.1:30474");
+  std::getline(std::ifstream(store.home.parent_path() / "app-open-root"), asked);
+  CHECK(asked == root);
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}})["result"]["url"] == "http://127.0.0.1:30475");
+  CHECK(op(omc, {{"op", "app_open"}, {"app", "malachite"}, {"path", "notes/step 1.md"}})["ok"] == false);
   setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
   CHECK(op(omc, {{"op", "apps"}})["result"] == json::array());
   CHECK(op(omc, {{"op", "sessions"}})["result"] == json::array());
+}
+
+TEST_CASE("list: Paperboat's list for Ctrl K, null from a Paperboat that has none", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  CHECK(op(omc, {{"op", "list"}})["result"][0]["id"] == "app:malachite");
+  const fs::path older = store.home.parent_path() / "older-paperboat";
+  std::ofstream(older) << "#!/bin/sh\n"
+                       << "echo '{\"error\": \"no command '\\''list'\\'' \", \"msg\": \"paperboat.msg.no-command\"}'\n"
+                       << "exit 2\n";
+  fs::permissions(older, fs::perms::owner_all);
+  setenv("PAPERBOAT_BIN", older.c_str(), 1);
+  CHECK(op(omc, {{"op", "list"}})["result"].is_null());
+  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
+  CHECK(op(omc, {{"op", "list"}})["result"].is_null());
 }
 
 TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[articula]") {
@@ -448,6 +473,54 @@ TEST_CASE("an edit or a save names the file its class was read from", "[articula
   CHECK(op(omc, {{"op", "save"}, {"model", "Tank"}, {"from", b}})["ok"] == true);
   CHECK(read_text(b).find("probe") != std::string::npos);
   CHECK(read_text(a) == was);
+}
+
+// OpenModelica makes variables of its own, as $cse9 or $STATESET1.x: no page is told of one, and the run keeps them. A
+// name in quotes is a person's, whatever is in it.
+TEST_CASE("a page is told of no variable that OpenModelica made for itself", "[articula]") {
+  const Store store;
+  mo::Omc omc;  // never started
+  auto& kept = mo::server_state().kept;
+  kept.clear();
+  json run{{"t", {0.0, 1.0}}, {"series", json::object()}, {"names", json::array()}, {"units", json::object()}};
+  for (const char* name : {"x", "'a$b'", "$cse9", "$DER.x", "$whenCondition1", "$STATESET1.x", "der($STATESET1.x)"})
+    run["names"].push_back(name), run["series"][name] = {1.0, 2.0}, run["units"][name] = "m";
+  kept.add(kept.began(), {.model = "Rig"}, run);
+  const json read = op(omc, {{"op", "run_result"}, {"file", "Rig"}, {"run", 1}, {"about", true}});
+  REQUIRE(read["ok"] == true);
+  CHECK(read["result"]["names"] == json{"x", "'a$b'"});
+  CHECK(read["result"]["series"].size() == 2);
+  CHECK(read["result"]["units"].size() == 2);
+  CHECK(kept.result("Rig", 1, {})["names"].size() == 7);
+  kept.clear();
+}
+
+// A pendulum on its rod: OpenModelica chooses its states as it runs, with variables of its own for that.
+TEST_CASE("a run of a real build names none of OpenModelica's own variables", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path w = store.home.parent_path() / "w";
+  fs::create_directories(w);
+  const std::string file = (w / "Rod.mo").string();
+  std::ofstream(file) << "model Rod\n  Real x(start = 0.5), y(start = -0.8), vx, vy, F;\nequation\n  der(x) = vx;\n"
+                         "  der(y) = vy;\n  der(vx) = -F * x;\n  der(vy) = -F * y - 9.81;\n  x ^ 2 + y ^ 2 = 1;\n"
+                         "end Rod;\n";
+  mo::server_state().kept.clear();
+  mo::Omc omc(in_tmp());
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", w.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file}})["ok"] == true);
+  const json ran = op(omc, {{"op", "simulate"}, {"model", "Rod"}, {"from", file}});
+  INFO(ran.dump().substr(0, 2000));
+  REQUIRE(ran["ok"] == true);
+  const json read = op(omc, {{"op", "run_result"}, {"file", file}, {"run", 1}, {"about", true}});
+  REQUIRE(read["ok"] == true);
+  for (const json& answer : {ran["result"], read["result"]}) {
+    CHECK(std::ranges::find(answer["names"], "x") != answer["names"].end());
+    for (const json& name : answer["names"]) CHECK(name.get<std::string>().find('$') == std::string::npos);
+    for (const auto& [name, _] : answer["series"].items()) CHECK(name.find('$') == std::string::npos);
+  }
+  const json had = mo::server_state().kept.result(file, 1, {})["names"];
+  CHECK(std::ranges::any_of(had, [](const json& n) { return n.get<std::string>().find('$') != std::string::npos; }));
 }
 
 // Two files that say the same: what was built from the one is no build of the other, and a run is of the file it names.

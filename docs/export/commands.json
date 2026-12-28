@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-commands/1",
   "app": "articula",
-  "version": "0.11.2",
+  "version": "0.13.0",
   "commands": [
     {
       "id": "file.new",
@@ -501,19 +501,20 @@
     },
     {
       "id": "side",
-      "label": "Source and Simulate",
+      "label": "Simulate panel",
       "menu": [
         "View"
       ],
       "keys": [
         "Ctrl Alt B"
       ],
-      "description": "Shows or hides the source and the plots, at the right.",
+      "description": "Shows or hides the runs and their plots, at the right.",
       "alias": [
         "right panel",
         "plots",
-        "code",
-        "results"
+        "results",
+        "show curves",
+        "graphs"
       ]
     },
     {
@@ -571,6 +572,26 @@
         "run menu"
       ],
       "first": "file.open"
+    },
+    {
+      "id": "board",
+      "label": "Board",
+      "menu": [
+        "View"
+      ],
+      "keys": [
+        "Alt B"
+      ],
+      "when": "a folder or hub is open",
+      "description": "Shows your folder's Boards, with the runs you put on them.",
+      "alias": [
+        "dashboard",
+        "canvas of runs",
+        "pin a run",
+        "overview",
+        "compare runs"
+      ],
+      "first": "file.openFolder"
     },
     {
       "id": "stage-diagram",
@@ -643,91 +664,51 @@
         "View"
       ],
       "keys": [],
-      "description": "Every equation of the model, beside the diagram.",
+      "when": "a model is open",
+      "description": "Every equation of the model, written out.",
       "alias": [
         "equations",
         "flattened",
         "all equations",
         "source"
-      ]
+      ],
+      "first": "file.open"
     },
     {
       "id": "cpp",
-      "label": "Causal ODE (C++)",
+      "label": "C++",
       "menu": [
         "View"
       ],
       "keys": [],
+      "when": "a model is open",
       "description": "The code the model becomes for a station.",
       "alias": [
         "code",
         "c++",
         "generated code",
         "source"
-      ]
-    },
-    {
-      "id": "focus-code",
-      "label": "Source only",
-      "menu": [
-        "View"
       ],
-      "keys": [],
-      "description": "The source, without the plots.",
-      "alias": [
-        "hide plots",
-        "code only",
-        "text",
-        "one card"
-      ]
+      "first": "file.open"
     },
     {
-      "id": "focus-split",
-      "label": "Source and plots",
-      "menu": [
-        "View"
-      ],
-      "keys": [],
-      "description": "The source over the plots.",
-      "alias": [
-        "split view",
-        "both",
-        "side by side",
-        "two cards"
-      ]
-    },
-    {
-      "id": "focus-scopes",
-      "label": "Plots only",
-      "menu": [
-        "View"
-      ],
-      "keys": [],
-      "description": "The curves of the last run, and nothing else.",
-      "alias": [
-        "plot view",
-        "results window",
-        "show curves",
-        "graphs",
-        "figures"
-      ]
-    },
-    {
-      "id": "sheet",
-      "label": "Interface sheet",
+      "id": "variables",
+      "label": "Variables",
       "menu": [
         "View"
       ],
       "keys": [
         "Alt V"
       ],
+      "when": "a model is open",
       "description": "The model's inputs, outputs and parameters.",
       "alias": [
         "ports",
         "connectors",
         "inputs and outputs",
         "signature"
-      ]
+      ],
+      "first": "file.open"
     },
     {
       "id": "theme-light",
@@ -776,16 +757,36 @@
       ]
     },
     {
-      "id": "help",
-      "label": "Help…",
+      "id": "help.docs",
+      "label": "Articula docs",
       "menu": [
         "Help"
       ],
       "keys": [
         "F1"
       ],
-      "description": "The guide of this app, and every class's documentation.",
+      "description": "Articula's guide and reference, in a window over your work.",
       "alias": [
+        "docs",
+        "manual",
+        "documentation",
+        "tutorial",
+        "guide"
+      ]
+    },
+    {
+      "id": "help",
+      "label": "Help…",
+      "menu": [
+        "Help"
+      ],
+      "keys": [],
+      "description": "Every class's documentation, and the gestures of the canvas.",
+      "alias": [
+        "class docs",
+        "class help",
+        "docstring",
+        "reference",
         "docs",
         "manual",
         "documentation",

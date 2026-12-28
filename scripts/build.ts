@@ -1,10 +1,14 @@
 // Builds the page into dist/: the bundle (esbuild), its fonts, the app mark's frames (AppMark loads them
-// beside the bundle) and index.html. `--watch` rebuilds the page on change. share/gateway.mjs is built once.
+// beside the bundle) and index.html, and the guide (docs/) exported into dist/docs, which F1 opens with no connection
+// (the kit's docsSite). `--watch` rebuilds the page on change, without the guide. share/gateway.mjs is built once.
 import * as esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { docsSite } from "@paperboatlab/ui/docs-site";
 import { docsVersion } from "@paperboatlab/ui/export/files";
+import { guidePages } from "@paperboatlab/ui/guide-pages";
+import { meshWorker } from "@paperboatlab/ui/stage/build";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -28,7 +32,8 @@ fs.writeFileSync(
 </html>
 `,
 );
-// the docs F1 and Learn more open (src/shell/docs.ts): this release's, when the commit is its tag, else next (the kit's docsVersion)
+// this release's docs, when the commit is its tag, else next (the kit's docsVersion): what dist/docs says it is, and where
+// a message's Learn more leads on the site (src/shell/docs.ts)
 const docs = docsVersion(root);
 // the version About shows (src/version.ts): package.json's, the one place it is written
 const { version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
@@ -44,6 +49,8 @@ await esbuild.build({
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   logLevel: "warning",
 });
+// what reads a mesh's file, beside the page (the kit's meshFiles starts it)
+await meshWorker({ esbuild, outfile: path.join(dist, "mesh-worker.js") });
 const options: esbuild.BuildOptions = {
   entryPoints: [path.join(root, "src/main.tsx")],
   bundle: true,
@@ -56,9 +63,17 @@ const options: esbuild.BuildOptions = {
   loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
   assetNames: "fonts/[name]-[hash]",
   logLevel: "warning",
-  define: { __DOCS__: JSON.stringify(docs), __VERSION__: JSON.stringify(version) },
+  define: {
+    __DOCS__: JSON.stringify(docs),
+    __GUIDE__: JSON.stringify(guidePages(path.join(root, "docs"))), // src/shell/docs.ts
+    __VERSION__: JSON.stringify(version),
+  },
 };
 if (process.argv.includes("--watch")) {
   await (await esbuild.context(options)).watch();
   console.log("watching src/ → dist/");
-} else await esbuild.build(options);
+} else {
+  await esbuild.build(options);
+  // the guide as a site beside the page: a page that is wrong stops the build
+  await docsSite(path.join(root, "docs"), path.join(dist, "docs"), docs);
+}

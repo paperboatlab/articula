@@ -8,11 +8,12 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
-import { launch, tempDir } from "../browser.ts";
+import { acrossIcon, launch, openVariable, tempDir } from "../browser.ts";
+import type { May } from "./app.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
-import { openText, textSeen, type, typeAfter, until } from "./text.ts";
+import { lineAfter, openText, textSeen, type, typeAfter, until } from "./text.ts";
 
 const skip = needs("share", "guestRules", "liveRoutes", "liveText");
 
@@ -21,6 +22,8 @@ const HUB: Record<string, string> = {
   "Lab/package.mo": `package Lab "The arm's drive"
   connector In = input Real;
   connector Out = output Real;
+  expandable connector Bus "Signals under names"
+  end Bus;
 end Lab;
 `,
   "Lab/Amp.mo": `within Lab;
@@ -75,16 +78,18 @@ end Part;
   "data/ramp.csv": "time,u,y\n0,0,1\n1,.5,2\n",
 };
 
-/** The hub, with Ada and Ben on the diagram of Rig. */
-async function twoOnRig() {
+/** The hub, with Ada and Ben on the diagram of Rig, whose text is `rig`; `may`: what each of them may do. */
+const RUN = "The host hasn't let you run code in this hub. Ask the host to allow it.";
+
+async function twoOnRig(rig = HUB["Lab/Rig.mo"]!, may?: (name: string) => May) {
   const tmp = tempDir("articula-shared-draw-");
   const root = path.join(tmp, "Furuta Lab");
-  for (const [name, text] of Object.entries(HUB)) {
+  for (const [name, text] of Object.entries({ ...HUB, "Lab/Rig.mo": rig })) {
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     fs.writeFileSync(path.join(root, name), text);
   }
   const file = path.join(fs.realpathSync(root), "Lab/Rig.mo");
-  const front = await startFront(fs.realpathSync(root));
+  const front = await startFront(fs.realpathSync(root), { may });
   const browser = await launch();
   const close = async () => {
     await browser.close();
@@ -103,7 +108,7 @@ async function twoOnRig() {
     }
     const [ada, ben] = people.map((p) => p.page) as [Page, Page];
     const errors = () => people.flatMap((p) => p.errors.map((e) => `${p.name}'s page: ${e}`));
-    return { ada, ben, close, errors, file, disk: () => fs.readFileSync(file, "utf8") };
+    return { ada, ben, front, close, errors, file, disk: () => fs.readFileSync(file, "utf8") };
   } catch (e) {
     await close();
     throw e;
@@ -137,7 +142,8 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
 }
 
 async function port(page: Page, part: string, id: string) {
-  const box = (await node(page, part).locator(`.react-flow__handle[data-handleid="${id}"]`).boundingBox())!;
+  // a port that a wire goes in and out of has a handle for each, one on the other
+  const box = (await node(page, part).locator(`.react-flow__handle[data-handleid="${id}"]`).first().boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
@@ -168,11 +174,16 @@ async function importInto(page: Page, kind: string, read: string | RegExp, more?
   await dialog.waitFor({ state: "hidden" });
 }
 
+/** A press on the bare diagram, under the parts. */
+async function bare(page: Page) {
+  const [canvas, part] = [await page.locator(".react-flow").boundingBox(), await node(page, "b").boundingBox()];
+  await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
+}
+
 /** One of the diagram's own tools, then a click under the parts. */
 async function graphic(page: Page, tool: string) {
   await page.getByRole("button", { name: tool, exact: true }).click();
-  const [canvas, part] = [await page.locator(".react-flow").boundingBox(), await node(page, "b").boundingBox()];
-  await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
+  await bare(page);
 }
 
 /** The part `cls`, from the Library. */
@@ -190,6 +201,15 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   ],
   ["a turn", (p) => press(p, "b", "r"), /Amp b annotation \(Placement\(transformation\(.*rotation = 270\.0/],
   ["a wire", async (p) => drag(p, await port(p, "b", "y"), await port(p, "c", "u")), /^ {2}connect\(b\.y, c\.u\);$/m],
+  [
+    "a wire's end moved",
+    async (p) => {
+      const end = await p.locator('.react-flow__edge[data-id="a.y|b.u"] .react-flow__edgeupdater-target').boundingBox();
+      await drag(p, { x: end!.x + end!.width / 2, y: end!.y + end!.height / 2 }, await port(p, "c", "u"));
+    },
+    // its statement, where it stood, with the words beside it
+    /a\.u = arm\*time;\n {2}connect\(a\.y, c\.u\); \/\/ one after the other\n/,
+  ],
   ["a part", (p) => add(p, "Lab.Amp"), /^ {2}Lab\.Amp A1 annotation\(/m],
   ["a part that others look for by its name (#643)", (p) => add(p, "Lab.Sky"), /^ {2}inner Lab\.Sky sky annotation\(/m],
   [
@@ -243,7 +263,8 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a new name of a parameter",
     async (p) => {
-      await p.getByRole("button", { name: "Show Variables" }).click();
+      await p.keyboard.press("Alt+v");
+      await openVariable(p, "arm");
       await p.getByLabel("Name of arm", { exact: true }).fill("reach");
       await p.keyboard.press("Enter");
     },
@@ -252,8 +273,19 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
   [
     "a parameter made private",
     async (p) => {
-      await p.getByRole("radio", { name: "paperboat" }).click();
-      await p.locator(".var-row", { hasText: /^parm/ }).getByRole("button", { name: "passthrough" }).click();
+      // ticked off in Export station, which opens for them though they may not run code here, its key off; Variables,
+      // behind the window, says when the model has it
+      await p.keyboard.press("Alt+v");
+      const row = p.locator(".modelvars .var-row-head", { hasText: "arm" });
+      await p.keyboard.press("ControlOrMeta+e");
+      const dialog = p.getByRole("dialog", { name: "Export" });
+      await dialog.getByRole("option", { name: /^Station/ }).click();
+      const key = dialog.getByRole("button", { name: "Export station" });
+      assert.deepEqual([await key.isDisabled(), await key.getAttribute("title")], [true, RUN]);
+      await dialog.getByRole("checkbox", { name: "arm", exact: true }).click();
+      await row.filter({ hasText: "protected" }).waitFor();
+      await p.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
     },
     /parameter Real mass = 0\.1; \/\/ both\n\nprotected\n {2}final parameter Real arm\(unit="m"\)=0\.2 "its length";\n/,
   ],
@@ -359,7 +391,11 @@ test("parts one adds right after another each have a name and a place of their o
     assert.ok(await until(() => added().length === 3), disk());
     assert.deepEqual(new Set(added().map(([name]) => name)), new Set(["A1", "A2", "A3"]));
     assert.equal(new Set(added().map(([, place]) => place)).size, 3, disk());
-    assert.ok(await until(async () => (await ben.locator(".react-flow__node").count()) === 6), "Ben sees all of them");
+    for (const page of [ada, ben])
+      assert.ok(
+        await until(async () => (await page.locator(".react-flow__node").count()) === 6),
+        "both see all of them",
+      );
     assert.deepEqual(await seen(ben), await seen(ada));
     await ada.locator(".canvas").focus();
     for (let left = 2; left >= 0; left--) {
@@ -399,6 +435,69 @@ test("two who add the same kind of part at the same moment get two names and two
       assert.equal(new Set(added().map(([, place]) => place)).size, 2 * round, disk());
       for (const page of [ada, ben])
         assert.ok(await until(async () => (await page.locator(".react-flow__node").count()) === 3 + 2 * round));
+    }
+    assert.deepEqual(await seen(ben), await seen(ada));
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("a wire let go on a bus asks its name, and two who name at the same moment get no signal of both", {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  const bus = "  Bus bus annotation (Placement(transformation(extent={{-10,-50},{10,-30}})));\n";
+  const { ada, ben, close, errors, disk } = await twoOnRig(
+    HUB["Lab/Rig.mo"]!.replace("  final parameter", (line) => bus + line),
+  );
+  try {
+    const before = disk();
+    const card = (page: Page) => page.getByRole("dialog", { name: "Name in the bus" });
+    const field = (page: Page) => card(page).getByRole("textbox", { name: "Name in the bus" });
+    /** The wire from this part's output to the bus, and its name typed. */
+    const name = async (page: Page, part: string, as: string) => {
+      await drag(page, await port(page, part, "y"), await port(page, "bus", "bus"));
+      await field(page).fill(as);
+    };
+    const wire = (page: Page, id: string) => page.locator(`.react-flow__edge[data-id="${id}"]`);
+    const named = () =>
+      [...disk().matchAll(/^ {2}connect\((\w)\.y, bus\.(\w+)\);$/gm)].map(([, by, as]) => `${by} ${as}`);
+
+    await name(ada, "b", "speed");
+    await ada.keyboard.press("Enter");
+    const one = before.replace("// one after the other\n", (line) => `${line}  connect(b.y, bus.speed);\n`);
+    assert.ok(await until(() => disk() === one), disk());
+    await wire(ben, "b.y|bus.speed").waitFor({ state: "attached" });
+    await wire(ada, "b.y|bus.speed").waitFor({ state: "attached" });
+    await ada.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => disk() === before), `Ctrl Z leaves\n${disk()}`);
+    await wire(ben, "b.y|bus.speed").waitFor({ state: "detached" });
+    await wire(ada, "b.y|bus.speed").waitFor({ state: "detached" });
+
+    // the two don't always press before either hears of the other: a few times over, they do
+    for (let round = 1; round <= 5; round++) {
+      const as = `s${round}`;
+      await Promise.all([name(ada, "b", as), name(ben, "c", as)]);
+      await Promise.all([ada, ben].map((page) => page.keyboard.press("Enter")));
+      // one has the name, and the card is back for the other
+      const asked = () => Promise.all([ada, ben].map((page) => card(page).isVisible()));
+      const one = async () =>
+        named().length === round && named().at(-1)!.endsWith(` ${as}`) && new Set(await asked()).size === 2;
+      assert.ok(await until(one), `round ${round}, asked again: ${await asked()}\n${disk()}`);
+      const [asks, by] = named().at(-1)!.startsWith("b") ? [ben, "b.y"] : [ada, "c.y"];
+      await card(asks).getByText(`${as} comes from ${by} already`).waitFor();
+      assert.equal(await field(asks).inputValue(), as);
+      assert.equal(await card(asks).getByRole("button", { name: "Connect" }).isDisabled(), true);
+      await asks.keyboard.press("Escape");
+      await card(asks).waitFor({ state: "detached" });
+      // and each one's diagram, which is read again a moment after the text, has the one wire of that name
+      const ids = (page: Page) =>
+        page
+          .locator(`.react-flow__edge[data-id$="|bus.${as}"]`)
+          .evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.id).join());
+      const alone = async () => (await ids(ada)) === `${by}|bus.${as}` && (await ids(ben)) === `${by}|bus.${as}`;
+      assert.ok(await until(alone), `round ${round}: Ada sees ${await ids(ada)}, Ben ${await ids(ben)}`);
     }
     assert.deepEqual(await seen(ben), await seen(ada));
     assert.deepEqual(errors(), []);
@@ -457,7 +556,7 @@ test("the icon one draws is in the file and on the other's screen, with everythi
   const shapes = (p: Page) => stage(p).locator("rect:not(.icon-port):not(.studio-look-sel-box):not(.icon-handle)");
   const at = async (p: Page, x: number, y: number) => {
     const box = (await stage(p).boundingBox())!;
-    return { x: box.x + (box.width * x) / 100, y: box.y + (box.height * y) / 100 };
+    return { x: box.x + box.width * acrossIcon(x), y: box.y + (box.height * y) / 100 };
   };
   const box = async (p: Page, from: [number, number], to: [number, number]) => {
     await p.getByRole("button", { name: "rect", exact: true }).first().click();
@@ -553,10 +652,11 @@ test("a parameter gets another name while an icon that says it is drawn and not 
   const disk = () => fs.readFileSync(path.join(file, "../Sense.mo"), "utf8");
   const layer = (p: Page) => p.locator('[aria-label="Layers"] > .item-row').first();
   const rename = async (p: Page, from: string, to: string) => {
+    await openVariable(p, from);
     await p.getByLabel(`Name of ${from}`, { exact: true }).fill(to);
     await p.keyboard.press("Enter");
     assert.ok(await until(() => disk().includes(`Real ${to}=1`)), disk());
-    await p.getByLabel(`Name of ${to}`, { exact: true }).waitFor();
+    await p.locator(".modelvars .var-row-name b", { hasText: to }).waitFor();
   };
   try {
     const before = disk();
@@ -568,10 +668,10 @@ test("a parameter gets another name while an icon that says it is drawn and not 
     // Ada draws on it, and gives k another name before she saves; then Ben does
     await layer(ada).click();
     await ada.getByRole("radio", { name: "stroke: red" }).click();
-    for (const page of [ada, ben]) await page.getByRole("button", { name: "Show Variables" }).click();
+    for (const page of [ada, ben]) await page.keyboard.press("Alt+v"); // the Diagram, on the panel's Variables side
     await rename(ada, "k", "gain");
     await rename(ben, "gain", "rate");
-    await ada.getByLabel("Name of rate", { exact: true }).waitFor();
+    await ada.locator(".modelvars .var-row-name b", { hasText: "rate" }).waitFor();
     await ada.keyboard.press("ControlOrMeta+s");
     await ada.waitForFunction(() => !document.title.startsWith("● "));
     const now = before.replace("Real k=1", "Real rate=1").replace('"k = %k")', '"k = %rate", textColor={185, 28, 28})');
@@ -632,12 +732,17 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
     await moves(() => move(ada, "c", 60));
     await moves(() => move(ada, "c", -30));
     await typing;
+    // her page reads the file again a moment after a move, later on a busy machine, and can't once a half line is in
+    // it: what it has read is waited for first. A dragged part stands where it was let go until then; a part chosen and
+    // let be again has each stand where the page has it
+    await node(ada, "a").click({ position: { x: 16, y: 6 } });
+    await bare(ada);
+    assert.ok(await read(), "Ada's diagram has her last move as the file does");
 
     // a line half typed: the diagram takes no change, says why, and is as it was
     await ben.keyboard.press("Enter");
     await type(ben, "Real slow");
     assert.ok(await until(() => disk().includes("Real slow")));
-    assert.ok(await read(), "Ada's diagram has her last move as the file does");
     const [half, shown] = [disk(), await seen(ada)];
     await move(ada, "c", 60);
     await ada.getByRole("alert").filter({ hasText: "Nothing changed: the text has an error" }).waitFor();
@@ -654,6 +759,119 @@ test("one draws while the other types: both stay, and each Ctrl Z takes back one
     for (let n = 0; n < 3; n++) await moves(() => ada.keyboard.press("ControlOrMeta+z"));
     assert.equal(disk(), typed, "Ada's moves are back, and Ben's lines stay");
     await moves(() => ada.keyboard.press("ControlOrMeta+Shift+z"));
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("a move saved while the other types is not said to be unsaved; one the hub doesn't answer is", {
+  skip,
+  timeout: 90_000,
+}, async () => {
+  const { ada, ben, close, errors, disk } = await twoOnRig();
+  try {
+    const place = () => /(?<=Amp c annotation \()[^;]*/.exec(disk())![0];
+    const unsaved = ada.getByRole("alert").filter({ hasText: "Not in the file yet: the shared hub doesn't answer" });
+    // her window has his words: in its text, which stays behind the diagram
+    const has = (words: string) =>
+      ada.waitForFunction((w) => document.querySelector(".stage-text .cm-content")?.textContent?.includes(w), words);
+    await openText(ben, "Rig.mo");
+    await typeAfter(ben, "// by hand", "// Ben");
+    await has("// Ben");
+
+    /** Her next Save is held, on its way back or there, until he has typed `words`; then answered or lost. */
+    const moveWhileHeTypes = async (way: "answer" | "request", words: string) => {
+      let ask!: () => void, go!: () => void;
+      const asked = new Promise<void>((done) => (ask = done));
+      const typed = new Promise<void>((done) => (go = done));
+      await ada.route(
+        "**/live/save",
+        async (route) => {
+          const response = way === "answer" ? await route.fetch() : undefined;
+          ask();
+          await typed;
+          await (response ? route.fulfill({ response }) : route.abort());
+        },
+        { times: 1 },
+      );
+      await move(ada, "c", 60);
+      await asked;
+      await type(ben, words);
+      await has(words);
+      go();
+    };
+
+    const before = place();
+    await moveWhileHeTypes("answer", " types on");
+    // taken back after the move is done with: what it said has been said by then
+    await ada.locator(".canvas").focus();
+    await ada.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => place() === before), "Ctrl Z takes the move back");
+    assert.equal(await unsaved.count(), 0, "the hub has the move");
+    assert.ok(disk().includes("// Ben types on"));
+    assert.deepEqual(errors(), []);
+
+    await moveWhileHeTypes("request", " and on");
+    await unsaved.waitFor();
+  } finally {
+    await close();
+  }
+});
+
+test("each sees where the other is on the diagram, and what they picked", { skip, timeout: 90_000 }, async () => {
+  const { ada, ben, close, errors } = await twoOnRig();
+  try {
+    await node(ada, "a").click({ position: { x: 16, y: 6 } });
+    await ben.locator(".pb-peer-pointer", { hasText: "Ada" }).waitFor();
+    await ben.locator('.pb-peer-selection[data-block="a"]').waitFor();
+    assert.equal(await ada.locator(".pb-peer").count(), 0, "nobody sees their own");
+    await node(ben, "c").hover();
+    await ada.locator(".pb-peer-pointer", { hasText: "Ben" }).waitFor();
+    // in the text she is there, and no more here
+    await ada.getByRole("radio", { name: "Text" }).click();
+    await ben.locator(".pb-peer").waitFor({ state: "detached" });
+    assert.deepEqual(errors(), []);
+  } finally {
+    await close();
+  }
+});
+
+test("the host's change of a right reaches a page at once, and nothing that was drawn or typed is lost", {
+  skip,
+  timeout: 180_000,
+}, async () => {
+  const { ada, ben, front, close, errors, disk } = await twoOnRig(undefined, () => "run");
+  try {
+    const simulate = ben.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true });
+    assert.equal(await simulate.isDisabled(), false);
+    const agreed = () => until(async () => (await seen(ada)).join() === (await seen(ben)).join());
+
+    // taken away while a part is dragged, and the part let go while nothing of Ben's gets through
+    const box = (await node(ben, "c").boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + 6 };
+    await ben.mouse.move(at.x, at.y);
+    await ben.mouse.down();
+    await ben.mouse.move(at.x, at.y + 40, { steps: 5 });
+    front.say("Ben", "edit", 3000);
+    await ben.mouse.move(at.x, at.y + 80, { steps: 5 });
+    await ben.mouse.up();
+    const moved = /Amp c annotation \(Placement\(transformation\(extent=\{\{50,-\d+\},\{70,-\d+\}\}/;
+    assert.ok(await until(() => moved.test(disk())), `the move is lost:\n${disk()}`);
+    assert.ok(await until(() => simulate.isDisabled()), "Simulate greys without a reload");
+    assert.ok(await agreed(), "Ada has the move too");
+
+    // given back while half a line is typed
+    await ben.getByRole("radio", { name: "Text" }).click();
+    assert.ok(await until(async () => (await textSeen(ben)) === disk()), "Ben's text");
+    await lineAfter(ben, "a.u = arm*time");
+    await type(ben, "// half a li");
+    front.say("Ben", "run", 3000);
+    await type(ben, "ne, and its end");
+    assert.ok(await until(() => disk().includes("// half a line, and its end")), disk());
+    assert.ok(await until(async () => !(await simulate.isDisabled())), "Simulate is back without a reload");
+    assert.ok(await until(async () => (await textSeen(ben)) === disk()), "Ben sees what the file holds");
+    assert.equal(disk().split("half a li").length, 2, "and once");
     assert.deepEqual(errors(), []);
   } finally {
     await close();

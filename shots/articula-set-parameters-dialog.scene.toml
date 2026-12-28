@@ -1,0 +1,40 @@
+# corners 14
+version = 1
+app = "articula"
+name = "articula-set-parameters-dialog"
+
+[open]
+launch = "articula"
+folder = "motor"
+wait = { label = "Folder: motor \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "DCMotor", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+dblclick = { css = ".react-flow__node[data-id=\"load\"]" }
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".dialog-head h2" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = ".dialog" }
+pad = 0

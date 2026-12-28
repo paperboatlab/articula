@@ -1,0 +1,110 @@
+version = 1
+app = "articula"
+name = "articula-change-parameters-runs"
+size = [1440, 900]
+
+[open]
+launch = "articula"
+folder = "spring"
+wait = { label = "Folder: spring \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "MassSpringDamper", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { css = ".var-row-head", nth = 3 }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = "input[aria-label=\"d\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "2"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+sleep = 2
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = "[aria-label=\"Re-simulate\"]" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 2/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.querySelector('input[aria-label=\"Compare Run 1\"]').click()"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".panel-head b", in = { css = "section.panel.simside" } }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
+pad = -1
+
+[[mark]]
+kind = "number"
+n = 1
+on = { text = "as the model", in = { css = "section.panel.simside" } }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = ".var-row.open b" }
+place = "left"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { text = "Keep in model" }
+place = "right"
+dx = 8

@@ -127,10 +127,10 @@ test("docs/export and the server's header are as the code makes them, hold every
   }[];
   assert.ok(keys.some((k) => k.keys === "Ctrl R" && k.command === "simulate"));
   assert.ok(keys.some((k) => k.keys === "Ctrl ," && k.from === "kit"));
-  // F1's entry says what it does in both places: the class's documentation on the model, the Interface reference elsewhere
+  // F1's entry says what it does in both places: the class's documentation on a class, the docs window elsewhere
   const f1 = keys.find((k) => k.keys === "F1");
-  assert.match(f1?.does ?? "", /On the model \(its diagram or text\): Help with the class's documentation\./);
-  assert.match(f1?.does ?? "", /On a panel or dialog: its page in the Interface reference/);
+  assert.match(f1?.does ?? "", /a class in the Library or a name in the text: the class's documentation\./);
+  assert.match(f1?.does ?? "", /On a panel or dialog: the docs window at its page/);
   const commands = JSON.parse(fs.readFileSync(path.join(dir, "commands.json"), "utf8")).commands as {
     id: string;
     label: string;

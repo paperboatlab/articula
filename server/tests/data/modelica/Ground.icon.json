@@ -1,6 +1,6 @@
 {
   "connectors": {
-    "Pin": {
+    "Modelica.Electrical.Analog.Interfaces.Pin": {
       "flow": [
         {
           "id": "i",
@@ -81,7 +81,7 @@
     "ports": [
       {
         "at": 50,
-        "class": "Pin",
+        "class": "Modelica.Electrical.Analog.Interfaces.Pin",
         "id": "p",
         "side": "top"
       }

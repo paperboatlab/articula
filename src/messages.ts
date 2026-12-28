@@ -477,6 +477,45 @@ export const MESSAGES = msg([
     fix: "Nothing to do.",
   },
   {
+    id: "articula.msg.shape-not-drawn",
+    level: "error",
+    from: "server",
+    title: "{shape} isn't drawn from {address}: {why}",
+    params: { shape: "the shape", address: "its shapeType", why: "what is wrong with the file, in a few words" },
+    meaning: "The shape of a part is a file (its shapeType), and that file isn't there or can't be read.",
+    fix: "Check the address and that the file is there, then simulate again. A mesh is an STL, OBJ, PLY, GLB or glTF file.",
+  },
+  {
+    id: "articula.msg.shape-drawn-without",
+    level: "warning",
+    from: "server",
+    title: "{shape} is drawn from {address} without {why}",
+    params: { shape: "the shape", address: "its shapeType", why: "the files that are missing" },
+    meaning: "The mesh names files for its colours or its pictures, and some of them aren't there or can't be read.",
+    fix: "Put the files where the mesh looks for them, in its folder or one in it, then simulate again.",
+  },
+  {
+    id: "articula.msg.shape-as-box",
+    level: "warning",
+    from: "server",
+    title: "{shape} is drawn as a box and not from {address}: {why}",
+    params: { shape: "the shape", address: "its shapeType", why: "what is wrong with the file, in a few words" },
+    meaning:
+      "The shape of a part is a file of a kind Articula doesn't read, such as DXF. A box of its length, width and height stands for it.",
+    fix: "Save the file as an STL, OBJ, PLY, GLB or glTF, and write that one's address as the shapeType.",
+  },
+  {
+    id: "articula.msg.shape-large",
+    level: "warning",
+    from: "page",
+    title:
+      "{file} is {size} m long: its numbers count as metres. With extra = 1 they are multiplied by length, width and height.",
+    params: { file: "the mesh's file", size: "its longest side, in metres" },
+    meaning:
+      "The mesh is far larger than everything else in the 3D view, more than fifty times, so little else can be seen. Its file is probably in millimetres.",
+    fix: "Set the shape's extra to 1, and its length, width and height to 0.001 for a file in millimetres. Or save the file in metres. A mesh that is meant to be that large, such as a landscape, needs nothing.",
+  },
+  {
     id: "articula.msg.values-unused",
     level: "warning",
     from: "page",
@@ -514,15 +553,33 @@ export const MESSAGES = msg([
     from: "page",
     title: "{who} stopped the simulation of {model}",
     params: { who: "who stopped it", model: "the model" },
-    meaning: "Somebody else in the shared hub stopped your run, having been asked; nothing of it was kept.",
+    meaning: "Somebody else in the shared hub stopped your run, having been asked. What it had calculated is kept.",
     fix: "Simulate the model again.",
+  },
+  {
+    id: "articula.msg.run-deleted",
+    level: "done",
+    from: "page",
+    title: "Run {run} of {model} deleted",
+    params: { run: "its number", model: "the model" },
+    meaning: "The run and its results are deleted, for everybody in a shared hub.",
+    fix: "Undo brings it back.",
+  },
+  {
+    id: "articula.msg.runs-deleted",
+    level: "done",
+    from: "page",
+    title: "{count} runs of {model} deleted",
+    params: { count: "how many", model: "the model" },
+    meaning: "The runs and their results are deleted, for everybody in a shared hub.",
+    fix: "Undo brings them back.",
   },
   {
     id: "articula.msg.simulation-cancelled",
     level: "info",
     from: "page",
-    title: "Simulation cancelled",
-    meaning: "The run was stopped; nothing of it was kept.",
+    title: "Simulation stopped",
+    meaning: "You stopped the run. What it had calculated is kept.",
     fix: "Nothing to do.",
   },
 
@@ -782,6 +839,34 @@ export const MESSAGES = msg([
     fix: "Move or rename what is in the way, then undo again.",
   },
   {
+    id: "articula.msg.rename-left",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: {file} can't be changed, as {why}",
+    params: { file: "a model that uses the class", why: "it is read-only, has a mistake, or stands in an example" },
+    meaning:
+      "A rename changes the class's name in every model that uses it, all of them or none; this one can't be changed now.",
+    fix: "Mend the file or make it writable, then rename again: the question names what can't be changed.",
+  },
+  {
+    id: "articula.msg.rename-too-many",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: there are more than 20,000 model files here, too many to look through",
+    meaning:
+      "A rename looks through every .mo file of the folder or hub for uses of the class, and changes none rather than leave some out.",
+    fix: "Open the folder or hub that holds the models you work on, and rename there.",
+  },
+  {
+    id: "articula.msg.rename-taken",
+    level: "error",
+    from: "server",
+    title: "Nothing is renamed: {name} is already used in {file}",
+    params: { name: "the new name", file: "the model where it does" },
+    meaning: "A class, a part or an import there has that name, so the renamed class couldn't be told from it.",
+    fix: "Choose another name.",
+  },
+  {
     id: "articula.msg.not-in-trash",
     level: "error",
     from: "server",
@@ -821,7 +906,7 @@ export const MESSAGES = msg([
     id: "articula.msg.names-identifiers",
     level: "error",
     from: "server",
-    title: "both names must be Modelica identifiers",
+    title: "both names must be Modelica identifiers, and none of Modelica's own words",
     meaning: "A duplicate or a rename needs a class name that is an identifier.",
     fix: "Change the new name: letters, digits and _, starting with a letter.",
   },
@@ -903,7 +988,7 @@ export const MESSAGES = msg([
     params: { path: "the file" },
     meaning:
       "The file was written after Articula read it: by a save from another view, or by another program. Saving your text or your Diagram changes over it would take that back, so nothing was written.",
-    fix: "Load from disk drops yours; Keep mine saves it over the file.",
+    fix: "Load from disk drops yours. Keep mine keeps what you typed where both changed, and their other changes stay; from the Diagram it saves yours over the file.",
   },
   {
     id: "articula.msg.file-removed",
@@ -913,7 +998,7 @@ export const MESSAGES = msg([
     params: { path: "the file" },
     meaning:
       "Another window or another program renamed, moved or deleted the file after Articula read it. A save would bring it back, so nothing was written.",
-    fix: "Save it again writes it where it was, with your changes; Files › ⋯ › Trash has it as it was.",
+    fix: "Save as writes it, with your changes, where you choose. Files › ⋯ › Trash has a deleted one as it was.",
   },
   {
     id: "articula.msg.changed-outside",
@@ -979,8 +1064,8 @@ export const MESSAGES = msg([
     from: "server",
     title: "not done: it would run this folder's code, which runs or writes something on this computer",
     meaning:
-      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export.",
-    fix: "If you trust where the folder came from, allow its code, or run Simulate.",
+      "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export. In a shared hub, what somebody typed who may only edit waits until it is allowed.",
+    fix: "If you trust where the code came from, allow it.",
   },
   {
     id: "articula.msg.code-changed",
@@ -1125,8 +1210,8 @@ export const MESSAGES = msg([
     id: "articula.msg.cancelled",
     level: "info",
     from: "server",
-    title: "cancelled",
-    meaning: "The run was cancelled; nothing of it was kept.",
+    title: "stopped",
+    meaning: "The run was stopped before it had calculated anything.",
     fix: "Nothing to do.",
   },
   {
@@ -1203,7 +1288,7 @@ export const MESSAGES = msg([
     from: "server",
     title: "not a parameter name: {name}",
     params: { name: "the name" },
-    meaning: "A run's parameter override names a parameter of the model.",
+    meaning: "A value set for a run or an export names a parameter of the model.",
     fix: "Choose it from the model's parameters.",
   },
   {
@@ -1212,7 +1297,7 @@ export const MESSAGES = msg([
     from: "server",
     title: "{name} needs a number",
     params: { name: "the parameter" },
-    meaning: "A parameter override is a finite number.",
+    meaning: "A value set for a run or an export is a finite number.",
     fix: "Type a number.",
   },
   {
@@ -1373,15 +1458,6 @@ export const MESSAGES = msg([
     params: { states: "how many states", inputs: "how many inputs", outputs: "how many outputs" },
     meaning: "A linear station is A, B, C, D: the model needs at least one state, one input and one output.",
     fix: "Give the model an input and an output connector (RealInput, RealOutput).",
-  },
-  {
-    id: "articula.msg.set-syntax",
-    level: "error",
-    from: "server",
-    title: "set takes name = number: {name} = {value}",
-    params: { name: "the name", value: "the value" },
-    meaning: "An export's set gives parameters as name = number.",
-    fix: "Write each as name = number.",
   },
 
   // ── libraries, packages, paperboat ──
@@ -1574,9 +1650,10 @@ export const MESSAGES = msg([
     id: "articula.msg.needs-run",
     level: "error",
     from: "server",
-    title: "running code isn't allowed in this shared hub",
-    meaning: "Simulate, check, generate and export run code on the host's computer, which the host hasn't allowed.",
-    fix: "Ask the host to share the hub again with --run-code.",
+    title: "the host hasn't let you run code in this hub",
+    meaning:
+      "Simulate, check, generate and export run code on the computer that shares the hub. The host says for each person whether they may.",
+    fix: "Ask the host to allow it.",
   },
   {
     id: "articula.msg.run-busy",
@@ -1592,8 +1669,46 @@ export const MESSAGES = msg([
     level: "error",
     from: "server",
     title: "that run's results are gone: simulate again",
-    meaning: "A shared hub keeps the results of the last simulation only.",
+    meaning:
+      "Articula keeps the newest 20 runs of each model, fewer when they are very large, until the folder is closed, and those that are pinned.",
     fix: "Simulate the model again.",
+  },
+  {
+    id: "articula.msg.run-not-kept",
+    level: "error",
+    from: "server",
+    title: "the run's results can't be written to {folder}",
+    params: { folder: "where Articula keeps the runs" },
+    meaning: "The run ended, but its results could not be kept: most often the disk is full.",
+    fix: "Make room on the disk, then simulate again.",
+  },
+  {
+    id: "articula.msg.not-pinned",
+    level: "error",
+    from: "server",
+    title: "the run can't be pinned: {why}",
+    params: { why: "the reason, in plain words" },
+    meaning:
+      "A pinned run is written into the folder as a results file. That failed: the run is as it was, and none of it is in the folder.",
+    fix: "Check the free space and the permissions of the folder. Paperboat has to be 0.17.0 or newer.",
+  },
+  {
+    id: "articula.msg.results-too-large",
+    level: "error",
+    from: "server",
+    title: "its results are {size} GB, and Paperboat takes at most 1 GB",
+    params: { size: "the results' size in GB, written as CSV" },
+    meaning: "A run is pinned by way of Paperboat, which makes a results file of at most 1 GB of CSV.",
+    fix: "Simulate with fewer output intervals, then pin that run. Export results has every value of this one.",
+  },
+  {
+    id: "articula.msg.pin-unread",
+    level: "error",
+    from: "server",
+    title: "the pinned run can't be read from {path}: {why}",
+    params: { path: "the results file, in the folder", why: "the reason, in plain words" },
+    meaning: "A pinned run is a results file in the folder, and that one is gone, or isn't what was written.",
+    fix: "Bring the file back, from Git or a backup, or delete the run.",
   },
   {
     id: "articula.msg.use-draw",
@@ -1630,6 +1745,56 @@ export const MESSAGES = msg([
     meaning:
       "A shared hub's server writes nothing for a guest until it has read which folders hold the hub's packages.",
     fix: "Try again in a moment. If it stays, ask the host to look at .paperboat/hub.toml.",
+  },
+
+  // ── Boards ──
+  {
+    id: "articula.msg.board-name",
+    level: "error",
+    from: "server",
+    title: "{file} can't be the name of a Board's file",
+    params: { file: "the name asked for" },
+    meaning:
+      "A Board is kept in one file in the folder's .articula/boards/ (in a hub, .paperboat/articula/boards/): its name is one name, with no folders in it, no dot first, and none of / \\ : * ? \" < > |.",
+    fix: "Name the Board with letters and numbers.",
+  },
+  {
+    id: "articula.msg.board-unknown",
+    level: "error",
+    from: "server",
+    title: "No Board called {file}",
+    params: { file: "the Board's file name" },
+    meaning: "The Board's file is gone: removed or renamed, here or from outside Articula.",
+    fix: "Look at the list of Boards again.",
+  },
+  {
+    id: "articula.msg.board-unread",
+    level: "error",
+    from: "server",
+    title: "Can't read {path}: {why}",
+    params: { path: "the Board's file, or the folder of the Boards", why: "what is in the way" },
+    meaning:
+      "Something else is where the Board's file or the Boards' folder would be (a folder, a link, or a very large file), or the system doesn't let it be read. Articula doesn't write over it.",
+    fix: "Move it away, or give the Board another name.",
+  },
+  {
+    id: "articula.msg.board-pin-unknown",
+    level: "error",
+    from: "server",
+    title: "No pinned copy for {card}",
+    params: { card: "the card's id on the Board" },
+    meaning:
+      "A pinned card keeps a copy of its run beside the Board's file, in .articula/boards/<Board>/<card>.json (in a hub, .paperboat/articula/boards/<Board>/<card>.json). That copy is gone: removed by hand, or the Board's file was copied without its folder.",
+    fix: "Unpin the card to follow the model again, then pin it after the next run.",
+  },
+  {
+    id: "articula.msg.board-pin-invalid",
+    level: "error",
+    from: "server",
+    title: "That isn't a pinned card's copy: {why}",
+    params: { why: "what is wrong with it" },
+    meaning: "The file beside the Board that a pinned card keeps its copy in was changed, and doesn't read as one.",
+    fix: "Unpin the card and pin it again.",
   },
 
   // ── requests no person makes ──

@@ -113,3 +113,62 @@ test("undo of a model's first wire leaves nothing of it: no mark, and the file a
     await close();
   }
 });
+
+test("what was done on the diagram and saved is a step of Ctrl Z in Text, after what was typed there before", {
+  skip,
+  timeout: 240_000,
+}, async () => {
+  const tmp = tempDir("articula-textundo-");
+  const work = path.join(tmp, "work");
+  const file = path.join(work, "One.mo");
+  fs.mkdirSync(work);
+  fs.writeFileSync(
+    file,
+    "model One\n  Modelica.Electrical.Analog.Basic.Resistor R(R = 10) annotation(\n" +
+      "    Placement(transformation(origin = {-40, 0}, extent = {{-10, -10}, {10, 10}})));\nend One;\n",
+  );
+  const { page, close } = await startApp(file, tmp);
+  const holds = async (what: RegExp) => {
+    for (let i = 0; i < 80 && !what.test(fs.readFileSync(file, "utf8")); i++) await page.waitForTimeout(250);
+    assert.match(fs.readFileSync(file, "utf8"), what);
+  };
+  const view = (name: string) => page.getByRole("radio", { name, exact: true }).click();
+  const code = page.locator(".code-editor .cm-content");
+  const reads = async (what: RegExp) => {
+    for (let i = 0; i < 80 && !what.test(await code.innerText()); i++) await page.waitForTimeout(250);
+    assert.match(await code.innerText(), what);
+  };
+  try {
+    const part = page.locator('.react-flow__node[data-id="R"]');
+    await part.waitFor({ timeout: 120_000 });
+    await view("Text");
+    await reads(/model One/);
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.press("End");
+    await page.keyboard.type(" // typed");
+    await page.keyboard.press("ControlOrMeta+s");
+    await holds(/\/\/ typed/);
+    await view("Diagram");
+    await page.waitForTimeout(1500);
+    const box = (await part.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + 110, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(1000);
+    await page.keyboard.press("ControlOrMeta+s");
+    await holds(/origin = \{-40, -\d/);
+    await view("Text");
+    await reads(/origin = \{-40, -\d/);
+    await code.click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await reads(/origin = \{-40, 0\}/);
+    assert.match(await code.innerText(), /\/\/ typed/);
+    await page.keyboard.press("ControlOrMeta+z");
+    await reads(/model One\n/);
+    assert.doesNotMatch(await code.innerText(), /typed/);
+  } finally {
+    await close();
+  }
+});

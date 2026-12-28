@@ -2,7 +2,7 @@
 // editor's diagnostics: a dot in the gutter, the place underlined, omc's words in a tip, and a quick fix when it is
 // that simple. The same messages go to Messages as cards.
 import type { Diagnostic } from "@codemirror/lint";
-import type { Text } from "@codemirror/state";
+import { Text } from "@codemirror/state";
 import type { Message } from "@paperboatlab/ui";
 
 /** omc's messages as diagnostics. omc puts a missing `;` at the next token (7:1); the mark goes where the `;` belongs:
@@ -29,6 +29,12 @@ export function diagnosticsOf(doc: Text, messages: Message[]): Diagnostic[] {
     }
   }
   return out;
+}
+
+/** The line of the mark that diagnosticsOf sets for `m` in `text`: the one the diagram names, too. */
+export function markedLine(text: string, m: Message): number {
+  const doc = Text.of(text.split(/\r\n?|\n/));
+  return doc.lineAt(diagnosticsOf(doc, [m])[0].from).number;
 }
 
 /** The first error's words for under the editor, when Save couldn't load what it wrote. */

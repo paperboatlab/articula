@@ -15,7 +15,7 @@ import {
   useState,
 } from "react";
 import type { IconDef, IconPort, Prim } from "@paperboatlab/ui/canvas";
-import { commandKey, dialogOpen, moveItems } from "@paperboatlab/ui";
+import { commandKey, dialogOpen, moveItems, usePanelShown } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import {
   movePrims,
@@ -43,8 +43,6 @@ export type IconEditor = {
   setTool: Dispatch<SetStateAction<Tool>>;
   grid: boolean;
   setGrid: Dispatch<SetStateAction<boolean>>;
-  snap: boolean;
-  setSnap: Dispatch<SetStateAction<boolean>>;
   /** The shape being drawn, not yet in the drawing. */
   preview: Prim | null;
   previewRef: RefObject<Prim | null>;
@@ -97,7 +95,6 @@ export function IconEditorProvider({
   const [port, setPort] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
   const [grid, setGrid] = useState(true);
-  const [snap, setSnap] = useState(true);
   const [preview, showPreview] = useState<Prim | null>(null);
   const [saved, setSaved] = useState(false);
   const previewRef = useRef<Prim | null>(null);
@@ -174,8 +171,9 @@ export function IconEditorProvider({
     }
   };
 
+  const shown = usePanelShown(); // not under a Board
   useEffect(() => {
-    if (!active) return;
+    if (!active || !shown) return;
     const onKey = (e: KeyboardEvent) => {
       // behind a dialog the keys are the dialog's; one the panel or a list has taken (Esc folding it) is done
       if (e.defaultPrevented || dialogOpen()) return;
@@ -208,8 +206,6 @@ export function IconEditorProvider({
     setTool,
     grid,
     setGrid,
-    snap,
-    setSnap,
     preview,
     previewRef,
     setPreview,

@@ -1,0 +1,30 @@
+version = 1
+app = "articula"
+name = "articula-models-and-text-parts"
+
+[open]
+launch = "articula"
+folder = "parts"
+wait = { label = "Folder: parts \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "CoffeeParts", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".react-flow__node[data-id=\"coffee\"]" }, { css = ".react-flow__node[data-id=\"cup\"]" }, { css = ".react-flow__node[data-id=\"room\"]" }]
+pad = 24

@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { hoverNotch } from "./notch-open.ts";
 import { CTRL, shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { cards } from "./run-cards.ts";
 
 const skip = skipServer("notch.test.ts", { omc: true });
 
@@ -40,7 +42,6 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
   fs.writeFileSync(path.join(work, "Divider.mo"), MODEL);
   const { page, close } = await startApp(path.join(work, "Divider.mo"), tmp);
   try {
-    const peek = page.locator(".notch-peek");
     const opened = () => page.evaluate(() => !!document.querySelector(".notch[data-open]"));
     // the pointer leaves and Esc closes it (focus in it holds it open, as the kit's notch does)
     const away = async () => {
@@ -73,9 +74,26 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
       for (const sel of sels)
         assert.ok(await inside(sel), `${sel} whole in the notch at ${page.viewportSize()!.width}`);
     };
+    // A new size moves the notch's room and, over 320 ms, what is in it (the kit's --notch-move): what fits is read once
+    // both have stood still, however long a slow machine takes for that (articula#873).
     const size = async (width: number, height: number) => {
       await page.setViewportSize({ width, height });
-      await page.waitForTimeout(500);
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) => {
+            let was = "",
+              since = performance.now();
+            const look = () => {
+              const now = JSON.stringify(
+                [".notch-full", ".notch-content"].map((s) => document.querySelector(s)!.getBoundingClientRect()),
+              );
+              if (now !== was) [was, since] = [now, performance.now()];
+              if (performance.now() - since > 500) done();
+              else requestAnimationFrame(look);
+            };
+            look();
+          }),
+      );
     };
     await whole(SIMULATE, ".run-errors", MORE);
     assert.match(await page.locator(".run-errors").innerText(), /2 unconnected/);
@@ -91,8 +109,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
     await page.waitForFunction(() => !document.querySelector(".notch[data-open]"));
 
     // two errors: behind their key, each with its Fix; one: inline, with its Fix
-    await peek.hover(); // hovering opens it, as a focus or its key does
-    await page.waitForFunction(() => !!document.querySelector(".notch[data-open]"));
+    await hoverNotch(page); // hovering opens it, as a focus or its key does
     await page.getByRole("button", { name: "2 unconnected: Fix them" }).click();
     const list = page.getByRole("group", { name: "Unconnected connectors" });
     assert.deepEqual(
@@ -152,7 +169,7 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
       .locator(".notch-full")
       .getByRole("button", { name: "Simulate", exact: true })
       .waitFor({ timeout: 300_000 });
-    assert.match(await page.locator(".sim-status").innerText(), /completed/);
+    assert.deepEqual(await cards(page), ["Run 1"]);
     await away();
 
     // the Console: the bar's key (its badge the errors in it) opens the kit's window with Log and Messages; Esc closes it

@@ -6,7 +6,7 @@
 #include <catch2/catch_approx.hpp>
 #include <nlohmann/json.hpp>
 #include "articula/said.hpp"
-#include "articula/trash.hpp"
+#include <paperboat/trash/trash.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -55,8 +55,15 @@
 #include <ixwebsocket/IXWebSocketTransport.h>
 
 namespace mo = articula;
+namespace trash = paperboat::trash;
 namespace fs = std::filesystem;
 using nlohmann::json;
+
+#ifndef _WIN32
+// A stand-in may answer a peer that has just closed: its write fails then, and the test program goes on (SIGPIPE ended
+// it, by chance). A handler and not SIG_IGN, so that a program the tests start has the default again.
+inline void (*const on_broken_pipe)(int) = std::signal(SIGPIPE, [](int) {});
+#endif
 
 // For a test whose Cancel signals processes: this test case again in user, PID and mount namespaces of its own, where
 // /proc shows, and kill reaches, only what it started. `tag` names the case alone. True: it ran there and its result is
@@ -234,8 +241,17 @@ struct Store {
            "[\"md\"], \"installed\": {}}]'\n"
         << "[ \"$*\" = \"session list --json\" ] && echo '[{\"id\": \"malachite-1\", \"app\": \"malachite\", \"url\": "
            "\"http://127.0.0.1:30474/\", \"project\": \"/w\"}]'\n"
-        << "[ \"$1 $2 $3 $5 $6\" = \"app open malachite --no-open --json\" ] && echo \"$4\" > "
+        << "[ \"$1 $2 $3 $5 $6\" = \"app open malachite --no-open --json\" ] && [ \"$4\" != --start ] && echo \"$4\" > "
         << (home.parent_path() / "app-open-root").string() << " && echo '{\"url\": \"http://127.0.0.1:30474\"}'\n"
+        << "[ \"$*\" = \"app open malachite --start --no-open --json\" ] && echo '{\"url\": "
+           "\"http://127.0.0.1:30475\"}'\n"
+        << "[ \"$*\" = \"list --json\" ] && echo '[{\"id\": \"app:malachite\", \"kind\": \"app\", \"label\": "
+           "\"Malachite\", \"installed\": true}]'\n"
+        // a results file: who wrote it, or that it is none
+        << "[ \"$1 $2 $4\" = \"pbr inspect --json\" ] && case \"$3\" in\n"
+           "*/swing\\ 1.pbr) echo '{\"head\": {\"kind\": \"results\", \"origin\": {\"app\": \"simplicial\"}}}' ;;\n"
+           "*/script.pbr) echo '{\"head\": {\"kind\": \"results\", \"origin\": {}}}' ;;\n"
+           "*) echo '{\"error\": \"not-container: not a zip\"}' ;; esac\n"
         << "[ \"$*\" = \"example list --app articula --json\" ] && echo '[{\"id\": \"modelica/01-decay\", \"app\": "
            "\"articula\", "
         << "\"kind\": \"modelica\", \"name\": \"01 Decay\", \"description\": \"exponential decay\", \"path\": "

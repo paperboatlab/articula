@@ -1,62 +1,27 @@
 // The transport for articula/0: the only file in engine/modelica that knows sockets.
 
 #include "ops.hpp"
+#include "live_share.hpp"
+#include "shape_files.hpp"
 #include "outbox.hpp"
 #include "state.hpp"
 
 #include "articula/server.hpp"
 #include "articula/guard.hpp"
 #include "articula/said.hpp"
-#include "articula/trash.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <future>
-#include <iostream>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
 #include <shared_mutex>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
 
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
+#include "common.hpp"
 
 #ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
 #include <io.h>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #endif
 
 #include <ixwebsocket/IXHttpServer.h>
 #include <ixwebsocket/IXNetSystem.h>
 #include <nlohmann/json.hpp>
+#include <paperboat/local/local.hpp>
 
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
@@ -186,6 +151,28 @@ std::string as_utf8(std::string bytes) {
   return out;
 }
 
+// A query's value as it was before the page escaped it (encodeURIComponent): %XX back to its byte; a bad escape stays.
+std::string unescape(std::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  const auto hex = [](char c) {
+    return c >= '0' && c <= '9'   ? c - '0'
+           : c >= 'a' && c <= 'f' ? c - 'a' + 10
+           : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                  : -1;
+  };
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    const int hi = s[i] == '%' && i + 2 < s.size() ? hex(s[i + 1]) : -1, lo = hi < 0 ? -1 : hex(s[i + 2]);
+    if (lo < 0) {
+      out += s[i];
+      continue;
+    }
+    out += static_cast<char>(hi * 16 + lo);
+    i += 2;
+  }
+  return out;
+}
+
 namespace {
 
 ix::HttpResponsePtr respond(int code, const std::string& type, std::string body) {
@@ -196,8 +183,22 @@ ix::HttpResponsePtr respond(int code, const std::string& type, std::string body)
                                             code == 200   ? "OK"
                                             : code == 403 ? "Forbidden"
                                             : code == 409 ? "Conflict"
+                                            : code == 415 ? "Unsupported Media Type"
                                                           : "Not Found",
                                             ix::HttpErrorCode::Ok, headers, std::move(body));
+}
+
+// The page's policy: its own script files run, its worker among them, and no other script.
+constexpr const char* kPagePolicy = "script-src 'self'; object-src 'none'; base-uri 'none'";
+
+// Whether a request says its body is JSON, in any letter case and with or without parameters.
+bool says_json(const ix::WebSocketHttpHeaders& headers) {
+  const auto said = headers.find("Content-Type");
+  if (said == headers.end()) return false;
+  std::string type = said->second.substr(0, said->second.find(';'));
+  std::erase_if(type, [](unsigned char c) { return std::isspace(c); });
+  std::ranges::transform(type, type.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return type == "application/json";
 }
 
 // This server by this computer's name: localhost, 127.0.0.1 or [::1], at its own port.
@@ -221,26 +222,10 @@ bool this_computer(const ix::WebSocketHttpHeaders& headers, int port) {
   return false;
 }
 
-// A query's value as it was before the page escaped it (encodeURIComponent): %XX back to its byte; a bad escape stays.
-std::string unescape(std::string_view s) {
-  std::string out;
-  out.reserve(s.size());
-  const auto hex = [](char c) {
-    return c >= '0' && c <= '9'   ? c - '0'
-           : c >= 'a' && c <= 'f' ? c - 'a' + 10
-           : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                  : -1;
-  };
-  for (std::size_t i = 0; i < s.size(); ++i) {
-    const int hi = s[i] == '%' && i + 2 < s.size() ? hex(s[i + 1]) : -1, lo = hi < 0 ? -1 : hex(s[i + 2]);
-    if (lo < 0) {
-      out += s[i];
-      continue;
-    }
-    out += static_cast<char>(hi * 16 + lo);
-    i += 2;
-  }
-  return out;
+// And of this computer's programs only those of the user the server runs as: what another's is answered, else empty.
+std::string not_ours(ix::ConnectionState& from, int port) {
+  return paperboat::local::refusal("Articula", from.getRemoteIp(), static_cast<std::uint16_t>(from.getRemotePort()),
+                                   "127.0.0.1", static_cast<std::uint16_t>(port));
 }
 
 // A page is on another folder or hub than the open one: `named` is the root it gave, when it gave one.
@@ -259,13 +244,15 @@ ix::HttpResponsePtr refused_elsewhere(const ix::HttpRequestPtr& request) {
                  wire({{"error", words("articula.msg.other-hub")}, {"msg", "articula.msg.other-hub"}}));
 }
 
-// Who a page of a shared hub is, as its front says.
+// Who a page of a shared hub is, as its front says. Read only from what carries the token (fronted).
 Person person_of(const ix::WebSocketHttpHeaders& headers) {
   const auto said = [&](const char* name) {
     const auto it = headers.find(name);
     return it == headers.end() ? std::string() : it->second;
   };
-  return {said("X-Articula-Person"), unescape(said("X-Articula-Name")), std::atoi(said("X-Articula-Color").c_str())};
+  const std::string may = said("X-Articula-May");
+  return {said("X-Articula-Person"), unescape(said("X-Articula-Name")), std::atoi(said("X-Articula-Color").c_str()),
+          may.empty() ? std::nullopt : std::optional(may == "run")};
 }
 
 // The token every request and upgrade of a shared server carries (shared.hpp): only its own front has it.
@@ -298,9 +285,17 @@ ix::HttpResponsePtr http(const fs::path& app, Results& results, const ix::HttpRe
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
   std::string path = request->uri.substr(0, request->uri.find('?'));
   if (const auto no = refused_guest(request, path)) return no;
+  // the page's live requests, for the share of the open hub (live_share.hpp); a shared hub's go to its front
+  if (!server_state().shared && request->method == "POST" && path.starts_with("/live/")) {
+    if (!says_json(request->headers)) return respond(415, "text/plain", "a live request, as application/json\n");
+    const auto answer = pass_live(path, request->body);
+    const ix::WebSocketHttpHeaders headers(answer.headers.begin(), answer.headers.end());
+    return std::make_shared<ix::HttpResponse>(answer.status, "", ix::HttpErrorCode::Ok, headers, answer.body);
+  }
   // a page's settings flush as it goes (a keepalive request outlives it; the socket's ops wait in turn and go with
   // it); this_computer() has already turned away another site's page
   if (request->method == "POST" && path == "/api/settings") {
+    if (!says_json(request->headers)) return respond(415, "text/plain", "a patch, as application/json\n");
     const json patch = json::parse(request->body, nullptr, false);
     if (!patch.is_object()) return respond(400, "text/plain", "a patch: the settings that changed\n");
     try {
@@ -360,6 +355,22 @@ ix::HttpResponsePtr http(const fs::path& app, Results& results, const ix::HttpRe
       return respond(500, "application/json", wire({{"error", e.what()}}));
     }
   }
+  // a mesh a run's shape is drawn from, or a file that one names: GET /api/shape-file?name=<as the run's answer has it>
+  if (request->method == "GET" && path == "/api/shape-file") {
+    const auto q = request->uri.find("?name=");
+    try {
+      auto response =
+          respond(200, "application/octet-stream",
+                  shape_bytes(q == std::string::npos ? std::string() : unescape(request->uri.substr(q + 6))));
+      response->headers["X-Content-Type-Options"] = "nosniff";
+      response->headers["Content-Disposition"] = "attachment";
+      return response;
+    } catch (const Said& e) {
+      return respond(404, "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
+    } catch (const std::exception& e) {
+      return respond(500, "application/json", wire({{"error", e.what()}}));
+    }
+  }
   if (path == "/") path = "/index.html";
   std::error_code ec;
   const fs::path root = fs::weakly_canonical(app, ec);
@@ -373,7 +384,10 @@ ix::HttpResponsePtr http(const fs::path& app, Results& results, const ix::HttpRe
                                                            {".svg", "image/svg+xml"},
                                                            {".json", "application/json"},
                                                            {".woff2", "font/woff2"},
-                                                           {".png", "image/png"}};
+                                                           {".woff", "font/woff"},
+                                                           {".ttf", "font/ttf"},
+                                                           {".png", "image/png"},
+                                                           {".webp", "image/webp"}};
   const auto type = types.find(file.extension().string());
   std::ifstream in(file, std::ios::binary);
   std::stringstream body;
@@ -386,7 +400,9 @@ ix::HttpResponsePtr http(const fs::path& app, Results& results, const ix::HttpRe
     if (const auto at = text.find("<html"); (theme == "light" || theme == "dark") && at != std::string::npos)
       text.insert(at + 5, " data-theme=\"" + theme + "\"");
   }
-  return respond(200, type == types.end() ? "application/octet-stream" : type->second, text);
+  auto response = respond(200, type == types.end() ? "application/octet-stream" : type->second, text);
+  if (inside == "index.html") response->headers["Content-Security-Policy"] = kPagePolicy;
+  return response;
 }
 
 // One articula/0 op: what answers it, and whether it only reads or writes files. A disk-only op never starts omc for
@@ -420,6 +436,10 @@ Op::Run route(json (*f)(const json&)) {
   return [f](Omc&, const json& in, const Session&) { return f(in); };
 }
 
+Op::Run route(json (*f)(const json&, const Session&)) {
+  return [f](Omc&, const json& in, const Session& session) { return f(in, session); };
+}
+
 Op::Run route(json (*f)()) {
   return [f](Omc&, const json&, const Session&) { return f(); };
 }
@@ -446,6 +466,7 @@ const std::map<std::string, Op>& ops() {
       {"open_simplicial", {.run = route(op_open_simplicial), .disk_only = true, .anywhere = true}},
       {"apps", {.run = route(op_apps), .disk_only = false, .anywhere = true}},
       {"sessions", {.run = route(op_sessions), .disk_only = false, .anywhere = true}},
+      {"list", {.run = route(op_list), .disk_only = true, .anywhere = true}},
       {"app_open", {.run = route(op_app_open), .disk_only = false, .anywhere = true}},
       {"uses", {.run = route(op_uses), .disk_only = false}},
       {"package_check", {.run = route(op_package_check), .disk_only = true, .anywhere = true}},
@@ -463,6 +484,7 @@ const std::map<std::string, Op>& ops() {
       {"create_class", {.run = route(op_create_class), .disk_only = false, .writes = true}},
       {"new_package", {.run = route(op_new_package), .disk_only = false, .writes = true}},
       {"duplicate_class", {.run = route(op_duplicate_class), .disk_only = false, .writes = true}},
+      {"class_uses", {.run = route(op_class_uses), .disk_only = false}},
       {"rename_class", {.run = route(op_rename_class), .disk_only = false, .writes = true}},
       {"delete_class", {.run = route(op_delete_class), .disk_only = false, .writes = true}},
       {"move_class", {.run = route(op_move_class), .disk_only = false, .writes = true}},
@@ -475,10 +497,12 @@ const std::map<std::string, Op>& ops() {
       {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
       {"read_file", {.run = route(op_read_file), .disk_only = true}},
       {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
+      {"prepare_save", {.run = route(op_prepare_save), .disk_only = false}},
+      {"save_prepared", {.run = route(op_save_prepared), .disk_only = true}},
+      {"saved_prepared", {.run = route(op_saved_prepared), .disk_only = false}},
       {"catch_up", {.run = route(op_catch_up), .disk_only = false}},
       {"check_model", {.run = route(op_check_model), .disk_only = false}},
       {"instantiate_model", {.run = route(op_instantiate_model), .disk_only = false}},
-      {"get_messages", {.run = route(op_get_messages), .disk_only = false}},
       {"parse_text", {.run = route(op_parse_text), .disk_only = false}},
       {"icon", {.run = route(op_icon), .disk_only = false}},
       {"parts", {.run = route(op_parts), .disk_only = false}},
@@ -495,7 +519,17 @@ const std::map<std::string, Op>& ops() {
       {"build_fresh", {.run = route(op_build_fresh), .disk_only = false}},
       {"inputs", {.run = route(op_inputs), .disk_only = false}},
       {"simulate", {.run = route(op_simulate), .disk_only = false, .runs = true, .asked = true}},
-      {"run_result", {.run = route(op_run_result), .disk_only = true, .anywhere = true}},
+      {"runs", {.run = route(op_runs), .disk_only = true}},
+      {"run_result", {.run = route(op_run_result), .disk_only = true}},
+      {"runs_remove", {.run = route(op_runs_remove), .disk_only = true}},
+      {"run_pin", {.run = route(op_run_pin), .disk_only = true}},
+      {"boards", {.run = route(op_boards), .disk_only = true}},
+      {"board_put", {.run = route(op_board_put), .disk_only = true}},
+      {"board_rename", {.run = route(op_board_rename), .disk_only = true}},
+      {"board_remove", {.run = route(op_board_remove), .disk_only = true}},
+      {"board_pin", {.run = route(op_board_pin), .disk_only = true}},
+      {"board_keep_pin", {.run = route(op_board_keep_pin), .disk_only = true}},
+      {"board_forget_pin", {.run = route(op_board_forget_pin), .disk_only = true}},
   };
   return table;
 }
@@ -536,6 +570,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   if (shared) in = host_paths(*shared, std::move(in));
   json out{{"id", in.value("id", json())}};
   const std::string op = in.value("op", "");
+  const Asking asking(session.person.may_run);  // what is refused and held back below is by this person's right
   // Cancel comes on its own connection while a run holds this one; it never asks omc anything.
   if (op == "cancel") {
     // an export, by the name its page gave it: one's own alone. Else the run that goes; a shared hub's is one's own, or
@@ -545,12 +580,13 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     const bool an_export = job.is_string();
     const auto work = an_export ? stops.job(session.person, job) : stops.run();
     const auto the_run = [&] {
+      if (shared && guests_may_not_run()) return false;  // who may only edit stops nobody's run
       const auto n = named.is_number_integer() ? std::optional(named.get<int>()) : std::nullopt;
       return !shared || (work && server_state().runs.stop(session.person, n));
     };
     const bool may = an_export ? work.has_value() : the_run();
     out["ok"] = true;
-    out["result"] = may ? op_cancel(omc, work) : json{{"stopped", 0}};
+    out["result"] = may && (!work || stops.stop(*work)) ? op_cancel(omc, work) : json{{"stopped", 0}};
     return wire(out);
   }
   const auto known = ops().find(op);
@@ -578,8 +614,21 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   // A shared hub's page is a guest (shared.hpp): what it may not do is refused before anything is read or written, and
   // what can write a .mo runs with the writer of the live text held, let go as this returns.
   std::optional<Held> held;
+  // what somebody who may only edit writes into the hub's code is theirs: it runs for nobody until it is allowed. Said
+  // before it is written, and again after: what was read in between was read without it
+  struct Theirs {
+    Omc& omc;
+    bool writes = false;
+    ~Theirs() {
+      if (writes) omc.wrote_without_run();
+    }
+  };
   try {
-    if (shared && guest_op(*shared, in)) held.emplace(*shared);
+    Theirs theirs{omc};
+    if (shared && guest_op(*shared, in)) {
+      held.emplace(*shared);
+      if (guests_may_not_run()) omc.wrote_without_run(), theirs.writes = true;
+    }
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
     if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
@@ -598,6 +647,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     } else if (op == "omc" && in.contains("expr") && in["expr"].is_string()) {
       const std::string expr = in["expr"];
       const std::string cls = edited_class(expr);
+      // it goes into calls of the server's own below
+      if (!cls.empty() && parts_of(cls).empty())
+        throw say("articula.msg.bad-request", {{"why", "not a class's name: " + cls}});
       const auto function = [&](const std::string& name) {
         const auto may = may_call(omc, cls, name);
         if (may || cls.empty()) return may;
@@ -617,10 +669,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       // an example's models take no edits (paperboat#75): omc would only change them in memory, but the page
       // offers Copy instead, and a save would be refused anyway
       static const std::set<std::string> edits = {
-          "addComponent",      "deleteComponent",           "addConnection",
-          "deleteConnection",  "setComponentModifierValue", "setElementModifierValue",
-          "setParameterValue", "setComponentProperties",    "updateComponent",
-          "updateConnection",  "addClassAnnotation",        "renameComponentInClass"};
+          "addComponent",         "deleteComponent",           "addConnection",
+          "deleteConnection",     "setComponentModifierValue", "setElementModifierValue",
+          "setParameterValue",    "setComponentProperties",    "updateComponent",
+          "updateConnection",     "addClassAnnotation",        "renameComponentInClass",
+          "updateConnectionNames"};
       if (const Place now = current_place(); now.example && edits.contains(trim(expr.substr(0, expr.find('(')))))
         throw say("articula.msg.example-read-only",
                   {{"name", now.example->name.empty() ? now.example->root.filename().string() : now.example->name}});
@@ -637,16 +690,27 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       const bool runs = entry->asked && !(mode != in.end() && (*mode == "status" || *mode == "stop"));
       const bool waits = shared && entry->runs;  // a shared hub's run, for its turn (op_simulate)
       if (runs) asked.emplace();
+      // a shared hub's export takes omc before it asks, and keeps it until its last call of it (done_with_omc): a right
+      // taken away while it waited counts, as for a run, and nothing else is read into omc meanwhile
+      if (runs && !waits && shared) its_turn = omc.alone();
       // a class the model names may be in a file that came into the folder since the model was opened
       if ((runs && !waits) || op == "check_model" || op == "instantiate_model" || op == "generate") load_named(omc);
-      if (runs && !waits) omc.allow_code();  // whoever asks to run it has allowed it
+      if (runs && !waits) {
+        // an export that waited for omc while its person's right was taken away doesn't start
+        if (shared && !still_may_run(*shared, session.person.id)) throw say("articula.msg.needs-run");
+        omc.allow_code();  // whoever asks to run it has allowed it
+      }
       // a guest who may not run code is given nothing
       const bool carries = entry->writes && !guests_may_not_run();
       auto before = carries ? omc.may_carry(entry->asked) : std::nullopt;
       // what comes back from the trash wasn't written here: allowed code stays allowed with it, and it gives nothing
       if (before && op == "trash_restore" && !before->allowed) before.reset();
       const auto there = carries ? omc.read_files() : std::vector<fs::path>{};
-      out["result"] = entry->run(omc, in, session);
+      Session mine = session;
+      mine.done_with_omc = [&] {
+        if (its_turn) its_turn.unlock();
+      };
+      out["result"] = entry->run(omc, in, mine);
       omc.took_away(there);
       // a save that took in what another program wrote meanwhile: that wasn't written here
       if (out["result"].contains("others")) before.reset();
@@ -663,13 +727,17 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
             "open_simplicial, manage_runtimes, make_machine, examples, example_open, example_copy, create_class, "
             "new_package, "
             "duplicate_class, delete_class, delete_package, trash_list, trash_restore, trash_delete, trash_empty, "
-            "move_class, read_file, save, catch_up, check_model, instantiate_model, get_messages, parse_text, icon, "
+            "move_class, read_file, save, catch_up, check_model, instantiate_model, parse_text, icon, "
             "diagram, "
-            "put_back, set_graphic, set_icon, generate, export, simulate, run_result, cancel"}});
+            "put_back, set_graphic, set_icon, generate, export, simulate, runs, run_result, runs_remove, run_pin, "
+            "boards, board_put, board_rename, board_remove, board_pin, board_keep_pin, board_forget_pin, cancel"}});
       out["msg"] = "articula.msg.bad-request";
       return wire(out);
     }
     out["ok"] = true;
+    if (op == "rename_class" || op == "move_class")
+      server_state().kept.moved(in.value("file", ""), out["result"].value("file", ""),
+                                out["result"].value("model", ""));
     if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
     if (held && (op == "rename_class" || op == "move_class"))
       held->moved(in.value("file", ""), out["result"].value("file", ""));
@@ -688,6 +756,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
                  : e.reason == "missing"    ? "articula.msg.file-gone"
                  : e.reason == "trash-gone" ? "articula.msg.not-in-trash"
                                             : "articula.msg.file-refused";
+  } catch (const trash::Failed& e) {
+    out["ok"] = false;
+    out["error"] = e.what();
+    out["msg"] =
+        (op == "delete_class" || op == "delete_package") ? "articula.msg.not-trashed" : "articula.msg.server-failed";
   } catch (const OmcAnswerError& e) {
     // omc answered something that can't be read (empty or cut short: an omc the OOM killer took, articula#237): its
     // session is suspect, so the next call starts a new one, with what this one had loaded
@@ -789,6 +862,11 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   };
   std::map<ix::WebSocket*, Page> clients;
   std::vector<std::shared_ptr<Outbox>> gone;  // of pages that went: their threads are joined by `watch`, below
+  // A page's live sockets, joined to the share's (live_share.hpp): not clients, they hear only the share. Those that
+  // went are ended by `watch`, as above. Under `mutex`, with what a page is told of the share.
+  std::map<ix::WebSocket*, std::shared_ptr<LiveRelay>> relays;
+  std::vector<std::shared_ptr<LiveRelay>> over;
+  json share_said = share_message(std::nullopt);
   // What paperboatd said of the engine that still holds: a start with no end, a start that failed, a missing machine.
   // omc starts as the server does, before any page is there, so each socket is told as it connects (julix#308). Under
   // `mutex` with `clients`: a page hears an event here or as it is said to all, never both.
@@ -816,9 +894,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   });
   Results results(port);
   server.setOnConnectionCallback(
-      [&app, &results, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>&) {
+      [&app, &results, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>& from) {
         if (!this_computer(request->headers, port) || !fronted(request->headers))
           return respond(403, "text/plain", "only for this computer's own page\n");
+        if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
         const auto asked = request->headers.find(kServerHeader);
         auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
                             ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
@@ -887,13 +966,27 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       std::lock_guard lock(mutex);
       for (const auto& [_, page] : clients) say_run(page);
     };
+  // a run was kept, or made room for one: every page has the model's list as it is now
+  server_state().kept.changed = [&](const std::string& of) {
+    std::lock_guard lock(mutex);
+    for (const auto& [_, page] : clients) {
+      json said = server_state().kept.list(of, page.person);
+      said["op"] = "runs";
+      page.out->say(wire(said));
+    }
+  };
+  server_state().boards.changed = [&] { push(wire({{"op", "boards"}})); };
+  server_state().boards.wrote = [&](const std::string& board, const std::string& name, const std::string& why) {
+    push(wire({{"op", "board_write"}, {"file", board}, {"name", name}, {"error", why.empty() ? json() : json(why)}}));
+  };
   std::atomic<bool> started = false;  // the file the server was started on has been there
   server.setOnClientMessageCallback(
-      [&](std::shared_ptr<ix::ConnectionState>, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
+      [&](const std::shared_ptr<ix::ConnectionState>& from, ix::WebSocket& ws, const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open &&
             (!this_computer(msg->openInfo.headers, port) || !fronted(msg->openInfo.headers))) {
           ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
+          if (const std::string no = not_ours(*from, port); !no.empty()) return ws.close(4403, no);
           bool being_made = false;  // the machine, now: `making.mutex` is taken alone, before the others
           {
             std::lock_guard lock(making.mutex);
@@ -902,6 +995,14 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           Page page;
           for (const auto& socket : server.getClients())  // the server holds it before it says Open
             if (socket.get() == &ws) page.out = std::make_shared<Outbox>(socket);
+          if (msg->openInfo.uri.starts_with("/live/")) {
+            std::shared_ptr<LiveRelay> relay = shared ? nullptr : LiveRelay::open(msg->openInfo.uri, page.out);
+            if (!relay) return ws.close(4503, "no share to join");
+            std::lock_guard lock(mutex);  // as for a page: a socket found gone as it is sent to is taken out after
+            relays.emplace(&ws, relay);
+            relay->start();
+            return;
+          }
           if (shared) page.person = person_of(msg->openInfo.headers);
           std::lock_guard lock(mutex);
           page.out->say(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
@@ -910,24 +1011,33 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           if (!engine_now.is_null() && !(being_made && engine_now["event"] == "engine.machine_missing"))
             page.out->say(wire(json{{"op", "runtime"}, {"event", engine_now}}));
           if (shared && server_state().runs.going()) say_run(page);
+          if (!share_said["hub"].is_null()) page.out->say(wire(share_said));
           clients.emplace(&ws, std::move(page));
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);
           if (auto page = clients.extract(&ws)) {
             page.mapped().out->end();
             gone.push_back(std::move(page.mapped().out));  // not let go here: this may be its own thread
+          } else if (auto relay = relays.extract(&ws)) {
+            over.push_back(std::move(relay.mapped()));
           }
         } else if (msg->type == ix::WebSocketMessageType::Message) {
           Person person;
           std::shared_ptr<Outbox> out;
+          std::shared_ptr<LiveRelay> relay;
           {
             // a refused socket: IXWebSocket has already answered its upgrade, so what it sends still arrives here
             std::lock_guard lock(mutex);
-            const auto it = clients.find(&ws);
-            if (it == clients.end()) return;
-            person = it->second.person;
-            out = it->second.out;
+            if (const auto live = relays.find(&ws); live != relays.end()) {
+              relay = live->second;
+            } else {
+              const auto it = clients.find(&ws);
+              if (it == clients.end()) return;
+              person = it->second.person;
+              out = it->second.out;
+            }
           }
+          if (relay) return relay->heard(msg->str);
           // Podman's machine: on a thread of its own, answered when it ends (above)
           // (a guest's is the host's to make: handle() refuses it)
           if (const json in = json::parse(msg->str, nullptr, false);
@@ -996,13 +1106,28 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   std::thread watch([&] {
     fs::file_time_type seen{};
     std::uintmax_t size = 0;
+    int turn = 0;
     for (bool first = true; !stop_watch.load();
          first = false, std::this_thread::sleep_for(std::chrono::milliseconds(250))) {
       std::vector<std::shared_ptr<Outbox>> done;  // joined without `mutex`: a last send of theirs may be waiting for it
+      std::vector<std::shared_ptr<LiveRelay>> ended;
+      bool watched = false;  // a page is there
       {
         std::lock_guard lock(mutex);
         done.swap(gone);
+        ended.swap(over);
+        watched = !clients.empty();
       }
+      // every 2 s while a page is there: the share of the open hub, said to every page when it comes or goes
+      if (!shared && watched && turn % 8 == 0) {
+        json now = share_message(open_share());
+        std::lock_guard lock(mutex);
+        if (now != share_said) {
+          share_said = std::move(now);
+          say_all(wire(share_said));
+        }
+      }
+      if (turn++ % 4 == 0) server_state().boards.look();
       std::error_code ec;
       const fs::path f = paperboat_home() / "settings.json";
       const auto t = fs::last_write_time(f, ec);
@@ -1033,6 +1158,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   watch.join();
   packages.reset();
   {
+    std::map<ix::WebSocket*, std::shared_ptr<LiveRelay>> ending;  // ended without `mutex`, as `watch` ends them
+    std::vector<std::shared_ptr<LiveRelay>> ended;
+    std::lock_guard lock(mutex);
+    ending.swap(relays);
+    ended.swap(over);
+  }
+  {
     // the machine's making ends with the server (its program is told to stop), before the sockets it writes to go
     std::lock_guard lock(making.mutex);
     making.thread.request_stop();
@@ -1043,7 +1175,12 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   omc.shutdown();
   first.join();
   server.stop();
-  server_state().runs.changed = nullptr;  // what it tells is this scope's
+  server_state().boards.open(std::nullopt);
+  server_state().runs.changed = nullptr;  // what they tell is this scope's
+  server_state().kept.changed = nullptr;
+  server_state().kept.clear();
+  server_state().boards.changed = nullptr;
+  server_state().boards.wrote = nullptr;
   leave_stations();
   return 0;
 }

@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { ended } from "./run-cards.ts";
 
 const skip = skipServer("exportStop.test.ts", { omc: true });
 
@@ -67,9 +68,7 @@ test("Stop ends an export, and the next one works at once", { skip, timeout: 600
     await dialog.waitFor({ state: "hidden", timeout: 120_000 });
     assert.match(fs.readFileSync(there, "utf8"), /local A = /);
     await page.keyboard.press("Control+r");
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
+    await ended(page, 1);
   } finally {
     await close();
   }

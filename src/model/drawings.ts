@@ -1,10 +1,29 @@
 // The graphics of a model's own Diagram: where each stands, by its corners or its points, and its name in the selection.
 
-import type { ArtGraphic, Xy } from "./types.ts";
+import type { ArtGraphic, StudioModel, Xy } from "./types.ts";
 
 /** A graphic in the selection, beside the parts' names: by its place in the Diagram's list. */
 export const drawingId = (at: number) => `drawing:${at}`;
 export const drawingAt = (id: string): number | null => (id.startsWith("drawing:") ? Number(id.slice(8)) : null);
+
+/** A text of the diagram as a reading of the class has it: its place in the list, its Modelica words, and itself. */
+export type TextThere = { at: number; words: string; g: ArtGraphic };
+
+/** The text `was`, in a later reading of the class: where it was while it says the same there, else where its words are
+ *  now, else still at its place while the text there says the same or stands where it did (another moved or reworded
+ *  it, or the class is laid out anew). Undefined where it isn't there, or no graphic can be changed by itself. */
+export function textNow(
+  { diagram, drawn }: Pick<StudioModel, "diagram" | "drawn">,
+  was: TextThere,
+): TextThere | undefined {
+  if (!drawn) return;
+  const found = drawn[was.at] === was.words ? was.at : drawn.indexOf(was.words);
+  const at = found < 0 ? was.at : found;
+  const g = (diagram ?? []).flatMap((layer) => layer.g).find((one) => one.at === at);
+  const stands = (one: ArtGraphic) => `${one.origin} ${one.extent}`;
+  if (g?.t !== "Text" || (found < 0 && g.text !== was.g.text && stands(g) !== stands(was.g))) return;
+  return { at, words: drawn[at]!, g };
+}
 
 /** The two corners of a graphic's extent, or its points, as it has them itself: before its turn and its origin. */
 export function pointsOf(g: ArtGraphic): Xy[] {

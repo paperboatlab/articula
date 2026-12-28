@@ -1,6 +1,6 @@
-// The host of a shared hub in Articula's own window on it, with a guest in the same file: what the host draws is saved
-// into the file as the guest has it by then, neither is asked which to keep, and each sees the other's work: the host's
-// diagram follows the file while nothing is unsaved in it (#615).
+// The host of a shared hub in Articula's own window on it, with a guest in the same file: what the host draws or types
+// is saved into the file as the guest has it by then, neither is asked which to keep, and each sees the other's work: the
+// host's diagram follows the file while nothing is unsaved in it (#615).
 // Needs: the app shared (share/), the server's guest rules, the live routes and live text.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -19,9 +19,9 @@ const RIG = `model Rig "Two gains"
 end Rig;
 `;
 
-test("the host's window saves a drawing beside what a guest typed meanwhile", {
+test("the host's window saves a drawing, and its own typing, beside what a guest typed meanwhile", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
-  timeout: 150_000,
+  timeout: 180_000,
 }, async () => {
   const tmp = tempDir("articula-shared-host-");
   const root = path.join(tmp, "Furuta Lab");
@@ -95,6 +95,17 @@ test("the host's window saves a drawing beside what a guest typed meanwhile", {
     }
     await goesOn;
     assert.ok(await until(() => disk().includes(`${line}\n  ${more}\n`)), disk());
+
+    // the host types in the text, and Ben in another line before that is saved: both are there, and nobody is asked
+    await host.getByRole("radio", { name: "Text" }).click();
+    await typeAfter(host, "Two gains", "// the host, not saved yet");
+    await typeAfter(ben, "Amp c;", "// Ben goes on");
+    assert.ok(await until(async () => (await textSeen(host)).includes("// Ben goes on")), "Ben's line comes in");
+    assert.match(await textSeen(host), /\/\/ the host, not saved yet/);
+    assert.ok(!disk().includes("// the host"));
+    await host.keyboard.press("ControlOrMeta+s");
+    assert.ok(await until(() => disk().includes("// the host, not saved yet") && disk().includes("// Ben goes on")));
+    assert.equal(await host.getByRole("dialog").count(), 0);
     assert.ok(await until(async () => (await textSeen(ben)) === disk()));
     assert.deepEqual(errors, []);
   } finally {

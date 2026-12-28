@@ -291,7 +291,7 @@ test("the component dialog: start and fixed rows by OMEdit's rule, showStartAttr
   // an array's fixed is `each fixed`, merged into its modifier; a scalar's a plain modifier
   const edits = { "r_0.start": "{0, 0.1, 0}", "r_0.fixed": "true" };
   assert.deepEqual(modifierExprs("Pendulum", "pendulum", { m: "mp" }, edits, ["r_0"]), [
-    "setComponentModifierValue(Pendulum, pendulum.r_0.start, $Code(={0, 0.1, 0}))",
+    "setElementModifierValue(Pendulum, pendulum.r_0, $Code((start = {0, 0.1, 0})))",
     "setElementModifierValue(Pendulum, pendulum.r_0, $Code((each fixed = true)))",
   ]);
   assert.deepEqual(modifierExprs("Pendulum", "hub", {}, { "phi.fixed": "true" }), [
@@ -310,7 +310,7 @@ test("the component dialog on an array part (R[3]) writes each, as the popover d
     "setElementModifierValue(Mixer, R.T, $Code((each start = 310)))",
   ]);
   assert.deepEqual(modifierExprs("Mixer", "R", now, { R: "{1, 2, 3}" }, [], [], true), [
-    "setComponentModifierValue(Mixer, R.R, $Code(={1, 2, 3}))",
+    "setElementModifierValue(Mixer, R, $Code((R = {1, 2, 3})))",
   ]);
   assert.deepEqual(
     modifierParts(now, { R: "5" }, [], true).map((p) => p.text),
@@ -330,7 +330,7 @@ test("a value that is an array itself has no each: the name of one, or what buil
     assert.equal(arrayValued(v, arrays), false, v);
   const array = [true, arrays] as const;
   assert.deepEqual(modifierExprs("Mixer", "R", {}, { R: "gains" }, [], [], ...array), [
-    "setComponentModifierValue(Mixer, R.R, $Code(=gains))",
+    "setElementModifierValue(Mixer, R, $Code((R = gains)))",
   ]);
   assert.deepEqual(
     modifierParts({}, { R: "gains", "T.start": "300" }, [], ...array).map((p) => p.text),
@@ -340,6 +340,14 @@ test("a value that is an array itself has no each: the name of one, or what buil
   assert.deepEqual(setParamExprs(mixer as never, "R.R", "gains"), [
     "setElementModifierValue(Mixer, R, $Code((R = gains)))",
   ]);
+});
+
+test("a value is checked as it was typed: an open bracket is named without the parameter, and no other one is set", () => {
+  const mixer = { name: "Mixer", components: [{ name: "R", dims: ["3"] }, { name: "S" }] } as never;
+  const dialog = (array: boolean) => (v: string) => modifierExprs("Mixer", "R", {}, { R: v }, [], [], array);
+  for (const v of ["[0, 1; -2, -3", "2*(3", "{1}), (S = {2}", "1), (S = 2"])
+    for (const set of [dialog(true), dialog(false), (v: string) => setParamExprs(mixer, "R.R", v)])
+      assert.throws(() => set(v), { message: `Nothing changed: a bracket or a quote isn't closed in ${v}` }, v);
 });
 
 test("the Modifiers field: a Real's attributes are checked; final, each, redeclare and a dotted path are Modelica (#150)", () => {

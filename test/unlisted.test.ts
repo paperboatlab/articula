@@ -28,6 +28,8 @@ test("a model in a hub's plain folder opens natively and offers station actions"
   const work = path.join(tmp, "hub");
   fs.mkdirSync(path.join(work, "pedal"), { recursive: true });
   fs.writeFileSync(path.join(work, "pedal", "ToneFilter.mo"), TONE);
+  // what a window with nothing named opens first, so that the other one is opened by its row
+  fs.writeFileSync(path.join(work, "Amp.mo"), "model Amp\n  Real x = 1;\nend Amp;\n");
   const { page, url, close } = await startApp(work, tmp, { go: false });
   let otherFiles: "preview" | "app" = "preview";
   try {
@@ -82,7 +84,7 @@ test("a model in a hub's plain folder opens natively and offers station actions"
       await page.keyboard.press("Escape");
       const folder = tree.getByRole("treeitem", { name: "pedal" });
       await folder.waitFor();
-      assert.equal(await model.count(), 0);
+      await page.locator('main[aria-label="Amp"]').waitFor({ timeout: 60_000 });
       if ((await folder.getAttribute("aria-expanded")) === "false") await folder.click();
       await tree.getByRole("treeitem", { name: "ToneFilter.mo" }).click();
       await model.waitFor();
@@ -90,6 +92,7 @@ test("a model in a hub's plain folder opens natively and offers station actions"
     }
 
     fs.rmSync(path.join(work, "pedal"), { recursive: true });
+    fs.rmSync(path.join(work, "Amp.mo"));
     await page.goto(url);
     await page.getByText(/^No \.mo files here yet/).waitFor();
   } finally {

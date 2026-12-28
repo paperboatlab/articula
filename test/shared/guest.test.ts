@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { launch, tempDir } from "../browser.ts";
+import { ended } from "../run-cards.ts";
 import { startFront } from "./front.ts";
 import { furutaLab, onDisk } from "./hub.ts";
 import { needs } from "./needs.ts";
@@ -15,7 +16,7 @@ import { openText, textSeen, typeAfter } from "./text.ts";
 
 const DESKTOP = "Available in desktop Articula.";
 const HOST = "Only on the computer that shares this hub.";
-const RUN = "Running code needs host permission.";
+const RUN = "The host hasn't let you run code in this hub. Ask the host to allow it.";
 
 /** Why the menu's item is off, or "" when it works. */
 async function off(page: Page, menu: string, item: string) {
@@ -50,13 +51,27 @@ for (const execute of [false, true])
       for (const item of ["Open folder…", "Close hub"]) assert.equal(await off(page, "file", item), DESKTOP, item);
       for (const item of ["New model", "Open file…", "Save as…"]) assert.equal(await off(page, "file", item), "", item);
       assert.equal(await off(page, "model", "Manage runtimes…"), HOST);
-      for (const item of ["Check", "Import"]) assert.equal(await off(page, "model", item), "", item);
+      for (const item of ["Check", "Import", "Export…"]) assert.equal(await off(page, "model", item), "", item);
       for (const [menu, item] of [
         ["model", "Simulate"],
-        ["model", "Export…"],
-        ["view", "Causal ODE (C++)"],
+        ["view", "C++"],
       ])
         assert.equal(await off(page, menu, item), execute ? "" : RUN, item);
+
+      // the Text view's switch: C++ is made by running code
+      await page.getByRole("radiogroup", { name: "View", exact: true }).getByRole("radio", { name: "Text" }).click();
+      const texts = page.getByRole("radiogroup", { name: "Text of the model" });
+      const cpp = texts.getByRole("radio", { name: "C++" });
+      assert.equal(await cpp.getAttribute("title"), execute ? "The code of the model's station" : RUN);
+      assert.equal(await cpp.locator(".seg-off").count(), execute ? 0 : 1);
+      if (!execute) {
+        await cpp.click();
+        assert.equal(
+          await texts.getByRole("radio", { name: "Model", exact: true }).getAttribute("aria-checked"),
+          "true",
+        );
+        assert.equal(await page.locator(".code-about").count(), 0, "the model's own text stays");
+      }
 
       // Files' row menu makes no package here
       await page.locator('.file-row[data-path$="/Pendulum.mo"]').click({ button: "right" });
@@ -80,10 +95,7 @@ for (const execute of [false, true])
       assert.equal(await simulate.isDisabled(), !execute);
       if (execute) {
         await page.keyboard.press("Control+r");
-        await page
-          .getByText(/completed/)
-          .first()
-          .waitFor();
+        await ended(page, 1);
       } else {
         assert.equal(await simulate.getAttribute("title"), RUN);
         await page.keyboard.press("Control+r");
@@ -142,11 +154,49 @@ test("a guest opens the hub's files, saves a copy that replaces none, and copies
     // an example: a new folder of the hub, and its model
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox").fill("Copy example: 01");
-    await page.getByRole("option", { name: /Copy example: 01/ }).click();
+    // the command's own row: the guide's, "Look for …", has these words too
+    await page.getByRole("option", { name: /^Copy example: 01/ }).click();
     await page.locator(".toast", { hasText: "Copied 01" }).waitFor();
     await shows("model Decay");
     assert.match(onDisk(root)["01-decay/Decay.mo"], /model Decay/);
     assert.ok((await textSeen(page)).includes("model Decay"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await front?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a guest reads the host's guide with F1, in the docs window over the work", {
+  skip: needs("share", "guestRules", "liveRoutes", "liveText"),
+  timeout: 180_000,
+}, async () => {
+  const tmp = tempDir("articula-shared-guest-docs-");
+  const root = furutaLab(tmp);
+  let front: Awaited<ReturnType<typeof startFront>> | undefined;
+  let browser: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    front = await startFront(root);
+    browser = await launch();
+    const { page, errors } = await signIn(browser, front, "Ada", { patience: 60_000 });
+    await page.locator('.file-row[data-path$="/Pendulum.mo"]').click();
+    assert.equal(await off(page, "help", "Articula docs"), "");
+    await page
+      .locator(".react-flow__pane")
+      .first()
+      .click({ position: { x: 20, y: 200 } }); // the keys on the diagram
+    await page.keyboard.press("F1");
+    // the guide is the host's build's, read through the hub: under the app's own path, at the diagram's page
+    const frame = page.frameLocator(".pb-docs-frame");
+    await frame.getByRole("heading", { name: "The model", exact: true }).waitFor();
+    const at = await page
+      .locator(".pb-docs-frame")
+      .evaluate((f: HTMLIFrameElement) => f.contentWindow!.location.pathname + f.contentWindow!.location.hash);
+    assert.ok(at.startsWith(`${new URL(page.url()).pathname}docs/`), at);
+    assert.ok(at.endsWith("reference/interface.html#the-model"), at);
+    await page.keyboard.press("F1");
+    await page.locator(".pb-docs-window.closed").waitFor({ state: "attached" });
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

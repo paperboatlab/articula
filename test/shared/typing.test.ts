@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { needs } from "./needs.ts";
 import { threeOnAFile } from "./room.ts";
-import { agree, lineAfter, openText, settled, type, typeAfter, untouched, until } from "./text.ts";
+import { agree, lineAfter, openText, settled, textSeen, type, typeAfter, untouched, until } from "./text.ts";
 
 test("three people type at once: nothing is lost or twice, and Undo takes back one's own", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
@@ -43,9 +43,12 @@ test("three people type at once: nothing is lost or twice, and Undo takes back o
 
     // Ada takes back her last line: hers goes, and nobody else's
     const gone = made.Ada.pop() as string;
+    // (a pause while she typed, as on a busy computer, makes two steps of it: until nothing of the line is left)
     for (let presses = 0; presses < 5; presses++) {
+      const was = await textSeen(ada.page);
+      if (!was.split("\n").some((line) => line.trim() && gone.startsWith(line.trim()))) break;
       await ada.page.keyboard.press("ControlOrMeta+z");
-      if (await until(() => !fs.readFileSync(hub.file, "utf8").includes("Ada under"), 1000)) break;
+      await until(async () => (await textSeen(ada.page)) !== was, 1000);
     }
     // a last line from someone else: what was on its way has arrived when this has
     made.Ben.push("// Ben was last");

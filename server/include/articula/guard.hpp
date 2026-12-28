@@ -44,6 +44,11 @@ std::string first_string(std::string_view expr);
 // The class `expr` changes in omc's memory, as it names it; "" when it is none of the window's edits.
 std::string edited_class(std::string_view expr);
 
+// The parts of `name` as Modelica writes a name, as far as omc reads one: identifiers with dots between them, quoted ones
+// ('a b') too, perhaps with a dot before the first (`.a.'b.c'` is a and 'b.c'); none when it is no name. What a page
+// gives as a class's name is asked this before it goes into a call to omc.
+std::vector<std::string> parts_of(std::string_view name);
+
 // The functions `expr` has omc call, the outer one first: not what stands in a string or a comment, nor what omc takes
 // as text ($Code(…), an annotation). A dotted name is one, however it is spaced.
 std::vector<std::string> calls_in(std::string_view expr);
@@ -85,7 +90,8 @@ FolderCode folder_code(Omc& omc, const std::filesystem::path& project,
                        const std::vector<std::filesystem::path>& libraries, const std::vector<std::string>& loaded);
 
 // Whether the folder's code, as its files are now, would run or write something when evaluated.
-bool files_would_act(const std::filesystem::path& project, const FolderCode& code, const std::set<std::string>& acting);
+bool files_would_act(const std::filesystem::path& project, const FolderCode& code, const std::set<std::string>& acting,
+                     bool reading = false);
 
 // Where the code that does is, for the person to look at: a file with an external clause before any other (none for a
 // class that has no file), and the class in it ("" where none can be told).

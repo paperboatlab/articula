@@ -72,11 +72,46 @@
 //                                               → {t, series, names, shapes?}  a local check run with omc,
 //                                                  method dassl, tolerance 1e-6, 500 intervals from 0 unless given; series for `vars` (all when omitted),
 //                                                  `names` every variable in the result; `shapes` (no
-//                                                  `vars`) the MultiBody shapes, see visual_shapes(); `unused`
-//                                                  [{name, value, why}] the `overrides` that omc didn't take
-//                                                  pushes {op: "progress", id, stage, fraction, said?} meanwhile, stage
-//                                                  compiling|simulating; `said` [{level, text}] what the run's
-//                                                  program says since the last one, in the result all of it
+//                                                  `vars`) the MultiBody shapes, see visual_shapes(), one that is a
+//                                                  mesh with its `file` for GET /api/shape-file, or `why` it has
+//                                                  none, another file with why it is a `box`; `unused`
+//                                                  [{name, value, why}] the `overrides` that omc didn't take;
+//                                                  `parameters` {name: {value, unit?}} as it ran, `units` {name: unit}
+//                                                  of its variables, `over` those of the parameters
+//                                                  the model has otherwise, `kept` its row of `runs`. Pushes
+//                                                  {op: "progress", id, stage, time?, said?}, stage compiling|simulating,
+//                                                  `time` how far it is, `said` [{level, text}] what the run's program
+//                                                  says since the last one, in the result all of it; one stopped by
+//                                                  `cancel` answers what it had by then, with `failure` {kind:
+//                                                  "stopped", time}
+//   runs      {}                                → [{file, model, runs: [{run, at, ms, start, stop, rows, over, pinned?,
+//                                                  version?, failure?, who?, mine?}], next}]  each model's newest 20
+//                                                  (src/kept.hpp; two of one `version` ran the same model), until another
+//                                                  folder is opened, those pinned in the folder, and the number its next
+//                                                  run gets; pushed to every page as {op: "runs", file, model, runs,
+//                                                  next} when a model's change
+//   run_result {file, run, vars?, points?,      → what simulate answered of one of them; {t, series} alone for `vars`,
+//               about?, all?}                      of their rows what a picture `points` across shows; without `points`
+//                                                  or `all` (requires non-empty `vars`), a run over 10,001 rows carries
+//                                                  10,001 rows and `rows`; with `about` the run's {names, parameters,
+//                                                  units} too
+//   runs_remove {file, runs, back?}             → {}  deletes those of these numbers, or brings them back while there is
+//                                                  room for them
+//   run_pin   {file, run, pinned}               → {}  writes one into the folder or hub, where it stays (src/pins.hpp),
+//                                                  or takes it out again
+//   boards    {}                                → {files: [{file, text, rev}], bad, failing: [{file, error}], dir, scratch}
+//                                                  the open folder's or hub's Boards (boards.hpp): each a text, which the
+//                                                  page reads and writes; `failing` those that couldn't be written yet
+//   board_put {board, text, rev, fresh?}        → {rev}              `rev` the revision the change was made on, null: none;
+//                                                  → {conflict: {text, rev}} when another is there, and nothing written.
+//                                                  A Board removed is made again only with `fresh`
+//   board_rename {board, to, text, rev}         → {file, rev}        `to`-2, -3… when that is taken; or the conflict
+//   board_remove {board}                        → {}                 its file, and what its pinned cards keep
+//   board_pin, board_forget_pin {board, card}   → {pin}, {}          what a pinned card keeps, and let go
+//   board_keep_pin {board, card, pin}           → {}
+//                                                  pushed to the pages: {op: "boards"} when Boards changed, by another page
+//                                                  or on disk, {op: "board_write", file, name, error} when one couldn't
+//                                                  be written, `error` null once it is
 //
 // set_icon and save refuse the Modelica Standard Library: Studio edits only the user's file.
 
@@ -92,11 +127,12 @@
 
 namespace articula {
 
-// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`): only to say whose
-// a run is.
+// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`, `-May`): whose a
+// run is, and whether they may run code.
 struct Person {
   std::string id, name;
   int color = 0;
+  std::optional<bool> may_run = {};  // none: as the share's one word says (ARTICULA_SHARED_RUN)
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo
@@ -109,6 +145,8 @@ struct Session {
   std::function<void(const std::string&)> tell = {};
   std::stop_token stop = {};
   std::function<bool()> there = {};
+  // said by an export that goes on for long with no more use for omc (a shared hub's holds it until then)
+  std::function<void()> done_with_omc = {};
 };
 
 // One articula/0 message handled; returns the reply (empty for a message that wants none).

@@ -6,9 +6,10 @@
 // and a page of its own (Origin), never another site's page nor a site whose DNS rebinds its name to 127.0.0.1.
 namespace {
 
-// The status line the server answers `method path` with, asked as `host` (and from `origin`, when given).
+// The status line the server answers `method path` with, asked as `host` (and from `origin`, when given), the body
+// said to be of `type` (when given).
 std::string answer_of(int port, const std::string& method, const std::string& path, const std::string& host,
-                      const std::string& origin = "", const std::string& body = "") {
+                      const std::string& origin = "", const std::string& body = "", const std::string& type = "") {
   const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
@@ -18,6 +19,7 @@ std::string answer_of(int port, const std::string& method, const std::string& pa
   if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
     const std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\n" +
                             (origin.empty() ? "" : "Origin: " + origin + "\r\n") +
+                            (type.empty() ? "" : "Content-Type: " + type + "\r\n") +
                             "Content-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
     (void)::send(fd, req.data(), req.size(), 0);
     char buf[512];
@@ -28,8 +30,8 @@ std::string answer_of(int port, const std::string& method, const std::string& pa
 }
 
 std::string status_of(int port, const std::string& method, const std::string& path, const std::string& host,
-                      const std::string& origin = "", const std::string& body = "") {
-  const std::string out = answer_of(port, method, path, host, origin, body);
+                      const std::string& origin = "", const std::string& body = "", const std::string& type = "") {
+  const std::string out = answer_of(port, method, path, host, origin, body, type);
   return out.substr(0, out.find("\r\n"));
 }
 
@@ -148,6 +150,16 @@ RawPage open_page(int port, int receive_buffer = 0) {
   return {-1, went.str()};
 }
 
+// The write as a text frame, masked as a client's must be (with a zero key: the payload as it is).
+std::string write_frame() {
+  std::string frame;
+  frame += static_cast<char>(0x81);
+  frame += static_cast<char>(0x80 | 126);
+  frame += static_cast<char>(kWrite.size() >> 8);
+  frame += static_cast<char>(kWrite.size() & 0xff);
+  return frame + std::string(4, '\0') + kWrite;
+}
+
 // The handshake and a write in one TCP send, from `origin` asking by `host`, as a page would pipeline them; then
 // whatever the server says until it closes.
 void pipelined(int port, const std::string& origin, const std::string& host) {
@@ -157,19 +169,31 @@ void pipelined(int port, const std::string& origin, const std::string& host) {
   addr.sin_port = htons(static_cast<uint16_t>(port));
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   REQUIRE(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
-  std::string req = upgrade(origin, host);
-  // a text frame, masked as a client's must be (with a zero key: the payload as it is)
-  req += static_cast<char>(0x81);
-  req += static_cast<char>(0x80 | 126);
-  req += static_cast<char>(kWrite.size() >> 8);
-  req += static_cast<char>(kWrite.size() & 0xff);
-  req += std::string(4, '\0') + kWrite;
+  const std::string req = upgrade(origin, host) + write_frame();
   (void)::send(fd, req.data(), req.size(), 0);
   timeval two{2, 0};
   ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &two, sizeof two);
   char buf[512];
   while (::recv(fd, buf, sizeof buf, 0) > 0) {}
   ::close(fd);
+}
+
+// Runs a command as a second user of this computer; empty when neither sudo nor podman makes one here.
+std::string another_user() {
+  for (const std::string as : {"sudo -n -u nobody ", "podman unshare setpriv --reuid=33 --clear-groups "})
+    if (std::system((as + "true >/dev/null 2>&1").c_str()) == 0) return as;
+  return "";
+}
+
+// What the server answers `bytes` until it closes, sent by the user that `as` makes ("": this one).
+std::string answer_to(const std::string& as, int port, const std::string& bytes, const fs::path& tmp) {
+  std::ofstream(tmp / "bytes", std::ios::binary) << bytes;
+  const std::string talk = as + "bash -c 'exec 3<>/dev/tcp/127.0.0.1/" + std::to_string(port) +
+                           " && cat >&3 && cat <&3' < '" + (tmp / "bytes").string() + "' > '" +
+                           (tmp / "answer").string() + "'";
+  CHECK(std::system(talk.c_str()) == 0);
+  std::ifstream answer(tmp / "answer", std::ios::binary);
+  return {std::istreambuf_iterator<char>(answer), {}};
 }
 
 // A WebSocket to the server from `origin` ("": a program, IXWebSocket's own ws://127.0.0.1:<port>), asking by `host` ("": the url's), that sends a write:
@@ -248,6 +272,8 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   fs::create_directories(tmp / "dist");
   fs::create_directories(tmp / "run");
   std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>";
+  std::ofstream(tmp / "dist" / "main.js") << "export {};\n";
+  fs::create_directories(tmp / "dist" / "docs");
   // paperboat's CLI: settings set records that it ran
   const fs::path written = tmp / "settings-set", cli = tmp / "paperboat";
   std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string()
@@ -326,14 +352,37 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
     }
   // a page's flush (POST /api/settings, a patch) is written from this server's own page, and from a rebound name
   // never: settings.json is written only by the CLI's settings set, which never runs
-  const std::string patch = R"({"theme": "dark"})";
-  CHECK(refused_write(
-      [&] { CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch) == "HTTP/1.1 200 OK"); }));
+  const std::string patch = R"({"theme": "dark"})", json_type = "application/json";
+  CHECK(refused_write([&] {
+    CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch, json_type) == "HTTP/1.1 200 OK");
+  }));
+  CHECK(refused_write([&] {
+    CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch, "Application/JSON; charset=utf-8") ==
+          "HTTP/1.1 200 OK");
+  }));
+  // and only as JSON: any other type, or none, is answered 415 and nothing is written
+  for (const std::string& type : {std::string(), std::string("text/plain"), std::string("application/jsonp"),
+                                  std::string("application/x-www-form-urlencoded")}) {
+    INFO("POST /api/settings as " << type);
+    CHECK_FALSE(refused_write([&] {
+      CHECK(status_of(port, "POST", "/api/settings", here, "http://" + here, patch, type) ==
+            "HTTP/1.1 415 Unsupported Media Type");
+    }));
+  }
+  // the page says which scripts may run: its own files, and no other; a file beside it says nothing of its own
+  for (const std::string path : {"/", "/index.html", "/docs/../index.html"}) {
+    INFO(path);
+    CHECK(answer_of(port, "GET", path, here)
+              .find("\r\nContent-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'none'\r\n") !=
+          std::string::npos);
+  }
+  CHECK(answer_of(port, "GET", "/main.js", here).find("Content-Security-Policy") == std::string::npos);
   for (const auto& [host, origin] : std::vector<std::pair<std::string, std::string>>{
            {evil, "http://" + evil}, {evil, ""}, {here, "http://" + evil}, {here, "http://evil.example"}}) {
     INFO("POST /api/settings, Host " << host << ", Origin " << origin);
-    CHECK_FALSE(refused_write(
-        [&] { CHECK(status_of(port, "POST", "/api/settings", host, origin, patch).starts_with("HTTP/1.1 403")); }));
+    CHECK_FALSE(refused_write([&] {
+      CHECK(status_of(port, "POST", "/api/settings", host, origin, patch, json_type).starts_with("HTTP/1.1 403"));
+    }));
   }
 
   // Screenshot and annotate's Save (POST /api/screenshot): from this server's own page, refused with no folder open,
@@ -347,6 +396,51 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   int status = 0;
   ::waitpid(pid, &status, 0);
   fs::remove_all(tmp);
+}
+
+TEST_CASE("the server answers the user it runs as, and a second user of the computer with one sentence", "[server]") {
+  const std::string as = another_user();
+  if (as.empty()) SKIP("neither sudo nor podman lets this be another user");
+  const Folder tmp("whose");
+  fs::create_directories(tmp.path / "dist");
+  fs::create_directories(tmp.path / "run");
+  std::ofstream(tmp.path / "dist" / "index.html") << "<!doctype html><title>Articula</title>";
+  const fs::path written = tmp.path / "settings-set", cli = tmp.path / "paperboat";
+  std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string()
+                     << "'\necho '{}'\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  const int port = 31000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp.path / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp.path / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+    std::freopen("/dev/null", "w", stdout);
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
+          (tmp.path / "dist").c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  const Killed server{pid};
+  const std::string here = "127.0.0.1:" + std::to_string(port),
+                    sentence = "This Articula belongs to another user of this computer.\n";
+  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  const std::string page = "GET / HTTP/1.1\r\nHost: " + here + "\r\nConnection: close\r\n\r\n";
+  CHECK(answer_to("", port, page, tmp.path).ends_with("<title>Articula</title>"));
+  const std::string refused = answer_to(as, port, page, tmp.path);
+  CHECK(refused.starts_with("HTTP/1.1 403"));
+  CHECK(refused.ends_with("\r\n\r\n" + sentence));
+
+  // its socket, with a write behind the handshake and then a close: the write runs for this user alone
+  const std::string socket = upgrade("http://" + here, here) + write_frame() + std::string("\x88\x80\0\0\0\0", 6);
+  CHECK(answer_to(as, port, socket, tmp.path).find(sentence) != std::string::npos);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK_FALSE(fs::exists(written));
+  CHECK(answer_to("", port, socket, tmp.path).find(R"("type":"server")") != std::string::npos);
+  CHECK(fs::exists(written));
 }
 
 TEST_CASE("Screenshot and annotate's Save writes into the open folder's screenshots/, and only there", "[server]") {

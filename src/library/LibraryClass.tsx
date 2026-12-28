@@ -106,6 +106,7 @@ export function LibraryClass({
         move: async () => undefined,
         bend: async () => undefined,
         remove: async () => undefined,
+        centre: { current: null },
         place: async () => "",
         planSplice: async () => ({ why }),
         draw: async () => undefined,
@@ -150,7 +151,7 @@ export function LibraryClass({
       </div>
       {view === "diagram" && !file ? (
         api ? (
-          <div className="lib-canvas">
+          <div className="lib-canvas" data-f1-class={model!.components.find((c) => selection.includes(c.name))?.class}>
             <ReactFlowProvider>
               <Canvas
                 api={api}

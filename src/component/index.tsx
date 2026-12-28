@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
-import { NumberField, Segmented } from "@paperboatlab/ui";
+import { NumberField, Segmented, useDismiss } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
+import { short } from "../store/looks.ts";
 import { arraysOf, arrayValued } from "../store/plans.ts";
 import {
   bindParamToTopLevel,
@@ -13,7 +14,6 @@ import {
   portActionFor,
   resolveParamNumber,
   siNumber,
-  unbindParam,
   VAR_DRAG,
 } from "./popover.ts";
 import { classRows, shownUnit } from "./dialog.ts";
@@ -83,28 +83,14 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
     read,
   ]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (bindingParam) {
-          setBindingParam(null);
-        } else {
-          onClose();
-        }
-      }
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node | null)) {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, [bindingParam, onClose]);
+  // A press outside and Escape, as every surface of the kit; Escape closes the list to bind to first. A field with the
+  // keys is left before the popover goes: what only that writes (1k) isn't lost with it.
+  useDismiss(rootRef, (why) => {
+    if (why === "escape" && bindingParam) return setBindingParam(null);
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && rootRef.current?.contains(at)) at.blur();
+    onClose();
+  });
 
   if (!comp) return null;
 
@@ -114,10 +100,17 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
   // an array (R[3]): its parameters each, or per element; per element needs a size the popover can count
   const size = comp.dims?.length === 1 && /^\d+$/.test(comp.dims[0]) ? Number(comp.dims[0]) : 0;
   const perElement = !!size && (per ?? paramEntries.some(([, v]) => v.trim().startsWith("{")));
-  // each element as written ({R0, 2*R0, 22}): an edit replaces only its own, so an expression isn't lost to a number
+  // each element as written ({R0, 2*R0, 22}): an edit replaces only its own, so an expression isn't lost to a number.
+  // What has no value for each ({2*i for i in 1:3}) is each one's as a whole
   const elements = (raw: string): string[] => {
-    const v = raw.trim().startsWith("{") ? list(parseValue(raw.trim())).map(atom) : [];
-    return Array.from({ length: size }, (_, i) => v[i] ?? (raw.trim().startsWith("{") ? "" : raw.trim()));
+    const all = raw.trim();
+    let v: string[] = [];
+    try {
+      if (all.startsWith("{")) v = list(parseValue(all)).map(atom);
+    } catch {
+      // more than a list: as it is written
+    }
+    return v.length === size && v.every(Boolean) ? v : Array<string>(size).fill(all);
   };
 
   const startBind = (paramId: string) => {
@@ -141,6 +134,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
       aria-label={`${comp.name} parameters`}
       style={{ left: spot?.left ?? 0, top: spot?.top ?? 0, visibility: spot ? "visible" : "hidden" }}
       data-own-keys
+      data-f1-class={comp.class}
     >
       <header className="studio-popover-head">
         <span className="studio-popover-name">
@@ -184,19 +178,19 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                 </span>
                 <div className="studio-param-controls">
                   {/* a number edits; an expression (2*R0) shows as written, to change in Text */}
-                  {v === "" || Number.isFinite(Number(v)) ? (
+                  {v !== "" && Number.isFinite(Number(v)) ? (
                     <NumberField
                       className="studio-well-input"
                       aria-label={`${comp.name}[${i + 1}].${paramId}`}
                       readOnly={!!ro}
                       title={ro}
-                      value={v === "" ? resolveParamNumber(paramId, "", api.model) : Number(v)}
+                      value={Number(v)}
                       onChange={(n) =>
                         String(n) !== v &&
                         void api
                           .setParam(
                             `${comp.name}.${paramId}`,
-                            `{${vals.map((x, j) => (j === i ? String(n) : x || "0")).join(", ")}}`,
+                            `{${vals.map((x, j) => (j === i ? String(n) : x)).join(", ")}}`,
                           )
                           .then(() => setTick((t) => t + 1))
                       }
@@ -221,7 +215,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
             .map(([paramId, raw]) => [paramId, size && raw.trim().startsWith("{") ? elements(raw)[0] : raw])
             .map(([paramId, rawVal]) => {
               const parsed = parseParamBinding(paramId, rawVal);
-              const numVal = resolveParamNumber(paramId, rawVal, api.model);
+              const numVal = resolveParamNumber(paramId, rawVal, api.model, comp.worth?.[paramId]);
               const unit = unitOf(paramId);
 
               return (
@@ -250,24 +244,34 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                       {size && !arrayValued(rawVal, arraysOf(api.model)) ? `each ${paramId}` : paramId}
                     </span>
                     <div className="studio-param-controls">
-                      {parsed.bound ? (
+                      {parsed.numeric === null ? (
+                        // where nobody knows what it comes to, there is no number to show or to keep in its place
                         <span className="studio-bound-chip">
-                          <span className="studio-bound-ref" title={`${paramId} = ${parsed.bound}`}>
-                            {parsed.bound}
-                          </span>
-                          <span className="studio-bound-val">{numVal}</span>
-                          {unit && <span className="studio-unit">{unit}</span>}
-                          <button
-                            type="button"
-                            className="studio-key"
-                            disabled={!!ro}
-                            title={ro ?? `Unbind ${paramId} (keep ${numVal})`}
-                            onClick={() =>
-                              void unbindParam(api, comp.name, paramId, parsed.bound!).then(() => setTick((t) => t + 1))
+                          <span
+                            className="studio-bound-ref"
+                            title={
+                              numVal === null
+                                ? `${rawVal}: an expression, changed in Text`
+                                : `${paramId} = ${parsed.bound}`
                             }
                           >
-                            ×
-                          </button>
+                            {parsed.bound ?? "–"}
+                          </span>
+                          {numVal !== null && <span className="studio-bound-val">{numVal}</span>}
+                          {unit && <span className="studio-unit">{unit}</span>}
+                          {numVal !== null && (
+                            <button
+                              type="button"
+                              className="studio-key"
+                              disabled={!!ro}
+                              title={ro ?? `Unbind ${paramId} (keep ${numVal})`}
+                              onClick={() =>
+                                void commitParamValue(api, comp.name, paramId, numVal).then(() => setTick((t) => t + 1))
+                              }
+                            >
+                              ×
+                            </button>
+                          )}
                         </span>
                       ) : (
                         <>
@@ -276,7 +280,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                             aria-label={`${comp.name}.${paramId}`}
                             readOnly={!!ro}
                             title={ro}
-                            value={numVal}
+                            value={parsed.numeric}
                             aria-invalid={bad === paramId}
                             onChange={(v) => {
                               setBad(null);
@@ -297,7 +301,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
                             type="button"
                             className="studio-key"
                             disabled={!!ro}
-                            title={ro ?? `Bind ${paramId} to a variable (or drop one here from the sheet)`}
+                            title={ro ?? `Bind ${paramId} to a variable`}
                             onClick={() => startBind(paramId)}
                           >
                             =
@@ -376,7 +380,9 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
               <div key={port.id} className="studio-port-row">
                 <span className="studio-port-info">
                   <span className="studio-port-name">{port.id}</span>
-                  <span className="studio-port-class">{port.class}</span>
+                  <span className="studio-port-class" title={port.class}>
+                    {short(port.class)}
+                  </span>
                   {action.unit && <span className="studio-unit">{action.unit}</span>}
                 </span>
                 {action.existingEntry ? (

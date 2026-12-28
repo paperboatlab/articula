@@ -1,0 +1,61 @@
+version = 1
+app = "articula"
+name = "articula-rc-circuit-diagram"
+
+[open]
+launch = "articula"
+folder = "circuits"
+wait = { label = "Folder: circuits \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "RC", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { label = "Hide circuits" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Hide Simulate" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Fit to view" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { label = "Zoom out" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Zoom out" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".react-flow__node[data-id=\"V1\"]" }, { css = ".react-flow__node[data-id=\"R1\"]" }, { css = ".react-flow__node[data-id=\"C1\"]" }, { css = ".react-flow__node[data-id=\"G1\"]" }]
+pad = 24
+ratio = "16:10"

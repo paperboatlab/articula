@@ -63,13 +63,67 @@ test("after Undo and Redo of a move and a rename, the window has the class under
     await row("Pump.mo").click({ button: "right" });
     await page.getByRole("menuitem", { name: /Rename/ }).click();
     await page.getByLabel("New class name").fill("Pomp");
-    await page.keyboard.press("Enter");
-    await toast("Done: rename of Pump", "Undo");
+    await page.getByRole("button", { name: "Rename", exact: true }).click(); // once it knows what uses the class
+    await toast("Renamed Pump to Pomp", "Undo");
     await row("Pump.mo").waitFor({ timeout: 60_000 });
     await edits("Pump.mo", "6");
     await toast("Undone: rename of Pump", "Redo");
     await row("Pomp.mo").waitFor({ timeout: 60_000 });
     await edits("Pomp.mo", "7");
+  } finally {
+    await close();
+  }
+});
+
+test("Ctrl Z after Delete brings back that file, also while the next model still opens", {
+  skip,
+  timeout: 240_000,
+}, async () => {
+  const tmp = tempDir("articula-delete-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(work);
+  for (const name of ["Pump", "Tank", "Valve"])
+    fs.writeFileSync(path.join(work, `${name}.mo`), `model ${name}\n  Real x = 1;\nend ${name};\n`);
+  const { page, close } = await startApp(path.join(work, "Tank.mo"), tmp);
+  try {
+    // the answer to an "open" waits until it is let go
+    let hold = false;
+    let letGo = () => {};
+    const gone = new Promise<void>((done) => (letGo = done));
+    await page.routeWebSocket(/.*/, (ws) => {
+      const server = ws.connectToServer();
+      const held = new Set<number>();
+      ws.onMessage((m) => {
+        const { op, id } = JSON.parse(String(m));
+        if (hold && op === "open") held.add(id);
+        server.send(m);
+      });
+      server.onMessage((m) => {
+        if (held.has(JSON.parse(String(m)).id)) void gone.then(() => ws.send(m));
+        else ws.send(m);
+      });
+    });
+    await page.reload();
+    const row = (name: string) => page.locator(`.file-row[data-path$="/work/${name}.mo"]`);
+    const moved = (name: string) => page.locator(".toast", { hasText: `Moved ${name}.mo to the trash` });
+    await page.waitForFunction(() => document.title === "Tank.mo · Articula", null, { timeout: 120_000 });
+    await row("Valve").press("Delete");
+    await moved("Valve").waitFor();
+    // the only open model: another one is opened in its place
+    hold = true;
+    await row("Tank").press("Delete");
+    await moved("Tank").waitFor();
+    await row("Pump").press("ControlOrMeta+z");
+    letGo();
+    await page.locator(".toast", { hasText: "Restored Tank.mo" }).waitFor();
+    await row("Tank").waitFor();
+    assert.deepEqual(
+      fs
+        .readdirSync(work)
+        .filter((f) => f.endsWith(".mo"))
+        .sort(),
+      ["Pump.mo", "Tank.mo"],
+    );
   } finally {
     await close();
   }

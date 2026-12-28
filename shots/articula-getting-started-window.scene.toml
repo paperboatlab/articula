@@ -1,0 +1,134 @@
+version = 1
+app = "articula"
+name = "articula-getting-started-window"
+size = [1728, 1000]
+
+[open]
+launch = "articula"
+folder = "circuits"
+wait = { label = "Folder: circuits · switch or close" }
+
+[[step]]
+dblclick = { text = "RC", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+click = { css = "input[aria-label=\"Stop time\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "5"
+
+[[step]]
+press = "Enter"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "C1.i"
+
+[[step]]
+click = { css = "label[title=\"C1.i\"] input" }
+
+[[step]]
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "R1.i"
+
+[[step]]
+click = { css = "label[title=\"R1.i\"] input" }
+
+[[step]]
+click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+press = "Delete"
+
+[[step]]
+click = { label = "Fit to view" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".react-flow__pane" }
+
+[[step]]
+sleep = 3
+
+[[mark]]
+kind = "number"
+n = 1
+on = { text = "Help", in = { label = "Menus" } }
+place = "bottom"
+dy = 12
+
+[[mark]]
+kind = "number"
+n = 2
+on = { label = "Folder: circuits · switch or close" }
+place = "bottom"
+dy = 12
+
+[[mark]]
+kind = "number"
+n = 3
+on = { text = "Library", in = { label = "Files and library" } }
+place = "bottom"
+dy = 62
+
+[[mark]]
+kind = "number"
+n = 4
+on = { css = "[aria-label=\"View\"].seg" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 5
+on = { css = ".editor-tab.on" }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 6
+on = { css = ".notch-peek" }
+place = "right"
+dx = 8
+
+[[mark]]
+kind = "number"
+n = 7
+on = { css = ".panel-head b", in = { css = "section.panel.simside" } }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 8
+on = { label = "Check the model (Ctrl Shift C)" }
+place = "left"
+

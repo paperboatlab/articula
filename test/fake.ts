@@ -1,4 +1,4 @@
-import { type Connectors, type IconDef } from "@paperboatlab/ui/canvas";
+import type { Connectors, IconDef } from "@paperboatlab/ui/canvas";
 import type {
   ComponentInst,
   Connection,
@@ -354,6 +354,10 @@ export function createFakeStudio(options: FakeStudioOptions = {}): FakeStudio {
       if (typeof checkReply === "function") return await checkReply(expr);
       if (checkReply instanceof Error) throw checkReply;
       return checkReply;
+    },
+    // check_model, the one op asked of it, answers with the scripted reply
+    async op(_name: "check_model", args: { model: string }) {
+      return { reply: await omc.call(`checkModel(${args.model})`), messages: [] };
     },
     close() {},
   } as unknown as OmcClient;

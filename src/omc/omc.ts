@@ -1,6 +1,7 @@
 // The page's line to Articula's server: articula/0 over its WebSocket. One call is one omc expression; the server checks it
 // against its allow-list and answers in order. Status pushes drive the top-bar chip.
 
+import type { BoardNews } from "@paperboatlab/ui/board";
 import { heardServer, serverReplaced, watchServer, type ServerHello } from "@paperboatlab/ui/workspace";
 import { say } from "../messages.ts";
 import { docsUrl } from "../shell/docs.ts";
@@ -47,16 +48,20 @@ type Reply = {
   stage?: string;
   fraction?: number;
   said?: OmcLog[];
+  time?: number;
   level?: OmcLog["level"];
   text?: string;
   file?: string;
   line?: number;
   column?: number;
 } & Partial<OmcStatus>;
-/** Hears the server's {op: "progress"} pushes for a call. `said`: what a run's program says since the last one. */
-type Progress = (stage: string, fraction: number, said?: OmcLog[]) => void;
+/** Hears the server's {op: "progress"} pushes for a call: its stage, how much of the work, and of a simulation what its
+ *  program says since the last one, and the time it has reached. */
+type Progress = (stage: string, fraction: number, said?: OmcLog[], time?: number) => void;
 type Waiter = {
   op: string;
+  /** What it asks for: the op, or the function of an expression (`checkModel`). */
+  what: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
   progress?: Progress;
@@ -72,13 +77,46 @@ export type SharedRun = {
   /** The model's file: another one may have a model of its name. */
   file?: string;
   stop: number;
-  stage: "starting" | "compiling" | "simulating" | "done" | "failed" | "cancelled";
+  stage: "starting" | "compiling" | "simulating" | "reading" | "done" | "failed" | "cancelled";
   who: { name: string; color: number };
   mine: boolean;
   seconds?: number;
+  /** The time it has reached, once it simulates. */
+  time?: number;
   error?: string;
   stoppedBy?: { name: string; color: number };
 };
+
+/** A run that the server keeps (server/src/kept.hpp): the newest 20 of each model, until the folder is closed, and those that
+ *  are pinned, which stay with the folder. */
+export type KeptRun = {
+  /** Its number, the next of its model. */
+  run: number;
+  /** When it began, in ms since 1970, and how long it took. */
+  at: number;
+  ms: number;
+  start: number;
+  stop: number;
+  /** 0: it stopped before its first row, and has nothing to plot. */
+  rows: number;
+  /** The parameters it had otherwise than the model. */
+  over: Record<string, number | boolean>;
+  /** What the model's own parameters had in it, by name. */
+  values?: Record<string, number | boolean | string>;
+  /** Of `over`, those that a person set for this run alone: the others came from its setup. */
+  hand?: string[];
+  pinned?: boolean;
+  /** Which version of the model it ran: another one after an edit, but not after a block was only moved. */
+  version?: string;
+  failure?: { kind: string; time?: number };
+  /** Who ran it, in a shared hub, and whether that is this page's person. */
+  who?: { name: string; color: number };
+  mine?: boolean;
+};
+
+/** The runs that the server keeps of a model, the oldest first, and the number its next one gets. `model`: its name, as
+ *  they go by its file; none without a run. */
+export type KeptRuns = { model?: string; runs: KeptRun[]; next: number };
 
 /** Whether a shared run is over. */
 export const runEnded = (run: SharedRun) => ["done", "failed", "cancelled"].includes(run.stage);
@@ -113,6 +151,16 @@ export type OpArgs = Record<string, unknown> & { id?: never };
 
 /** The two calls the store makes; tests give it a fake. */
 export type OmcCalls = Pick<OmcClient, "call" | "op">;
+
+/** A reply that refuses, as an error. `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused:
+ *  paperboat-ui#205); `msg`: its message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn
+ *  more opens. */
+const refusal = (msg: Reply) =>
+  Object.assign(
+    new Error(msg.error ?? "omc call failed"),
+    msg.reason ? { reason: msg.reason } : {},
+    msg.msg ? { id: msg.msg, help: docsUrl(msg.msg) } : {},
+  );
 
 /** `calls` for a class that is read over several requests: each that names it names its file as well, as another window
  *  may have its own file's class of that name loaded in between. `other`: the refusal that said so, also one that whoever
@@ -168,10 +216,14 @@ export class OmcClient {
   private logListener: ((message: OmcLog) => void) | undefined;
   private readonly settingsListeners = new Set<(raw: unknown) => void>();
   private readonly codeListeners = new Set<(refused: boolean) => void>();
+  /** What was refused while the folder's code was held. Once one of them is done, it isn't held any more. */
+  private readonly held = new Set<string>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
+  private readonly boardListeners = new Set<BoardNews>();
+  private readonly keptListeners = new Set<(of: string, kept: KeptRuns) => void>();
   /** The run that goes, for a listener that comes after it was said. */
   private going: SharedRun | undefined;
   /** The engine's last events, for a listener that comes after them: the server says what holds of the engine as the
@@ -263,6 +315,26 @@ export class OmcClient {
     );
   }
 
+  /** Whether the line to the server is lost just now (a shared hub's page, which dials again). */
+  get down(): boolean {
+    return this.cut;
+  }
+
+  /** Resolves at once while the line is up, else as it comes back, at the latest after `ms`: the host's change of
+   *  somebody's right cuts it for a moment, and what they draw then waits for it. */
+  line(ms = 10_000): Promise<void> {
+    if (!this.cut) return Promise.resolve();
+    return new Promise((done) => {
+      const end = () => {
+        clearTimeout(timer);
+        stop();
+        done();
+      };
+      const stop = this.onLine((up) => up && end());
+      const timer = setTimeout(end, ms);
+    });
+  }
+
   /** A shared hub's page: `fn` with false as the line to the server is lost, and with true once the same server is
    *  back and has said what goes on; returns stop. */
   onLine(fn: (up: boolean) => void): () => void {
@@ -277,7 +349,8 @@ export class OmcClient {
   }
 
   /** `fn` with true when the server won't evaluate the folder's code, and with false when that may have changed: it
-   *  was allowed, run or saved; returns stop. */
+   *  was allowed, run or saved, or the server does again what it refused (a text that didn't parse while somebody typed
+   *  it); returns stop. */
   onCode(fn: (refused: boolean) => void): () => void {
     this.codeListeners.add(fn);
     return () => void this.codeListeners.delete(fn);
@@ -309,6 +382,18 @@ export class OmcClient {
     if (this.going) fn(this.going);
     this.runListeners.add(fn);
     return () => void this.runListeners.delete(fn);
+  }
+
+  /** `fn` with the runs that the server keeps of a model, each time they change; returns stop. */
+  onKept(fn: (of: string, kept: KeptRuns) => void): () => void {
+    this.keptListeners.add(fn);
+    return () => void this.keptListeners.delete(fn);
+  }
+
+  /** `news` with what the server says of the Boards: one changed, or one couldn't be written; returns stop. */
+  onBoards(news: BoardNews): () => void {
+    this.boardListeners.add(news);
+    return () => void this.boardListeners.delete(news);
   }
 
   /** `fn` with the server's open folder or hub while it isn't this window's (another window switched), and with null
@@ -382,7 +467,8 @@ export class OmcClient {
     if (MOVES.has(op)) this.moving++;
     return new Promise((resolve, reject) => {
       const job = typeof message.job === "string" ? message.job : undefined;
-      this.waiting.set(id, { op, resolve, reject, progress, job });
+      const what = op === "omc" ? String(message.expr).split("(")[0]! : op;
+      this.waiting.set(id, { op, what, resolve, reject, progress, job });
       // last: nothing in the message can stand for them
       this.ws!.send(JSON.stringify({ ...message, ...(workspace === undefined ? {} : { workspace }), id }));
     });
@@ -413,10 +499,11 @@ export class OmcClient {
 
   /**
    * Stop a running simulation (its compile or its executable), aside: this connection waits for the run's reply.
-   * In a shared hub it stops this person's own run, or the run `run`, somebody else's, once they said so.
+   * `job`: the name of the one that this window asked for, which may still wait behind another. Without it, the run that
+   * goes: in a shared hub this person's own, or the run `run`, somebody else's, once they said so.
    */
-  async cancel(run?: number): Promise<void> {
-    await this.aside({ op: "cancel", run });
+  async cancel(run?: number, job?: string): Promise<void> {
+    await this.aside({ op: "cancel", run, job });
   }
 
   /**
@@ -432,15 +519,36 @@ export class OmcClient {
   }
 
   /**
-   * A file's text as it is on disk. While omc works on a call, the file is asked for aside: the disk answers at once.
-   * What this window still writes is not waited for: the store does that.
+   * A file's text as it is on disk. What this window still writes is not waited for: the store does that.
    */
   async readFile(file: string): Promise<string> {
-    const asked = { op: "read_file", file };
+    return (await this.read<{ text: string }>("read_file", { file })).text;
+  }
+
+  /** An op that only reads the disk. While omc works on a call it is asked aside: the disk answers at once. */
+  async read<T>(op: string, args: OpArgs = {}): Promise<T> {
+    const asked = { op, ...args };
     const reply = this.waiting.size ? await this.aside({ ...asked, workspace: this.on }) : undefined;
     // no answer, or a refusal: asked again here, which says why
-    const { text } = (reply?.ok ? reply.result : await this.send(asked)) as { text: string };
-    return text;
+    return (reply?.ok ? reply.result : await this.send(asked)) as T;
+  }
+
+  /** An op that writes or reads the disk alone, asked aside so that it is answered while omc works; undefined where it
+   *  wasn't answered or was refused. */
+  async beside<T>(op: string, args: OpArgs = {}, within?: number): Promise<T | undefined> {
+    const reply = await this.aside({ op, ...args, workspace: this.on }, within);
+    return reply?.ok ? (reply.result as T) : undefined;
+  }
+
+  /** An op that changes the disk: asked once, and waited for however long it takes, as asking again would say or do
+   *  it a second time. While omc works on a call it is asked aside. */
+  async once<T>(op: string, args: OpArgs = {}): Promise<T> {
+    const asked = { op, ...args };
+    if (!this.waiting.size) return (await this.send(asked)) as T;
+    const reply = await this.aside({ ...asked, workspace: this.on }, 600_000);
+    if (!reply) throw new Error(GONE);
+    if (!reply.ok) throw refusal(reply);
+    return reply.result as T;
   }
 
   /**
@@ -475,7 +583,8 @@ export class OmcClient {
     if (serverReplaced(this.url)) return Promise.resolve(undefined); // another server's port now: nothing of ours there
     return new Promise((resolve) => {
       const side = new WebSocket(this.url);
-      const done = (reply?: Reply) => (side.close(), resolve(reply));
+      const late = setTimeout(() => done(), within);
+      const done = (reply?: Reply) => (clearTimeout(late), side.close(), resolve(reply));
       // its server's hello first: the message goes to the server the page came from only
       let asked = false;
       side.onmessage = (event) => {
@@ -490,7 +599,6 @@ export class OmcClient {
       };
       side.onerror = () => done();
       side.onclose = () => done(); // lost before the answer
-      setTimeout(() => done(), within);
     });
   }
 
@@ -562,11 +670,27 @@ export class OmcClient {
       for (const l of this.runListeners) l(run);
       return;
     }
+    if (msg.op === "runs" && msg.id === undefined) {
+      const { file, model, runs, next } = msg as unknown as KeptRuns & { file: string };
+      for (const l of this.keptListeners) l(file, { model, runs, next });
+      return;
+    }
+    if (msg.op === "boards" && msg.id === undefined) {
+      for (const l of this.boardListeners) l.changed();
+      return;
+    }
+    if (msg.op === "board_write" && msg.id === undefined) {
+      const { file, name, error } = msg as unknown as { file: string; name: string; error: string | null };
+      for (const l of this.boardListeners) l.write(file, name, error);
+      return;
+    }
     if (msg.op === "runtime" && msg.id === undefined) {
       // the engine's news (paperboat#663), also each line of the machine being made
       const event = (msg as { event?: unknown }).event;
-      // not the lines: they go to the page that asked for the machine, which listens already
-      if ((event as { event?: unknown } | undefined)?.event !== "machine.progress")
+      // not the lines: they go to the page that asked for the machine, which listens already; nor that Paperboat's list
+      // changed: who comes after asks for it
+      const said = (event as { event?: unknown } | undefined)?.event;
+      if (said !== "machine.progress" && said !== "list.changed")
         this.runtimeHeard = [...this.runtimeHeard.slice(-19), event];
       for (const l of this.runtimeListeners) l(event);
       return;
@@ -587,24 +711,17 @@ export class OmcClient {
     const waiter = msg.id === undefined ? undefined : this.waiting.get(msg.id);
     if (!waiter || msg.id === undefined) return;
     if (msg.op === "progress") {
-      waiter.progress?.(msg.stage ?? "", msg.fraction ?? 0, msg.said);
+      waiter.progress?.(msg.stage ?? "", msg.fraction ?? 0, msg.said, msg.time);
       return;
     }
     this.waiting.delete(msg.id);
     this.placed(waiter.op, msg);
     const refused = !msg.ok && SAID_ABOVE.has(msg.msg ?? "");
-    if (refused || (msg.ok && ALLOWS.has(waiter.op))) for (const fn of this.codeListeners) fn(refused);
+    if (refused) this.held.add(waiter.what);
+    if (refused || (msg.ok && (ALLOWS.has(waiter.op) || this.held.has(waiter.what))))
+      for (const fn of this.codeListeners) fn(refused);
     if (msg.ok) waiter.resolve(msg.result ?? "");
-    // `reason`: a refusal undo in Files reads (taken, missing, trash-gone, refused: paperboat-ui#205); `msg`: its
-    // message in the catalogue (src/messages.ts), whose page in the docs a toast's Learn more opens
-    else
-      waiter.reject(
-        Object.assign(
-          new Error(msg.error ?? "omc call failed"),
-          msg.reason ? { reason: msg.reason } : {},
-          msg.msg ? { id: msg.msg, help: docsUrl(msg.msg) } : {},
-        ),
-      );
+    else waiter.reject(refusal(msg));
   }
 
   // Every omc call flips the server's state to checking and back: say "checking" only for a call that

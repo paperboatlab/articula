@@ -29,6 +29,8 @@ test("a matrix keeps its rows, typed or imported, and a data file comes in whole
   const long = Array.from({ length: 12_000 }, (_, i) => [`${i / 100}`, `${(i * 7919) % 1000}.25`]);
   write("long.csv", `time,u\n${long.map((r) => r.join(",")).join("\n")}\n`);
   write("huge.csv", `time,u\n${"0,1\n".repeat((16 << 20) / 4)}`);
+  // as a spreadsheet writes headings on two lines
+  write("two-lines.csv", '\uFEFF"time\r\n(s)","speed\r\n(rad/s)"\r\n0,1\r\n1,2.5\r\n');
   write("design.toml", "A = [[0, 1], [-2, -3]]\nB = [[0], [1]]\nC = [[1, 0]]\nD = [[0]]\n");
   write("cut.toml", "A = [[0, 1], [-2, -3]]\nB = [[0], [1]]\nC = [[1, 0]]\nD = []\n");
   const { page, port, close } = await startApp(file, tmp);
@@ -68,9 +70,18 @@ test("a matrix keeps its rows, typed or imported, and a data file comes in whole
     await dialog.waitFor({ state: "hidden" });
     assert.equal(await value("own.A"), rows);
 
-    // brought by a file
+    // brought by a file, in the middle of the view: here one that somebody moved away from the parts
+    const canvas = (await page.locator(".react-flow").boundingBox())!;
+    const [right, bottom] = [canvas.x + canvas.width, canvas.y + canvas.height];
+    await page.mouse.move(canvas.x + 40, canvas.y + 90);
+    await page.mouse.down();
+    await page.mouse.move(right - 40, bottom - 90, { steps: 8 });
+    await page.mouse.up();
     await bring(page, "Data table", "run.csv", "Time is the first (time)");
     await brought("table");
+    const at = (await node("table").boundingBox())!;
+    const off = [at.x + at.width / 2 - (canvas.x + right) / 2, at.y + at.height / 2 - (canvas.y + bottom) / 2];
+    assert.ok(Math.hypot(...off) < 40, `the imported part is ${off} from the middle of the view`);
     assert.equal(await value("table.table"), "[0, 0; 0.5, 1; 1, -2.5]");
     await bring(page, "Linear model", "design.toml", `A = ${rows}`);
     await brought("design");
@@ -114,6 +125,11 @@ test("a matrix keeps its rows, typed or imported, and a data file comes in whole
     assert.ok(text.includes(`design(A = ${rows}, B = [0; 1], C = [1, 0], D = [0])`), text);
     assert.ok(text.includes("table = [0, 0; 0.5, 1; 1, -2.5]"), text);
     assert.ok(text.includes(`own(A = ${rows}, B = [1], C = [1], D = [0])`), text);
+
+    // a heading with a line break (paperboat-ui#820)
+    await bring(page, "Data table", "two-lines.csv", "Time is the first (time (s))");
+    await brought("table2");
+    assert.equal(await value("table2.table"), "[0, 1; 1, 2.5]");
   } finally {
     await close();
   }

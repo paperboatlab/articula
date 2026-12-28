@@ -873,15 +873,16 @@ bool files_act(const fs::path& path, const std::set<std::string>& acting, bool r
 
 std::set<std::string> acting_names(const std::vector<fs::path>& dirs, bool reading) {
   static std::mutex mutex;
-  static std::string made_from;
-  static std::set<std::string> made;
+  // each way apart: a shared hub's people are judged both ways, in turns
+  static std::array<std::string, 2> made_from;
+  static std::array<std::set<std::string>, 2> made;
   const std::lock_guard lock(mutex);
   const std::vector<fs::path> files = library_files(dirs);
-  if (std::string now = (reading ? "reading\n" : "\n") + fingerprint(files); now != made_from) {
-    made = build(files, reading);
-    made_from = std::move(now);
+  if (std::string now = '\n' + fingerprint(files); now != made_from[reading]) {
+    made[reading] = build(files, reading);
+    made_from[reading] = std::move(now);
   }
-  return made;
+  return made[reading];
 }
 
 bool acts(std::string_view code, const std::set<std::string>& acting, bool reading) {

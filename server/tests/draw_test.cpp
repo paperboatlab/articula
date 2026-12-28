@@ -526,11 +526,46 @@ TEST_CASE("a new connection goes at the end of the equations, a deleted one take
         "model E\n  R x;\nequation\n  connect(x.p, x.n);\nend E;\n");
   CHECK(mo::drawn("model E\n  R x;\nequation\n  annotation(a = 1);\nend E;\n", "E", {"addConnection(x.p, x.n, E)"}) ==
         "model E\n  R x;\nequation\n  connect(x.p, x.n);\n  annotation(a = 1);\nend E;\n");
+  // a signal of a bus that has to be a new one: refused where any connection has it already
+  const auto named = [](const std::string& text, const std::string& name) {
+    return mo::drawn(text, "E", {"addConnection(k.y, bus." + name + ", E)"}, {"bus." + name});
+  };
+  const std::string bus =
+      "model E\n  Src k;\n  Bus bus;\nequation\n  connect(bus.speed, g.u);\n  connect(bus.r[2], h.u);\nend E;\n";
+  CHECK(named(bus, "spee") == but(bus, "end E;", "  connect(k.y, bus.spee);\nend E;"));
+  for (const std::string name : {"speed", "r"})
+    CHECK_THROWS_WITH(named(bus, name), Catch::Matchers::EndsWith("bus." + name + " is taken"));
   CHECK(in_rig("deleteConnection(b.n, a.p, Rig)") ==
         but(rig, "connect(a.p, b.n) annotation(\n    Line(points = {{0, 0}, {1, 1}}));  // first", "// first"));
   CHECK(in_rig("deleteConnection(b.p, a.n, Rig)") == but(rig, "  connect(b.p, a.n);\n", ""));
   CHECK(refusal(tank, "Tank", "deleteConnection(drain.p, last.p, Tank)") == "articula.msg.draw-gone");
   CHECK(refusal(rig, "Rig", "addConnection(z.p, a.n, Rig)") == "articula.msg.draw-gone");
+}
+
+TEST_CASE("a connection's end moves to another port where its statement stands, without its Line", "[draw]") {
+  const auto moved = [](const std::string& ends) { return in_rig("updateConnectionNames(Rig, " + ends + ")"); };
+  // the end that stays where the statement has it, with its comment; the Line to the port left goes
+  CHECK(moved(R"("a.p", "b.n", "a.p", "d.n")") ==
+        but(rig, "connect(a.p, b.n) annotation(\n    Line(points = {{0, 0}, {1, 1}}));  // first",
+            "connect(a.p, d.n);  // first"));
+  // asked the other way round than the statement has them
+  CHECK(moved(R"("a.n", "b.p", "d.n", "b.p")") == but(rig, "connect(b.p, a.n)", "connect(b.p, d.n)"));
+  CHECK(moved(R"("b.p", "a.n", "f[2].p", "a.n")") == but(rig, "connect(b.p, a.n)", "connect(f[2].p, a.n)"));
+  CHECK(moved(R"("b.p", "a.n", "a.n", "b.p")") == rig);
+  // where that wire is there already, the old one only goes
+  CHECK(moved(R"("b.p", "a.n", "b.n", "a.p")") == but(rig, "  connect(b.p, a.n);\n", ""));
+  // what else is said of it stays, in every branch that has it
+  const std::string other =
+      "model E\n  R x, y, z;\nequation\n  if on then\n    connect(x.p, y.n) \"note\" annotation(Line(points = {{0, 0}, "
+      "{1, 1}}), Text(string = \"k\"));\n  else\n    connect(y.n, x.p);\n  end if;\nend E;\n";
+  CHECK(
+      mo::drawn(other, "E", {R"(updateConnectionNames(E, "x.p", "y.n", "x.p", "z.n"))"}) ==
+      but(but(other, "y.n) \"note\" annotation(Line(points = {{0, 0}, {1, 1}}), Text", "z.n) \"note\" annotation(Text"),
+          "connect(y.n, x.p)", "connect(z.n, x.p)"));
+  CHECK(refusal(rig, "Rig", R"(updateConnectionNames(Rig, "a.p", "d.n", "a.p", "c.n"))") == "articula.msg.draw-gone");
+  CHECK(refusal(rig, "Rig", R"(updateConnectionNames(Rig, "a.p", "b.n", "a.p", "z.n"))") == "articula.msg.draw-gone");
+  CHECK(refusal(rig, "Rig", R"(updateConnectionNames(Rig, "a.p", "b.n", "a.p", "d.n) x = (1"))") ==
+        "articula.msg.draw-refused");
 }
 
 TEST_CASE("a connection inside an `if` or a loop goes, and what is left empty with it (#565)", "[draw]") {

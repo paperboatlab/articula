@@ -125,6 +125,7 @@ test("a window lists its folder's files before omc has started and before the hu
     await app.page.goto(app.url);
     // (an offer to install the Modelica Standard Library may lie over the window: the files are looked at, not clicked)
     await app.page.locator(".side-files").getByText("Tank", { exact: true }).waitFor({ timeout: 60_000 });
+    const lists = asked.filter((m) => m.op === "tree").length; // from now on it looks again every few seconds
     await shot(app.page, "files-first");
     const until = Date.now() + 120_000;
     while (answered("omc") < 0 || answered("hubs") < 0) {
@@ -136,7 +137,7 @@ test("a window lists its folder's files before omc has started and before the hu
     assert.deepEqual(others.slice(0, 2), ["workspace", "tree"]);
     assert.ok(answered("tree") < answered("omc"), "the files waited for omc");
     assert.ok(answered("tree") < answered("hubs"), "the files waited for the hub list");
-    assert.equal(asked.filter((m) => m.op === "tree").length, 1, "what the window shows is that first answer");
+    assert.equal(lists, 1, "what the window shows is that first answer");
   } finally {
     await app.close();
   }

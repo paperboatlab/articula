@@ -1,0 +1,30 @@
+version = 1
+app = "articula"
+name = "articula-pendulum-diagram"
+
+[open]
+launch = "articula"
+folder = "pendulum-first"
+wait = { label = "Folder: pendulum-first \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Pendulum", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".react-flow__node[data-id=\"world\"]" }, { css = ".react-flow__node[data-id=\"joint\"]" }, { css = ".react-flow__node[data-id=\"arm\"]" }]
+pad = 24

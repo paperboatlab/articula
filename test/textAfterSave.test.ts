@@ -1,14 +1,14 @@
 // End to end in a browser (articula#418): the Text view never writes an old text over what another view or program
-// wrote. With nothing typed it shows the file as it is on disk; with unsaved text a changed file is asked about, and
-// the typed text stays until the choice. PB_SHOTS=<dir> keeps the question in light and dark. Needs the built page
-// (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium;
-// skipped without.
+// wrote. With nothing typed it shows the file as it is on disk; with unsaved text a change in another line comes in
+// beside it, one in the same line is asked about, and the typed text stays until the choice. PB_SHOTS=<dir> keeps the
+// question in light and dark. Needs the built page (npm run build), the built server (npm run build:server), omc
+// (paperboat's omc runtime) and a Chrome or Chromium; skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { CTRL, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, omcFrom, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("textAfterSave.test.ts", { omc: true });
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
@@ -42,7 +42,8 @@ async function keep(page: Page, name: string) {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-async function views(page: Page, file: string) {
+async function views(page: Page, port: number, file: string) {
+  const omc = omcFrom(page, port);
   const view = (name: "Diagram" | "Text") => page.getByRole("radio", { name }).click();
   const editor = page.locator(".stage-text .cm-content");
   const disk = () => fs.readFileSync(file, "utf8");
@@ -63,8 +64,9 @@ async function views(page: Page, file: string) {
     const k = page.getByRole("dialog", { name: "c parameters" }).getByLabel("c.k", { exact: true });
     await k.fill(value);
     await k.press("Enter");
-    // omc's flat model, beside the canvas, says when the edit is in
-    await page.locator(".simside").getByText(`= ${value}.0`).first().waitFor();
+    // in omc, and the page has it
+    await until("the edit is in", async () => (await omc("list(Tank)")).includes(`k = ${value}`));
+    await until("the page has the edit", marked);
     await page.keyboard.press("Escape");
   };
   const clean = () => until("saved", async () => !(await marked()));
@@ -80,10 +82,10 @@ test("a save in Text keeps what the other views and other programs wrote (#418)"
   fs.mkdirSync(work);
   const two = path.join(work, "Two.mo");
   fs.writeFileSync(two, TWO);
-  const { page, close } = await startApp(two, tmp);
+  const { page, port, close } = await startApp(two, tmp);
   try {
     await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 120_000 });
-    const v = await views(page, two);
+    const v = await views(page, port, two);
     const asked = page.getByRole("dialog", { name: "Two.mo changed on disk" });
     const answer = (name: string) => asked.getByRole("button", { name }).click();
 
@@ -137,35 +139,48 @@ test("a save in Text keeps what the other views and other programs wrote (#418)"
     fs.writeFileSync(two, v.disk().replace("q = 2", "q = 6"));
     await v.shows("another program's change", /q = 6/);
 
-    // another program, text typed: asked, nothing written, the text kept
+    // another program, text typed in another line: both are there, and nothing is asked or written
     await v.type("// mine");
     fs.writeFileSync(two, v.disk().replace("q = 6", "q = 7"));
+    await v.shows("their line beside mine", /q = 7[\s\S]*\/\/ typed\/\/ mine/);
+    assert.equal(await asked.count(), 0);
+    assert.doesNotMatch(v.disk(), /\/\/ mine/);
+
+    // the line that was typed in: asked, nothing written, the text kept
+    fs.writeFileSync(two, v.disk().replace("// typed", "// theirs"));
     await asked.waitFor();
     await keep(page, "articula-changed-on-disk");
     await answer("Not now");
     await page.waitForTimeout(3500);
     assert.equal(await asked.count(), 0, "not asked again for the same change");
-    assert.match(await v.text(), /\/\/ mine/);
+    assert.match(await v.text(), /\/\/ typed\/\/ mine/);
     await v.editor.click();
     await v.save();
     await asked.waitFor();
-    assert.match(v.disk(), /q = 7/);
+    assert.match(v.disk(), /\/\/ theirs/);
     assert.doesNotMatch(v.disk(), /\/\/ mine/);
     await answer("Load from disk");
-    await v.shows("the disk's text", /q = 7/);
+    await v.shows("the disk's text", /\/\/ theirs/);
     assert.doesNotMatch(await v.text(), /\/\/ mine/);
     await v.clean();
 
-    // text typed, then the Diagram changed and saved: the Diagram's is written, the text is asked about
+    // text typed, then the Diagram changed and saved: both are written
     await v.type("// kept");
     await v.view("Diagram");
     await v.setK("8");
     await v.save();
+    await v.onDisk("the Diagram's and the typed", /k = 8[\s\S]*\/\/ theirs\/\/ kept/);
+    await v.clean();
+    assert.equal(await asked.count(), 0);
+
+    // Keep mine: the line both changed is mine, and what they did in another one stays
+    await v.view("Text");
+    await v.type("// last");
+    fs.writeFileSync(two, v.disk().replace("// kept", "// gone").replace("q = 7", "q = 9"));
     await asked.waitFor();
-    assert.match(v.disk(), /k = 8/);
-    assert.doesNotMatch(v.disk(), /\/\/ kept/);
     await answer("Keep mine");
-    await v.onDisk("mine, over it", /\/\/ kept/);
+    await v.onDisk("mine in the line both changed, theirs in the other", /q = 9[\s\S]*\/\/ kept\/\/ last/);
+    await v.clean();
   } finally {
     await close();
   }
@@ -180,10 +195,10 @@ test("a save from the Diagram asks before writing over what another program wrot
   fs.mkdirSync(work);
   const two = path.join(work, "Two.mo");
   fs.writeFileSync(two, TWO);
-  const { page, close } = await startApp(two, tmp);
+  const { page, port, close } = await startApp(two, tmp);
   try {
     await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 120_000 });
-    const v = await views(page, two);
+    const v = await views(page, port, two);
     const asked = page.getByRole("dialog", { name: "Two.mo changed on disk" });
     const answer = (name: string) => asked.getByRole("button", { name }).click();
     // another program changes the class that has unsaved changes here
@@ -210,8 +225,9 @@ test("a save from the Diagram asks before writing over what another program wrot
     await asked.waitFor();
     await answer("Load from disk");
     await v.clean();
-    await page.locator(".simside").getByText("= 7.0").first().waitFor();
     assert.equal(v.disk(), outside(7));
+    await v.view("Text");
+    await v.shows("the window has what was loaded", /k = 7/);
   } finally {
     await close();
   }

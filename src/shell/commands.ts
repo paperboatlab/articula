@@ -6,6 +6,7 @@ import {
   exampleCommands,
   focusCommand,
   helpCommand,
+  oneRowPerId,
   transferMenu,
   searchCommand,
   type Command,
@@ -19,28 +20,14 @@ import { editorKeyCommands, keepCommand, type EditorSettings } from "@paperboatl
 import { fileMenu, hubCommands, type Workspace } from "@paperboatlab/ui/workspace";
 import { MAKE_LABEL } from "@paperboatlab/ui/packages";
 import { F1_DOES } from "./docs.ts";
-import { withWords } from "./searchWords.ts";
+import { COMMAND_WORDS } from "./searchWords.ts";
 
 export { MENUS } from "./menus.ts";
 
 export type Stage = "diagram" | "icon" | "3d" | "text";
-export type Focus = "code" | "split" | "scopes";
+/** What the Text view shows: the model's own text, or what is made of it. */
+export type TextView = "model" | "flat" | "cpp";
 export type Side = "l" | "r";
-/** Focus after a command that shows the card's source (the flat model, the C++): Plots alone hides it, so Both. */
-export const withSource = (f: Focus): Focus => (f === "scopes" ? "split" : f);
-/** Show the flat model or the C++ in the right card: the card open, on a Focus that has the source (#280). */
-export function showSource(
-  set: {
-    view: (v: "flat" | "cpp") => void;
-    focus: (f: (f: Focus) => Focus) => void;
-    side: (f: (shown: boolean) => boolean) => void;
-  },
-  v: "flat" | "cpp",
-) {
-  set.view(v);
-  set.focus(withSource);
-  set.side(() => true);
-}
 /** The views of the model a class offers (the stage's Segmented and View's items). */
 export type StageOption = { value: Stage; label: string; hint: string };
 
@@ -51,6 +38,9 @@ const MODEL = "a model is open",
   PLACE = "a folder or hub is open";
 
 /** What the page has open, and what each command does. */
+/** The Board key's shortcut: the Board used last, and pressed again, back to the model. */
+export const BOARD_KEYS = "Alt B";
+
 export type CommandsOf = {
   place: Workspace | null;
   model: boolean;
@@ -80,10 +70,11 @@ export type CommandsOf = {
   running: boolean;
   stages: StageOption[];
   stage: Stage;
-  view: "flat" | "cpp";
-  focus: Focus;
+  text: TextView;
   shown: (side: Side) => boolean;
   focusMode: { on: boolean; onToggle: () => void };
+  /** The Board shows in place of the model (the Board key). */
+  board: { on: boolean; onToggle: () => void };
   theme: Theme;
   examples: Example[];
   tabs: { current: string | null; preview: string | null };
@@ -115,13 +106,16 @@ export type CommandsOf = {
     libraries: () => void;
     runtimes: () => void;
     search: () => void;
-    toggle: (side: Side | "v") => void;
+    toggle: (side: Side) => void;
+    /** The right card, on its Variables side. */
+    variables: () => void;
     console: () => void;
     notch: () => void;
     stage: (s: Stage) => void;
-    view: (v: "flat" | "cpp") => void;
-    focus: (f: Focus) => void;
+    text: (v: TextView) => void;
     setTheme: (t: Theme) => void;
+    /** The docs window, shown where it was (the first time at its start page). */
+    docs: () => void;
     help: () => void;
     shortcuts: () => void;
     about: () => void;
@@ -325,7 +319,7 @@ export function articulaCommands(c: CommandsOf): Command[] {
     },
     {
       id: "side",
-      label: "Source and Simulate",
+      label: "Simulate panel",
       menu: "view",
       group: "panes",
       shortcut: "Ctrl Alt B",
@@ -354,6 +348,21 @@ export function articulaCommands(c: CommandsOf): Command[] {
       ...needModel,
       run: c.on.notch,
     },
+    {
+      id: "board",
+      label: "Board",
+      menu: "view",
+      group: "board",
+      shortcut: BOARD_KEYS,
+      chord: { key: "b", alt: true },
+      icon: "a-board",
+      checked: c.board.on,
+      enabled: !!c.place,
+      why: "no folder open",
+      first: "file.openFolder",
+      when: PLACE,
+      run: c.board.onToggle,
+    },
     ...c.stages.map(
       (o): Command => ({
         id: `stage-${o.value}`,
@@ -370,35 +379,28 @@ export function articulaCommands(c: CommandsOf): Command[] {
       label: "Flat model",
       menu: "view",
       group: "source",
-      checked: c.view === "flat",
-      run: () => c.on.view("flat"),
+      checked: c.stage === "text" && c.text === "flat",
+      ...needModel,
+      run: () => c.on.text("flat"),
     },
     {
       id: "cpp",
-      label: "Causal ODE (C++)",
+      label: "C++",
       menu: "view",
       group: "source",
-      checked: c.view === "cpp",
-      run: () => c.on.view("cpp"),
+      checked: c.stage === "text" && c.text === "cpp",
+      ...needModel,
+      run: () => c.on.text("cpp"),
     },
-    ...(["code", "split", "scopes"] as Focus[]).map(
-      (f): Command => ({
-        id: `focus-${f}`,
-        label: f === "split" ? "Source and plots" : f === "code" ? "Source only" : "Plots only",
-        menu: "view",
-        group: "focus",
-        checked: c.focus === f,
-        run: () => c.on.focus(f),
-      }),
-    ),
     {
-      id: "sheet",
-      label: "Interface sheet",
+      id: "variables",
+      label: "Variables",
       menu: "view",
-      group: "sheet",
+      group: "variables",
       shortcut: "Alt V",
       chord: { key: "v", alt: true },
-      run: () => c.on.toggle("v"),
+      ...needModel,
+      run: c.on.variables,
     },
     ...THEMES.map(
       (t): Command => ({
@@ -411,9 +413,20 @@ export function articulaCommands(c: CommandsOf): Command[] {
       }),
     ),
     searchCommand(c.on.search), // Search…, the first entry of Help
-    // Help…: F1 is the window's own key (App: the docs' page of the focused panel or dialog, else Help), so the
-    // command has the key's words but no chord of its own
-    { ...helpCommand(c.on.help), chord: undefined, keyDoes: F1_DOES, menu: "help" },
+    // F1 is the window's own key (studioCommands: the docs window at the page of what has the focus, or a class's
+    // documentation), so the entry says the key and its words but has no chord of its own
+    {
+      id: "help.docs",
+      label: "Articula docs",
+      menu: "help",
+      group: "help",
+      icon: "book",
+      shortcut: "F1",
+      keyDoes: F1_DOES,
+      run: c.on.docs,
+    },
+    // Help…: the guides' pages, the canvas's words and every class's documentation
+    { ...helpCommand(c.on.help), chord: undefined, shortcut: undefined, keyDoes: undefined, menu: "help" },
     // Ctrl / in the text editor is its toggle comment: the key opens Settings only from outside it
     {
       id: "help.shortcuts",
@@ -450,5 +463,5 @@ export function articulaCommands(c: CommandsOf): Command[] {
   ];
   // an example's window: nothing that would write into it runs (Save as still goes elsewhere: a copy the user keeps)
   if (c.readOnly) for (const x of commands) if (WRITES.has(x.id)) Object.assign(x, { enabled: false, why: c.readOnly });
-  return withWords(commands);
+  return oneRowPerId(commands, COMMAND_WORDS);
 }

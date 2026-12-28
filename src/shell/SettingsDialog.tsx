@@ -23,6 +23,12 @@ import { MENUS } from "./menus.ts";
 
 type General = ComponentProps<typeof GeneralSettings>;
 
+/** The pages with settings of their own, for Ctrl K (the kit's settingItems). */
+export const SETTING_PAGES = [
+  { id: "general", label: "General" },
+  { id: "editor", label: "Editor" },
+];
+
 export function SettingsDialog({
   settings,
   set,
@@ -33,7 +39,6 @@ export function SettingsDialog({
   place,
   hub,
   modelOpen,
-  exportReady,
   exportWhy,
   onSolver,
   onExport,
@@ -50,7 +55,6 @@ export function SettingsDialog({
   hub: Hub | undefined;
   /** a model is open: its solver can be set */
   modelOpen: boolean;
-  exportReady: boolean;
   /** why Export station… can't run, when it can't */
   exportWhy: string;
   onSolver: () => void;
@@ -60,7 +64,6 @@ export function SettingsDialog({
   onClosePlace: () => void;
 }) {
   const { state, dispatch } = usePage();
-  const exportOff = useGuestWhy("file.export");
   const closeOff = useGuestWhy("file.closeWorkspace");
   const guest = useIsGuest();
   const page = state.dialogs.settings;
@@ -124,8 +127,8 @@ export function SettingsDialog({
                   <SettingRow label="Station" hint="A model or block becomes a Paperboat station (.pst) for Simplicial">
                     <Key
                       size="sm"
-                      disabled={!exportReady || !!exportOff}
-                      title={exportOff ?? (exportWhy || undefined)}
+                      disabled={!!exportWhy}
+                      title={exportWhy || undefined}
                       onClick={() => (close(), onExport())}
                     >
                       Export station…

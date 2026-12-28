@@ -88,14 +88,12 @@ test("look: every primitive kind, move, token edit, plate size and port placemen
   }
   assert.deepEqual([applyPlateSize(icon, "1x2").w, applyPlateSize(icon, "1x2").h], [2, 1], "1x2 is one row of two");
 
-  // A circle keeps its shape on a wide plate (squeezed on the grid, round on screen), and comes back
+  // A circle keeps its shape on a wide plate (squeezed on the grid, round as it is drawn), and comes back
   const circle: IconDef = { g: [{ t: "ellipse", x: 0, y: 0, w: 100, h: 100 }] };
   const wide = applyPlateSize(circle, "1x2");
   const e = wide.g[0] as Extract<Prim, { t: "ellipse" }>;
-  assert.equal(e.h, 100);
-  assert.ok(Math.abs((e.w * 112) / (e.h * 40) - 48 / 40) < 0.1, `round on screen: ${e.w}`);
-  const back = applyPlateSize(wide, "1x1").g[0] as Extract<Prim, { t: "ellipse" }>;
-  assert.ok(back.x <= 5 && back.w >= 90 && back.h === 100, "and back, within the grid's rounding");
+  assert.deepEqual([e.w, e.h], [50, 100], "the grid's 100 are 80 px across there, and 40 px down");
+  assert.deepEqual(applyPlateSize(wide, "1x1").g, circle.g, "and back");
 
   // 2x2 is sanitized back to 1x1
   const bad2x2 = sanitizeIconDef({ ...icon, w: 2, h: 2 }, api.model.entries);

@@ -1,0 +1,45 @@
+version = 1
+app = "articula"
+name = "articula-write-diagram"
+
+[open]
+launch = "articula"
+folder = "circuits"
+wait = { label = "Folder: circuits \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "RC", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { text = "Library", in = { css = "[aria-label=\"Files and library\"]" } }
+
+[[step]]
+wait = { css = ".lib-tree" }
+
+[[step]]
+eval = "(async () => { const s = (n) => new Promise((ok) => setTimeout(ok, n)); const find = async (n) => { for (;;) { const b = [...document.querySelectorAll('.lib-tree .tree-name')].find((e) => e.textContent === n); if (b) return b; await s(300); } }; for (const n of ['Modelica', 'Electrical', 'Analog']) { (await find(n)).parentElement.querySelector('.tree-caret').click(); await s(800); } (await find('Basic')).click(); })()"
+
+[[step]]
+wait = { css = ".lib-cards" }
+
+[[step]]
+sleep = 6
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ help = "articula.panel.library" }, { help = "articula.panel.stage" }]
+pad = 0

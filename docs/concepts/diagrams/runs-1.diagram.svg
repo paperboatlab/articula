@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -2 856 76" width="856" height="76">
+<style>
+.s{fill:#ffffff;stroke:#45524d;stroke-width:1.5}
+.label .s{fill:none;stroke:none}
+.w{fill:none;stroke:#5f6d68;stroke-width:1.5}
+.ah{fill:#5f6d68}
+text{fill:#1c2321;font:13px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-anchor:middle}
+.wl{font-size:12px;fill:#4d5a55}
+@media (prefers-color-scheme: dark){.s{fill:#1e2422;stroke:#a3b1ac}.w{stroke:#8e9c97}.ah{fill:#8e9c97}text{fill:#e4ebe8}.wl{fill:#a3b1ac}}
+</style>
+<metadata id="malachite-diagram">
+{"malachite-diagram":1,"shapes":[
+{"id":"M","kind":"box","x":0,"y":14,"w":120,"h":44,"text":"Model"},
+{"id":"F","kind":"box","x":176,"y":14,"w":120,"h":44,"text":"Equations"},
+{"id":"P","kind":"box","x":352,"y":14,"w":120,"h":44,"text":"Program"},
+{"id":"R","kind":"box","x":528,"y":14,"w":120,"h":44,"text":"Result"},
+{"id":"C","kind":"box","x":704,"y":14,"w":120,"h":44,"text":"Curves"}
+],"arrows":[
+{"from":"M","to":"F","text":""},
+{"from":"F","to":"P","text":""},
+{"from":"P","to":"R","text":""},
+{"from":"R","to":"C","text":""}
+]}
+</metadata>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 1 9 5 0 9z"/></marker></defs>
+<g><path class="w" d="M120 36H176" marker-end="url(#ah)"/></g>
+<g><path class="w" d="M296 36H352" marker-end="url(#ah)"/></g>
+<g><path class="w" d="M472 36H528" marker-end="url(#ah)"/></g>
+<g><path class="w" d="M648 36H704" marker-end="url(#ah)"/></g>
+<g class="box"><rect class="s" x="0" y="14" width="120" height="44" rx="6"/><text y="40.5"><tspan x="60">Model</tspan></text></g>
+<g class="box"><rect class="s" x="176" y="14" width="120" height="44" rx="6"/><text y="40.5"><tspan x="236">Equations</tspan></text></g>
+<g class="box"><rect class="s" x="352" y="14" width="120" height="44" rx="6"/><text y="40.5"><tspan x="412">Program</tspan></text></g>
+<g class="box"><rect class="s" x="528" y="14" width="120" height="44" rx="6"/><text y="40.5"><tspan x="588">Result</tspan></text></g>
+<g class="box"><rect class="s" x="704" y="14" width="120" height="44" rx="6"/><text y="40.5"><tspan x="764">Curves</tspan></text></g>
+</svg>

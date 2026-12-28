@@ -1,57 +1,13 @@
 // Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package.
 
+#include "articula/guard.hpp"
 #include "ops.hpp"
 #include "state.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <future>
-#include <iostream>
 #include <iterator>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
 
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
-#include "articula/generate.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
+#include "common.hpp"
 #include "articula/splice.hpp"
-#include "text.hpp"
 
 namespace articula {
 
@@ -266,8 +222,9 @@ json op_packages(Omc& omc, const json& in) {
 json op_uses(Omc& omc, const json& in) {
   static const std::regex name(R"([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*)");
   const std::string model = in.value("model", "");
-  if (!std::regex_match(model, name)) throw say("articula.msg.bad-request", {{"why", "uses: which model?"}});
-  const std::string top = model.substr(0, model.find('.'));
+  const std::vector<std::string> parts = parts_of(model);
+  if (parts.empty() || model.starts_with('.')) throw say("articula.msg.bad-request", {{"why", "uses: which model?"}});
+  const std::string& top = parts.front();
   std::set<std::string> loaded;
   for (const auto& v : parse_value(omc.call("getClassNames()")).items) loaded.insert(v.atom);
   json out = json::array();
@@ -391,10 +348,14 @@ json op_package_install_state(const json& in) {
   return out;
 }
 
-// Find in Packages… (a need no index has): the Paperboat Launcher on its Packages page.
-json op_open_packages() {
+// Find in Packages… (a need no index has): the Paperboat Launcher on its Packages page; or on Apps, where Ctrl K's app
+// that isn't installed is.
+json op_open_packages(const json& in) {
+  const std::string page = in.value("page", "packages");
+  if (page != "packages" && page != "apps")
+    throw say("articula.msg.bad-request", {{"why", "open_packages: packages or apps"}});
   const fs::path log = private_file("launcher");
-  const int code = run_paperboat({"launcher", "--page", "packages"}, log, {}, std::chrono::seconds(20));
+  const int code = run_paperboat({"launcher", "--page", page}, log, {}, std::chrono::seconds(20));
   std::ifstream f(log);
   const std::string why((std::istreambuf_iterator<char>(f)), {});
   f.close();

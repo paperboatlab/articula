@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.11.2",
+  "version": "0.13.0",
   "ids": [
     {
       "id": "articula.page.start",
@@ -39,14 +39,19 @@
       "title": "Simulate and check (the notch)"
     },
     {
+      "id": "articula.panel.board",
+      "kind": "panel",
+      "title": "Board"
+    },
+    {
       "id": "articula.panel.simulate",
       "kind": "panel",
-      "title": "Source and Simulate"
+      "title": "Simulate"
     },
     {
       "id": "articula.panel.variables",
       "kind": "panel",
-      "title": "Variables (the interface sheet)"
+      "title": "Variables"
     },
     {
       "id": "articula.dialog.search",
@@ -429,6 +434,26 @@
       "title": "Re-simulated {model}"
     },
     {
+      "id": "articula.msg.shape-not-drawn",
+      "kind": "message",
+      "title": "{shape} isn't drawn from {address}: {why}"
+    },
+    {
+      "id": "articula.msg.shape-drawn-without",
+      "kind": "message",
+      "title": "{shape} is drawn from {address} without {why}"
+    },
+    {
+      "id": "articula.msg.shape-as-box",
+      "kind": "message",
+      "title": "{shape} is drawn as a box and not from {address}: {why}"
+    },
+    {
+      "id": "articula.msg.shape-large",
+      "kind": "message",
+      "title": "{file} is {size} m long: its numbers count as metres. With extra = 1 they are multiplied by length, width and height."
+    },
+    {
       "id": "articula.msg.values-unused",
       "kind": "message",
       "title": "{model} ran without {values}"
@@ -449,9 +474,19 @@
       "title": "{who} stopped the simulation of {model}"
     },
     {
+      "id": "articula.msg.run-deleted",
+      "kind": "message",
+      "title": "Run {run} of {model} deleted"
+    },
+    {
+      "id": "articula.msg.runs-deleted",
+      "kind": "message",
+      "title": "{count} runs of {model} deleted"
+    },
+    {
       "id": "articula.msg.simulation-cancelled",
       "kind": "message",
-      "title": "Simulation cancelled"
+      "title": "Simulation stopped"
     },
     {
       "id": "articula.msg.into-workspace",
@@ -599,6 +634,21 @@
       "title": "{error}"
     },
     {
+      "id": "articula.msg.rename-left",
+      "kind": "message",
+      "title": "Nothing is renamed: {file} can't be changed, as {why}"
+    },
+    {
+      "id": "articula.msg.rename-too-many",
+      "kind": "message",
+      "title": "Nothing is renamed: there are more than 20,000 model files here, too many to look through"
+    },
+    {
+      "id": "articula.msg.rename-taken",
+      "kind": "message",
+      "title": "Nothing is renamed: {name} is already used in {file}"
+    },
+    {
       "id": "articula.msg.not-in-trash",
       "kind": "message",
       "title": "{error}"
@@ -621,7 +671,7 @@
     {
       "id": "articula.msg.names-identifiers",
       "kind": "message",
-      "title": "both names must be Modelica identifiers"
+      "title": "both names must be Modelica identifiers, and none of Modelica's own words"
     },
     {
       "id": "articula.msg.not-package-name",
@@ -786,7 +836,7 @@
     {
       "id": "articula.msg.cancelled",
       "kind": "message",
-      "title": "cancelled"
+      "title": "stopped"
     },
     {
       "id": "articula.msg.stop-time",
@@ -929,11 +979,6 @@
       "title": "a linear station needs a state, an input and an output ({states}, {inputs}, {outputs})"
     },
     {
-      "id": "articula.msg.set-syntax",
-      "kind": "message",
-      "title": "set takes name = number: {name} = {value}"
-    },
-    {
       "id": "articula.msg.library-failed",
       "kind": "message",
       "title": "cannot {what}{said}"
@@ -1036,7 +1081,7 @@
     {
       "id": "articula.msg.needs-run",
       "kind": "message",
-      "title": "running code isn't allowed in this shared hub"
+      "title": "the host hasn't let you run code in this hub"
     },
     {
       "id": "articula.msg.run-busy",
@@ -1047,6 +1092,26 @@
       "id": "articula.msg.run-gone",
       "kind": "message",
       "title": "that run's results are gone: simulate again"
+    },
+    {
+      "id": "articula.msg.run-not-kept",
+      "kind": "message",
+      "title": "the run's results can't be written to {folder}"
+    },
+    {
+      "id": "articula.msg.not-pinned",
+      "kind": "message",
+      "title": "the run can't be pinned: {why}"
+    },
+    {
+      "id": "articula.msg.results-too-large",
+      "kind": "message",
+      "title": "its results are {size} GB, and Paperboat takes at most 1 GB"
+    },
+    {
+      "id": "articula.msg.pin-unread",
+      "kind": "message",
+      "title": "the pinned run can't be read from {path}: {why}"
     },
     {
       "id": "articula.msg.use-draw",
@@ -1067,6 +1132,31 @@
       "id": "articula.msg.hub-unread",
       "kind": "message",
       "title": "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told"
+    },
+    {
+      "id": "articula.msg.board-name",
+      "kind": "message",
+      "title": "{file} can't be the name of a Board's file"
+    },
+    {
+      "id": "articula.msg.board-unknown",
+      "kind": "message",
+      "title": "No Board called {file}"
+    },
+    {
+      "id": "articula.msg.board-unread",
+      "kind": "message",
+      "title": "Can't read {path}: {why}"
+    },
+    {
+      "id": "articula.msg.board-pin-unknown",
+      "kind": "message",
+      "title": "No pinned copy for {card}"
+    },
+    {
+      "id": "articula.msg.board-pin-invalid",
+      "kind": "message",
+      "title": "That isn't a pinned card's copy: {why}"
     },
     {
       "id": "articula.msg.bad-request",
@@ -1284,6 +1374,11 @@
       "title": "{card} is on {board} already"
     },
     {
+      "id": "kit.msg.board-cards-there",
+      "kind": "message",
+      "title": "{card} are on {board} already"
+    },
+    {
       "id": "kit.msg.board-card-removed",
       "kind": "message",
       "title": "{card} removed from {board}"
@@ -1312,6 +1407,36 @@
       "id": "kit.msg.board-file-bad",
       "kind": "message",
       "title": "{file}.toml isn't a Board file ({why}); {app} leaves it as it is"
+    },
+    {
+      "id": "kit.msg.hub-joined",
+      "kind": "message",
+      "title": "{name} has joined"
+    },
+    {
+      "id": "kit.msg.hub-invitation-not-made",
+      "kind": "message",
+      "title": "Couldn't make the invitation"
+    },
+    {
+      "id": "kit.msg.hub-invitation-not-changed",
+      "kind": "message",
+      "title": "Couldn't change the invitation"
+    },
+    {
+      "id": "kit.msg.hub-invitation-not-taken-back",
+      "kind": "message",
+      "title": "Couldn't take the invitation back"
+    },
+    {
+      "id": "kit.msg.hub-access-not-changed",
+      "kind": "message",
+      "title": "Couldn't change what {name} may do"
+    },
+    {
+      "id": "kit.msg.hub-not-removed",
+      "kind": "message",
+      "title": "Couldn't remove {name}"
     },
     {
       "id": "kit.msg.engine-starting",

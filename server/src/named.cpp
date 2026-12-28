@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -78,6 +79,33 @@ fs::path file_of(const std::string& named, const fs::path& place, const std::vec
   return found.size() == 1 ? found.front() : fs::path();
 }
 
+// Loads what came into the packages omc has read, since it read them: another program wrote it, or a guest of the hub.
+// The names in the other files don't tell that it is missing, as they begin with a package that is there.
+void load_newcomers(Omc& omc, const std::function<bool(const fs::path&)>& within) {
+  const std::vector<fs::path> read = omc.read_files();
+  const std::set<fs::path> known(read.begin(), read.end());
+  for (const fs::path& top : read) {
+    if (top != package_of(top) || !within(top)) continue;
+    for (const auto& [file, _] : allow::read_by(top)) {
+      if (file.extension() != ".mo" || known.contains(file) || !within(file)) continue;
+      const fs::path package = file.parent_path() / "package.mo";
+      if (!known.contains(package)) {  // a package of its own: omc reads one only with all that is around it
+        omc.read_package_again(top);
+        break;
+      }
+      // into its package, whose other classes stay as they are. One that says another class than its name does (a copy
+      // that somebody keeps), or one that omc has from elsewhere, would take that one's place.
+      const auto says = parse_value(omc.call("parseFile(" + quote(file.string()) + ")")).items;
+      const std::string cls = says.size() == 1 ? says.front().atom : "";
+      const std::size_t dot = cls.rfind('.');
+      if (dot != std::string::npos && file.stem() == cls.substr(dot + 1) &&
+          class_is_from(omc, cls.substr(0, dot), package) && text_of(omc.call("getSourceFile(" + cls + ")")).empty())
+        omc.call("loadFile(" + quote(file.string()) + ")");
+      omc.call("getErrorString()");  // its own faults aren't those of the model that is asked about
+    }
+  }
+}
+
 }  // namespace
 
 std::vector<fs::path> load_named(Omc& omc, const fs::path& in, const std::string& also) {
@@ -87,6 +115,7 @@ std::vector<fs::path> load_named(Omc& omc, const fs::path& in, const std::string
   const auto alone = omc.alone();
   const fs::path real = real_path(root);
   const auto within = [&](const fs::path& file) { return at_or_inside(real_path(file), real); };
+  load_newcomers(omc, within);
   std::map<std::string, std::vector<fs::path>> declaring;
   for (const fs::path& file : top_files(root))
     for (const std::string& cls : tops_of(file)->declared) declaring[cls].push_back(file);

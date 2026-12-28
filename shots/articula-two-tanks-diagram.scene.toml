@@ -1,0 +1,67 @@
+version = 1
+app = "articula"
+name = "articula-two-tanks-diagram"
+
+[open]
+launch = "articula"
+folder = "water"
+wait = { label = "Folder: water \u00b7 switch or close" }
+
+[[step]]
+click = { text = "Tanks", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 1
+
+[[step]]
+dblclick = { text = "TwoTanks", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { label = "Hide water" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Hide Simulate" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Fit to view" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { label = "Zoom out" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { label = "Zoom out" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = ".react-flow__node[data-id=\"T1\"]" }, { css = ".react-flow__node[data-id=\"T2\"]" }, { css = ".react-flow__node[data-id=\"P1\"]" }]
+pad = 30
+ratio = "16:10"

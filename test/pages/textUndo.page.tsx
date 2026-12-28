@@ -22,10 +22,19 @@ declare global {
     show(file: string): void;
     renamed(from: string, to: string): void;
     trashed(file: string): void;
+    /** The diagram, which is another view of this window, writes `words` into A's file. */
+    draw(words: string): void;
     disk: typeof disk;
   }
 }
 window.disk = disk;
+let wrote: { was: string; now: string }[] = [];
+window.draw = (words) => {
+  const was = disk["/w/A.mo"]!;
+  disk["/w/A.mo"] = was.replace("end A;", `  // ${words}\nend A;`);
+  wrote = [...wrote, { was, now: disk["/w/A.mo"]! }];
+  window.dispatchEvent(new Event("focus"));
+};
 
 function Page() {
   const [file, setFile] = useState("/w/A.mo");
@@ -53,6 +62,7 @@ function Page() {
       disk[file] = text;
     },
     parseText: async () => [],
+    wrote: () => wrote.splice(0),
   } as unknown as Actions;
   return (
     <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
@@ -60,6 +70,8 @@ function Page() {
         model={model}
         actions={actions}
         active
+        view="model"
+        onView={() => {}}
         theme="light"
         settings={DEFAULT_EDITOR_SETTINGS}
         states={states}

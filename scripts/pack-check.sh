@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # usage: scripts/sandbox.sh -- scripts/pack-check.sh <articula-<version>.tar.gz> <dir> : shares a made-up hub with the
 # archive installed, as a user's `paperboat share` does, signs in as a guest and opens Articula: its page, its script,
-# and who it says the guest is. <dir> has a release archive of each other app: Malachite and Simplicial, which every
-# shared hub runs on, and Julix, when it is there: then the hub is shared a second time, with Julix beside.
+# its docs, and who it says the guest is. <dir> has a release archive of each other app: Malachite and Simplicial,
+# which every shared hub runs on, and Julix, when it is there: then the hub is shared a second time, with Julix beside.
 set -euo pipefail
 pid=
 # what the check starts, it stops: the share, and the sandbox's paperboatd and podman pause process when they didn't
@@ -54,6 +54,8 @@ guest() {
   [ "$(as -o "$app" -w '%{http_code}' "$base/articula/")" = 200 ] || fail "a guest doesn't get Articula ($1)"
   grep -q 'data-app="articula"' "$app" || fail "what a guest gets isn't Articula's page ($1)"
   [ "$(as -o /dev/null -w '%{http_code}' "$base/articula/main.js")" = 200 ] || fail "the page a guest gets has no script ($1)"
+  as "$base/articula/docs/reader/help.json" | grep -q '"articula.panel.files"' || fail "a guest doesn't get the docs F1 opens ($1)"
+  [ "$(as -o /dev/null -w '%{http_code}' "$base/articula/docs/no-such-page.html")" = 404 ] || fail "a docs page that isn't there isn't a 404 ($1)"
   as "$base/articula/live/access" | grep -q '"name":"Ada"' || fail "Articula doesn't know its guest ($1)"
   unshare
   echo "pack-check.sh: a guest of a shared hub gets Articula from $(basename "$tgz") ($1)"

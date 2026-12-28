@@ -10,6 +10,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <utility>
@@ -17,16 +18,18 @@
 
 #include <nlohmann/json.hpp>
 #include <paperboat/files/files.hpp>
+#include <paperboat/trash/trash.hpp>
 
 #include "articula/omc.hpp"
 #include "articula/said.hpp"
 #include "articula/server.hpp"
-#include "articula/trash.hpp"
+#include "run_flags.hpp"
 
 namespace articula {
 
 namespace fs = std::filesystem;
 namespace files = paperboat::files;  // a file opened, made, moved or removed beneath its folder
+namespace trash = paperboat::trash;  // the trash every Paperboat app shares
 using nlohmann::json;
 
 #ifdef _WIN32
@@ -117,10 +120,20 @@ json op_close_workspace(Omc& omc);
 json op_about();
 json op_apps();
 json op_sessions();
+json op_list();
 
-// ── omc.cpp: paperboatd, where it listens and starting it.
+// ── boards.cpp: The folder's or hub's Boards, as texts (boards.hpp).
 
-fs::path paperboat_runtime_dir();
+json op_boards();
+json op_board_put(const json& in, const Session& session);
+json op_board_rename(const json& in, const Session& session);
+json op_board_remove(const json& in, const Session& session);
+json op_board_pin(const json& in);
+json op_board_keep_pin(const json& in, const Session& session);
+json op_board_forget_pin(const json& in);
+
+// ── omc.cpp: paperboatd, starting it.
+
 void start_paperboatd();  // returns when it answers; throws an OmcError that says why it doesn't
 
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
@@ -131,6 +144,10 @@ json op_git(const json& in);
 json op_code(Omc& omc);
 json op_allow_code(Omc& omc, const json& in);
 
+// ── server.cpp: A query's value, or a file's name in a mesh, as it was before it was escaped (%20).
+
+std::string unescape(std::string_view s);
+
 // ── files.cpp: The workspace's files: the tree of classes, a class file made, renamed, moved or deleted with its package.order, the trash, read and save, the config file, a screenshot, data for an import.
 
 // A name the Files tree and the hub picker leave out, as the other apps' trees do: a leading dot, node_modules, a write
@@ -140,7 +157,8 @@ json tree_of(const fs::path& root);
 json op_create_class(const json& in);
 json op_new_package(const json& in);
 json op_duplicate_class(const json& in);
-json op_rename_class(const json& in);
+json op_class_uses(Omc& omc, const json& in);
+json op_rename_class(Omc& omc, const json& in);
 json op_delete_class(const json& in);
 json op_delete_package(const json& in);
 json op_trash_list();
@@ -151,9 +169,12 @@ json op_config();
 json op_read_file(Omc& omc, const json& in);
 json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
+json op_prepare_save(Omc& omc, const json& in);
+json op_save_prepared(const json& in);
+json op_saved_prepared(Omc& omc, const json& in);
+void clear_prepared();
 json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
-json trash_keep();
 json op_screenshots();
 std::string workspace_file(const std::string& path, std::size_t most);
 json op_save_screenshot(const std::string& name, const std::string& bytes);
@@ -175,7 +196,6 @@ json messages_json(const std::vector<OmcMessage>& messages);
 json op_check_model(Omc& omc, const json& in);
 json op_instantiate_model(Omc& omc, const json& in);
 json op_parse_text(Omc& omc, const json& in);
-json op_get_messages(Omc& omc);
 json op_icon(Omc& omc, const json& in);
 json op_parts(Omc& omc, const json& in);
 json op_diagram(Omc& omc, const json& in);
@@ -206,7 +226,11 @@ std::vector<std::string> libraries_dirs(Omc& omc);
 json op_build_fresh(Omc& omc, const json& in);
 json op_inputs(Omc& omc, const json& in);
 json op_simulate(Omc& omc, const json& in, const Session& session);
-json op_run_result(const json& in);        // what a shared hub's last run answered, for who watched it
+json op_runs(const json& in, const Session& session);                  // the kept runs of every model (kept.hpp)
+json op_run_result(Omc& omc, const json& in, const Session& session);  // what one of them answered, or some curves
+json op_runs_remove(const json& in);                                   // some of them deleted, or brought back
+json op_run_pin(const json& in);                                       // one pinned, or unpinned
+bool omc_own(std::string_view name);       // a variable that OpenModelica made for itself ($cse9, $DER.x, …)
 json run_failure(const std::string& log);  // a stopped run, from omc's log: its kind, time, words and place
 // Which of the values `given` to a build the run goes without: [{name, value, why}], `why` in a few words. `init`: the
 // build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused.
@@ -218,7 +242,6 @@ json taken(json given, const json& left);  // `given` without those
 
 json op_export(Omc& omc, const json& in, const Session& session);
 void leave_stations();  // as the server ends: a station that still runs keeps its files
-std::string overrides(const json& set);
 json op_transfer(Omc& omc, const json& in, const Session& session);
 
 // ── packages.cpp: Libraries through `paperboat package`: the Libraries panel, what a model uses, check and install, Make a package.
@@ -229,7 +252,7 @@ json op_uses(Omc& omc, const json& in);
 json op_package_check(const json& in);
 json op_package_install(const json& in);
 json op_package_install_state(const json& in);
-json op_open_packages();
+json op_open_packages(const json& in);
 json op_package_make(const json& in);
 // What `uses(Buildings(version = "10.0.0"), Modelica)` names in a model file's text: each library, with its version, else ""
 std::vector<std::pair<std::string, std::string>> uses_in(const std::string& text);

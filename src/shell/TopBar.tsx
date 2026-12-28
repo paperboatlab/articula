@@ -2,9 +2,9 @@
 /** The cards the Panels key shows and hides, with their keys. */
 export const PANELS: { side: Side; name: string; keys: string }[] = [
   { side: "l", name: "Files and library", keys: "Ctrl B" },
-  { side: "r", name: "Source and Simulate", keys: "Ctrl Alt B" },
+  { side: "r", name: "Simulate", keys: "Ctrl Alt B" },
 ];
-/** The window as the Panels key sketches it: files, the model, source and simulate. */
+/** The window as the Panels key sketches it: files, the model, Simulate. */
 const LAYOUT: Record<string, PaneRect> = { l: [4, 4, 12, 36], m: [18, 4, 26, 36], r: [46, 4, 14, 36] };
 import {
   AppMark,
@@ -18,7 +18,9 @@ import {
   type useToasts,
 } from "@paperboatlab/ui";
 import {
+  HubPeople,
   type Opening as OpeningState,
+  type SharedHub,
   type useOpening,
   type Workspace as Place,
   WorkspaceWell,
@@ -34,6 +36,7 @@ import type { AppHub } from "./place.tsx";
 
 export type TopBarProps = {
   bar: (bar: HTMLElement | null) => void;
+  board?: { on: boolean; onToggle: () => void };
   checking: boolean;
   closePlace: () => void;
   commands: Command[];
@@ -49,11 +52,15 @@ export type TopBarProps = {
   model: StudioModel | undefined;
   notes: ReturnType<typeof useToasts>;
   opener: ReturnType<typeof useOpening>;
+  /** Opens a file of the shared hub, by its path in it. */
+  openInHub: (path: string) => void;
   pickFolder: () => void;
   place: Place | null | undefined;
   recentItems: MenuEntry[];
   runCheck: (quiet?: boolean) => Promise<unknown>;
   running: boolean;
+  /** The shared hub this page is of: who else is in it, and where. */
+  sharedHub: SharedHub | undefined;
   showFiles: () => void;
   status: OmcStatus;
   toggle: (id: string, hide?: boolean) => void;
@@ -62,6 +69,7 @@ export type TopBarProps = {
 export function TopBar(o: TopBarProps) {
   const {
     bar,
+    board,
     checking,
     closePlace,
     commands,
@@ -76,11 +84,13 @@ export function TopBar(o: TopBarProps) {
     model,
     notes,
     opener,
+    openInHub,
     pickFolder,
     place,
     recentItems,
     runCheck,
     running,
+    sharedHub,
     showFiles,
     status,
     toggle,
@@ -109,6 +119,8 @@ export function TopBar(o: TopBarProps) {
         />
       )}
       <BarKeys
+        people={sharedHub && <HubPeople hub={sharedHub} open={openInHub} />}
+        board={board}
         modelOpen={!!model}
         checking={checking}
         onCheck={() => void runCheck()}

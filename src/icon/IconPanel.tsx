@@ -17,7 +17,9 @@ import {
 } from "@paperboatlab/ui/canvas";
 import { describe, ItemList, Key, NumberField, Segmented } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
+import { short } from "../store/looks.ts";
 import { SideSelect } from "../variables/SideSelect.tsx";
+import { DrawnIcon, extentOf } from "./art.tsx";
 import { useIconEditor } from "./editor.tsx";
 import {
   applyPlateSize,
@@ -34,7 +36,7 @@ import {
   type PlateSizeKey,
 } from "./look.ts";
 import { DrawingTools, SaveKey } from "./tools.tsx";
-import "../variables/sheet.css";
+import "../variables/variables.css";
 
 const KIND: Record<Prim["t"], string> = {
   rect: "Rectangle",
@@ -115,7 +117,7 @@ const whole = (n: number) => String(Math.round(n));
 /** What tells one layer from another, in words: its size or its ends, then its colour. */
 function about(p: Prim) {
   const colour = COLOUR_LABELS[p.stroke ?? "ink"] ?? p.stroke;
-  if (p.t === "text") return `text, ${p.size ?? 12} px, ${colour}`;
+  if (p.t === "text") return `text, size ${p.size ?? 12}, ${colour}`;
   if (p.t === "line") {
     const [a, b] = [p.p[0]!, p.p.at(-1)!];
     return `${whole(a[0])},${whole(a[1])} to ${whole(b[0])},${whole(b[1])}, ${colour}`;
@@ -435,9 +437,9 @@ function Connectors() {
           onChoose={(ids) => setPort(ids[0] ?? null)}
           items={ports.map((p) => ({
             id: p.id,
-            mark: <PinMark input={/Input/.test(p.class ?? "")} />,
+            mark: <PinMark input={/Input/.test(short(p.class ?? ""))} />,
             name: p.id,
-            sub: (p.class ?? "").split(".").pop(),
+            sub: short(p.class ?? ""),
             end: (
               <>
                 <SideSelect
@@ -503,11 +505,12 @@ function Connectors() {
 }
 
 /** The block as the diagram will draw it, in both themes. */
-function Preview() {
+export function Preview() {
   const api = useStudio();
   const { draft } = useIconEditor();
   const name = api.model.name.split(".").pop() ?? api.model.name;
   const def = buildLinkedBlockDef(api.model, draft);
+  const params = Object.fromEntries(api.model.params.map((p) => [p.id, p.default]));
   return (
     <div className="studio-preview-pair">
       {(["light", "dark"] as const).map((theme) => (
@@ -519,6 +522,7 @@ function Preview() {
               params={{}}
               selected={false}
               connectors={api.model.connectors}
+              art={<DrawnIcon icon={def.view!.icon!} extent={extentOf(api.model, draft)} params={params} />}
             />
           </ReactFlowProvider>
           <span className="studio-preview-caption">{theme}</span>
@@ -529,7 +533,8 @@ function Preview() {
 }
 
 export function IconPanel() {
-  const { draft, grid, setGrid, snap, setSnap, change, readOnly: ro } = useIconEditor();
+  const api = useStudio();
+  const { draft, grid, setGrid, change, readOnly: ro } = useIconEditor();
   return (
     <div className="icon-panel">
       <div className="icon-tools-row">
@@ -539,9 +544,6 @@ export function IconPanel() {
         <span className="spacer" />
         <Key size="sm" aria-pressed={grid} onClick={() => setGrid((g) => !g)}>
           Grid
-        </Key>
-        <Key size="sm" aria-pressed={snap} onClick={() => setSnap((s) => !s)}>
-          Snap
         </Key>
       </div>
       <div className="icon-sections">
@@ -555,7 +557,7 @@ export function IconPanel() {
               label="Size"
               readOnly={!!ro}
               value={plateSizeKey(draft)}
-              onChange={(size) => change((icon) => applyPlateSize(icon, size))}
+              onChange={(size) => change((icon) => applyPlateSize(icon, size, extentOf(api.model, icon)))}
               options={PLATE_SIZES.map((s) => ({ value: s, label: s }))}
             />
           </Row>

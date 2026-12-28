@@ -4,6 +4,42 @@
 
 // The LU a station solves its linear torn sets with (F1, #181), compiled here as the station compiles it, warning-free
 // (-Wshadow: QA on 0.3.1 saw one on the Newton solve's `what`).
+// The test hooks' code with model.json's numbers after it, as comments that run_events() reads back.
+static std::string with_numbers(std::string code, const std::map<std::string, double>& numbers) {
+  for (const auto& [name, value] : numbers) {
+    char text[64];
+    std::snprintf(text, sizeof text, "%a", value);
+    code += "//# " + std::string(text) + " " + name + "\n";
+  }
+  return code;
+}
+static std::string ode_of(std::string_view xml, const std::string& model, std::string_view flat = {}) {
+  std::map<std::string, double> numbers;
+  std::string code = mo::ode_from_dae(xml, model, flat, &numbers);
+  return with_numbers(std::move(code), numbers);
+}
+static std::string ode_of_shapes(std::string_view xml, const std::string& model, std::string_view shapes) {
+  std::map<std::string, double> numbers;
+  std::string code = mo::ode_from_dae_with_shapes(xml, model, shapes, &numbers);
+  return with_numbers(std::move(code), numbers);
+}
+// The C++ that fills a model::About's numbers from those comments.
+static std::string numbers_of(const std::string& code) {
+  std::string out;
+  std::istringstream lines(code);
+  for (std::string line; std::getline(lines, line);) {
+    if (!line.starts_with("//# ")) continue;
+    const std::size_t at = line.find(' ', 4);
+    std::string name;
+    for (const char c : line.substr(at + 1)) {
+      if (c == '"' || c == '\\') name += '\\';
+      name += c;
+    }
+    out += "  about.numbers[\"" + name + "\"] = " + line.substr(4, at - 4) + ";\n";
+  }
+  return out;
+}
+
 TEST_CASE("a station's torn-set LU pivots, solves and refuses a singular set", "[articula]") {
 #ifdef _WIN32
   SKIP("compiles with the host's c++");
@@ -70,10 +106,10 @@ TEST_CASE("a torn set's dummy derivative is its unknown whether written $DER.y o
     REQUIRE(at != std::string::npos);
     as_der.replace(at + eq.size() - 6, 6, "der(y)");
   }
-  const std::string code = mo::ode_from_dae(xml, "Dd");
+  const std::string code = ode_of(xml, "Dd");
   INFO(code);
   CHECK(code.find("v.der_y = torn_1_b[1];") != std::string::npos);
-  CHECK(mo::ode_from_dae(as_der, "Dd") == code);
+  CHECK(ode_of(as_der, "Dd") == code);
 }
 
 // The initial equations (F2, #182): omc's back end drops them, so the generator reads them from the flat model, and
@@ -91,10 +127,10 @@ static std::string init_flat(const std::string& initial) {
 TEST_CASE("start() solves the initial equations for the states not fixed, and refuses a count that doesn't match",
           "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
-  const std::string code = mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0 \"steady\";\n"));
+  const std::string code = ode_of(xml, "Init", init_flat("initial equation\n  der(x) = 0.0 \"steady\";\n"));
   INFO(code);
   // x (state 1) from its start value; y is fixed, so it stays a prop
-  CHECK(code.find("State x0 = {get_or(in, \"y_start\"), 0.5};") != std::string::npos);
+  CHECK(code.find("State x0 = {get_or(in, \"y_start\"), of(\"start x\")};") != std::string::npos);
   CHECK(code.find("x[1] = z[0];") != std::string::npos);
   CHECK(code.find("out[0] = (v.der_x) - (0.0);") != std::string::npos);
   CHECK(code.find("fd_jacobian(init_r, ") != std::string::npos);
@@ -102,21 +138,250 @@ TEST_CASE("start() solves the initial equations for the states not fixed, and re
   CHECK(code.find("x0[1] = init_z[0];") != std::string::npos);
   CHECK(code.find("Vars eval(") < code.find("State start("));  // start() evaluates the equations
   // none: x starts at its start value, as omc's own would (with a warning)
-  const std::string none = mo::ode_from_dae(xml, "Init", init_flat(""));
+  const std::string none = ode_of(xml, "Init", init_flat(""));
   CHECK(none.find("init_r") == std::string::npos);
   CHECK(none.find("State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return "
-                  "{get_or(in, \"y_start\"), 0.5}; }") != std::string::npos);
+                  "{get_or(in, \"y_start\"), of(\"start x\")}; }") != std::string::npos);
   // an assert() or terminate() in the section is a check, not an equation (#203's review): still one for x
-  const std::string checked =
-      mo::ode_from_dae(xml, "Init",
-                       init_flat("initial equation\n  assert(k > 0.0, \"k; must be positive\");\n"
-                                 "  der(x) = 0.0;\n  terminate(\"never\") \"a comment\";\n"));
+  const std::string checked = ode_of(xml, "Init",
+                                     init_flat("initial equation\n  assert(k > 0.0, \"k; must be positive\");\n"
+                                               "  der(x) = 0.0;\n  terminate(\"never\") \"a comment\";\n"));
   CHECK(checked.find("solve_newton(init_z, 1, init_r,") != std::string::npos);
   // more equations than states to solve for, or an initial algorithm: not on the ODE path
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial equation\n  der(x) = 0.0;\n  z = 0.0;\n")),
+  CHECK_THROWS_WITH(ode_of(xml, "Init", init_flat("initial equation\n  der(x) = 0.0;\n  z = 0.0;\n")),
                     Catch::Matchers::ContainsSubstring("2 initial equations for 1 state not fixed (x)"));
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Init", init_flat("initial algorithm\n  x := 1.0;\n")),
+  // fewer: what the others need is said
+  std::string loose = xml;
+  const std::string is_fixed = "<fixed string=\"true\">";  // y's
+  for (std::size_t at = 0; (at = loose.find(is_fixed, at)) != std::string::npos;)
+    loose.replace(at, is_fixed.size(), "<fixed string=\"false\">");
+  CHECK_THROWS_WITH(ode_of(loose, "Init", init_flat("initial equation\n  der(x) = 0.0;\n")),
+                    Catch::Matchers::ContainsSubstring("1 initial equation for 2 states not fixed (") &&
+                        Catch::Matchers::ContainsSubstring("): each of them needs one, or a start value with fixed"));
+  CHECK_THROWS_WITH(ode_of(xml, "Init", init_flat("initial algorithm\n  x := 1.0;\n")),
                     Catch::Matchers::ContainsSubstring("an initial algorithm"));
+}
+
+static std::string put_in(std::string text, const std::string& was, const std::string& is) {
+  const auto at = text.find(was);
+  REQUIRE(at != std::string::npos);
+  return text.replace(at, was.size(), is);
+}
+
+// What omc has for a closed chain of bodies, a Spherical joint or a free body, and for a FixedRotation: refused in words
+// that say which, and not by the name or the count that the generator stumbles over.
+TEST_CASE("a model whose states change, or with a parameter an initial equation solves, is refused in plain words",
+          "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
+  const std::string k = R"(<variable id="1" name="k" variability="parameter")";
+  const std::string sets = put_in(put_in(xml, k, R"(<variable id="1" name="$STATESET1.A[1]" variability="parameter")"),
+                                  "(-k) * x", "(-$STATESET1.A[1]) * x");
+  CHECK_THROWS_WITH(ode_of(sets, "Init", init_flat("")),
+                    Catch::Matchers::ContainsSubstring("its states change while it runs") &&
+                        Catch::Matchers::ContainsSubstring("a Spherical joint") &&
+                        !Catch::Matchers::ContainsSubstring("STATESET"));
+  const auto with_inverse = [](const std::string& initial) {
+    return put_in(init_flat("initial equation\n  " + initial + ";\n"), "  Real w(",
+                  "  protected parameter Real r.R_inv[1](unit = \"1\", fixed = false);\n  Real w(");
+  };
+  const std::string turned = with_inverse("r.R_inv = turned(r.R)");
+  // nothing reads it: neither it nor its equation is needed
+  CHECK(ode_of(xml, "Init", turned) == ode_of(xml, "Init", init_flat("")));
+  const std::string known = "</variablesList>\n</knownVariables>";
+  const std::string read =
+      put_in(put_in(xml, known, R"(<variable id="2" name="r.R_inv[1]" variability="parameter"></variable>)" + known),
+             "(-k) * x", "(-r.R_inv[1]) * x");
+  // given by its own equation, or by one for another variable
+  for (const auto& flat : {turned, with_inverse("w = 1.0")})
+    CHECK_THROWS_WITH(ode_of(read, "Init", flat),
+                      Catch::Matchers::ContainsSubstring("an initial equation gives the parameter r.R_inv its value"));
+  // the free body's parameter z_0_fixed is none
+  CHECK_NOTHROW(
+      ode_of(xml, "Init", put_in(init_flat(""), "  Real w(", "  parameter Boolean b.z_0_fixed = false;\n  Real w(")));
+}
+
+// A torn set whose Jacobian is singular at the start values, as a closed chain's: the station would stop at its start.
+TEST_CASE("a model whose station would be singular at its start is refused, one with other start values isn't",
+          "[articula]") {
+  std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init: o + w^3 = x
+  xml = put_in(put_in(xml, "w - o = $cse1", "w * o = $cse1"), R"(<initialValue string="1.0">)",
+               R"(<initialValue string="0.0">)");
+  CHECK(ode_of(xml, "Init", init_flat("")).find("solve_newton(torn_") != std::string::npos);  // w from 0.3
+  const std::string flat = put_in(xml, R"(<initialValue string="0.3">)", R"(<initialValue string="0.0">)");
+  CHECK_THROWS_WITH(ode_of(flat, "Init", init_flat("")),
+                    Catch::Matchers::ContainsSubstring("its equations for o, w are solved together") &&
+                        Catch::Matchers::ContainsSubstring("stop at its start"));
+}
+
+// MultiBody's own maximum with no event, which its springs and other line forces have for their length, and what omc
+// makes of its derivatives.
+TEST_CASE("the maximum without an event of MultiBody's line forces is a station's too", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");
+  const std::string max = "Modelica.Mechanics.MultiBody.Frames.Internal.maxWithoutEvent";
+  const auto with = [&](const std::string& call) {
+    return ode_of(put_in(xml, "(-k) * x", "(-k) * " + call), "Init", init_flat(""));
+  };
+  CHECK(with(max + "(x, 0.1)").find("std::fmax(x[1], 0.1)") != std::string::npos);
+  CHECK(with(max + "_d(x, 0.1, k, 0.0)").find("((x[1]) > (0.1) ? (p_.k) : (0.0))") != std::string::npos);
+  CHECK(with(max + "_dd(x, 0.1, 1.0, 2.0, k, 0.0)").find("((x[1]) > (0.1) ? (p_.k) : (0.0))") != std::string::npos);
+}
+
+// Two unknowns that only say where the parts are close a chain; with others the set is solved as ever.
+TEST_CASE("a torn set that only says where the parts are is a closed chain", "[articula]") {
+  std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init: o + w^3 = x
+  const std::string plain = ode_of(xml, "Init", init_flat(""));
+  CHECK(plain.find("solve_newton(torn_") != std::string::npos);
+  CHECK(plain.find("kChains") == std::string::npos);
+  for (const std::string start : {"1.0", "0.3"}) {
+    const std::string value = "<initialValue string=\"" + start + "\">\n";
+    xml = put_in(xml, value, "<unit string=\"&quot;rad&quot;\">\n</unit>\n" + value);
+  }
+  const std::string code = ode_of(xml, "Init", init_flat(""));
+  CHECK(code.find("if (!close_chain(0, torn_") != std::string::npos);
+  CHECK(code.find("constexpr const char* kChainNames[] = {\"the closed chain that ") != std::string::npos);
+  CHECK(code.find("discrete() = discrete_start(state(), p_, props);") != std::string::npos);
+}
+
+// A closed chain's equations have several solutions, and it is in the one that goes on from its last place (#799):
+// kept, whatever the step, also through a place where it lies flat, and said when there is none. The solver compiled here
+// as the station compiles it.
+TEST_CASE("a closed chain goes on from its last place, at every step, and says where it can't", "[articula]") {
+#ifdef _WIN32
+  SKIP("compiles with the host's c++");
+#endif
+  if (std::system("command -v c++ >/dev/null 2>&1") != 0) SKIP("no c++ on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "chain.cpp") << "#include <algorithm>\n#include <array>\n#include <cmath>\n#include <cstdio>\n"
+                                      "#include <stdexcept>\n#include <string>\n#include <utility>\n#include <vector>\n"
+                                   << mo::torn_solver_cpp()
+                                   << "constexpr std::size_t kChains = 1, kPlaces = 2;\nbool kMoved = false;\n"
+                                   << mo::chain_solver_cpp() << R"(
+struct Linkage {
+  double a, b, c, g;  // the crank, the rod, the other arm (0: a slider), the ground between the two
+  std::array<double, kPlaces + 2 * kChains> place{};
+  double at = 0.0;  // the crank's angle there
+  int places = 0;
+  bool close(double phi, double* z, Fit& fit) const {
+    const auto residual = [&](const double* q, double* out) {
+      out[0] = a * std::cos(phi) + b * std::cos(q[0]) - (c > 0.0 ? c * std::cos(q[1]) + g : q[1]);
+      out[1] = a * std::sin(phi) + b * std::sin(q[0]) - (c > 0.0 ? c * std::sin(q[1]) : 0.0);
+    };
+    const auto jacobian = [&](const double* q, const double*, double* j) {
+      j[0] = -b * std::sin(q[0]), j[1] = c > 0.0 ? c * std::sin(q[1]) : -1.0;
+      j[2] = b * std::cos(q[0]), j[3] = c > 0.0 ? -c * std::cos(q[1]) : 0.0;
+    };
+    return close_chain(0, z, 2, residual, jacobian, 0.0, fit);
+  }
+  void keep(double phi, const Way& way) {
+    std::copy(way.z.begin(), way.z.end(), place.begin());
+    place[2] = way.fit.det[0], place[3] = std::fmax(place[3], std::fabs(place[2]));
+    at = phi, ++places;
+  }
+  Way go(double phi) const {
+    return follow([&](double part, double* z, Fit& fit) { return close(part == 1.0 ? phi : at + part * (phi - at), z, fit); },
+                  place.data());
+  }
+  // The crank from `from` to `to` in n steps, the first place near q0 and q1: the last place, or where it stopped.
+  void turn(const char* what, double from, double to, int n, double q0, double q1) {
+    Way way;
+    way.z = {q0, q1};
+    way.there = close(from, way.z.data(), way.fit);
+    keep(from, way);
+    double phi = from;
+    for (int i = 1; i <= n; ++i) {
+      const double next = i == n ? to : from + i * (to - from) / n;
+      way = go(next);
+      const double depth = std::fabs(way.fit.det[0]) / place[3];
+      if (!way.there) break;
+      phi = next;
+      if (way.steps > kSteps && depth >= kClear) keep(phi, way);
+    }
+    std::printf("%s %.12f %.12f %.12f %d\n", what, phi, way.z[0], way.z[1], places);
+  }
+  // The crank already at `to` all along the way, as when a relation has switched what drives it: whether it got there,
+  // and on the side it was on.
+  void jump(double from, double to, double q0, double q1) {
+    Way way;
+    way.z = {q0, q1};
+    way.there = close(from, way.z.data(), way.fit);
+    keep(from, way);
+    const bool side = std::signbit(way.fit.det[0]);
+    kMoved = true;
+    way = follow([&](double, double* z, Fit& fit) { return close(to, z, fit); }, place.data());
+    kMoved = false;
+    std::printf("jump %d %d 0 0\n", way.there ? 1 : 0, std::signbit(way.fit.det[0]) == side ? 1 : 0);
+  }
+};
+int main() {
+  const double turns = 1.2 - 6 * std::acos(-1.0);
+  // three turns, in fine steps and in steps of about a radian: a four-bar, one that all but lies flat, a slider-crank
+  for (const int n : {3000, 19}) {
+    Linkage{0.3, 0.6, 0.45, 0.5}.turn("four-bar", 1.2, turns, n, 0.1, 1.0);
+    Linkage{0.3, 0.6, 0.4, 0.5001}.turn("near", 1.2, turns, n, 0.1, 1.0);
+    Linkage{0.3, 0.6, 0.0, 0.0}.turn("slider", 1.2, turns, n, -0.5, 0.6);
+  }
+  // two that lie flat, once and twice a turn, and go on in the way they were moving: a four-bar, and a parallelogram
+  for (const int n : {3000, 19}) {
+    Linkage{0.3, 0.6, 0.4, 0.5}.turn("fold", 1.2, turns, n, 0.1, 1.0);
+    Linkage{0.3, 0.6, 0.3, 0.6}.turn("parallelogram", 1.2, turns, n, 0.0, 1.2);
+  }
+  // a dead point, where the rod and the arm are in line
+  Linkage{0.35, 0.6, 0.4, 0.5}.turn("dead", 1.2, -1.2, 24000, 0.1, 1.0);
+  // a jump of the crank from which the nearest solution is the other way the links go together
+  Linkage{0.4, 0.6, 0.65, 0.5}.jump(0.2, -0.352, -0.9, -1.9);
+}
+)";
+  const std::string q = "'" + dir.string() + "'";
+  REQUIRE(std::system(("c++ -std=c++20 -O2 -Wall -Wextra -Wshadow -Werror -o " + q + "/chain " + q + "/chain.cpp > " +
+                       q + "/cc.log 2>&1")
+                          .c_str()) == 0);
+  REQUIRE(std::system((q + "/chain > " + q + "/out.txt").c_str()) == 0);
+  struct Line {
+    double phi = 0, rod = 0, arm = 0;
+    int places = 0;
+  };
+  std::map<std::string, std::vector<Line>> lines;
+  std::ifstream out(dir / "out.txt");
+  std::string what;
+  for (Line one; out >> what >> one.phi >> one.rod >> one.arm >> one.places;) lines[what].push_back(one);
+  const double three_turns = 1.2 - 6 * std::acos(-1.0);
+  for (const std::string name : {"four-bar", "near", "slider", "fold", "parallelogram"}) {
+    INFO(name);
+    REQUIRE(lines[name].size() == 2);
+    const Line fine = lines[name][0], coarse = lines[name][1];
+    CHECK(fine.phi == Catch::Approx(three_turns).margin(1e-9));  // all three turns, in 3000 steps and in 19
+    CHECK(coarse.phi == Catch::Approx(three_turns).margin(1e-9));
+    CHECK(coarse.rod == Catch::Approx(fine.rod).margin(1e-9));
+    CHECK(coarse.arm == Catch::Approx(fine.arm).margin(1e-9));
+  }
+  // after whole turns each is where it began: the rod and the arm in the first solution there is above the ground
+  CHECK(lines["four-bar"][0].rod == Catch::Approx(0.211167153670).margin(1e-9));
+  CHECK(lines["four-bar"][0].arm == Catch::Approx(1.121672243845).margin(1e-9));
+  CHECK(lines["slider"][0].arm ==
+        Catch::Approx(0.3 * std::cos(1.2) + std::sqrt(0.36 - std::pow(0.3 * std::sin(1.2), 2))).margin(1e-9));
+  // the rod stays parallel to the ground, and the arm to the crank
+  CHECK(lines["parallelogram"][0].rod == Catch::Approx(0.0).margin(1e-9));
+  CHECK(lines["parallelogram"][0].arm == Catch::Approx(three_turns).margin(1e-9));
+  // the jump stops, or keeps the side; it never changes it without a word
+  REQUIRE(lines["jump"].size() == 1);
+  CHECK((lines["jump"][0].phi == 0 || lines["jump"][0].rod == 1));
+  // the rod and the arm in line: cos phi = (a^2 + g^2 - (b - c)^2) / (2 a g)
+  REQUIRE(lines["dead"].size() == 1);
+  CHECK(lines["dead"][0].phi == Catch::Approx(std::acos((0.35 * 0.35 + 0.25 - 0.04) / 0.35)).margin(2e-4));
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a private parameter is no prop, one of a class the model extends neither", "[articula]") {
+  const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init
+  const auto has_k = [&](const std::string& flat) {
+    return ode_of(xml, "Init", flat).find("get_or(in, \"k\")") != std::string::npos;
+  };
+  CHECK(has_k(init_flat("")));
+  for (const char* as : {"  protected parameter Real k = ", "  protected parameter Real k(unit = \"1\") = ",
+                         "  protected final parameter Real k = "})
+    CHECK_FALSE(has_k(put_in(init_flat(""), "  parameter Real k = ", as)));
 }
 
 // F5 (#185): a MultiBody shape's values come from the ODE's own variables, spelled as the equations spell them: a state
@@ -148,6 +413,34 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
                                     {"height", 0.5},
                                     {"extra", 0},
                                     {"color", {0, 0, 255}}},
+                                   {{"ident", "arm.vis"},
+                                    {"type", "modelica://Lab/Resources/arm.stl"},
+                                    {"src", "meshes/arm.stl"},
+                                    {"coloured", true},
+                                    {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
+                                    {"r", {0, 0, 0}},
+                                    {"r_shape", {0, 0, 0}},
+                                    {"lengthDir", {1, 0, 0}},
+                                    {"widthDir", {0, 1, 0}},
+                                    {"length", 0.001},
+                                    {"width", 0.001},
+                                    {"height", 0.001},
+                                    {"extra", 1},
+                                    {"color", {0, 255, 0}}},
+                                   {{"ident", "cap.vis"},
+                                    {"type", "modelica://Lab/Resources/cap.stl"},
+                                    {"src", "meshes/cap.stl"},
+                                    {"coloured", false},
+                                    {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
+                                    {"r", {0, 0, 0}},
+                                    {"r_shape", {0, 0, 0}},
+                                    {"lengthDir", {1, 0, 0}},
+                                    {"widthDir", {0, 1, 0}},
+                                    {"length", 0.001},
+                                    {"width", 0.001},
+                                    {"height", 0.001},
+                                    {"extra", 1},
+                                    {"color", {0, 255, 0}}},
                                    {{"ident", "world.x_arrowLine"},
                                     {"type", "cylinder"},
                                     {"T", {1, 0, 0, 0, 1, 0, 0, 0, 1}},
@@ -160,20 +453,31 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
                                     {"height", 0.1},
                                     {"extra", 0},
                                     {"color", {0, 0, 0}}}});
-  const std::string code = mo::ode_from_dae_with_shapes(xml, "Init", shapes.dump());
+  const std::string code = ode_of_shapes(xml, "Init", shapes.dump());
   INFO(code);
-  CHECK(code.find("const std::array<Look, 2> kShapes = {{") != std::string::npos);
-  CHECK(code.find("Look{\"bar.vis\", 0, \"#ff0010\"}") != std::string::npos);
-  CHECK(code.find("Look{\"ball.vis\", 1, \"#0000ff\"}") != std::string::npos);
+  CHECK(code.find("const std::array<Look, 4> kShapes = {{") != std::string::npos);
+  CHECK(code.find("Look{\"bar.vis\", 0, \"color bar.vis\"}") != std::string::npos);
+  CHECK(code.find("//# 0x1.fe002p+23 color bar.vis\n") != std::string::npos);  // #ff0010
+  CHECK(code.find("Look{\"ball.vis\", 1, \"color ball.vis\"}") != std::string::npos);
+  CHECK(code.find("//# 0x1.fep+7 color ball.vis\n") != std::string::npos);
+  // a mesh is a file of the station; one with colours of its own keeps them
+  CHECK(code.find("Look{\"arm.vis\", 3, \"\", \"meshes/arm.stl\"}") != std::string::npos);
+  CHECK(code.find("Look{\"cap.vis\", 3, \"color cap.vis\", \"meshes/cap.stl\"}") != std::string::npos);
+  CHECK(code.find("//# 0x1.fep+15 color cap.vis\n") != std::string::npos);  // #00ff00
   CHECK(code.find("world.") == std::string::npos);
   // r = {x, z, k}: the state x (x[1]), z an alias of o, the parameter k; length o; height not in the DAE: 0
   CHECK(code.find("x[1], (v.o), p_.k,") != std::string::npos);
-  CHECK(code.find("v.o, 0.125, 0.0}") != std::string::npos);
+  // a number the shape was given is read from model.json, one the DAE has not is 0
+  CHECK(code.find("v.o, p_.shape_bar_vis_22, 0.0}") != std::string::npos);
+  CHECK(code.find("p_.shape_bar_vis_22 = of(\"shape bar.vis 22\");") != std::string::npos);
+  CHECK(code.find("//# 0x1p-3 shape bar.vis 22\n") != std::string::npos);  // width, 0.125
   CHECK(code.find("  double k = 0.0;\n") != std::string::npos);
-  CHECK(code.find("std::array<std::array<double, 24>, 2> shape_values(double t, const State& x, const Values& in, "
+  CHECK(code.find("std::array<std::array<double, 24>, 4> shape_values(double t, const State& x, const Values& in, "
                   "const Params& p_)") != std::string::npos);
   // drawn at the latest time derivatives() or outputs() was given, with that call's inputs (#240)
-  CHECK(code.find("const auto values = shape_values(t_, x(), in_, p_);") != std::string::npos);
+  CHECK(code.find("auto shape_rows() const { return shape_values(t_, x(), in_, p_); }") != std::string::npos);
+  // the camera the page opens with is worked out by the station, so a length or a mass moves it without a build
+  CHECK(code.find("nlohmann::json start_view(const paperboat::Registry& registry") != std::string::npos);
   CHECK(code.find("    keep(t, in);  // for the shapes\n    const Vars v = eval(t, x, in, p_);\n") !=
         std::string::npos);
   CHECK(code.find("    if (t > t_) keep(t, in);") != std::string::npos);
@@ -182,8 +486,8 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
   CHECK(code.find("paperboat::Entity shape_entity(") != std::string::npos);
   CHECK(code.find("entities(const std::string&, double) const override { return {}; }") == std::string::npos);
   // no shapes: no scene
-  const std::string none = mo::ode_from_dae_with_shapes(xml, "Init", "[]");
-  CHECK(none == mo::ode_from_dae(xml, "Init"));
+  const std::string none = ode_of_shapes(xml, "Init", "[]");
+  CHECK(none == ode_of(xml, "Init"));
   CHECK(none.find("entities(const std::string&, double) const override { return {}; }") != std::string::npos);
   CHECK(none.find("mutable") == std::string::npos);
 }
@@ -290,41 +594,66 @@ struct Registry {
 // run as Simplicial runs events (Run::advance, simplicial#284): RK4 steps on a clock of `dt`; a function crosses when it
 // goes from one side into or through 0 (`across`), never out of an exact 0, and one an event left at exactly 0 is on the
 // side it came from (`rest_side`); a crossing is located by bisection on the step from its start, then on_event
-// for each function that crossed. Its x and d at the start and at each target time, and its events. None without a
-// c++ on PATH.
+// for each function that crossed. Its x and d at the start and at each target time, and its events. `inputs`: the
+// station's inputs at time t, as the entries of its Values; with any, its outputs at those times too. `held`: they keep
+// over each step the values of its start, as a sampled source's do. None without a c++ on PATH.
+// domain/model.hpp as the generator writes it.
+static const char* kAboutHeader = R"(#pragma once
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+#include <paperboat/sdk.hpp>
+namespace model {
+struct About {
+  std::string name, label, description, icon;
+  std::vector<std::pair<std::string, std::string>> connectors;
+  std::map<std::string, double, std::less<>> numbers;
+};
+void register_model(paperboat::Registry& registry, const About& about);
+}
+)";
 struct EventRun {
   std::string out;
-  std::vector<std::pair<int, double>> events;  // (which, t)
-  std::map<double, std::vector<double>> x, d;  // at each target, and at 0
-  std::string ended;                           // what it ended with before the last target
+  std::vector<std::pair<int, double>> events;         // (which, t)
+  std::map<double, std::vector<double>> x, d;         // at each target, and at 0
+  std::map<double, std::map<std::string, double>> y;  // the outputs there
+  std::string ended;                                  // what it ended with before the last target
   bool at(int which, double when, double margin = 1e-9) const {
     return std::any_of(events.begin(), events.end(),
                        [&](const auto& e) { return e.first == which && std::abs(e.second - when) < margin; });
   }
 };
 static std::optional<EventRun> run_events(const std::string& id, const std::string& code, const std::string& props,
-                                          const std::vector<double>& targets, double dt = 1e-3) {
+                                          const std::vector<double>& targets, double dt = 1e-3,
+                                          const std::string& inputs = "", bool held = false) {
   if (std::system("command -v c++ >/dev/null 2>&1") != 0) return std::nullopt;
   const fs::path dir = fs::temp_directory_path() / ("articula-events-" + id);
   fs::remove_all(dir);
   fs::create_directories(dir / "paperboat");
   std::ofstream(dir / "paperboat" / "sdk.hpp") << kDiscreteSdk;
-  std::ofstream(dir / (id + ".hpp")) << "#pragma once\n#include <paperboat/sdk.hpp>\nnamespace " << id
-                                     << " { void register_" << id << "(paperboat::Registry&); }\n";
-  std::ofstream(dir / (id + ".cpp")) << code;
+  std::ofstream(dir / "model.hpp") << kAboutHeader;
+  std::ofstream(dir / "model.cpp") << code;
   std::string list;
   for (const double t : targets) list += (list.empty() ? "" : ", ") + std::to_string(t);
   std::ofstream(dir / "run.cpp")
-      << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <exception>\n#include \"" << id
-      << ".hpp\"\n"
-      << "using State = paperboat::solve::State;\nstatic void run() {\n  paperboat::Registry registry;\n  " << id
-      << "::register_" << id << "(registry);\n  auto m = registry.make({" << props << "});\n"
+      << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <exception>\n#include \"model.hpp\"\n"
+      << "using State = paperboat::solve::State;\nstatic void run() {\n  paperboat::Registry registry;\n"
+      << "  model::About about;\n  about.name = \"" << id << "\";\n"
+      << numbers_of(code) << "  model::register_model(registry, about);\n  auto m = registry.make({" << props << "});\n"
       << "  const double targets[] = {" << list << "};\n  const double dt = " << dt << ";\n"
+      << "  const bool held = " << (held ? "true" : "false") << ";\n"
+      << "  double of = -1.0;  // the time held inputs are of\n"
+      << "  const auto in = [&of]([[maybe_unused]] double now) {\n"
+      << "    [[maybe_unused]] const double t = of < 0 ? now : of;\n"
+      << "    return paperboat::Values{" << inputs << "};\n  };\n"
+      << "  const bool shown = " << (inputs.empty() ? "false" : "true") << ";\n"
       << R"(
   const auto rk4 = [&](double t, State x, double h) {
     const auto add = [](State a, const State& b, double k) { for (std::size_t i = 0; i < a.size(); ++i) a[i] += k * b[i]; return a; };
-    const State k1 = m->derivatives(t, x, {}), k2 = m->derivatives(t + h / 2, add(x, k1, h / 2), {}),
-                k3 = m->derivatives(t + h / 2, add(x, k2, h / 2), {}), k4 = m->derivatives(t + h, add(x, k3, h), {});
+    const State k1 = m->derivatives(t, x, in(t)), k2 = m->derivatives(t + h / 2, add(x, k1, h / 2), in(t + h / 2)),
+                k3 = m->derivatives(t + h / 2, add(x, k2, h / 2), in(t + h / 2)),
+                k4 = m->derivatives(t + h, add(x, k3, h), in(t + h));
     for (std::size_t i = 0; i < x.size(); ++i) x[i] += h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
     return x;
   };
@@ -334,6 +663,8 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
     std::printf("\nd %.15g", t);
     for (const double v : m->d()) std::printf(" %.17g", v);
     std::printf("\n");
+    if (shown)
+      for (const auto& [key, v] : m->outputs(t, m->x(), in(t))) std::printf("o %.15g %s %.17g\n", t, key.c_str(), v);
   };
   const auto across = [](double a, double b) { return (a < 0 && b >= 0) || (a > 0 && b <= 0); };
   State rest_side;
@@ -344,7 +675,8 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       // to the clock's next tick (an event's short step doesn't move the clock), or the target
       const double h = std::min((std::floor(t / dt + 1e-9) + 1) * dt, target) - t;
       const State x0 = m->x();
-      State g0 = m->events(t, x0, {});
+      of = held ? t : -1.0;
+      State g0 = m->events(t, x0, in(t));
       if (rest_side.size() != g0.size()) rest_side.assign(g0.size(), 0.0);
       for (std::size_t i = 0; i < g0.size(); ++i)
         if (rest_side[i] != 0 && g0[i] == 0) g0[i] = rest_side[i] * 1e-300;
@@ -352,18 +684,18 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       State x1 = rk4(t, x0, h);
       double step = h;
       rest_side.assign(g0.size(), 0.0);
-      if (crossed(m->events(t + h, x1, {}))) {
+      if (crossed(m->events(t + h, x1, in(t + h)))) {
         double lo = 0, hi = h;
-        for (int i = 0; i < 100 && hi - lo > 1e-12 * std::max(1.0, t + h); ++i) { const double mid = (lo + hi) / 2; (crossed(m->events(t + mid, rk4(t, x0, mid), {})) ? hi : lo) = mid; }
+        for (int i = 0; i < 100 && hi - lo > 1e-12 * std::max(1.0, t + h); ++i) { const double mid = (lo + hi) / 2; (crossed(m->events(t + mid, rk4(t, x0, mid), in(t + mid))) ? hi : lo) = mid; }
         step = hi;
         x1 = rk4(t, x0, hi);
-        const State g = m->events(t + hi, x1, {});
+        const State g = m->events(t + hi, x1, in(t + hi));
         m->set_x(x1);
         for (std::size_t i = 0; i < g.size(); ++i)
           if (across(g0[i], g[i])) {
             rest_side[i] = g0[i] > 0 ? 1.0 : -1.0;
             State x = m->x();
-            m->on_event(i, t + hi, x, {});
+            m->on_event(i, t + hi, x, in(t + hi));
             m->set_x(x);
             std::printf("event %zu %.15g\n", i, t + hi);
           }
@@ -372,6 +704,7 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
       }
       t += step;
     }
+    of = -1.0;
     show(target);
   }
 }
@@ -384,9 +717,10 @@ int main() {
 }
 )";
   const std::string q = "'" + dir.string() + "'";
-  REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + " -o " + q +
-                       "/run " + q + "/run.cpp " + q + "/" + id + ".cpp > " + q + "/cc.log 2>&1")
-                          .c_str()) == 0);
+  REQUIRE(
+      std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -I" +
+                   q + " -o " + q + "/run " + q + "/run.cpp " + q + "/model.cpp > " + q + "/cc.log 2>&1")
+                      .c_str()) == 0);
   REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
   EventRun r;
   r.out = read_text(dir / "out.txt");
@@ -406,12 +740,233 @@ int main() {
       r.events.emplace_back(static_cast<int>(a), when);
       continue;
     }
+    if (kind == "o") {
+      std::string key;
+      double v = 0;
+      words >> key >> v;
+      r.y[a][key] = v;
+      continue;
+    }
     std::vector<double> values;
     for (double v = 0; words >> v;) values.push_back(v);
     (kind == "x" ? r.x : r.d)[a] = values;
   }
   fs::remove_all(dir);
   return r;
+}
+#endif
+
+#ifndef _WIN32
+// omc's dump of `text` as station code, without what generate() puts round it (icons, connectors, shapes), so that
+// run_events() can compile it.
+static std::string solver_code(mo::Omc& omc, const fs::path& dir, const std::string& name, const std::string& text) {
+  std::ofstream(dir / (name + ".mo")) << text;
+  omc.call("deleteClass(" + name + ")");  // one of an earlier case
+  REQUIRE(omc.call("loadFile(" + mo::quote((dir / (name + ".mo")).generic_string()) + ")") == "true");
+  const std::string dump = omc.call("dumpXMLDAE(" + name +
+                                    ", translationLevel=\"backEnd\", addMathMLCode=false, addSolvingInfo=true, "
+                                    "fileNamePrefix=\"" +
+                                    name + "_chain\")");
+  INFO(dump);
+  const std::string flat = mo::parse_value(omc.call("instantiateModel(" + name + ")")).atom;
+  return ode_of(read_text(fs::path(omc.workdir()) / (name + "_chain.xml")), name, flat);
+}
+
+// A four-bar by its two loop equations, its crank at phi as `crank` says: crank 0.3, rod 0.6, arm 0.45, ground 0.5.
+static std::string driven_four_bar(const std::string& name, const std::string& head, const std::string& crank) {
+  return "model " + name + "\n  parameter Real a = 0.3, b = 0.6, c = 0.45, g = 0.5;\n" + head +
+         "  Real phi(unit = \"rad\");\n  Real th2(unit = \"rad\", start = 0.9), th3(unit = \"rad\", start = 1.9);\n"
+         "  Real s(start = 0, fixed = true);\n  output Real y = th3;\nequation\n" +
+         crank +
+         "  a*cos(phi) + b*cos(th2) - g - c*cos(th3) = 0;\n  a*sin(phi) + b*sin(th2) - c*sin(th3) = 0;\n"
+         "  der(s) = 1;\nend " +
+         name + ";\n";
+}
+
+static const char* kDrivenProps = R"({"a", 0.3}, {"b", 0.6}, {"c", 0.45}, {"g", 0.5}, {"s_start", 0.0})";
+
+// Where that arm is with the crank at phi, the way it is put together at the start: the joint is on the left of the
+// line from the crank's end to the arm's foot.
+static double arm_at(double phi) {
+  const double a = 0.3, b = 0.6, c = 0.45, g = 0.5;
+  const double px = a * std::cos(phi), py = a * std::sin(phi), dx = g - px, dy = -py, l = std::hypot(dx, dy);
+  const double along = (b * b - c * c + l * l) / (2 * l), off = std::sqrt(b * b - along * along);
+  const double qx = px + (along * dx - off * dy) / l, qy = py + (along * dy + off * dx) / l;
+  return std::atan2(qy, qx - g);
+}
+
+static void check_arm(const EventRun& run, const std::vector<double>& times,
+                      const std::function<double(double)>& crank) {
+  INFO(run.out);
+  CHECK(run.ended.empty());
+  for (const double t : times) {
+    INFO("at " << t << " s, the crank at " << crank(t));
+    REQUIRE(run.y.contains(t));
+    CHECK(std::abs(std::remainder(run.y.at(t).at("y") - arm_at(crank(t)), 2 * std::acos(-1.0))) < 1e-9);
+  }
+}
+
+TEST_CASE("a closed chain that an input moves follows it the same way round, when it turns and when it jumps",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-input-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const std::string code =
+      solver_code(omc, dir, "Driven", driven_four_bar("Driven", "  input Real u;\n", "  phi = u;\n"));
+  const std::vector<double> times{0.0, 0.5, 1.0, 1.5, 2.0};
+  const std::vector<double> targets(times.begin() + 1, times.end());
+  // The last place stays near: of the ways the run asks for, thousands in all, only the first and one over a jump are
+  // long. They are counted in the station's own follow(), and printed when the run is over.
+  std::string counted = "#include <cstdio>\n" + code;
+  const auto before = [&](const std::string& at, const std::string& what) {
+    REQUIRE(counted.find(at) != std::string::npos);
+    counted.insert(counted.find(at), what);
+  };
+  before("template <class At>\nWay follow(",
+         "struct LongWays {\n  int n = 0;\n  ~LongWays() { std::printf(\"o -1 long %d\\n\", n); }\n} long_ways;\n");
+  before("  return way;\n}", "  if (way.steps > 6) ++long_ways.n;\n");
+  const auto check = [&](const std::string& inputs, const std::function<double(double)>& crank, bool held = false) {
+    const auto run = run_events("driven", counted, kDrivenProps, targets, 1e-3, inputs, held);
+    if (!run) return;
+    check_arm(*run, times, crank);
+    INFO(run->out);
+    CHECK(run->y.at(-1.0).at("long") < 20);
+  };
+  check(R"({"u", 0.2 + 8.0 * t})", [](double t) { return 0.2 + 8.0 * t; });  // 2.5 turns
+  // an input that begins further from 0 than three steps of the way
+  check(R"({"u", 2.6 + 8.0 * t})", [](double t) { return 2.6 + 8.0 * t; });
+  check(R"({"u", t < 0.7 ? 0.2 : 2.6})", [](double t) { return t < 0.7 ? 0.2 : 2.6; });
+  check(R"({"u", t < 0.7 ? 0.2 : 2.6})", [](double t) { return t < 0.7 ? 0.2 : 2.6; }, true);
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a closed chain goes on the same way round when a relation switches what drives it", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-relation-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // the crank turns, then turns back, then on again
+  const std::string code = solver_code(
+      omc, dir, "Back",
+      driven_four_bar("Back", "",
+                      "  phi = if time < 1 then 1.2 + 4*time elseif time < 2 then 5.2 - 4*(time - 1) else 1.2 + "
+                      "9*(time - 2);\n"));
+  const auto crank = [](double t) { return t < 1 ? 1.2 + 4 * t : t < 2 ? 5.2 - 4 * (t - 1) : 1.2 + 9 * (t - 2); };
+  const std::vector<double> times{0.0, 0.5, 1.5, 2.5, 3.0};
+  if (const auto run =
+          run_events("back", code, kDrivenProps, {times.begin() + 1, times.end()}, 1e-3, R"({"none", 0.0})"))
+    check_arm(*run, times, crank);
+  // Two links, 0.5 and 0.3, to a target that goes round a circle of 0.6, slowly and from 1 s faster. Their way to 1 s is
+  // too short for a new last place, and the new drive, read back where the old one was, is far from it
+  const std::string reach = solver_code(
+      omc, dir, "Reach",
+      "model Reach\n  parameter Real a = 0.5, b = 0.3;\n  Real q1(unit = \"rad\", start = -0.4), q2(unit = \"rad\", "
+      "start = 1.1);\n  Real s(start = 0, fixed = true), to;\n  output Real y = q1;\nequation\n"
+      "  to = if time < 1 then 0.9*time else 0.9 + 3*(time - 1);\n  a*cos(q1) + b*cos(q2) = 0.6*cos(to);\n"
+      "  a*sin(q1) + b*sin(q2) = 0.6*sin(to);\n  der(s) = 1;\nend Reach;\n");
+  if (const auto run = run_events("reach", reach, R"({"a", 0.5}, {"b", 0.3}, {"s_start", 0.0})", {0.5, 1.5}, 1e-3,
+                                  R"({"none", 0.0})")) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    const double elbow = std::acos((0.36 - 0.25 - 0.09) / 0.3),
+                 lag = std::atan2(0.3 * std::sin(elbow), 0.5 + 0.3 * std::cos(elbow));
+    for (const auto& [t, to] : {std::pair{0.5, 0.45}, std::pair{1.5, 2.4}})
+      CHECK((run->y.contains(t) &&
+             std::abs(std::remainder(run->y.at(t).at("y") - (to - lag), 2 * std::acos(-1.0))) < 1e-9));
+  }
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a closed chain that starts flat, or a hair beside it, says so", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-flat-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // a parallelogram, its crank 0.3 and its ground 0.6: flat with the crank at any half turn
+  const auto parallelogram = [&](const std::string& crank, const std::string& speed, const std::string& rod,
+                                 const std::string& arm, const std::string& also = "") {
+    return solver_code(omc, dir, "Flat",
+                       "model Flat\n  parameter Real a = 0.3, b = 0.6, c = 0.3, g = 0.6;\n"
+                       "  Real phi(unit = \"rad\", start = " +
+                           crank + ", fixed = true), w(start = " + speed +
+                           ", fixed = true);\n  Real th2(unit = \"rad\", start = " + rod +
+                           "), th3(unit = \"rad\", start = " + arm +
+                           ");\n  output Real y = th3 - phi;\nequation\n  der(phi) = w;\n  der(w) = 0;\n"
+                           "  a*cos(phi) + b*cos(th2) - g - c*cos(th3) = 0;\n"
+                           "  a*sin(phi) + b*sin(th2) - c*sin(th3) = 0;\n" +
+                           also + "end Flat;\n");
+  };
+  const auto parallel = [](const std::string& crank, const std::string& speed) {
+    return R"({"a", 0.3}, {"b", 0.6}, {"c", 0.3}, {"g", 0.6}, {"phi_start", )" + crank + R"(}, {"w_start", )" + speed +
+           "}";
+  };
+  // flat to the last bit, the export makes no station of it
+  CHECK_THROWS_WITH(parallelogram("0", "0", "0", "0"), Catch::Matchers::ContainsSubstring("singular"));
+  struct Start {
+    std::string crank, speed, rod, arm;
+  };
+  for (const auto& [crank, speed, rod, arm] :
+       {Start{"6.283185307179586", "6", "0", "6.283185307179586"}, Start{"0", "6", "1e-17", "-1e-17"},
+        Start{"1e-9", "-6", "0", "1e-9"}, Start{"3.141592653589793", "6", "0", "3.14159"}}) {
+    INFO("the crank at " << crank << ", turning at " << speed);
+    const std::string code = parallelogram(crank, speed, rod, arm);
+    if (const auto run = run_events("flat", code, parallel(crank, speed), {0.5}, 1e-3, R"({"none", 0.0})")) {
+      INFO(run->out);
+      CHECK(run->ended.find("can't go on: it ") != std::string::npos);
+      CHECK(run->ended.find("flat") != std::string::npos);
+      CHECK(run->x.size() <= 1);
+    }
+  }
+  // clear of flat it starts, and stays a parallelogram
+  if (const auto run = run_events("flat", parallelogram("0.02", "6", "0", "0.02"), parallel("0.02", "6"), {0.4}, 1e-3,
+                                  R"({"none", 0.0})")) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    CHECK(std::abs(run->y.at(0.4).at("y")) < 1e-9);
+  }
+  // a relation of something else that switches a hair before the flat place (at 0.4405 s): no last place is taken
+  // there, and it turns on
+  const std::string at = "0.498592653589793";
+  if (const auto run = run_events(
+          "flat", parallelogram(at, "6", "0", at, "public\n  Boolean late;\nequation\n  late = time > 0.440167;\n"),
+          parallel(at, "6"), {0.8}, 1e-3, R"({"none", 0.0})")) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    CHECK((run->y.contains(0.8) && std::abs(std::remainder(run->y.at(0.8).at("y"), 2 * std::acos(-1.0))) < 1e-9));
+  }
+  // a setting that moves the start onto the flat place, or past it: the model's own start says which way round it is,
+  // and it stays so
+  for (const std::string speed : {"6", "-6"}) {
+    if (const auto run = run_events("flat", parallelogram("1", "6", "0", "1"), parallel("0.0", speed), {0.1, 0.4}, 1e-3,
+                                    R"({"none", 0.0})")) {
+      INFO("turning at " << speed << ": " << run->out);
+      CHECK(run->ended.empty());
+      for (const double t : {0.1, 0.4})
+        CHECK((run->y.contains(t) && std::abs(std::remainder(run->y.at(t).at("y"), 2 * std::acos(-1.0))) < 1e-9));
+    }
+  }
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a station of a model named as a part of the chain solver compiles", "[articula]") {
+  std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "init.xml");  // omc's dump of Init: o + w^3 = x
+  for (const std::string start : {"1.0", "0.3"}) {                                  // made a closed chain
+    const std::string value = "<initialValue string=\"" + start + "\">\n";
+    xml = put_in(xml, value, "<unit string=\"&quot;rad&quot;\">\n</unit>\n" + value);
+  }
+  for (const std::string name : {"Way", "Fit", "Flat", "far", "places", "follow"}) {
+    INFO(name);
+    const std::string flat = put_in(put_in(init_flat(""), "class Init", "class " + name), "end Init", "end " + name);
+    const std::string code = ode_of(xml, name, flat);
+    CHECK(code.find("kChains") != std::string::npos);
+    std::string id = name;
+    for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    run_events(id, code, "", {0.1});  // compiles it, with every warning an error
+  }
 }
 #endif
 
@@ -430,25 +985,25 @@ TEST_CASE(
   };
   const std::string all = xml;
   xml = replace(xml, "s = Ext.total({x, 2.0 * x})", "s = x");
-  const std::string code = mo::ode_from_dae(xml, "Ext.UsesC");
+  const std::string code = ode_of(xml, "Ext.UsesC");
   INFO(code);
   // wrappers in name order: cube 0, halve 1, scaled 2, total 3, twice 4
-  CHECK(code.find("v.der_x = ((::uses_c_external_2(x[0], static_cast<int>(std::lround(2.0)), ((1.0) != 0.0 ? 1 : 0)) + "
-                  "::uses_c_external_0(t)) + ::uses_c_external_1(x[0]));") != std::string::npos);
-  CHECK(code.find("v.y = ::uses_c_external_4(x[0]);") != std::string::npos);
-  CHECK(code.find("double uses_c_external_2(double, int, int);  // Ext.scaled\n") != std::string::npos);
-  CHECK(code.find("uses_c_external_3") == std::string::npos);  // total isn't called
+  CHECK(code.find("v.der_x = ((::model_external_2(x[0], static_cast<int>(std::lround(2.0)), ((1.0) != 0.0 ? 1 : 0)) + "
+                  "::model_external_0(t)) + ::model_external_1(x[0]));") != std::string::npos);
+  CHECK(code.find("v.y = ::model_external_4(x[0]);") != std::string::npos);
+  CHECK(code.find("double model_external_2(double, int, int);  // Ext.scaled\n") != std::string::npos);
+  CHECK(code.find("model_external_3") == std::string::npos);  // total isn't called
   CHECK(code.find("[[noreturn]] void ModelicaError(const char* string) { throw std::runtime_error(string); }") !=
         std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Ext.UsesC");
   REQUIRE(files.size() == 1);
-  const std::string c = files.at("externals/uses_c_externals.c");
+  const std::string c = files.at("externals/model_externals.c");
   INFO(c);
-  CHECK(c.find("double cube(double);\n/* Ext.cube */\ndouble uses_c_external_0(double x) {\n  double y = 0;\n  y = "
+  CHECK(c.find("double cube(double);\n/* Ext.cube */\ndouble model_external_0(double x) {\n  double y = 0;\n  y = "
                "cube(x);\n  return (double)y;\n}\n") != std::string::npos);
-  CHECK(c.find("void ext_halve(double, double*);\n/* Ext.halve */\ndouble uses_c_external_1(double x) {\n  double y = "
+  CHECK(c.find("void ext_halve(double, double*);\n/* Ext.halve */\ndouble model_external_1(double x) {\n  double y = "
                "0;\n  ext_halve(x, &y);\n") != std::string::npos);
-  CHECK(c.find("double uses_c_external_2(double x, int n, int neg) {") != std::string::npos);
+  CHECK(c.find("double model_external_2(double x, int n, int neg) {") != std::string::npos);
 #ifndef _WIN32
   // the wrappers compile as C, warnings as errors, and pass what the clause says
   if (std::system("command -v cc >/dev/null 2>&1") == 0) {
@@ -461,12 +1016,12 @@ double cube(double x) { return x * x * x; }
 void ext_halve(double x, double* y) { *y = x / 2; }
 double ext_scaled(double x, int n, int neg) { return neg ? -x * n : x * n; }
 double ext_twice(double x) { return 2 * x; }
-double uses_c_external_0(double);
-double uses_c_external_1(double);
-double uses_c_external_2(double, int, int);
-double uses_c_external_4(double);
+double model_external_0(double);
+double model_external_1(double);
+double model_external_2(double, int, int);
+double model_external_4(double);
 int main(void) {
-  printf("%g %g %g %g %g\n", uses_c_external_0(3), uses_c_external_1(3), uses_c_external_2(3, 2, 1), uses_c_external_2(3, 2, 0), uses_c_external_4(3));
+  printf("%g %g %g %g %g\n", model_external_0(3), model_external_1(3), model_external_2(3, 2, 1), model_external_2(3, 2, 0), model_external_4(3));
   return 0;
 }
 )";
@@ -480,23 +1035,23 @@ int main(void) {
   }
 #endif
   // an array input (#231): its elements in a temporary array, with its size
-  const std::string with_array = mo::ode_from_dae(all, "Ext.UsesC");
-  CHECK(with_array.find("v.s = ::uses_c_external_3(std::vector<double>{x[0], (2.0 * x[0])}.data(), std::size_t{2});") !=
+  const std::string with_array = ode_of(all, "Ext.UsesC");
+  CHECK(with_array.find("v.s = ::model_external_3(std::vector<double>{x[0], (2.0 * x[0])}.data(), std::size_t{2});") !=
         std::string::npos);
   CHECK(mo::ode_externals_from_dae(all, "Ext.UsesC")
-            .at("externals/uses_c_externals.c")
-            .find("double ext_total(const double*, size_t);\n/* Ext.total */\ndouble uses_c_external_3(const double* "
+            .at("externals/model_externals.c")
+            .find("double ext_total(const double*, size_t);\n/* Ext.total */\ndouble model_external_3(const double* "
                   "x, size_t x_size_1) {\n"
                   "  double y = 0;\n  y = ext_total(x, x_size_1);\n") != std::string::npos);
   // what the ODE path refuses, named: an array input given a scalar, another language; and a call it can't make an argument for
   CHECK_THROWS_WITH(
-      mo::ode_from_dae(replace(all, "s = Ext.total({x, 2.0 * x})", "s = Ext.total(x)"), "Ext.UsesC"),
+      ode_of(replace(all, "s = Ext.total({x, 2.0 * x})", "s = Ext.total(x)"), "Ext.UsesC"),
       ContainsSubstring(
           "it calls the external function Ext.total: its input x is `x`, which the ODE path can't find as an array"));
-  CHECK_THROWS_WITH(mo::ode_from_dae(replace(xml, "external &quot;C&quot; y = cube(x)",
-                                             "external &quot;FORTRAN 77&quot; y = cube(x)"),
-                                     "Ext.UsesC"),
-                    ContainsSubstring("it calls the external function Ext.cube: it is external \"FORTRAN 77\""));
+  CHECK_THROWS_WITH(
+      ode_of(replace(xml, "external &quot;C&quot; y = cube(x)", "external &quot;FORTRAN 77&quot; y = cube(x)"),
+             "Ext.UsesC"),
+      ContainsSubstring("it calls the external function Ext.cube: it is external \"FORTRAN 77\""));
 }
 
 // The MSL's tables on the ODE path (F4b, #231). `dae/combi_table_1d.xml` is omc's dump of a CombiTable1Ds given
@@ -507,13 +1062,13 @@ int main(void) {
 TEST_CASE("an MSL table's external object is made from the props and passed to its functions (#231)", "[articula]") {
   using Catch::Matchers::ContainsSubstring;
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_1d.xml");
-  const std::string code = mo::ode_from_dae(xml, "Tab.T1");
+  const std::string code = ode_of(xml, "Tab.T1");
   INFO(code);
   // wrappers in name order: u_max 0, u_min 1 (not called), getTable1DValueNoDer2 2, constructor 3, destructor 4
   CHECK(code.find("  std::shared_ptr<void> tab_tableID;  // an external object\n") != std::string::npos);
   CHECK(
       code.find(
-          "p_.tab_tableID = std::shared_ptr<void>(::t1_external_3(\"NoName\", \"NoName\", "
+          "p_.tab_tableID = std::shared_ptr<void>(::model_external_3(\"NoName\", \"NoName\", "
           "std::vector<double>{p_.tab_table_1_1, "
           "p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, p_.tab_table_2_2, p_.tab_table_2_3, p_.tab_table_3_1, "
           "p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, std::size_t{3}, "
@@ -522,25 +1077,25 @@ TEST_CASE("an MSL table's external object is made from the props and passed to i
           "static_cast<int>(std::lround(1.0)), "
           "static_cast<int>(std::lround(2.0)), ((0.0) != 0.0 ? 1 : 0), \",\", "
           "static_cast<int>(std::lround(p_.tab_nHeaderLines))), "
-          "::t1_external_4);") != std::string::npos);
-  CHECK(code.find("v.y = ::t1_external_2((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), v.u);") !=
+          "::model_external_4);") != std::string::npos);
+  CHECK(code.find("v.y = ::model_external_2((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), v.u);") !=
         std::string::npos);
-  CHECK(code.find("void* t1_external_3(const char*, const char*, const double*, std::size_t, std::size_t, const int*, "
-                  "std::size_t, int, int, int, "
-                  "const char*, int);  // Modelica.Blocks.Types.ExternalCombiTable1D.constructor\n") !=
-        std::string::npos);
-  CHECK(code.find("void t1_external_4(void*);  // Modelica.Blocks.Types.ExternalCombiTable1D.destructor\n") !=
+  CHECK(code.find(
+            "void* model_external_3(const char*, const char*, const double*, std::size_t, std::size_t, const int*, "
+            "std::size_t, int, int, int, "
+            "const char*, int);  // Modelica.Blocks.Types.ExternalCombiTable1D.constructor\n") != std::string::npos);
+  CHECK(code.find("void model_external_4(void*);  // Modelica.Blocks.Types.ExternalCombiTable1D.destructor\n") !=
         std::string::npos);
   CHECK(code.find("#include <memory>\n") != std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Tab.T1");
   REQUIRE(files.size() == 1);
-  const std::string c = files.at("externals/t1_externals.c");
+  const std::string c = files.at("externals/model_externals.c");
   INFO(c);
   // no Include: each C function's prototype as Modelica's external interface gives it (MLS 12.9.1)
   CHECK(c.find("void* ModelicaStandardTables_CombiTable1D_init3(const char*, const char*, const double*, size_t, "
                "size_t, const int*, size_t, int, "
                "int, int, const char*, int);\n") != std::string::npos);
-  CHECK(c.find("void* t1_external_3(const char* tableName, const char* fileName, const double* table, size_t "
+  CHECK(c.find("void* model_external_3(const char* tableName, const char* fileName, const double* table, size_t "
                "table_size_1, size_t table_size_2, "
                "const int* columns, size_t columns_size_1, int smoothness, int extrapolation, int verboseRead, const "
                "char* delimiter, int "
@@ -548,7 +1103,7 @@ TEST_CASE("an MSL table's external object is made from the props and passed to i
                "table_size_1, table_size_2, "
                "columns, columns_size_1, smoothness, extrapolation, verboseRead, delimiter, nHeaderLines);\n}\n") !=
         std::string::npos);
-  CHECK(c.find("void t1_external_4(void* externalCombiTable1D) {\n  if (!externalCombiTable1D) return;\n  "
+  CHECK(c.find("void model_external_4(void* externalCombiTable1D) {\n  if (!externalCombiTable1D) return;\n  "
                "ModelicaStandardTables_CombiTable1D_close(externalCombiTable1D);\n}\n") != std::string::npos);
 #ifndef _WIN32
   // the wrappers compile as C, warnings as errors, and pass the matrix row by row with its sizes, the Strings and
@@ -573,16 +1128,16 @@ void* ModelicaStandardTables_CombiTable1D_init3(const char* fileName, const char
 }
 double ModelicaStandardTables_CombiTable1D_getValue(void* id, int icol, double u) { return ((double*)id)[3 * 1 + icol] + u; }
 void ModelicaStandardTables_CombiTable1D_close(void* id) { closed += id == kept; }
-void* t1_external_3(const char*, const char*, const double*, size_t, size_t, const int*, size_t, int, int, int, const char*, int);
-double t1_external_2(void*, int, double);
-void t1_external_4(void*);
+void* model_external_3(const char*, const char*, const double*, size_t, size_t, const int*, size_t, int, int, int, const char*, int);
+double model_external_2(void*, int, double);
+void model_external_4(void*);
 int main(void) {
   const double table[] = {0, 0, 1, 1, 2, 3, 2, 3, 1};
   const int columns[] = {2, 3};
-  void* id = t1_external_3("NoName", "NoName", table, 3, 3, columns, 2, 1, 2, 0, ",", 0);
-  printf("%g %g\n", t1_external_2(id, 1, 0.5), t1_external_2(id, 2, 0.5));
-  t1_external_4(id);
-  t1_external_4(NULL);
+  void* id = model_external_3("NoName", "NoName", table, 3, 3, columns, 2, 1, 2, 0, ",", 0);
+  printf("%g %g\n", model_external_2(id, 1, 0.5), model_external_2(id, 2, 0.5));
+  model_external_4(id);
+  model_external_4(NULL);
   printf("%d\n", closed);
   return 0;
 }
@@ -597,17 +1152,16 @@ int main(void) {
   }
 #endif
   // a CombiTable2Ds the same way (`dae/combi_table_2d.xml`, table = [0, 1, 2; 0, 0, 1; 1, 2, 4], u1 and u2 its inputs)
-  const std::string two =
-      mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_2d.xml"), "Tab.T2");
+  const std::string two = ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_2d.xml"), "Tab.T2");
   INFO(two);
   CHECK(two.find("std::vector<double>{p_.tab_table_1_1, p_.tab_table_1_2, p_.tab_table_1_3, p_.tab_table_2_1, "
                  "p_.tab_table_2_2, "
                  "p_.tab_table_2_3, p_.tab_table_3_1, p_.tab_table_3_2, p_.tab_table_3_3}.data(), std::size_t{3}, "
                  "std::size_t{3}") != std::string::npos);
-  CHECK(two.find("v.y = ::t2_external_2((p_.tab_tableID).get(), v.u1, v.u2);") != std::string::npos);
+  CHECK(two.find("v.y = ::model_external_2((p_.tab_tableID).get(), v.u1, v.u2);") != std::string::npos);
   // a table read from a file: refused with its reason (`dae/combi_table_file.xml`, tableOnFile = true)
   CHECK_THROWS_WITH(
-      mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
+      ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_table_file.xml"), "Tab.TF"),
       "can't be an ODE: the table tab is read from a file (tableOnFile = true), and a station's module has no file "
       "access: "
       "give the table in the model (table = [...], tableOnFile = false)");
@@ -621,15 +1175,15 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
           "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_time_table.xml");
   const std::string flat = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "combi_time_table.flat.mo");
-  const std::string code = mo::ode_from_dae(xml, "Tab.TT", flat);
+  const std::string code = ode_of(xml, "Tab.TT", flat);
   INFO(code);
   CHECK(code.find("if (rose(0) || rose(1)) {  // when {time >= pre(tab.nextTimeEvent), initial()}\n"
-                  "      next[0] = static_cast<double>(::tt_external_0((p_.tab_tableID).get(), v.tab_timeScaled));\n"
+                  "      next[0] = static_cast<double>(::model_external_0((p_.tab_tableID).get(), v.tab_timeScaled));\n"
                   "      next[1] = static_cast<double>(((next[0] < 1e60) ? next[0] : 1e60));\n    }") !=
         std::string::npos);
   CHECK(code.find("constexpr bool kAtStart[] = {false, true};") != std::string::npos);
   // the value between events: nextTimeEvent and its pre() both from d, as they are between events
-  CHECK(code.find("v.cse1 = ::tt_external_3((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), "
+  CHECK(code.find("v.cse1 = ::model_external_3((p_.tab_tableID).get(), static_cast<int>(std::lround(1.0)), "
                   "v.tab_timeScaled, v.tab_nextTimeEventScaled, d[0]);") != std::string::npos);
   // its event state, which the C keeps, saved before an event and put back if the event fails (#258)
   CHECK(code.find("using TableStates = std::array<std::array<double, 6>, 1>;\n") != std::string::npos);
@@ -641,11 +1195,11 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
   CHECK(code.find("      settle(t, x, in, p_, d, which);\n    } catch (...) {\n      restore_tables(p_, tables);\n"
                   "      throw;\n    }\n  }\n") != std::string::npos);
   // a station with no time table has none of it
-  CHECK(mo::ode_from_dae(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml"), "Relay").find("TableStates") ==
+  CHECK(ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml"), "Relay").find("TableStates") ==
         std::string::npos);
   const auto files = mo::ode_externals_from_dae(xml, "Tab.TT", flat);
-  INFO(files.at("externals/tt_externals.c"));
-  CHECK(files.at("externals/tt_externals.c")
+  INFO(files.at("externals/model_externals.c"));
+  CHECK(files.at("externals/model_externals.c")
             .find("double ModelicaStandardTables_CombiTimeTable_nextTimeEvent(void*, double);\n") != std::string::npos);
 }
 
@@ -654,7 +1208,7 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
 TEST_CASE("a station holds its relations and discrete variables between events, and refuses what it can't take",
           "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml");  // omc's dump of Relay
-  const std::string code = mo::ode_from_dae(xml, "Relay");
+  const std::string code = ode_of(xml, "Relay");
   INFO(code);
   // on, then x < lo and x < hi, held; pre(on) is on's slot; noEvent(x > 0.6) as it is
   // a Boolean as a condition is compared with 0: clang's -Wfloat-conversion refuses a double read as a bool (#371)
@@ -665,7 +1219,7 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   std::string smooth = xml;  // omc makes no events inside smooth(), so neither does the station
   smooth.replace(smooth.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40,
                  "smooth(0, if x &gt; 0.6 then 1.0 else 0.0)");
-  CHECK(mo::ode_from_dae(smooth, "Relay").find("((x[0] > 0.6) ? 1.0 : 0.0)") != std::string::npos);
+  CHECK(ode_of(smooth, "Relay").find("((x[0] > 0.6) ? 1.0 : 0.0)") != std::string::npos);
   CHECK(code.find("return {{\"on\", \"\"}, {\"x < lo\", \"\"}, {\"x < hi\", \"\"}};") != std::string::npos);
 #ifndef _WIN32
   const std::string props =
@@ -692,7 +1246,7 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
        {std::pair{std::string("time &gt;= 1.0"), false}, std::pair{std::string("x &gt; 0.0"), true}}) {
     std::string at_zero = xml;
     at_zero.replace(at_zero.find("noEvent(x &gt; 0.6)"), 19, relation);
-    const std::string held = mo::ode_from_dae(at_zero, "Relay");
+    const std::string held = ode_of(at_zero, "Relay");
     INFO(held);
     if (const auto run = run_events("relay", held, props, {0.5, 2.0}, 0.25)) {
       INFO(run->out);
@@ -709,18 +1263,17 @@ TEST_CASE("a station holds its relations and discrete variables between events, 
   std::string when = xml;
   when.replace(when.find("<equation id=\"3\">"), 0,
                "<whenEquation id=\"9\"><WhenOperator>on := true</WhenOperator></whenEquation>\n");
-  CHECK_THROWS_WITH(mo::ode_from_dae(when, "Relay"), Catch::Matchers::ContainsSubstring("it has a when-clause"));
+  CHECK_THROWS_WITH(ode_of(when, "Relay"), Catch::Matchers::ContainsSubstring("it has a when-clause"));
   std::string sampled = xml;
   sampled.replace(sampled.find("x &lt; lo or"), 9, "sample(0.0, 0.1)");
-  CHECK_THROWS_WITH(mo::ode_from_dae(sampled, "Relay"),
+  CHECK_THROWS_WITH(ode_of(sampled, "Relay"),
                     Catch::Matchers::ContainsSubstring("it uses sample(), a sampled or clocked part"));
   std::string floored = xml;
   floored.replace(floored.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "floor(x)");
-  CHECK_THROWS_WITH(mo::ode_from_dae(floored, "Relay"),
-                    Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
+  CHECK_THROWS_WITH(ode_of(floored, "Relay"), Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
   std::string quiet = xml;
   quiet.replace(quiet.find("if noEvent(x &gt; 0.6) then 1.0 else 0.0"), 40, "noEvent(floor(x))");
-  CHECK_NOTHROW(mo::ode_from_dae(quiet, "Relay"));
+  CHECK_NOTHROW(ode_of(quiet, "Relay"));
 }
 
 // Equations of whole arrays. An ordinary World turns the letters of its axes with some, and nothing but the picture
@@ -764,12 +1317,12 @@ static std::string arrays_dae(const std::string& last) {
 }
 
 TEST_CASE("a station leaves out equations of whole arrays that only a picture reads", "[articula]") {
-  const std::string code = mo::ode_from_dae(arrays_dae("y = I[2,2] * x"), "Arrays");
+  const std::string code = ode_of(arrays_dae("y = I[2,2] * x"), "Arrays");
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
   CHECK(code.find("power") == std::string::npos);  // nor what nothing reads
   // each element of a matrix has its own value, where omc writes the whole matrix at each
-  CHECK(code.find(R"({.id = "I[2,1]", .default_value = 3.5})") != std::string::npos);
+  CHECK(code.find(R"({.id = "I[2,1]", .default_value = of("prop I[2,1]")})") != std::string::npos);
   CHECK(code.find("p_.I_2_2 = std::max(4.0, 4.5);") != std::string::npos);
   CHECK(code.find("v.y = (p_.I_2_2 * x[0]);") < code.find("v.der_x = ((-(p_.I_2_1 * x[0])) + v.y);"));
 #ifndef _WIN32
@@ -779,7 +1332,7 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
   }
 #endif
   // one that the states need stops the export, which says what to change in the model
-  CHECK_THROWS_WITH(mo::ode_from_dae(arrays_dae("y = world.letter * x"), "Arrays"),
+  CHECK_THROWS_WITH(ode_of(arrays_dae("y = world.letter * x"), "Arrays"),
                     Catch::Matchers::ContainsSubstring(
                         "the equation `world.R = turned({1.0, 0.0}, {0.0, 1.0})` is of a whole array") &&
                         Catch::Matchers::ContainsSubstring("turn the part's animation off"));
@@ -799,7 +1352,7 @@ TEST_CASE("a station that leaves out equations keeps those its asserts and its e
   CHECK(mo::ode_left_out(xml, "Arrays", checked) ==
         std::vector<std::string>{"assert(world.letter < 5.0, \"the letter is too long\"): it reads world.letter, which "
                                  "a station can't solve yet"});
-  const std::string code = mo::ode_from_dae(xml, "Arrays", checked);
+  const std::string code = ode_of(xml, "Arrays", checked);
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
 #ifndef _WIN32
@@ -810,7 +1363,7 @@ TEST_CASE("a station that leaves out equations keeps those its asserts and its e
   }
   // an event's too: x goes back to 1 there, and has 1 s - ln(2)/2 left
   const std::string back = flat("  when power > 9.0 then\n    reinit(x, 1.0);\n  end when;\n");
-  if (const auto run = run_events("arrays", mo::ode_from_dae(xml, "Arrays", back), props, {0.2, 0.6})) {
+  if (const auto run = run_events("arrays", ode_of(xml, "Arrays", back), props, {0.2, 0.6})) {
     INFO(run->out);
     CHECK(run->x.at(0.6)[0] == Catch::Approx(std::exp(0.6) / std::sqrt(2.0)).margin(1e-6));
   }
@@ -850,9 +1403,8 @@ end Ball2;
 TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre and initial() (#183)", "[articula]") {
   const std::string xml = read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "ball.xml");  // omc's dump of Ball2
   REQUIRE(xml.find("elsewhen") == std::string::npos);
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2"),
-                    Catch::Matchers::ContainsSubstring("whose branches need the flat model"));
-  const std::string code = mo::ode_from_dae(xml, "Ball2", kBallFlat);
+  CHECK_THROWS_WITH(ode_of(xml, "Ball2"), Catch::Matchers::ContainsSubstring("whose branches need the flat model"));
+  const std::string code = ode_of(xml, "Ball2", kBallFlat);
   INFO(code);
   CHECK(code.find("xr[1] = (-(p_.e * x[1]));") != std::string::npos);  // reinit(v, -e * pre(v)): v before the event
   CHECK(code.find("} else if (rose(1)) {  // elsewhen time >= 2.0") != std::string::npos);
@@ -910,33 +1462,30 @@ TEST_CASE("a station's when-clauses run at their events: reinit, elsewhen, pre a
     return f;
   };
   // a Boolean as a when's condition is compared with 0, as an if's is: Clang refuses a double in a list of bools
-  CHECK_THAT(mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen fell then")),
+  CHECK_THAT(ode_of(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen fell then")),
              Catch::Matchers::ContainsSubstring("      (v.fell != 0.0),  // fell\n      initial_  // initial()\n"));
-  CHECK(
-      mo::ode_from_dae(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") !=
-      std::string::npos);
-  CHECK_THROWS_WITH(
-      mo::ode_from_dae(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen floor(time) >= 2.0 then")),
-      Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
+  CHECK(ode_of(xml, "Ball2", changed("    hit = time;\n", "    hit = floor(time);\n")).find("std::floor(t)") !=
+        std::string::npos);
+  CHECK_THROWS_WITH(ode_of(xml, "Ball2", changed("elsewhen time >= 2.0 then", "elsewhen floor(time) >= 2.0 then")),
+                    Catch::Matchers::ContainsSubstring("it calls floor() outside noEvent()"));
   // what the ODE path doesn't take in a when-clause, with its reason
   const auto refused = [&](const std::string& from, const std::string& to) {
     std::string f = kBallFlat;
     f.replace(f.find(from), from.size(), to);
     return f;
   };
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    terminate(\"done\");\n")),
+  CHECK_THROWS_WITH(ode_of(xml, "Ball2", refused("    hit = time;\n", "    terminate(\"done\");\n")),
                     Catch::Matchers::ContainsSubstring("terminate()"));
   // a vector of conditions runs when any of them rises (#231)
-  CHECK(mo::ode_from_dae(xml, "Ball2", refused("when h < 0.0 then", "when {h < 0.0, time > 5.0} then"))
+  CHECK(ode_of(xml, "Ball2", refused("when h < 0.0 then", "when {h < 0.0, time > 5.0} then"))
             .find("if (rose(0) || rose(1)) {") != std::string::npos);
   CHECK_THROWS_WITH(
-      mo::ode_from_dae(xml, "Ball2",
-                       refused("    hit = time;\n", "    if h < 0.0 then\n      hit = time;\n    end if;\n")),
+      ode_of(xml, "Ball2", refused("    hit = time;\n", "    if h < 0.0 then\n      hit = time;\n    end if;\n")),
       Catch::Matchers::ContainsSubstring("an if inside a when-clause"));
-  CHECK_THROWS_WITH(mo::ode_from_dae(xml, "Ball2", refused("    hit = time;\n", "    y = time;\n")),
+  CHECK_THROWS_WITH(ode_of(xml, "Ball2", refused("    hit = time;\n", "    y = time;\n")),
                     Catch::Matchers::ContainsSubstring("assigns no discrete variable"));
-  CHECK_NOTHROW(mo::ode_from_dae(xml, "Ball2",
-                                 refused("    hit = time;\n", "    hit = time;\n    assert(h > -1.0, \"below\");\n")));
+  CHECK_NOTHROW(
+      ode_of(xml, "Ball2", refused("    hit = time;\n", "    hit = time;\n    assert(h > -1.0, \"below\");\n")));
 }
 
 // A tank that empties, h = exp(-t): omc's dump of it, whose asserts are only in its flat model.
@@ -954,11 +1503,11 @@ TEST_CASE("a station ends its run where the model asserts, and says which assert
       "  assert(area > 0.0, \"the area must be positive\");\n"
       "  assert(h < 2.0, \"the tank overflows\");\n"
       "  assert(h > 0.5, \"the tank is nearly empty: \" + String(h, 6, 0, true) + \" m\");\n";
-  const std::string code = mo::ode_from_dae(xml, "Tank", tank_flat(asserts));
+  const std::string code = ode_of(xml, "Tank", tank_flat(asserts));
   INFO(code);
   CHECK(left_out(asserts).empty());
   // a station of a model without asserts has none of it
-  CHECK(mo::ode_from_dae(xml, "Tank", tank_flat("")).find("end_run") == std::string::npos);
+  CHECK(ode_of(xml, "Tank", tank_flat("")).find("end_run") == std::string::npos);
 #ifndef _WIN32
   const std::string props = R"({"area", 1.0}, {"h_start", 1.0})";
   if (const auto run = run_events("tank", code, props, {0.5, 2.0})) {
@@ -979,8 +1528,8 @@ TEST_CASE("a station ends its run where the model asserts, and says which assert
     CHECK(run->ended == "the tank overflows (at 0 s)");
   }
   // one that holds all along is only a check
-  if (const auto run = run_events("tank", mo::ode_from_dae(xml, "Tank", tank_flat("  assert(h > 0.0, \"empty\");\n")),
-                                  props, {2.0})) {
+  if (const auto run =
+          run_events("tank", ode_of(xml, "Tank", tank_flat("  assert(h > 0.0, \"empty\");\n")), props, {2.0})) {
     INFO(run->out);
     CHECK(run->ended.empty());
     CHECK(run->events.empty());
@@ -1000,7 +1549,7 @@ TEST_CASE("a station ends its run where the model asserts, and says which assert
   CHECK(left[1].find("nowhere", unknown.size()) != std::string::npos);
   CHECK(left[2] == inside + ": it is inside an if or a for");
   CHECK(left[3] == "assert(h > 0.3, \"starts too low\"): it is about the start only");
-  CHECK(mo::ode_from_dae(xml, "Tank", tank_flat(some)).find("end_run") == std::string::npos);
+  CHECK(ode_of(xml, "Tank", tank_flat(some)).find("end_run") == std::string::npos);
 }
 
 TEST_CASE("a station's asserts read its events: a discrete variable, and a when-clause's own", "[articula]") {
@@ -1020,14 +1569,14 @@ TEST_CASE("a station's asserts read its events: a discrete variable, and a when-
     return std::string(text);
   };
   // n changes at an event only, so the assert is checked once the event is done
-  const std::string counted = mo::ode_from_dae(
+  const std::string counted = ode_of(
       xml, "Ball2", flat("  y = h + /*Real*/(n);\n", "  y = h + /*Real*/(n);\n  assert(n < 3, \"three bounces\");\n"));
   INFO(counted);
   // one of the clause's own is checked where the clause runs, at the third bounce too, before n is counted up
   const std::string bounced =
-      mo::ode_from_dae(xml, "Ball2",
-                       flat("    hit = time;\n",
-                            "    hit = time;\n    assert(v < -3.0, \"a weak bounce: \" + String(v, 6, 0, true));\n"));
+      ode_of(xml, "Ball2",
+             flat("    hit = time;\n",
+                  "    hit = time;\n    assert(v < -3.0, \"a weak bounce: \" + String(v, 6, 0, true));\n"));
   INFO(bounced);
 #ifndef _WIN32
   if (const auto run = run_events("ball2", counted, props, {1.0, 3.0})) {
@@ -1180,14 +1729,14 @@ end Knot;
   mo::Omc omc(in_tmp());
   const auto r = mo::generate(omc, {.source = dir / "MotorMSD.mo", .model = "MotorMSD", .out = dir / "motor-cpp"});
   CHECK(r.path == "ode");  // auto: no FMU for a linear torn set
-  const std::string motor = read_text(dir / "motor-cpp" / "domain" / "motor_msd.cpp");
+  const std::string motor = read_text(dir / "motor-cpp" / "domain" / "model.cpp");
   INFO(motor);
   CHECK(motor.find("void solve_torn(") != std::string::npos);
   CHECK(motor.find("_b, 4, \"") != std::string::npos);  // one set of four
   // F2 (#182): y + z^3 = x is nonlinear in z; Newton with the Jacobian the generator derives
   const auto knot = mo::generate(omc, {.source = dir / "Knot.mo", .model = "Knot", .out = dir / "knot-cpp"});
   CHECK(knot.path == "ode");
-  const std::string k = read_text(dir / "knot-cpp" / "domain" / "knot.cpp");
+  const std::string k = read_text(dir / "knot-cpp" / "domain" / "model.cpp");
   INFO(k);
   CHECK(k.find("solve_newton(") != std::string::npos);
   CHECK(k.find("nonlinear in") != std::string::npos);
@@ -1229,7 +1778,7 @@ end KnotPre;
   const auto pre =
       mo::generate(omc, {.source = dir / "KnotPre.mo", .model = "KnotPre", .out = dir / "pre-cpp", .dry = true});
   CHECK(pre.path == "ode");
-  CHECK(pre.files.at("domain/knot_pre.cpp").find("solve_newton(") != std::string::npos);
+  CHECK(pre.files.at("domain/model.cpp").find("solve_newton(") != std::string::npos);
   fs::remove_all(dir);
 }
 
@@ -1255,13 +1804,24 @@ end Relay;
   const auto r = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "auto", .dry = true});
   CHECK(r.path == "ode");
   CHECK(r.reason == "ODE: its events on the Model's discrete state");
-  CHECK(r.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
+  CHECK(r.files.at("domain/model.cpp").find("void settle(") != std::string::npos);
   const auto ode = mo::generate(omc, {.source = dir / "Relay.mo", .model = "Relay", .out = dir / "ode", .dry = true});
   CHECK(ode.path == "ode");
-  CHECK(ode.files.at("domain/relay.cpp").find("void settle(") != std::string::npos);
+  CHECK(ode.files.at("domain/model.cpp").find("void settle(") != std::string::npos);
   fs::remove_all(dir);
 }
 #ifndef _WIN32
+// Each sample of `node`'s signal in a headless run made in `out` (its run.jsonl), by time.
+static std::map<double, double> signal_of(const fs::path& out, const std::string& node) {
+  std::map<double, double> v;
+  std::ifstream in(out / "run.jsonl");
+  for (std::string line; std::getline(in, line);) {
+    const json m = json::parse(line, nullptr, false);  // a line that is no JSON (a library's print) is skipped
+    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node)
+      v[m["t"].get<double>()] = m["v"].get<double>();
+  }
+  return v;
+}
 // A station generated into `out`, built against Simplicial's SDK ($Paperboat_DIR, which CMake's find_package reads)
 // and run headless on `flow`: each sample of `node`'s signal, by time.
 static std::map<double, double> run_station(const fs::path& out, const std::string& name, const fs::path& flow,
@@ -1274,14 +1834,7 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
   REQUIRE(std::system((q + "/build/paperboat-" + name + " --run --psf '" + flow.string() + "' >" + q + "/run.jsonl 2>" +
                        q + "/run.log")
                           .c_str()) == 0);
-  std::map<double, double> out_v;
-  std::ifstream in(out / "run.jsonl");
-  for (std::string line; std::getline(in, line);) {
-    const json m = json::parse(line, nullptr, false);  // a line that is no JSON (a library's print) is skipped
-    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node)
-      out_v[m["t"].get<double>()] = m["v"].get<double>();
-  }
-  return out_v;
+  return signal_of(out, node);
 }
 
 // MotorMSD built and run on the ODE path matches QA's hand-derived ODE (reference.py: the rotor lumped into the mass,
@@ -1368,6 +1921,102 @@ end Pinch;
   fs::remove_all(dir);
 }
 
+// A station's code has names of its own (namespace model, class Station), so any model's name makes a station that
+// compiles without a warning and runs (articula#829), and the station is still called after the model. So do a model's
+// variables named like macros.
+TEST_CASE("a station compiles and runs whatever its model is called (#829)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-named-station-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // The C library's functions (#829), words of C++ and `main`, the namespaces a station's code writes, and names a
+  // station's code has itself. Macros has variables named like macros. Each station's name is also its id.
+  const std::vector<std::pair<std::string, std::string>> models = {
+      {"Macros", "macros"}, {"System", "system"},       {"Clock", "clock"},       {"Time", "time"},
+      {"Round", "round"},   {"Double", "double"},       {"xor", "xor"},           {"Main", "main"},
+      {"Std", "std"},       {"Paperboat", "paperboat"}, {"Nlohmann", "nlohmann"}, {"Model", "model"},
+      {"Way", "way"},       {"Params", "params"},       {"State", "state"},       {"Station", "station"}};
+  std::string projects;
+  for (const auto& [model, name] : models) {
+    INFO(model);
+    const bool macros = model == "Macros";
+    const std::string body =
+        "model " + model + "\n  input Real u;\n  output Real y;\n  Real x(start = 0, fixed = true);\n" +
+        (macros ? "  output Real z;\n"
+                  "  parameter Real NULL = 1, errno = 1, stdin = 1, unix = 1, M_E = 1, defined = 1, Params = 1;\n"
+                  "  Real EOF, linux, std, Station;\n"
+                : "") +
+        "equation\n  der(x) = u - x;\n  y = x;\n" +
+        (macros ? "  EOF = x + NULL + errno;\n  linux = EOF + stdin;\n  std = linux + unix + M_E;\n"
+                  "  Station = std + defined + Params;\n  z = Station;\n"
+                : "") +
+        "end " + model + ";\n";
+    // omc 1.27.1 answers nothing more once a class named Clock is loaded at the top: that one is in a package.
+    const bool packed = model == "Clock";
+    const fs::path file = dir / ((packed ? std::string("Timing") : model) + ".mo");
+    std::ofstream(file) << (packed ? "package Timing\n" + body + "end Timing;\n" : body);
+    CHECK(mo::generate(omc, {.source = file, .model = packed ? "Timing.Clock" : model, .out = dir / name}).name ==
+          name);
+    projects += "add_subdirectory(" + name + ")\n";
+  }
+  const double y1 = 1.0 - std::exp(-1.0);  // y at t = 1 s, after a step to 1 at t = 0
+  // Against Simplicial's SDK, when there is one: every station's whole project, built as one, and run.
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    std::ofstream(dir / "CMakeLists.txt") << "cmake_minimum_required(VERSION 3.25)\nproject(stations LANGUAGES CXX)\n"
+                                          << projects;
+    const std::string q = "'" + dir.string() + "'";
+    const bool built =
+        std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release " +
+                     "'-DCMAKE_CXX_FLAGS=-Wconversion -Wsign-conversion -Werror "
+                     // Simplicial 0.15.0 marks a Model on Values deprecated, and a station is still one
+                     "-Wno-error=deprecated-declarations' >" +
+                     q + "/cmake.log 2>&1 && " + "cmake --build " + q + "/build -j2 -- -k 0 >>" + q + "/cmake.log 2>&1")
+                        .c_str()) == 0;
+    INFO(read_text(dir / "cmake.log"));
+    REQUIRE(built);
+    for (const auto& [model, name] : models) {
+      INFO(model);
+      const std::string block = name + "-1";  // the descriptor's object, which the linked block is named after
+      std::ofstream(dir / name / "open.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "u", "type": "step", "pos": [0, 0], "params": {"at": 0.0, "value": 1.0}},
+    {"id": ")" << block << R"(", "type": ")" << name
+                                             << R"(", "pos": [260, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [520, 0], "params": {}}],
+  "edges": [{"from": ["u", "y"], "to": [")" << block
+                                             << R"(", "u"]},
+            {"from": [")" << block << R"(", "y"], "to": ["graph-y", "in"]}]},
+  "run": {"duration": 1.0, "dt": 0.001, "solver": "rk4"}})";
+      const std::string at = "'" + (dir / name).string() + "'";
+      REQUIRE(std::system((q + "/build/paperboat-" + name + " --run --psf " + at + "/open.psf >" + at +
+                           "/run.jsonl 2>" + at + "/run.log")
+                              .c_str()) == 0);
+      const auto y = signal_of(dir / name, "graph-y");
+      REQUIRE_FALSE(y.empty());
+      CHECK(y.rbegin()->second == Catch::Approx(y1).margin(1e-6));
+    }
+  }
+  // And each station's domain with the tests' own stand-in for the SDK, which needs only a c++.
+  for (const auto& [model, name] : models) {
+    INFO(model);
+    std::string code = read_text(dir / name / "domain" / "model.cpp");
+    if (model == "Macros") CHECK(code.find("#undef NULL\n") != std::string::npos);
+    // the stand-in takes the Model alone: not its connectors, nor the icon its block shows
+    for (const char* line :
+         {"  for (const auto& [connector, definition] : about.connectors)", "  registry.add_connector("})
+      for (std::size_t at; (at = code.find(line)) != std::string::npos;) code.erase(at, code.find('\n', at) + 1 - at);
+    if (const auto at = code.find(",\n                                    .view = "); at != std::string::npos)
+      code.erase(at, code.find("},\n       .description", at) - at);
+    const auto numbers = nlohmann::json::parse(read_text(dir / name / "model.json")).at("numbers");
+    const auto run = run_events(name, with_numbers(code, numbers.get<std::map<std::string, double>>()), "", {1.0}, 1e-3,
+                                "{\"u\", 1.0}");
+    if (!run) break;  // no c++
+    CHECK(run->y.at(1.0).at("y") == Catch::Approx(y1).margin(1e-6));
+  }
+  fs::remove_all(dir);
+}
+
 // A nonlinear torn set run on the ODE path matches the same ODE integrated here, with its set solved by bisection
 // (F2, #182): y + z^3 = x, z + 2y = sin(x), x' = −y, RK4 at 10 ms.
 TEST_CASE("a nonlinear torn set runs as its ODE (#182)", "[modelica][omc][station]") {
@@ -1423,6 +2072,262 @@ end Knot;
       worst = std::abs(v - it->second), at = t;
   INFO("the largest difference, " << worst << ", is at t = " << at << " s");
   CHECK(worst < 1e-9);
+  fs::remove_all(dir);
+}
+
+// Closed chains of bodies (#799): a slider-crank whose rod is bent (a FixedRotation) and whose slider hangs on a spring,
+// and a four-bar.
+static const char* kSliderCrank = R"(model SliderCrank
+  inner Modelica.Mechanics.MultiBody.World world;
+  Modelica.Mechanics.MultiBody.Joints.Revolute crank(stateSelect = StateSelect.always, phi(start = 1.2, fixed = true), w(start = 12, fixed = true));
+  Modelica.Mechanics.MultiBody.Joints.Revolute pin(phi(start = -1.7));
+  Modelica.Mechanics.MultiBody.Joints.Prismatic slide(s(start = 0.6));
+  Modelica.Mechanics.MultiBody.Joints.RevolutePlanarLoopConstraint wrist;
+  Modelica.Mechanics.MultiBody.Parts.BodyBox arm(r = {0.3, 0, 0}, width = 0.03);
+  Modelica.Mechanics.MultiBody.Parts.BodyBox rod(r = {0.3, 0, 0}, width = 0.03);
+  Modelica.Mechanics.MultiBody.Parts.FixedRotation bend(r = {0.3, 0, 0}, n = {0, 0, 1}, angle = 20);
+  Modelica.Mechanics.MultiBody.Parts.Body load(m = 1, r_CM = {0, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation post(r = {1.2, 0.2, 0});
+  Modelica.Mechanics.MultiBody.Forces.SpringDamperParallel spring(c = 200, d = 2, s_unstretched = 0.4);
+  Modelica.Blocks.Interfaces.RealOutput phi(unit = "rad") = crank.phi;
+  Modelica.Blocks.Interfaces.RealOutput s(unit = "m") = slide.s;
+equation
+  connect(world.frame_b, crank.frame_a);
+  connect(crank.frame_b, arm.frame_a);
+  connect(arm.frame_b, pin.frame_a);
+  connect(pin.frame_b, rod.frame_a);
+  connect(rod.frame_b, bend.frame_a);
+  connect(world.frame_b, slide.frame_a);
+  connect(slide.frame_b, wrist.frame_a);
+  connect(bend.frame_b, wrist.frame_b);
+  connect(load.frame_a, slide.frame_b);
+  connect(world.frame_b, post.frame_a);
+  connect(post.frame_b, spring.frame_a);
+  connect(spring.frame_b, slide.frame_b);
+end SliderCrank;
+)";
+static const char* kFourBar = R"(model FourBar
+  inner Modelica.Mechanics.MultiBody.World world;
+  Modelica.Mechanics.MultiBody.Joints.Revolute crank(stateSelect = StateSelect.always, phi(start = 1.2, fixed = true), w(start = 12, fixed = true));
+  Modelica.Mechanics.MultiBody.Joints.Revolute pin;
+  Modelica.Mechanics.MultiBody.Joints.Revolute elbow;
+  Modelica.Mechanics.MultiBody.Joints.RevolutePlanarLoopConstraint ground;
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation b1(r = {0.3, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation b2(r = {0.6, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation b3(r = {-0.45, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.Body m1(m = 1, r_CM = {0, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.Body m2(m = 1, r_CM = {0, 0, 0});
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation base(r = {0.5, 0, 0});
+  Modelica.Blocks.Interfaces.RealOutput phi(unit = "rad") = crank.phi;
+  Modelica.Blocks.Interfaces.RealOutput q(unit = "rad") = elbow.phi;
+equation
+  connect(world.frame_b, crank.frame_a);
+  connect(crank.frame_b, b1.frame_a);
+  connect(b1.frame_b, m1.frame_a);
+  connect(b1.frame_b, pin.frame_a);
+  connect(pin.frame_b, b2.frame_a);
+  connect(b2.frame_b, m2.frame_a);
+  connect(b2.frame_b, elbow.frame_a);
+  connect(elbow.frame_b, b3.frame_a);
+  connect(world.frame_b, base.frame_a);
+  connect(base.frame_b, ground.frame_a);
+  connect(ground.frame_b, b3.frame_b);
+end FourBar;
+)";
+
+// omc's own run of `model` to 1.5 s, asked for `name` at t.
+static std::function<double(const std::string&, double)> omc_run(mo::Omc& omc, const std::string& model,
+                                                                 const std::string& tolerance) {
+  const std::string ran = omc.call(
+      "simulate(" + model + ", stopTime=1.5, numberOfIntervals=1500, tolerance=" + tolerance + ")", mo::Omc::kToItsEnd);
+  const auto at = ran.find("resultFile = \"");
+  REQUIRE(at != std::string::npos);
+  const std::string mat = ran.substr(at + 14, ran.find('"', at + 14) - at - 14);
+  REQUIRE(!mat.empty());
+  return [&omc, mat](const std::string& name, double t) {
+    const std::string value = omc.call("val(" + name + ", " + std::to_string(t) + ", \"" + mat + "\")");
+    INFO(name << " at " << t << " s: " << value);
+    REQUIRE(!value.empty());
+    return std::stod(value);
+  };
+}
+
+// The flow that runs a station of ours and draws one output, 1.5 s at 1 ms.
+static fs::path chain_flow(const fs::path& dir, const std::string& name, const std::string& output) {
+  const fs::path file = dir / (name + ".psf");
+  std::ofstream(file) << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": ")" << name << R"(-1", "type": ")"
+                      << name << R"(", "pos": [0, 0], "params": {}},
+    {"id": "graph", "type": "graph", "pos": [260, 0], "params": {}}],
+  "edges": [{"from": [")"
+                      << name << R"(-1", ")" << output << R"("], "to": ["graph", "in"]}]},
+  "run": {"duration": 1.5, "dt": 0.001, "solver": "rk4"}})";
+  return file;
+}
+
+// Runs the four-bar's own Model to 1.5 s: whole, from what it was at 0.7 s in a new one, and in the first one put back
+// there; then whether each came to the same numbers, to the last bit.
+static const char* kAgain = R"(#include "domain/model.cpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+
+using model::Station;
+using paperboat::solve::State;
+
+int moves = 0;  // how often the chain took a new last place, which the events do
+
+void run(Station& m, State& x, int from, int to) {
+  const auto on = [](State a, const State& b, double h) {
+    for (std::size_t i = 0; i < a.size(); ++i) a[i] += h * b[i];
+    return a;
+  };
+  constexpr double h = 1e-3;
+  for (int step = from; step < to; ++step) {
+    const double t = step * h;
+    const State a = m.derivatives(t, x, {}), b = m.derivatives(t + h / 2, on(x, a, h / 2), {});
+    const State c = m.derivatives(t + h / 2, on(x, b, h / 2), {}), e = m.derivatives(t + h, on(x, c, h), {});
+    x = on(on(on(on(x, a, h / 6), b, h / 3), c, h / 3), e, h / 6);
+    m.set_x(x);
+    const State before = m.d();
+    (void)m.events(t + h, x, {});
+    if (m.d() != before) ++moves;
+  }
+}
+
+int main(int, char** argv) {
+  const auto folder = std::filesystem::path(argv[0]).parent_path().parent_path();
+  model::model_numbers =
+      nlohmann::json::parse(std::ifstream(folder / "model.json")).at("numbers").get<decltype(model::model_numbers)>();
+  const paperboat::Values props{{"crank_phi_start", 1.2}, {"crank_w_start", 12.0}};
+  Station first(props), next(props), again(props);
+  State x = first.x();
+  run(first, x, 0, 700);
+  const State saved = x, saved_d = first.d();
+  run(first, x, 700, 1500);
+  const State end = x, end_d = first.d();
+  std::printf("moves %d\n", moves > 5);
+  const auto same = [&](const char* what, Station& m, const State& at) {
+    std::printf("%s %d\n", what, at == end && m.d() == end_d);
+  };
+  next.set_x(saved), next.set_d(saved_d);
+  run(next, x = saved, 700, 1500);
+  same("restored", next, x);
+  first.set_x(saved), first.set_d(saved_d);
+  run(first, x = saved, 700, 1500);
+  same("back", first, x);
+  run(again, x = again.x(), 0, 1500);
+  same("whole", again, x);
+}
+)";
+
+TEST_CASE("a slider-crank and a four-bar turn as in OpenModelica, and one that can't go on says so (#799)",
+          "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const auto station = [&](const std::string& model, const std::string& name, const std::string& text) {
+    std::ofstream(dir / (model + ".mo")) << text;
+    REQUIRE(mo::generate(omc, {.source = dir / (model + ".mo"), .model = model, .out = dir / name}).path == "ode");
+  };
+  const auto runs_like = [&](const std::string& name, const std::string& output,
+                             const std::function<double(const std::string&, double)>& theirs) {
+    const auto ours = run_station(dir / name, name, chain_flow(dir, name, output), "graph");
+    REQUIRE(ours.size() > 1490);
+    double worst = 0, when = 0;
+    for (const auto& [t, v] : ours)
+      if (std::lround(t * 1000) % 50 == 0 && std::abs(v - theirs(output, t)) > worst)
+        worst = std::abs(v - theirs(output, t)), when = t;
+    INFO("the largest difference, " << worst << ", is at t = " << when << " s");
+    CHECK(worst < 1e-5);
+  };
+  const auto turns_like = [&](const std::string& model, const std::string& name, const std::string& output) {
+    INFO(model);
+    const auto theirs = omc_run(omc, model, "1e-10");
+    CHECK(std::abs(theirs("phi", 1.5) - 1.2) > 2 * std::acos(-1.0));  // more than a whole turn
+    runs_like(name, output, theirs);
+  };
+  station("SliderCrank", "slider-crank", kSliderCrank);
+  turns_like("SliderCrank", "slider-crank", "s");
+  station("FourBar", "four-bar", kFourBar);
+  std::ofstream(dir / "four-bar" / "again.cpp") << kAgain;
+  std::ofstream(dir / "four-bar" / "CMakeLists.txt", std::ios::app)
+      << "add_executable(again again.cpp)\ntarget_link_libraries(again PRIVATE paperboat::core)\n";
+  turns_like("FourBar", "four-bar", "q");
+  const std::string again =
+      "'" + (dir / "four-bar").string() + "/build/again' > '" + (dir / "again.txt").string() + "'";
+  REQUIRE(std::system(again.c_str()) == 0);
+  CHECK(read_text(dir / "again.txt") == "moves 1\nrestored 1\nback 1\nwhole 1\n");
+
+  // other lengths
+  // the four-bar with other lengths of the crank, the other arm and the ground, and `changes` to its text
+  const auto four_bar = [&](const std::string& model, const std::string& name, const std::string& crank,
+                            const std::string& arm, const std::string& base,
+                            const std::vector<std::pair<std::string, std::string>>& changes = {}) {
+    std::string text = put_in(put_in(kFourBar, "model FourBar", "model " + model), "end FourBar", "end " + model);
+    text = put_in(put_in(text, "b1(r = {0.3,", "b1(r = {" + crank + ","), "b3(r = {-0.45,", "b3(r = {-" + arm + ",");
+    text = put_in(text, "base(r = {0.5,", "base(r = {" + base + ",");
+    for (const auto& [was, is] : changes) text = put_in(text, was, is);
+    station(model, name, text);
+  };
+  // two that lie flat, once and twice in each turn, and go on in the way they were moving: the second stays a
+  // parallelogram
+  four_bar("Folds", "folds", "0.3", "0.4", "0.5");
+  turns_like("Folds", "folds", "q");
+  four_bar("Parallelogram", "parallelogram", "0.3", "0.3", "0.6",
+           {{"Revolute pin;", "Revolute pin(phi(start = -1.2));"}});
+  turns_like("Parallelogram", "parallelogram", "q");
+  // a jump of a state just behind the flat place: the crank bounces there and goes back through it. omc at 1e-8, as its
+  // solver gives up here at 1e-10
+  four_bar("Bounces", "bounces", "0.3", "0.4", "0.5",
+           {{"w(start = 12", "w(start = 0"},
+            {"equation\n", "equation\n  when crank.phi < -0.05 then\n    reinit(crank.w, -crank.w);\n  end when;\n"}});
+  runs_like("bounces", "q", omc_run(omc, "Bounces", "1e-8"));
+
+  // one that comes to a dead point: it stops there and says which chain it is
+  four_bar("Dead", "dead", "0.35", "0.4", "0.5", {{"w(start = 12", "w(start = -3"}});
+  const std::string q = "'" + (dir / "dead").string() + "'";
+  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q +
+                       "/cmake.log 2>&1 && cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1")
+                          .c_str()) == 0);
+  std::system((q + "/build/paperboat-dead --run --psf '" + chain_flow(dir, "dead", "q").string() + "' 2>&1 | " +
+               "grep '\"error\"' >" + q + "/run.txt")
+                  .c_str());
+  CHECK_THAT(
+      read_text(dir / "dead" / "run.txt"),
+      Catch::Matchers::ContainsSubstring("the closed chain with the joint pin can't go on: it is at a dead point, "
+                                         "or it stands still where it lies flat, or it is pulled apart (at "));
+  fs::remove_all(dir);
+}
+
+// The run that gives a closed chain's starts keeps the protected variables whatever flags the model has of its own
+// (#816): a filter of the model's would leave them out, and omc takes -emit_protected once.
+TEST_CASE("a model's own run flags don't take a closed chain's starts away", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-flags-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const auto starts = [&](const std::string& name, const std::string& annotation) {
+    std::ofstream(dir / "FourBar.mo") << put_in(kFourBar, "end FourBar;", annotation + "end FourBar;");
+    omc.call("deleteClass(FourBar)");
+    REQUIRE(mo::generate(omc, {.source = dir / "FourBar.mo", .model = "FourBar", .out = dir / name}).path == "ode");
+    const std::string code = read_text(dir / name / "domain" / "model.cpp");
+    const std::size_t at = code.find("std::array<double, kPlaces> z = {");
+    REQUIRE(at != std::string::npos);
+    return code.substr(at, code.find('\n', at) - at);
+  };
+  const std::string plain = starts("plain", "");
+  CHECK(starts(
+            "flags",
+            "  annotation(__OpenModelica_simulationFlags(emit_protected = \"()\", variableFilter = \"nothing\"));\n") ==
+        plain);
   fs::remove_all(dir);
 }
 
@@ -1620,8 +2525,9 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
   const auto station = [&](const std::string& text) {
     std::ofstream(dir / "Rig.mo") << text;
     omc.call("deleteClass(Rig)");  // the one before it
-    return mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true})
-        .files.at("domain/rig.cpp");
+    const auto r = mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true});
+    const auto about = nlohmann::json::parse(r.files.at("model.json"));
+    return with_numbers(r.files.at("domain/model.cpp"), about.at("numbers").get<std::map<std::string, double>>());
   };
   for (const std::string& world : {std::string(), still, none})
     for (const std::string part :
@@ -1635,6 +2541,41 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
     INFO("World" + world + " and PointMass");
     CHECK_NOTHROW(station("model Rig\n  inner Modelica.Mechanics.MultiBody.World world" + world + ";\n  " + point));
   }
+  // the camera fits its start, also with a solver kept in the model that omc no longer has (#646)
+  const auto window = [&](const std::string& text) {
+    std::ofstream(dir / "Rig.mo") << text;
+    omc.call("deleteClass(Rig)");
+    return mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-cpp", .dry = true}).files.at("main.cpp");
+  };
+  std::string rig = pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0})");
+  const std::string fitted = window(rig);
+  CHECK(fitted.find(".view = model::start_view(registry, about.name)") != std::string::npos);
+  rig.insert(rig.rfind("end Rig;"), "  annotation(__OpenModelica_simulationFlags(s = \"heun\"));\n");
+  CHECK(window(rig) == fitted);
+#ifndef _WIN32
+  // The station works the camera out from its shapes at the start: where Articula put it from a run, up to 0.12.
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    omc.call("deleteClass(Rig)");
+    mo::generate(omc, {.source = dir / "Rig.mo", .out = dir / "rig-built"});
+    const std::string q = "'" + (dir / "rig-built").string() + "'";
+    REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja >" + q + "/cmake.log 2>&1 && cmake --build " +
+                         q + "/build -j2 >>" + q + "/cmake.log 2>&1 && " + q +
+                         "/build/paperboat-rig --run --duration 0.1 >" + q + "/run.jsonl 2>&1")
+                            .c_str()) == 0);
+    std::ifstream lines(dir / "rig-built" / "run.jsonl");
+    nlohmann::json view;
+    for (std::string line; view.is_null() && std::getline(lines, line);)
+      if (const auto m = nlohmann::json::parse(line, nullptr, false); m.is_object() && m.contains("view"))
+        view = m["view"];
+    REQUIRE(view.is_object());
+    CHECK(view["mode"] == "3d");
+    CHECK(view["camera"]["target"][0].get<double>() == Catch::Approx(0.2590507116362146));
+    CHECK(view["camera"]["target"][1].get<double>() == Catch::Approx(0.1484515385011675));
+    CHECK(view["camera"]["eye"][2].get<double>() == Catch::Approx(1.0917359058912053));
+    CHECK(view["floor"].get<double>() == Catch::Approx(-0.5338834026808357));
+  }
+#endif
 #ifndef _WIN32
   // and it swings as a pendulum does: its energy stays
   std::ofstream(dir / "Rig.mo") << pendulum("", "Body b(m = 1, r_CM = {0.5, 0, 0}, I_33 = 0.25)");
@@ -1645,7 +2586,7 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
   INFO(dump);
   const fs::path xml = fs::path(omc.workdir()) / "rig_bodies.xml";
   REQUIRE(fs::is_regular_file(xml));
-  const std::string code = mo::ode_from_dae(read_text(xml), "Rig");
+  const std::string code = ode_of(read_text(xml), "Rig");
   if (const auto run = run_events("rig", code, R"({"rev_phi_start", 0.5}, {"rev_w_start", 0.0})", {0.3, 1.0})) {
     INFO(run->out);
     const std::size_t w = code.find("v.der_rev_phi = x[0];") == std::string::npos ? 1 : 0;
@@ -1661,6 +2602,74 @@ TEST_CASE("a model with bodies in space becomes a station, with an ordinary Worl
 #endif
   fs::remove_all(dir);
 }
+
+// A pendulum whose arm has the length `arm`, or whose mass sits len away; `spare` is read nowhere.
+static std::string pendulum(const std::string& name, const std::string& arm, const std::string& mass) {
+  return "model " + name +
+         "\n  parameter Real len(unit = \"m\") = 0.5;\n  parameter Real spare = 2 \"read nowhere\";\n"
+         "  inner Modelica.Mechanics.MultiBody.World world;\n"
+         "  Modelica.Mechanics.MultiBody.Joints.Revolute pivot(phi(start = 0, fixed = true), "
+         "w(start = 0, fixed = true));\n"
+         "  Modelica.Mechanics.MultiBody.Parts.FixedTranslation arm(r = " +
+         arm + ");\n  Modelica.Mechanics.MultiBody.Parts.Body bob(m = 1, r_CM = " + mass +
+         ");\n  output Real angle = pivot.phi;\nequation\n  connect(world.frame_b, pivot.frame_a);\n"
+         "  connect(pivot.frame_b, arm.frame_a);\n  connect(arm.frame_b, bob.frame_a);\nend " +
+         name + ";\n";
+}
+
+// A length a part is also drawn along: omc puts its value into the equations, and a station offered a setting that
+// changed nothing (#819).
+TEST_CASE("a length's setting is read by the station, and no setting is offered that would change nothing (#819)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-length-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Mass.mo") << pendulum("Mass", "{0.1, 0, 0}", "{len, 0, 0}");  // omc keeps len by itself
+  std::ofstream(dir / "Swing.mo") << pendulum("Swing", "{len, 0, 0}", "{0, 0, 0}");
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Mass.mo", .out = dir / "mass-cpp", .dry = true});
+  const std::string options = omc.call("getCommandLineOptions()");
+  const auto r = mo::generate(omc, {.source = dir / "Swing.mo", .out = dir / "swing-cpp", .dry = true});
+  CHECK(omc.call("getCommandLineOptions()") == options);  // omc's step is on again, for the editor and the next export
+  const std::string& code = r.files.at("domain/model.cpp");
+  INFO(code);
+  CHECK(code.find(R"({.id = "len", .default_value = of("prop len"), .unit = "m"})") != std::string::npos);
+  CHECK(nlohmann::json::parse(r.files.at("model.json"))["numbers"]["prop len"] == 0.5);
+  CHECK(code.find("p_.len = get_or(in, \"len\");") != std::string::npos);
+  CHECK(code.find(R"({.id = "spare")") == std::string::npos);
+  REQUIRE(r.left_out.size() == 1);
+  CHECK(r.left_out[0] ==
+        "parameter spare = 2.0 is fixed in the station, not a prop: the station's equations don't read it (change it "
+        "in the model and export again)");
+  fs::remove_all(dir);
+}
+
+#ifndef _WIN32
+TEST_CASE("a longer arm, set on the block, swings as OpenModelica says it does (#819)", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-length-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Swing.mo") << pendulum("Swing", "{len, 0, 0}", "{0, 0, 0}");
+  std::ofstream(dir / "swing.psf") << R"({"paperboat": 1,
+  "overrides": {"objects": {"swing-1": {"props": {"len": 0.8}}}},
+  "flow": {"flow": "signal", "nodes": [
+    {"id": "swing-1", "type": "swing", "pos": [0, 0], "params": {}},
+    {"id": "graph-angle", "type": "graph", "pos": [260, 0], "params": {}}],
+  "edges": [{"from": ["swing-1", "angle"], "to": ["graph-angle", "in"]}]},
+  "run": {"duration": 1.0, "dt": 0.001, "solver": "rk4"}})";
+  mo::Omc omc(in_tmp());
+  REQUIRE(mo::generate(omc, {.source = dir / "Swing.mo", .model = "Swing", .out = dir / "swing"}).path == "ode");
+  const auto angle = run_station(dir / "swing", "swing", dir / "swing.psf", "graph-angle");
+  REQUIRE_FALSE(angle.empty());
+  CHECK(angle.rbegin()->first == Catch::Approx(1.0));
+  CHECK(angle.rbegin()->second == Catch::Approx(-3.1196071871).margin(1e-6));  // len = 0.5 ends at -2.8889
+}
+#endif
 
 TEST_CASE("a shape that reads the time or an input is drawn at the run's time and inputs (#240)",
           "[modelica][omc][station]") {
@@ -1841,13 +2850,13 @@ TEST_CASE("a model's external C functions are compiled into the station, which r
   const auto r = mo::generate(omc, {.source = source, .model = "Ext.UsesC", .out = dir / "ode"});
   REQUIRE(r.path == "ode");
   const fs::path ext = dir / "ode" / "domain" / "externals";
-  CHECK(fs::is_regular_file(ext / "uses_c_externals.c"));
+  CHECK(fs::is_regular_file(ext / "model_externals.c"));
   CHECK(fs::is_regular_file(ext / "Ext" / "include" / "twice.c.inc"));  // included, not compiled on its own
   CHECK(fs::is_regular_file(ext / "Ext" / "include" / "sub" / "factor.h"));
   CHECK(fs::is_regular_file(ext / "Ext" / "lib" / "cubelib.c"));
   CHECK(fs::is_regular_file(ext / "Ext" / "lib" / "cubelib.h"));
   CHECK(fs::is_regular_file(ext / "ModelicaUtilities.h"));
-  CHECK(read_text(ext / "uses_c_externals.c").find("#include \"Ext/include/twice.c.inc\"") != std::string::npos);
+  CHECK(read_text(ext / "model_externals.c").find("#include \"Ext/include/twice.c.inc\"") != std::string::npos);
   CHECK(read_text(ext / "Ext" / "include" / "twice.c.inc").find("#include \"../../ModelicaUtilities.h\"") !=
         std::string::npos);
   CHECK(read_text(dir / "ode" / "CMakeLists.txt").find("LANGUAGES C CXX") != std::string::npos);
@@ -1911,18 +2920,6 @@ TEST_CASE("a binary-only external function is refused on the ODE path, naming it
   fs::remove_all(dir);
 }
 #ifndef _WIN32
-// Each sample of `node`'s signal in a run run_station() made in `out`, by time.
-static std::map<double, double> signal_of(const fs::path& out, const std::string& node) {
-  std::map<double, double> v;
-  std::ifstream in(out / "run.jsonl");
-  for (std::string line; std::getline(in, line);) {
-    const json m = json::parse(line, nullptr, false);
-    if (m.is_object() && m.value("type", "") == "signal" && m.value("node", "") == node)
-      v[m["t"].get<double>()] = m["v"].get<double>();
-  }
-  return v;
-}
-
 // The largest difference of `run` from `ref` at the run's samples, and where.
 static std::pair<double, double> worst_of(const std::map<double, double>& run,
                                           const std::function<double(double)>& ref) {
@@ -2080,7 +3077,7 @@ end Profile;
   const auto r = mo::generate(omc, {.source = dir / "Profile.mo", .model = "Profile", .out = dir / "ode"});
   REQUIRE(r.path == "ode");
   const fs::path domain = dir / "ode" / "domain";
-  const std::string code = read_text(domain / "profile.cpp");
+  const std::string code = read_text(domain / "model.cpp");
   INFO(code);
   const fs::path lib = domain / "externals" / "Modelica" / "lib";
   CHECK(read_text(lib / "ModelicaStandardTables.c").find("void Articula_CombiTimeTable_restoreState(") !=
@@ -2093,16 +3090,19 @@ end Profile;
   const std::string next = code.substr(from, at - from);
   // its registration as the stub SDK takes it: the Model alone (no connectors, no view)
   std::string model = code;
-  const std::size_t reg = model.find("void register_profile(paperboat::Registry& registry) {");
+  const std::size_t reg = model.find("void register_model(paperboat::Registry& registry, const About& about) {");
   REQUIRE(reg != std::string::npos);
   model = model.substr(0, reg) +
-          "void register_profile(paperboat::Registry& registry) {\n"
-          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Profile>(p); });\n}\n\n"
-          "}  // namespace profile\n";
-  std::ofstream(dir / "profile.cpp") << model;
+          "void register_model(paperboat::Registry& registry, const About& about) {\n  model_numbers = about.numbers;\n"
+          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Station>(p); });\n}\n\n"
+          "}  // namespace model\n";
+  std::ofstream(dir / "model.cpp") << model;
+  const std::string numbers = numbers_of(with_numbers(
+      "",
+      nlohmann::json::parse(read_text(dir / "ode" / "model.json")).at("numbers").get<std::map<std::string, double>>()));
   std::ofstream(dir / "sdk" / "paperboat" / "sdk.hpp") << kDiscreteSdk;
   std::ofstream(dir / "run.cpp") << "#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <stdexcept>\n"
-                                    "#include \"profile.hpp\"\nusing State = paperboat::solve::State;\n"
+                                    "#include \"model.hpp\"\nusing State = paperboat::solve::State;\n"
                                     "extern \"C\" double " +
                                         next +
                                         "_real(void*, double);\nstatic bool armed = false;\nextern \"C\" double " +
@@ -2117,7 +3117,8 @@ end Profile;
 // with d put back (restore_d). x and d at each target as exact bits.
 static void run(bool fail) {
   paperboat::Registry registry;
-  profile::register_profile(registry);
+  model::About about;
+)" + numbers + R"(  model::register_model(registry, about);
   auto m = registry.make({});
   armed = fail;
   const double targets[] = {0.25, 0.5, 0.75, 1.0, 1.5, 2.0};
@@ -2199,16 +3200,17 @@ int main() {
   for (const auto& e : fs::recursive_directory_iterator(domain / "externals")) {
     if (e.path().extension() != ".c") continue;
     const std::string o = (dir / ("c" + std::to_string(n++) + ".o")).string();
-    const std::string rename = e.path().filename() == "profile_externals.c" ? " -D" + next + "=" + next + "_real" : "";
+    const std::string rename = e.path().filename() == "model_externals.c" ? " -D" + next + "=" + next + "_real" : "";
     REQUIRE(std::system(
                 ("cc -std=c11 -O1 -c" + rename + " -o '" + o + "' '" + e.path().string() + "' >> " + q + "/cc.log 2>&1")
                     .c_str()) == 0);
     objects += " '" + o + "'";
   }
-  REQUIRE(std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror -I" + q + "/sdk -I'" +
-                       domain.string() + "' -o " + q + "/run " + q + "/run.cpp " + q + "/profile.cpp" + objects +
-                       " -lm >> " + q + "/cc.log 2>&1")
-                          .c_str()) == 0);
+  REQUIRE(
+      std::system(("c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -I" +
+                   q + "/sdk -I'" + domain.string() + "' -o " + q + "/run " + q + "/run.cpp " + q + "/model.cpp" +
+                   objects + " -lm >> " + q + "/cc.log 2>&1")
+                      .c_str()) == 0);
   REQUIRE(std::system((q + "/run > " + q + "/out.txt").c_str()) == 0);
   const std::string out = read_text(dir / "out.txt");
   INFO(out);
@@ -2376,7 +3378,7 @@ end TwoLinear;
   const auto r = mo::generate(omc, {.source = dir / "Leak.mo", .model = "Leak", .out = dir / "leak-cpp"});
   REQUIRE(r.path == "ode");
   CHECK_FALSE(fs::exists(dir / "leak-cpp" / "build-wasm"));  // pack would take it as this station's module
-  const std::string leak = read_text(dir / "leak-cpp" / "domain" / "leak.cpp");
+  const std::string leak = read_text(dir / "leak-cpp" / "domain" / "model.cpp");
   INFO(leak);
   CHECK(leak.find("Values outputs(double t, const State& x, const Values& in) const override") != std::string::npos);
   CHECK(leak.find("bool feedthrough() const override { return true; }") != std::string::npos);  // z reads u
@@ -2387,7 +3389,7 @@ end TwoLinear;
   CHECK(leak.find("mutable") == std::string::npos);  // no time or inputs cached for read()
 
   mo::generate(omc, {.source = dir / "Still.mo", .model = "Still", .out = dir / "still-cpp"});
-  CHECK(read_text(dir / "still-cpp" / "domain" / "still.cpp")
+  CHECK(read_text(dir / "still-cpp" / "domain" / "model.cpp")
             .find("bool feedthrough() const override { return false; }") != std::string::npos);
 
   const auto lin = mo::generate(omc, {.source = dir / "TwoLinear.mo",
@@ -2401,7 +3403,7 @@ end TwoLinear;
                                                                .C = {{5, 0}},
                                                                .D = {{6}}}});
   REQUIRE(lin.path == "ode");
-  const std::string two = read_text(dir / "two-cpp" / "domain" / "two_linear.cpp");
+  const std::string two = read_text(dir / "two-cpp" / "domain" / "model.cpp");
   INFO(two);
   CHECK(two.find("std::optional<paperboat::toolkit::LinearModel> linear() const override") != std::string::npos);
   CHECK(two.find(R"(.inputs = {"f"}, .outputs = {"s"}, .states = 2)") != std::string::npos);
@@ -2429,7 +3431,7 @@ equation
 end Kw;
 )";
   mo::generate(omc, {.source = dir / "Kw.mo", .model = "Kw", .out = dir / "kw-cpp"});
-  const std::string kw = read_text(dir / "kw-cpp" / "domain" / "kw.cpp");
+  const std::string kw = read_text(dir / "kw-cpp" / "domain" / "model.cpp");
   INFO(kw);
   CHECK(kw.find("v.switch_") != std::string::npos);
   CHECK(kw.find("bool feedthrough() const override { return true; }") != std::string::npos);
@@ -2449,9 +3451,45 @@ equation
 end TornIn;
 )";
   mo::generate(omc, {.source = dir / "TornIn.mo", .model = "TornIn", .out = dir / "tornin-cpp"});
-  const std::string tin = read_text(dir / "tornin-cpp" / "domain" / "torn_in.cpp");
+  const std::string tin = read_text(dir / "tornin-cpp" / "domain" / "model.cpp");
   INFO(tin);
   CHECK(tin.find("solve_torn(") != std::string::npos);
   CHECK(tin.find("bool feedthrough() const override { return true; }") != std::string::npos);
+  fs::remove_all(dir);
+}
+
+// The camera is worked out in main() from the shapes at the start. A model that fails there has none, and its station
+// still opens, so that the value it fails at can be changed (#836's review).
+TEST_CASE("a station whose model fails at its start values opens, without a camera", "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (!std::getenv("Paperboat_DIR") ||
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-light-rig-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Light.mo") << R"(model Light
+  inner Modelica.Mechanics.MultiBody.World world;
+  parameter Real m = 1;
+  Modelica.Mechanics.MultiBody.Joints.Revolute rev(phi(fixed = true, start = 0.5), w(fixed = true));
+  Modelica.Mechanics.MultiBody.Parts.Body b(m = m, r_CM = {0.5, 0, 0});
+  output Real angle = rev.phi;
+equation
+  assert(m > 2, "the body is too light");
+  connect(world.frame_b, rev.frame_a);
+  connect(rev.frame_b, b.frame_a);
+end Light;
+)";
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Light.mo", .model = "Light", .out = dir / "built"});
+  const std::string q = "'" + (dir / "built").string() + "'";
+  REQUIRE(std::system(("cmake -S " + q + " -B " + q + "/build -G Ninja >" + q + "/cmake.log 2>&1 && cmake --build " +
+                       q + "/build -j2 >>" + q + "/cmake.log 2>&1")
+                          .c_str()) == 0);
+  CHECK(std::system((q + "/build/paperboat-light --catalog >" + q + "/catalog.log 2>&1").c_str()) == 0);
+  CHECK(std::system((q + "/build/paperboat-light --run --duration 0.1 >" + q + "/run.jsonl 2>&1").c_str()) != 0);
+  const std::string said = read_text(dir / "built" / "run.jsonl");
+  CHECK(said.find("the body is too light") != std::string::npos);
+  CHECK(said.find("\"view\":") == std::string::npos);
   fs::remove_all(dir);
 }

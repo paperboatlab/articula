@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-messages/1",
   "app": "articula",
-  "version": "0.11.2",
+  "version": "0.13.0",
   "messages": [
     {
       "id": "articula.msg.omc-back",
@@ -567,6 +567,57 @@
       "fix": "Nothing to do."
     },
     {
+      "id": "articula.msg.shape-not-drawn",
+      "level": "error",
+      "from": "server",
+      "title": "{shape} isn't drawn from {address}: {why}",
+      "params": {
+        "shape": "the shape",
+        "address": "its shapeType",
+        "why": "what is wrong with the file, in a few words"
+      },
+      "meaning": "The shape of a part is a file (its shapeType), and that file isn't there or can't be read.",
+      "fix": "Check the address and that the file is there, then simulate again. A mesh is an STL, OBJ, PLY, GLB or glTF file."
+    },
+    {
+      "id": "articula.msg.shape-drawn-without",
+      "level": "warning",
+      "from": "server",
+      "title": "{shape} is drawn from {address} without {why}",
+      "params": {
+        "shape": "the shape",
+        "address": "its shapeType",
+        "why": "the files that are missing"
+      },
+      "meaning": "The mesh names files for its colours or its pictures, and some of them aren't there or can't be read.",
+      "fix": "Put the files where the mesh looks for them, in its folder or one in it, then simulate again."
+    },
+    {
+      "id": "articula.msg.shape-as-box",
+      "level": "warning",
+      "from": "server",
+      "title": "{shape} is drawn as a box and not from {address}: {why}",
+      "params": {
+        "shape": "the shape",
+        "address": "its shapeType",
+        "why": "what is wrong with the file, in a few words"
+      },
+      "meaning": "The shape of a part is a file of a kind Articula doesn't read, such as DXF. A box of its length, width and height stands for it.",
+      "fix": "Save the file as an STL, OBJ, PLY, GLB or glTF, and write that one's address as the shapeType."
+    },
+    {
+      "id": "articula.msg.shape-large",
+      "level": "warning",
+      "from": "page",
+      "title": "{file} is {size} m long: its numbers count as metres. With extra = 1 they are multiplied by length, width and height.",
+      "params": {
+        "file": "the mesh's file",
+        "size": "its longest side, in metres"
+      },
+      "meaning": "The mesh is far larger than everything else in the 3D view, more than fifty times, so little else can be seen. Its file is probably in millimetres.",
+      "fix": "Set the shape's extra to 1, and its length, width and height to 0.001 for a file in millimetres. Or save the file in metres. A mesh that is meant to be that large, such as a landscape, needs nothing."
+    },
+    {
       "id": "articula.msg.values-unused",
       "level": "warning",
       "from": "page",
@@ -616,15 +667,39 @@
         "who": "who stopped it",
         "model": "the model"
       },
-      "meaning": "Somebody else in the shared hub stopped your run, having been asked; nothing of it was kept.",
+      "meaning": "Somebody else in the shared hub stopped your run, having been asked. What it had calculated is kept.",
       "fix": "Simulate the model again."
+    },
+    {
+      "id": "articula.msg.run-deleted",
+      "level": "done",
+      "from": "page",
+      "title": "Run {run} of {model} deleted",
+      "params": {
+        "run": "its number",
+        "model": "the model"
+      },
+      "meaning": "The run and its results are deleted, for everybody in a shared hub.",
+      "fix": "Undo brings it back."
+    },
+    {
+      "id": "articula.msg.runs-deleted",
+      "level": "done",
+      "from": "page",
+      "title": "{count} runs of {model} deleted",
+      "params": {
+        "count": "how many",
+        "model": "the model"
+      },
+      "meaning": "The runs and their results are deleted, for everybody in a shared hub.",
+      "fix": "Undo brings them back."
     },
     {
       "id": "articula.msg.simulation-cancelled",
       "level": "info",
       "from": "page",
-      "title": "Simulation cancelled",
-      "meaning": "The run was stopped; nothing of it was kept.",
+      "title": "Simulation stopped",
+      "meaning": "You stopped the run. What it had calculated is kept.",
       "fix": "Nothing to do."
     },
     {
@@ -926,6 +1001,38 @@
       "fix": "Move or rename what is in the way, then undo again."
     },
     {
+      "id": "articula.msg.rename-left",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing is renamed: {file} can't be changed, as {why}",
+      "params": {
+        "file": "a model that uses the class",
+        "why": "it is read-only, has a mistake, or stands in an example"
+      },
+      "meaning": "A rename changes the class's name in every model that uses it, all of them or none; this one can't be changed now.",
+      "fix": "Mend the file or make it writable, then rename again: the question names what can't be changed."
+    },
+    {
+      "id": "articula.msg.rename-too-many",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing is renamed: there are more than 20,000 model files here, too many to look through",
+      "meaning": "A rename looks through every .mo file of the folder or hub for uses of the class, and changes none rather than leave some out.",
+      "fix": "Open the folder or hub that holds the models you work on, and rename there."
+    },
+    {
+      "id": "articula.msg.rename-taken",
+      "level": "error",
+      "from": "server",
+      "title": "Nothing is renamed: {name} is already used in {file}",
+      "params": {
+        "name": "the new name",
+        "file": "the model where it does"
+      },
+      "meaning": "A class, a part or an import there has that name, so the renamed class couldn't be told from it.",
+      "fix": "Choose another name."
+    },
+    {
       "id": "articula.msg.not-in-trash",
       "level": "error",
       "from": "server",
@@ -967,7 +1074,7 @@
       "id": "articula.msg.names-identifiers",
       "level": "error",
       "from": "server",
-      "title": "both names must be Modelica identifiers",
+      "title": "both names must be Modelica identifiers, and none of Modelica's own words",
       "meaning": "A duplicate or a rename needs a class name that is an identifier.",
       "fix": "Change the new name: letters, digits and _, starting with a letter."
     },
@@ -1063,7 +1170,7 @@
         "path": "the file"
       },
       "meaning": "The file was written after Articula read it: by a save from another view, or by another program. Saving your text or your Diagram changes over it would take that back, so nothing was written.",
-      "fix": "Load from disk drops yours; Keep mine saves it over the file."
+      "fix": "Load from disk drops yours. Keep mine keeps what you typed where both changed, and their other changes stay; from the Diagram it saves yours over the file."
     },
     {
       "id": "articula.msg.file-removed",
@@ -1074,7 +1181,7 @@
         "path": "the file"
       },
       "meaning": "Another window or another program renamed, moved or deleted the file after Articula read it. A save would bring it back, so nothing was written.",
-      "fix": "Save it again writes it where it was, with your changes; Files › ⋯ › Trash has it as it was."
+      "fix": "Save as writes it, with your changes, where you choose. Files › ⋯ › Trash has a deleted one as it was."
     },
     {
       "id": "articula.msg.changed-outside",
@@ -1146,8 +1253,8 @@
       "level": "error",
       "from": "server",
       "title": "not done: it would run this folder's code, which runs or writes something on this computer",
-      "meaning": "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export.",
-      "fix": "If you trust where the folder came from, allow its code, or run Simulate."
+      "meaning": "Articula has omc check and flatten only code that computes and reads. Code that does more runs when you allow it, or ask for a run: Simulate or Export. In a shared hub, what somebody typed who may only edit waits until it is allowed.",
+      "fix": "If you trust where the code came from, allow it."
     },
     {
       "id": "articula.msg.code-changed",
@@ -1317,8 +1424,8 @@
       "id": "articula.msg.cancelled",
       "level": "info",
       "from": "server",
-      "title": "cancelled",
-      "meaning": "The run was cancelled; nothing of it was kept.",
+      "title": "stopped",
+      "meaning": "The run was stopped before it had calculated anything.",
       "fix": "Nothing to do."
     },
     {
@@ -1405,7 +1512,7 @@
       "params": {
         "name": "the name"
       },
-      "meaning": "A run's parameter override names a parameter of the model.",
+      "meaning": "A value set for a run or an export names a parameter of the model.",
       "fix": "Choose it from the model's parameters."
     },
     {
@@ -1416,7 +1523,7 @@
       "params": {
         "name": "the parameter"
       },
-      "meaning": "A parameter override is a finite number.",
+      "meaning": "A value set for a run or an export is a finite number.",
       "fix": "Type a number."
     },
     {
@@ -1607,18 +1714,6 @@
       },
       "meaning": "A linear station is A, B, C, D: the model needs at least one state, one input and one output.",
       "fix": "Give the model an input and an output connector (RealInput, RealOutput)."
-    },
-    {
-      "id": "articula.msg.set-syntax",
-      "level": "error",
-      "from": "server",
-      "title": "set takes name = number: {name} = {value}",
-      "params": {
-        "name": "the name",
-        "value": "the value"
-      },
-      "meaning": "An export's set gives parameters as name = number.",
-      "fix": "Write each as name = number."
     },
     {
       "id": "articula.msg.library-failed",
@@ -1826,9 +1921,9 @@
       "id": "articula.msg.needs-run",
       "level": "error",
       "from": "server",
-      "title": "running code isn't allowed in this shared hub",
-      "meaning": "Simulate, check, generate and export run code on the host's computer, which the host hasn't allowed.",
-      "fix": "Ask the host to share the hub again with --run-code."
+      "title": "the host hasn't let you run code in this hub",
+      "meaning": "Simulate, check, generate and export run code on the computer that shares the hub. The host says for each person whether they may.",
+      "fix": "Ask the host to allow it."
     },
     {
       "id": "articula.msg.run-busy",
@@ -1847,8 +1942,53 @@
       "level": "error",
       "from": "server",
       "title": "that run's results are gone: simulate again",
-      "meaning": "A shared hub keeps the results of the last simulation only.",
+      "meaning": "Articula keeps the newest 20 runs of each model, fewer when they are very large, until the folder is closed, and those that are pinned.",
       "fix": "Simulate the model again."
+    },
+    {
+      "id": "articula.msg.run-not-kept",
+      "level": "error",
+      "from": "server",
+      "title": "the run's results can't be written to {folder}",
+      "params": {
+        "folder": "where Articula keeps the runs"
+      },
+      "meaning": "The run ended, but its results could not be kept: most often the disk is full.",
+      "fix": "Make room on the disk, then simulate again."
+    },
+    {
+      "id": "articula.msg.not-pinned",
+      "level": "error",
+      "from": "server",
+      "title": "the run can't be pinned: {why}",
+      "params": {
+        "why": "the reason, in plain words"
+      },
+      "meaning": "A pinned run is written into the folder as a results file. That failed: the run is as it was, and none of it is in the folder.",
+      "fix": "Check the free space and the permissions of the folder. Paperboat has to be 0.17.0 or newer."
+    },
+    {
+      "id": "articula.msg.results-too-large",
+      "level": "error",
+      "from": "server",
+      "title": "its results are {size} GB, and Paperboat takes at most 1 GB",
+      "params": {
+        "size": "the results' size in GB, written as CSV"
+      },
+      "meaning": "A run is pinned by way of Paperboat, which makes a results file of at most 1 GB of CSV.",
+      "fix": "Simulate with fewer output intervals, then pin that run. Export results has every value of this one."
+    },
+    {
+      "id": "articula.msg.pin-unread",
+      "level": "error",
+      "from": "server",
+      "title": "the pinned run can't be read from {path}: {why}",
+      "params": {
+        "path": "the results file, in the folder",
+        "why": "the reason, in plain words"
+      },
+      "meaning": "A pinned run is a results file in the folder, and that one is gone, or isn't what was written.",
+      "fix": "Bring the file back, from Git or a backup, or delete the run."
     },
     {
       "id": "articula.msg.use-draw",
@@ -1884,6 +2024,62 @@
       "title": "nothing was changed: .paperboat/hub.toml can't be read, so the hub's packages can't be told",
       "meaning": "A shared hub's server writes nothing for a guest until it has read which folders hold the hub's packages.",
       "fix": "Try again in a moment. If it stays, ask the host to look at .paperboat/hub.toml."
+    },
+    {
+      "id": "articula.msg.board-name",
+      "level": "error",
+      "from": "server",
+      "title": "{file} can't be the name of a Board's file",
+      "params": {
+        "file": "the name asked for"
+      },
+      "meaning": "A Board is kept in one file in the folder's .articula/boards/ (in a hub, .paperboat/articula/boards/): its name is one name, with no folders in it, no dot first, and none of / \\ : * ? \" < > |.",
+      "fix": "Name the Board with letters and numbers."
+    },
+    {
+      "id": "articula.msg.board-unknown",
+      "level": "error",
+      "from": "server",
+      "title": "No Board called {file}",
+      "params": {
+        "file": "the Board's file name"
+      },
+      "meaning": "The Board's file is gone: removed or renamed, here or from outside Articula.",
+      "fix": "Look at the list of Boards again."
+    },
+    {
+      "id": "articula.msg.board-unread",
+      "level": "error",
+      "from": "server",
+      "title": "Can't read {path}: {why}",
+      "params": {
+        "path": "the Board's file, or the folder of the Boards",
+        "why": "what is in the way"
+      },
+      "meaning": "Something else is where the Board's file or the Boards' folder would be (a folder, a link, or a very large file), or the system doesn't let it be read. Articula doesn't write over it.",
+      "fix": "Move it away, or give the Board another name."
+    },
+    {
+      "id": "articula.msg.board-pin-unknown",
+      "level": "error",
+      "from": "server",
+      "title": "No pinned copy for {card}",
+      "params": {
+        "card": "the card's id on the Board"
+      },
+      "meaning": "A pinned card keeps a copy of its run beside the Board's file, in .articula/boards/<Board>/<card>.json (in a hub, .paperboat/articula/boards/<Board>/<card>.json). That copy is gone: removed by hand, or the Board's file was copied without its folder.",
+      "fix": "Unpin the card to follow the model again, then pin it after the next run."
+    },
+    {
+      "id": "articula.msg.board-pin-invalid",
+      "level": "error",
+      "from": "server",
+      "title": "That isn't a pinned card's copy: {why}",
+      "params": {
+        "why": "what is wrong with it"
+      },
+      "meaning": "The file beside the Board that a pinned card keeps its copy in was changed, and doesn't read as one.",
+      "fix": "Unpin the card and pin it again."
     },
     {
       "id": "articula.msg.bad-request",
@@ -1926,7 +2122,7 @@
       "title": "{what} copied",
       "detail": "{text}",
       "params": {
-        "what": "what was copied (Path)",
+        "what": "the text",
         "text": "the text, cut at 80 characters"
       },
       "meaning": "The text is on the clipboard.",
@@ -1985,7 +2181,7 @@
       "title": "Moved {what} to the trash",
       "detail": "from {where}",
       "params": {
-        "what": "the file or folder, or how many",
+        "what": "the file or folder",
         "where": "the folder it was in (none for several)"
       },
       "meaning": "The file or folder is in the trash, not deleted: it can come back.",
@@ -1998,7 +2194,7 @@
       "title": "Moved {what} to the trash",
       "detail": "changed since {since} · in the trash",
       "params": {
-        "what": "the file or folder, or how many",
+        "what": "the file or folder",
         "since": "the undo, the copy, or it was made"
       },
       "meaning": "Undoing a new file or a duplicate, or redoing a move to the trash, met a file changed since: it went to the trash with the change, so nothing is lost.",
@@ -2011,7 +2207,7 @@
       "title": "Moved {what} to the trash",
       "detail": "in the trash",
       "params": {
-        "what": "the new file or duplicate, or how many"
+        "what": "the file or folder"
       },
       "meaning": "Undoing a new file or a duplicate moved it to the trash, not away for good.",
       "fix": "Redo on the toast or Ctrl Shift Z in Files brings it back."
@@ -2035,8 +2231,8 @@
       "title": "Moved {what} to {where}",
       "detail": "was {from}",
       "params": {
-        "what": "the file or folder, or how many",
-        "where": "the folder it is in now",
+        "what": "the file or folder",
+        "where": "another folder",
         "from": "where it was (none for several)"
       },
       "meaning": "The file or folder is in its new folder.",
@@ -2049,7 +2245,7 @@
       "title": "Duplicated {what}",
       "detail": "as {name}",
       "params": {
-        "what": "what was copied",
+        "what": "the file or folder",
         "name": "the copy's name (none for several)"
       },
       "meaning": "A copy is beside the original.",
@@ -2062,7 +2258,7 @@
       "title": "Created {what}",
       "detail": "in {where}",
       "params": {
-        "what": "the new file or folder",
+        "what": "a new file",
         "where": "the folder it is in (none for several)"
       },
       "meaning": "The new file or folder is there.",
@@ -2075,7 +2271,7 @@
       "title": "Restored {what}",
       "detail": "to {where}",
       "params": {
-        "what": "the file or folder, or how many",
+        "what": "the file or folder",
         "where": "its folder (none for several)"
       },
       "meaning": "Undoing a move to the trash put it back where it was.",
@@ -2087,8 +2283,8 @@
       "from": "kit",
       "title": "Renamed {to} back to {from}",
       "params": {
-        "to": "the name it had",
-        "from": "its first name"
+        "to": "the new name",
+        "from": "the old name"
       },
       "meaning": "Undoing a rename gave it its first name back.",
       "fix": "Nothing to do; Redo renames it again."
@@ -2099,8 +2295,8 @@
       "from": "kit",
       "title": "Moved {what} back to {where}",
       "params": {
-        "what": "the file or folder, or how many",
-        "where": "the folder it came from (\"their folders\" when they came from more than one)"
+        "what": "the file or folder",
+        "where": "its folder"
       },
       "meaning": "Undoing a move put it back in its folder.",
       "fix": "Nothing to do; Redo moves it again."
@@ -2151,7 +2347,7 @@
       "title": "{name} can't be made",
       "detail": "{error} · nothing was written",
       "params": {
-        "name": "the package's name",
+        "name": "the package",
         "error": "why, as paperboat package make said"
       },
       "meaning": "paperboat package make refused; nothing was written.",
@@ -2178,7 +2374,7 @@
       "title": "Making {name}",
       "detail": "made in {place} · installing it for you…",
       "params": {
-        "name": "the package's name",
+        "name": "the package",
         "place": "its folder"
       },
       "meaning": "The package is made and is being installed.",
@@ -2191,7 +2387,7 @@
       "title": "Making {name}",
       "detail": "made in {place} · installing: {line}",
       "params": {
-        "name": "the package's name",
+        "name": "the package",
         "place": "its folder",
         "line": "the install's latest line"
       },
@@ -2296,7 +2492,7 @@
       "title": "The browser shared {surface}, not this tab",
       "detail": "Nothing was captured. Try again, and choose this tab when the browser asks.",
       "params": {
-        "surface": "what was shared instead: another tab, a window or the whole screen"
+        "surface": "something else"
       },
       "meaning": "Screenshot and annotate captures only the tab it runs in, since its marks name this window's parts. In the browser's prompt another tab, a window or the whole screen was chosen, so the kit stopped sharing it at once and kept nothing.",
       "fix": "Try again, and in the browser's prompt choose this tab (the one named after the app)."
@@ -2385,8 +2581,8 @@
       "from": "kit",
       "title": "{card} added to {board}",
       "params": {
-        "card": "what was dragged (a figure, a variable, a run)",
-        "board": "the Board's name"
+        "card": "a card",
+        "board": "the Board"
       },
       "meaning": "What was dragged out of the panel was let go on a Board, and the Board's file was written with its card. A live card follows each run; a pinned one keeps the run it came from.",
       "fix": "Show goes to the Board, where the card settles in its place; Undo takes it off again."
@@ -2397,10 +2593,22 @@
       "from": "kit",
       "title": "{card} is on {board} already",
       "params": {
-        "card": "what was dragged",
-        "board": "the Board's name"
+        "card": "the card",
+        "board": "the Board"
       },
       "meaning": "What was dragged to the Board has a card there already that shows the same, so no second one is added. Show goes to the card there.",
+      "fix": "Nothing to do. To have it twice, pin the card there and drop it again."
+    },
+    {
+      "id": "kit.msg.board-cards-there",
+      "level": "done",
+      "from": "kit",
+      "title": "{card} are on {board} already",
+      "params": {
+        "card": "the cards",
+        "board": "the Board"
+      },
+      "meaning": "The several things dragged to the Board have a card there already that shows the same, so no second one is added. Show goes to the card there.",
       "fix": "Nothing to do. To have it twice, pin the card there and drop it again."
     },
     {
@@ -2409,8 +2617,8 @@
       "from": "kit",
       "title": "{card} removed from {board}",
       "params": {
-        "card": "the card's name",
-        "board": "the Board's name"
+        "card": "a card",
+        "board": "the Board"
       },
       "meaning": "A card was taken off the Board (its ×, or Delete on it), and the Board's file was written without it. What it showed is not touched.",
       "fix": "Undo puts the card back where it was, at its size."
@@ -2421,9 +2629,9 @@
       "from": "kit",
       "title": "{board} removed",
       "params": {
-        "board": "the Board's name"
+        "board": "the Board"
       },
-      "meaning": "The Board was removed (its ⋯ › Remove board), and its file with it.",
+      "meaning": "The Board was removed (its ⋮ › Remove board), and its file with it.",
       "fix": "Undo brings the Board back, with every card on it."
     },
     {
@@ -2432,7 +2640,7 @@
       "from": "kit",
       "title": "{board} was removed, so this change isn't kept",
       "params": {
-        "board": "the Board's name"
+        "board": "the Board"
       },
       "meaning": "Another page on the same folder removed the Board (or renamed it, or its file was deleted) before this page's change reached it. The Board isn't written again, so the removal holds; the page takes it off too.",
       "fix": "Undo the removal where it was made, if it shouldn't have gone, then make the change again."
@@ -2444,7 +2652,7 @@
       "title": "{board} isn't saved: {why}",
       "detail": "{app} keeps the change and tries again until it is written",
       "params": {
-        "board": "the Board's name",
+        "board": "the Board",
         "why": "why its file couldn't be written",
         "app": "the app's name"
       },
@@ -2457,7 +2665,7 @@
       "from": "kit",
       "title": "{board} is saved",
       "params": {
-        "board": "the Board's name"
+        "board": "the Board"
       },
       "meaning": "A Board that couldn't be written before is written now, with every change made meanwhile.",
       "fix": "Nothing to do."
@@ -2470,10 +2678,83 @@
       "params": {
         "file": "the Board's file name, without .toml",
         "why": "what is wrong with the file, with its line",
-        "app": "the app's name"
+        "app": "the app"
       },
       "meaning": "A file where the folder's Boards are kept doesn't read as a Board (it was edited by hand, or by another version). It isn't changed or replaced, so nothing in it is lost.",
       "fix": "Correct the file, or remove it; the Board's file is a plain TOML file."
+    },
+    {
+      "id": "kit.msg.hub-joined",
+      "level": "done",
+      "from": "kit",
+      "title": "{name} has joined",
+      "params": {
+        "name": "a person"
+      },
+      "meaning": "Somebody new is in this hub: they opened the link of an invitation and joined.",
+      "fix": "Nothing to do. People, in the hub's window, lists who is here, and the host can remove somebody there."
+    },
+    {
+      "id": "kit.msg.hub-invitation-not-made",
+      "level": "error",
+      "from": "kit",
+      "title": "Couldn't make the invitation",
+      "detail": "{error}",
+      "params": {
+        "error": "why"
+      },
+      "meaning": "Invite… got no link from the hub, so nobody was invited.",
+      "fix": "Read the reason, then try again."
+    },
+    {
+      "id": "kit.msg.hub-invitation-not-changed",
+      "level": "error",
+      "from": "kit",
+      "title": "Couldn't change the invitation",
+      "detail": "{error}",
+      "params": {
+        "error": "why"
+      },
+      "meaning": "The invitation is as it was: for how many people, what they may do and until when.",
+      "fix": "Read the reason, then choose again."
+    },
+    {
+      "id": "kit.msg.hub-invitation-not-taken-back",
+      "level": "error",
+      "from": "kit",
+      "title": "Couldn't take the invitation back",
+      "detail": "{error}",
+      "params": {
+        "error": "why"
+      },
+      "meaning": "The invitation's link still works.",
+      "fix": "Read the reason, then use Take back under People, in Invitations."
+    },
+    {
+      "id": "kit.msg.hub-access-not-changed",
+      "level": "error",
+      "from": "kit",
+      "title": "Couldn't change what {name} may do",
+      "detail": "{error}",
+      "params": {
+        "name": "a person",
+        "error": "why"
+      },
+      "meaning": "That person may do what they could before.",
+      "fix": "Read the reason, then choose again under People."
+    },
+    {
+      "id": "kit.msg.hub-not-removed",
+      "level": "error",
+      "from": "kit",
+      "title": "Couldn't remove {name}",
+      "detail": "{error}",
+      "params": {
+        "name": "a person",
+        "error": "why"
+      },
+      "meaning": "That person is still in the hub.",
+      "fix": "Read the reason, then use Remove… under People again."
     },
     {
       "id": "kit.msg.engine-starting",
@@ -2548,7 +2829,7 @@
       "title": "Making {engine}'s virtual machine",
       "detail": "{line}",
       "params": {
-        "engine": "the container engine (Podman)",
+        "engine": "the container engine",
         "line": "the engine's latest line of progress"
       },
       "meaning": "The machine is being downloaded and made: the line under the title follows the engine's own progress.",
@@ -2561,7 +2842,7 @@
       "title": "{engine}'s virtual machine is made",
       "detail": "It starts when something needs it.",
       "params": {
-        "engine": "the container engine (Podman)"
+        "engine": "the container engine"
       },
       "meaning": "The machine exists. Nothing is running yet.",
       "fix": "Nothing to do: start the cell or the station again."
@@ -2573,7 +2854,7 @@
       "title": "Couldn't make {engine}'s virtual machine",
       "detail": "{error}",
       "params": {
-        "engine": "the container engine (Podman)",
+        "engine": "the container engine",
         "error": "why, in the engine's own words"
       },
       "meaning": "The machine was not made; nothing was left half done that Paperboat knows of.",

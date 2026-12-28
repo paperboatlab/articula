@@ -14,7 +14,8 @@ Articula is two parts:
 - **The page** (`src/`, React on [@paperboatlab/ui](https://github.com/paperboatlab/paperboat-ui), "the kit"),
   built into `dist/` and served by the server.
 
-The page talks only to the server, over `articula/0`: JSON messages on a WebSocket on 127.0.0.1. Each request has an
+The page talks only to the server, over `articula/0`: JSON messages on a WebSocket on 127.0.0.1. The server answers
+only the programs of the user it runs as (Paperboat's `paperboat::local`). Each request has an
 `id` that its reply carries back, and an `op` (`open`, `save`, `simulate`, `icon`, `transfer`, …), or `omc` with one
 omc expression. The server never starts omc itself: it leases an `omc` session from `paperboatd` (Paperboat's
 daemon) over `paperboat-control/0` and sends each expression over `paperboat-runtime/0`. Host paths are mapped to
@@ -61,6 +62,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | --- | --- |
 | `main.cpp` | The `articula-server` binary: argument parsing, the CLI commands, then `serve_articula`. |
 | `server.cpp`, `server.hpp` | HTTP and WebSocket (ixwebsocket), and every `articula/0` op by name. `handle()` answers a message; `ops()` is the table of ops, each with its function and whether it is disk-only. `serve_articula()` starts it. |
+| `live_share.cpp` | The host's window while `paperboat share` shares the open hub (`paperboat::shares`): the share is found and each page told of it, the page's `live/<hub>/` requests are passed on to it, and its live WebSockets joined to the share's. |
 | `ops.hpp` | What the server's files share: the ops `ops()` routes to and the helpers they call, by the file that has them. |
 | `state.hpp` | `ServerState`: what the server keeps between messages, one of each per server (`server_state()`): the workspace, the examples seen, package jobs and made folders, each model's last build and Cancel, the stations served. Each part has its lock beside what it guards. |
 | `paperboat_cli.cpp` | The paperboat CLI: its binary, a command's output or JSON, a process streamed to a log, a free port. |
@@ -71,18 +73,20 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `git.cpp` | The folder's Git state (the rail's M/U, the Text view's gutter), read without the folder's own settings: Git runs on an empty git directory of the server's own that borrows the folder's objects. |
 | `model.cpp` | Ops on the open model: load and check it, its messages, icon and diagram, a graphic added, what a Delete took put back, generate a station. |
 | `simulate.cpp` | Simulate: build once, run with inputs and overrides, read results and why a run failed, Cancel. |
+| `shape_files.cpp`, `shape_files.hpp` | A MultiBody shape that is a mesh: where its address leads on this computer, the files the mesh names itself, and the bytes of both for the page (`GET /api/shape-file`). In a shared hub only what is in the hub or an installed library. |
 | `export.cpp` | Export: a station served and stopped, Export as ▸ (station, linear, FMU, flat, equations, results), `--from-pst`. |
 | `omc.cpp`, `omc.hpp` | `Omc`: the session lease, `eval` with a timeout, restart and replay after a lost session, the path map, `allowed()` (the allow-list for expressions from the page), omc's value parser, and `PackageWatch` (library installs seen through paperboatd). |
 | `icon.cpp`, `connectors.cpp`, `import.hpp` | The importer: a class's `Icon(graphics)` into the kit's `IconDef` and its whole `art`, connectors and their domains. Icons of the Modelica Standard Library are cached under `$PAPERBOAT_HOME/cache/articula/`. |
 | `seticon.cpp` | The importer's inverse: an `IconDef` written back as a Modelica `Icon` annotation (the `set_icon` op). |
 | `generate.cpp`, `generate.hpp` | The station generator: a Modelica model as a C++ station for Simplicial, from omc's back-end equations (torn sets, events, external C functions, MultiBody shapes). |
 | `pst.cpp`, `pst.hpp` | Reads a station package (`.pst`, a zip) for `articula export --from-pst`. |
-| `trash.cpp`, `trash.hpp` | The trash shared by every Paperboat app (same format and rules as the kit's). |
+| `boards.cpp`, `boards.hpp` | The Boards of the open folder or hub, as texts with a revision (the kit's `BoardTexts`): `.articula/boards/<board>.toml`, in a hub `.paperboat/articula/boards/`, and what a pinned card keeps in `<board>/<card>.json`. A change made on an older text is answered with the one there now; a text that can't be written is held and tried again. |
 | `results.cpp`, `results.hpp` | `/__paperboat/pbr/…`: Paperboat's results service (paperboat's `docs/pbr/api.md`) for the page, passed on by `paperboat::pbr::Relay`. The service is given the folder or hub that is open, whatever root a request names; an example is read only, and for a shared hub's guest its packages and a hub inside it. An answer goes to the page piece by piece, as the service sends it. |
-| `write.cpp` | A user's file read (`open_file`) and written in one step (`write_file`), with Paperboat's `paperboat::files`: beneath its folder, in a shared hub beneath the hub and through no link. The library is built from paperboat's `src/files` at the commit in `cmake/pins.cmake`. |
-| `win32.cpp`, `win32.hpp` | The Windows branches for processes, libraries and the environment. |
+| `write.cpp` | A user's file read (`open_file`) and written in one step (`write_file`), with Paperboat's `paperboat::files`: beneath its folder, in a shared hub beneath the hub and through no link. The library is built from paperboat's `src/files` at the commit in `cmake/pins.cmake`. The trash is Paperboat's `paperboat::trash` (`src/trash`, at the same commit), the same format and rules as the kit's; `files.cpp` holds a file while it goes there and while it comes back. |
+| `win32.cpp`, `win32.hpp` | The Windows branches for processes and the environment. |
 | `posix.hpp` | The POSIX calls that differ between Linux and macOS (a close-on-exec socket and pipe, `close_from`, `processes_in`: the processes working in a folder, from `/proc` or libproc), and a file time as system time. |
 | `text.hpp` | Small text helpers the server's files share: `trim`, `unquote_all`, `short_name`, `parse_num`, `split_named`. |
+| `common.hpp` | What the server's larger files include in common: the standard library, the system's sockets (winsock before anything pulls in `windows.h`), the generator's and the package reader's headers, `text.hpp`. |
 | `said.hpp` | Generated: the server's messages from `src/messages.ts`. Do not edit; run `npm run docs:export`. |
 
 ## The page: `src/`
@@ -95,7 +99,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `omc/parse.ts` | omc's answers (`{a, "b", {c}}`) as nested arrays. |
 | `model/types.ts` | The shared types: `StudioApi`, `StudioModel`, components, connections, export modes. |
 | `store/` | `useStudioStore` (`index.tsx`), the `StudioApi` the views share. The pure parts: `exprs.ts` (the omc expressions), `plans.ts` (what each action sends), `read.ts` (reading the model back), `diff.ts` (undo and redo through omc), `splice.ts`, `wires.ts`, `looks.ts` (icons per class). |
-| `shell/` | The window's parts: `commands.ts` (the command registry for menus, Ctrl K and shortcuts), `menus.ts`, `docs.ts` (help ids and F1), `Rail.tsx` (Files and Library), `NewClassSheet.tsx` and `newClass.ts`, `Opening.tsx`, `workspace.ts`, `strip.ts` (the tab strip), `focusPanels.ts`, `help.ts`, `Dialogs.tsx`; dialogs that read the page's state: `SettingsDialog.tsx`, `AboutDialog.tsx`, `ConsoleDialog.tsx`; the dialogs of the workflow (`OpenDialogs.tsx`: Open, Connect, the hub's pickers, Make a package, Unsaved, Export and Import) and of the window (`WindowDialogs.tsx`: the Library, Packages, help, Switch app, Ctrl K, the offers, the toasts); the window's parts as components: the bar (`TopBar.tsx`, with `BarKeys.tsx` at its right end), the left card (`FilesRail.tsx`: Files and the Library), the stage (`StageView.tsx`), and the workbench that holds them with the right card and the Variables sheet (`Workbench.tsx`); the window's settings (`settings.ts`: `settingsIO`, `useStudioSettings`); hooks: `useGit` (`git.ts`), `useTrash` (`trash.ts`), `useFiles` (`files.ts`: Files' new, move, duplicate, rename and remove, each an undoable step), `useServerEvents` (`serverEvents.ts`: omc's log, library changes, omc's session; the toasts), `usePlace` (`place.tsx`: the folder or hub switched, the documents opened and closed, Save as, a new hub), `useSwitcher` (`switcher.tsx`: Open in Malachite, Switch app, the recent list, a deep link, a drop), `useStudioCommands` (`studioCommands.ts`: the window's commands, F1, the shortcuts and Ctrl K's items), `useStrip` (`tabs.ts`: the strip's tabs placed and kept), `useHubs` (`hubs.ts`: the hubs, and a folder, hub or file on its way), `useLayout` (`layout.ts`: the cards hidden, Simulate's width, the row's fit, Focus mode), `useClassViews` (`classViews.ts`: the stage's views a class offers, and whether it exports). |
+| `shell/` | The window's parts: `commands.ts` (the command registry for menus, Ctrl K and shortcuts), `menus.ts`, `docs.ts` (help ids, F1 and the docs window), `f1.ts` (the class F1 opens), `Rail.tsx` (Files and Library), `NewClassSheet.tsx` and `newClass.ts`, `Opening.tsx`, `workspace.ts`, `strip.ts` (the tab strip), `focusPanels.ts`, `help.ts`, `Dialogs.tsx`; dialogs that read the page's state: `SettingsDialog.tsx`, `AboutDialog.tsx`, `ConsoleDialog.tsx`; the dialogs of the workflow (`OpenDialogs.tsx`: Open, Connect, the hub's pickers, Make a package, Unsaved, Export and Import) and of the window (`WindowDialogs.tsx`: the Library, Packages, help, Switch app, Ctrl K, the offers, the toasts); the window's parts as components: the bar (`TopBar.tsx`, with `BarKeys.tsx` at its right end), the left card (`FilesRail.tsx`: Files and the Library), the stage (`StageView.tsx`), and the workbench that holds them with the right card and the Variables sheet (`Workbench.tsx`); the window's settings (`settings.ts`: `settingsIO`, `useStudioSettings`); hooks: `useGit` (`git.ts`), `useTrash` (`trash.ts`), `useFiles` (`files.ts`: Files' new, move, duplicate, rename and remove, each an undoable step), `useServerEvents` (`serverEvents.ts`: omc's log, library changes, omc's session; the toasts), `usePlace` (`place.tsx`: the folder or hub switched, the documents opened and closed, Save as, a new hub), `useSwitcher` (`switcher.tsx`: Open in Malachite, Switch app, the recent list, a deep link, a drop), `useStudioCommands` (`studioCommands.ts`: the window's commands, F1, the shortcuts and Ctrl K's items), `useStrip` (`tabs.ts`: the strip's tabs placed and kept), `useHubs` (`hubs.ts`: the hubs, and a folder, hub or file on its way), `useLayout` (`layout.ts`: the cards hidden, Simulate's width, the row's fit, Focus mode), `useClassViews` (`classViews.ts`: the stage's views a class offers, and whether it exports). |
 | `live/` | A shared hub's live text (`openLive`, `types.ts`): one per `.mo` file over `paperboat-collab`'s session, with this person's two histories, the Text view's and the diagram's (`drawHistory.ts`). The view that shows one draws the others' carets, selections and pointers (the kit's `editor/peers`). `hub.ts` connects the shown model's file when the page is a shared hub's, and has the model read again once a change is written. Desktop Articula never opens one. |
 | `text/` | The Text view (`TextStage.tsx`: the file read and saved, or in a shared hub its live text) and its lint (`textLint.ts`). |
 | `check/` | Check all (`checkAll.ts`): every class of a package checked, one after another, and the results; `useCheck` (`useCheck.ts`): the page's checks, their marks, and the way from a message to its text. |
@@ -109,14 +113,17 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | `simulate/` | Simulate: the run, plots (`plots.ts`), the variables browser, the solver and its settings (`solver.ts`); the right card that holds it, with the source above (`SimulatePanel.tsx`). |
 | `source/` | Read-only views beside the canvas: the flat model and the generated C++. |
 | `transfer/` | Export as ▸ and Import ▸; `useTransfer` (`useTransfer.ts`): the dialog opened on a kind, the last run, the export's picker over a hub. |
-| `viewport3d/` | The 3D view of a MultiBody run. |
+| `viewport3d/` | The 3D view of a MultiBody run: `shapes.ts` (each shape placed at one instant, pure), `shapeFiles.ts` (the meshes it is drawn from, read by the kit's `meshFiles` in `mesh-worker.js` beside the page). |
 | `version.ts` | The version shown in About: `package.json`'s, which `scripts/build.ts` gives the page (the server's CMake reads it there too). |
 
 ## Messages, help ids and the docs export
 
 `src/messages.ts` lists every message once, with what it means and what to do. The page shows one with
 `toast(id, values)` or `failed(id, e)`; the server throws one with `say(id, {…})` from the generated `said.hpp`.
-`src/shell/docs.ts` gives every panel, page and dialog a help id; F1 opens that id's page in the user docs.
+`src/shell/docs.ts` gives every panel, page and dialog a help id. F1 opens the kit's docs window at that id's page, on
+the docs the build exports into `dist/docs` (`scripts/build.ts`, the kit's `docsSite`), which the server serves under
+`/docs/`; on a part of the diagram, a class in the Library or a name in the text it opens the class's documentation
+(`src/shell/f1.ts`).
 
 `npm run docs:export` (`scripts/docs-export.ts`) writes, from the code, the keys, commands, settings, messages and
 help ids to `docs/export/` (read by the docs hub's `reference` blocks and its check) and the server's messages to `said.hpp`. Both are committed,
@@ -126,11 +133,11 @@ and CI fails when either is stale. The format is the kit's: paperboat-ui's `docs
 
 | Path | What | Needs |
 | --- | --- | --- |
-| `test/*.test.ts` | Page tests, run by `npm test` (`scripts/test.ts`, node's test runner over esbuild bundles). Pure modules are tested directly; `test/fake.ts` stands in for the server. | Nothing |
-| `test/*.test.ts` that start the server or a browser | Browser tests with Playwright: start `articula-server`, open Chrome, drive the page. Their setup is `test/browser.ts`: why a test skips (`skipPage`, `skipBuilt`, `skipServer`), `startApp` (the server on a model and a window on it), `startServer`, `buildPage` (a page from `test/pages/`) and `omcFrom`. `test/tank.ts` is a stand-in server for some; `port.ts` and `notch-open.ts` are helpers. | The built server and page, Chrome (`CHROME`), and for most, omc through paperboatd. Skipped without them. |
+| `test/*.test.ts` | Page tests, run by `npm test` (`scripts/test.ts`, node's test runner over esbuild bundles; `npm test -- test/keys.test.ts` runs one). Pure modules are tested directly; `test/fake.ts` stands in for the server. | Nothing |
+| `test/*.test.ts` that start the server or a browser | Browser tests with Playwright: start `articula-server`, open Chrome, drive the page. Their setup is `test/browser.ts`: why a test skips (`skipPage`, `skipBuilt`, `skipServer`), `startApp` (the server on a model and a window on it), `startServer`, `buildPage` (a page from `test/pages/`) and `omcFrom`. `test/tank.ts` is a stand-in server for some; `port.ts` and `notch-open.ts` are helpers. | The built server and page, Chrome (`CHROME`), and for most, omc through paperboatd. Skipped without them; with `ARTICULA_SERVER_STRICT`, as in the CI job `browser-omc`, a file that lacks one fails. |
 | `test/pages/` | Small pages the browser tests mount, one per test that needs one. | |
 | `test/e2e/` | End-to-end scripts run by hand (an example's read-only workspace). | paperboat, paperboatd, a built server |
-| `server/tests/` | The server's tests (Catch2), one file per subject: `omc_test.cpp`, `trash_test.cpp`, `generate_test.cpp` (the generator and export), `station_test.cpp` (generated stations compiled and run), `cli_test.cpp`, `http_test.cpp`, `icon_test.cpp`, `packages_test.cpp`, `files_test.cpp`, `workspace_test.cpp`, `examples_test.cpp`, `model_ops_test.cpp` (a model's ops over `handle`). What they share is in `support.hpp`: `op()` (one request over `handle`), `have_omc()`, `SetEnv`, `Store` (a paperboatd of a test's own). Tagged by area (`[omc]`, `[modelica]`, `[station]`, `[server]`, `[trash]`, …). | `[omc]`: paperboatd. `[station]`: Simplicial's SDK (`Paperboat_DIR`) and CMake with Ninja. Skipped without them. |
+| `server/tests/` | The server's tests (Catch2), one file per subject: `omc_test.cpp`, `generate_test.cpp` (the generator and export), `station_test.cpp` (generated stations compiled and run), `cli_test.cpp`, `http_test.cpp`, `icon_test.cpp`, `packages_test.cpp`, `files_test.cpp`, `workspace_test.cpp`, `live_share_test.cpp` (a stand-in share), `examples_test.cpp`, `model_ops_test.cpp` (a model's ops over `handle`). What they share is in `support.hpp`: `op()` (one request over `handle`), `have_omc()`, `SetEnv`, `Store` (a paperboatd of a test's own). Tagged by area (`[omc]`, `[modelica]`, `[station]`, `[server]`, `[trash]`, …). | `[omc]`: paperboatd. `[station]`: Simplicial's SDK (`Paperboat_DIR`) and CMake with Ninja. Skipped without them. |
 
 `npm test` and `npm run test:server` run inside `scripts/sandbox.sh`, so a test never touches your own Paperboat
 home, containers or hubs.
@@ -171,7 +178,7 @@ home, containers or hubs.
 - One workspace per server, and omc's lease follows it. A file from outside switches the workspace to its folder or
   hub, in the same window.
 - An example opened in place is read-only: every op that writes a file refuses a path in it, and omc's lease is
-  read-only there. See [Getting started](docs/getting_started.md).
+  read-only there. See [Open an example](docs/guides/organise/open-examples.md).
 - The server has a new id each time it starts and sends it first on every WebSocket and in `X-Paperboat-Server`
   on every HTTP reply; a request naming another id is refused (409), so a page never talks to a later server on
   the same port.

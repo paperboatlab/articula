@@ -37,10 +37,11 @@ test("an engine event that comes before anything listens reaches each listener, 
   omc.close();
 });
 
-test("the lines of a machine being made are not kept: only the page that asked is sent them, listening", () => {
+test("the lines of a machine being made are not kept, nor that Paperboat's list changed", () => {
   const omc = new OmcClient("ws://fake");
   FakeSocket.last.says(event("engine.machine_missing"));
   for (let i = 0; i < 50; i++) FakeSocket.last.says(event("machine.progress"));
+  FakeSocket.last.says({ op: "runtime", event: { event: "list.changed" } }); // who comes later asks for the list
   const heard: unknown[] = [];
   omc.onRuntime((e) => heard.push(e));
   assert.deepEqual(names(heard), ["engine.machine_missing"]);

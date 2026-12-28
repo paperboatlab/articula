@@ -1,58 +1,16 @@
 // The workspace (a folder, a hub, or none: the Start page), switched at runtime, and what goes with it: hubs,
 // recent.json, settings.json, the hub's other apps.
 
+#include "articula/allow.hpp"
+#include "articula/guard.hpp"
 #include "articula/posix.hpp"
+#include "articula/splice.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
+#include "shared.hpp"
 #include "state.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <future>
-#include <iostream>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
-
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
-#include "articula/generate.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
-#include "text.hpp"
+#include "common.hpp"
 
 namespace articula {
 
@@ -197,11 +155,13 @@ json op_app_open(const json& in) {
   std::error_code ec;
   const fs::path base = fs::weakly_canonical(root, ec), file = fs::weakly_canonical(fs::path(root) / path, ec);
   const fs::path rel = file.lexically_relative(base);
-  if (root.empty() || path.empty() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec))
+  if (!path.empty() && (root.empty() || rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec)))
     throw say("articula.msg.bad-request", {{"why", "app_open: a file in the workspace"}});
-  const std::string url =
-      paperboat_json("app open " + app + " " + quoted_folder(root) + " --no-open", "app open").value("url", "");
+  // no file: the app on the folder; no folder either: its Start page
+  const std::string on = root.empty() ? "--start" : quoted_folder(root);
+  const std::string url = paperboat_json("app open " + app + " " + on + " --no-open", "app open").value("url", "");
   if (url.empty()) throw say("articula.msg.app-no-page", {{"app", app}});
+  if (path.empty()) return {{"url", url}};
   std::string open;  // the path, percent-encoded but for what a path keeps
   for (const unsigned char c : rel.generic_string()) {
     if (std::isalnum(c) || std::strchr("-._~/", c)) open += static_cast<char>(c);
@@ -454,22 +414,52 @@ json op_settings_write(const json& in) {
 
 // ── Switching: Open folder, Connect to a hub, Close; and a file from outside (op_open).
 
+// Where the pinned runs of a folder or a hub are (pins.hpp).
+Pins pins_of(const Place& place) {
+  const fs::path root = real_path(place.root);
+  return {root, (place.kind == "hub" ? root / ".paperboat" / "articula" : root / ".articula") / "runs"};
+}
+
+// Where the Boards of a folder or a hub are (boards.hpp); none on the Start page.
+std::optional<Boards::Place> boards_of(const Place& place) {
+  if (place.kind.empty()) return std::nullopt;
+  const fs::path root = real_path(place.root);
+  if (!place.example)
+    return Boards::Place{root, place.kind == "hub" ? ".paperboat/articula/boards" : ".articula/boards"};
+  const fs::path cache = paperboat_home() / "cache" / "articula";
+  std::error_code ec;
+  fs::create_directories(cache, ec);
+  return Boards::Place{cache, "boards/" + allow::sha256(root.string()).substr(0, 16), true};
+}
+
 // An example opened in place (paperboat#75) is read-only: omc gets it read-only (the lease's default; a
 // container enforces it), and it stays out of the recent list (its Copy is the user's).
 json work_in(Omc& omc, const Place& given) {
   Place next = given;
   example_folders(true);  // the examples as they are now: one may have been fetched since
   if (!next.kind.empty()) next.example = example_at(next.root);
+  bool other = false;
   {
     std::lock_guard lock(server_state().workspace.mutex);
+    other = server_state().workspace.place.root != next.root;
     server_state().workspace.place = next;
   }
+  if (other) {  // the runs were of the folder that was open; those pinned in this one are there
+    clear_prepared();
+    if (next.kind.empty() || next.example) server_state().kept.clear();
+    else {
+      // those pinned before the folder was a hub come along
+      if (next.kind == "hub") pins_of(next).take_in(real_path(next.root) / ".articula" / "runs");
+      server_state().kept.open(pins_of(next), next.root);
+    }
+  }
+  server_state().boards.open(boards_of(next));
   omc.set_project(next.root, !next.example);
   // what the trash has kept longer than it keeps things leaves as the folder opens
   if (!next.kind.empty() && !next.example) {
     try {
-      const json keep = trash_keep();
-      if (keep.is_number()) trash_here().clear(std::chrono::milliseconds(keep.get<long long>()));
+      const auto keep = next.kind == "hub" ? trash::kept_in_hub(next.root) : trash::kept_in_folder;
+      if (keep) trash_here().clear(*keep);
     } catch (const std::exception& e) {
       std::cerr << "articula: trash: " << e.what() << "\n";
     }
@@ -512,6 +502,8 @@ json op_tree() {
 // switches the workspace to its hub or folder first, so omc sees it. One that isn't there is made for `new` alone: a row
 // of a class that somebody else has removed since brings no empty one back (#639). No file: the model the server was
 // started on, while its workspace is still open; else none. {file, model, workspace}, and `made` where a file is new.
+// With `unread`, a file that omc can't read, for a typing mistake or as it has no class, is opened all the same, to be
+// corrected in Text: `model` is then its file's name, and `unread` what omc says of the text.
 json op_open(Omc& omc, const json& in, const Session& session) {
   Place now = current_place();
   fs::path file;
@@ -546,6 +538,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   files::Beneath::to_write(file).make_parents();
   std::string written;  // the new model's text, as this open wrote it
   std::string model;
+  json unread;
   // a new model in the open folder is the window's own write: code that was allowed stays so (allow.hpp)
   const auto before = new_model && !now.kind.empty() && inside(file, now.root) ? omc.may_carry() : std::nullopt;
   try {
@@ -568,10 +561,28 @@ json op_open(Omc& omc, const json& in, const Session& session) {
       now = *opens;
       work_in(omc, now);
     }
-    model = load_file(omc, file, [&](const char* stage) {
-      if (session.push)
-        session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
-    });
+    try {
+      model = load_file(omc, file, [&](const char* stage) {
+        if (session.push)
+          session.push(
+              wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", stage}, {"fraction", 0}}));
+      });
+    } catch (const std::runtime_error&) {
+      if (new_model || !in.value("unread", false)) throw;
+      const std::string text = as_read(as_utf8(read_whole(file)));
+      const auto turn = omc.alone();  // what omc says of the text is read by a second call
+      omc.errors();
+      const std::string classes = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
+      if (!parse_value(classes).items.empty()) throw;  // the fault is elsewhere: in another file of its package, say
+      unread = messages_json(omc.messages());
+      model = (file.filename() == "package.mo" ? file.parent_path().filename() : file.stem()).string();
+      // no name of a class: one is made of it, so that the window's requests for this text are taken (user_model)
+      if (parts_of(model).empty() || model.starts_with('.')) {
+        for (char& c : model)
+          if (!word_byte(c)) c = '_';
+        if (parts_of(model).empty()) model.insert(0, "_");  // it starts with a digit, or is a word of the language
+      }
+    }
   } catch (...) {
     std::error_code ec;
     std::ifstream now_there = open_file(file);
@@ -591,6 +602,7 @@ json op_open(Omc& omc, const json& in, const Session& session) {
   if (!now.example && !example_at(file)) remember("file", file, now.hub);
   json out{{"file", file.string()}, {"model", model}, {"workspace", place_json(now)}};
   if (made) out["made"] = true;
+  if (!unread.is_null()) out["unread"] = unread;
   return out;
 }
 
@@ -602,12 +614,18 @@ json op_about() {
   const std::string version = paperboat_version();
   const auto& shared = server_state().shared;
   return json{{"paperboat", version.empty() ? json(nullptr) : json(version)},
-              {"shared", shared ? json{{"execute", shared->run}} : json(nullptr)}};
+              {"shared", shared ? json{{"execute", guests_may_run()}} : json(nullptr)}};
 }
 
 json op_apps() { return cli_list("app list"); }
 
 json op_sessions() { return cli_list("session list"); }
+
+// `paperboat list`, for Ctrl K. Null: a Paperboat before 0.16.1 has none, and the page asks again later.
+json op_list() {
+  json rows = cli_list("list");
+  return rows.empty() ? json() : rows;
+}
 
 fs::path default_workspace() {
   if (const char* given = std::getenv("ARTICULA_WORKSPACE"); given && *given) return given;

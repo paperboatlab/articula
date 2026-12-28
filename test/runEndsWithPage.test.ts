@@ -8,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { ended } from "./run-cards.ts";
 
 const skip = skipServer("runEndsWithPage.test.ts", { omc: true });
 
@@ -45,7 +46,7 @@ test("a run ends when its page is loaded again or closed, and the new page works
     await says(page, ".notch-peek", /^balanced$/, 180_000);
     const run = async (page: Page) => {
       await page.keyboard.press("Control+r");
-      await says(page, ".sim-status", /simulating/i, 180_000);
+      await says(page, ".run-list .pb-picture-card", /simulating…| of /, 180_000);
     };
     await run(page);
     await shot(page, "run-before-reload");
@@ -64,7 +65,7 @@ test("a run ends when its page is loaded again or closed, and the new page works
     await next.reload();
     await says(next, ".notch-peek", /^balanced$/, 60_000);
     await next.keyboard.press("Control+r");
-    await says(next, ".sim-status", /completed/, 180_000);
+    await ended(next, 1, 180_000);
     assert.equal(await next.locator(".toast.error").count(), 0);
   } finally {
     await close();

@@ -5,9 +5,9 @@ import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
 import { createRoot } from "react-dom/client";
 import type { StudioModel } from "../../src/model/types.ts";
-import { Simulate } from "../../src/simulate/Simulate.tsx";
 import type { Of } from "../../src/omc/omc.ts";
 import type { Actions } from "../../src/store/index.tsx";
+import { WithFigure } from "./withFigure.tsx";
 
 // Tank's run ends when the test says (window.release()), so a tab can change while it runs
 let release = () => undefined as void;
@@ -20,8 +20,15 @@ const actions = {
           series: {},
           names: [],
           failure: { kind: "init", text: "Failed to solve the initialization problem.", log: "" },
+          kept: { run: 1, at: 0, ms: 9, start: 0, stop: 1, rows: 0, over: {}, failure: { kind: "init" } },
         })
-      : { t: [0, 1], series: { "emf.w": [0, 1] }, names: ["time", "emf.w"] },
+      : {
+          t: [0, 1],
+          series: { "emf.w": [0, 1] },
+          names: ["time", "emf.w"],
+          kept: { run: 1, at: 0, ms: 12, start: 0, stop: 1, rows: 2, over: {} },
+        },
+  runPicture: async () => ({ t: [0, 1], series: { "emf.w": [0, 1] } }),
   cancelSimulate: async () => undefined,
 } as unknown as Actions;
 const w = window as unknown as {
@@ -36,7 +43,7 @@ w.release = () => release();
 const root = createRoot(document.getElementById("root")!);
 w.show = (name) =>
   root.render(
-    <Simulate
+    <WithFigure
       actions={actions}
       model={{ name, entries: [], params: [], components: [], connections: [] } as unknown as StudioModel}
       models={[{ name: "Motor" }, { name: "Tank" }]}

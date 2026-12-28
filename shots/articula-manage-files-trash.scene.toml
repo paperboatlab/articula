@@ -1,0 +1,67 @@
+# corners 14
+version = 1
+app = "articula"
+name = "articula-manage-files-trash"
+
+[open]
+launch = "articula"
+folder = "tank-loop"
+wait = { label = "Folder: tank-loop \u00b7 switch or close" }
+
+[[step]]
+click = { text = "Basics", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 2
+
+[[step]]
+click = { text = "Control", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 4
+
+[[step]]
+press = "Delete"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { text = "Gain", in = { help = "articula.panel.files" } }
+
+[[step]]
+sleep = 4
+
+[[step]]
+press = "Delete"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { label = "More in Files" }
+
+[[step]]
+click = { text = "Trash (2)\u2026", in = { css = "[role=\"menu\"]" } }
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".dialog-head h2" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = ".dialog" }
+pad = 0

@@ -14,6 +14,8 @@
 #include <string>
 #include <utility>
 
+#include "boards.hpp"
+#include "kept.hpp"
 #include "ops.hpp"
 #include "runs.hpp"
 #include "shared.hpp"
@@ -46,7 +48,9 @@ struct ServerState {
   // Set as a shared hub's server starts (shared.hpp), before any thread, and only read from then on; none: the desktop.
   std::optional<Shared> shared;
   Runs runs;  // a shared hub's simulation
+  Kept kept;  // the runs of the open folder or hub that ended
   Stops stops;
+  Boards boards;
   // The workspace (plans/2026-11-26_11-05_one_file_workflow.md): a folder, a hub, or none (the Start page), switched
   // at runtime; omc's lease follows it (its project).
   struct {
@@ -79,11 +83,19 @@ struct ServerState {
   } packages;
 
   struct {
+    std::mutex writing_mutex;
+    std::filesystem::path writing;  // the result file of the run that goes, for how far it is; empty: none
     std::mutex built_mutex;
     std::map<std::string, Built> built;  // by model
+    // Which version of a model its runs are of (Kept): a number for its flat text, by model, with the code it was made of.
+    std::map<std::string, std::pair<std::string, std::string>> versions;
     std::mutex held_mutex;
     // What a run holds a model's inputs at (op_inputs), by model, with the code omc held as that was worked out.
     std::map<std::string, std::pair<std::string, json>> held;
+    std::mutex shape_mutex;
+    // The meshes of the runs' shapes (shape_files.cpp), each by its place here for as long as the server runs: a run is
+    // shown long after it ended.
+    std::vector<std::filesystem::path> shape_files;
   } simulate;
 
   struct {

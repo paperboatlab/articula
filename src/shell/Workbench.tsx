@@ -1,5 +1,6 @@
-// The workbench of an open folder or hub: the left card (Files and the Library), the stage with its notch, the right
-// card (the source and Simulate) on its gutter, the Variables sheet, and the dialogs of a part, Extend… and New class.
+// The workbench of an open folder or hub: the left card (Files and the Library), the stage with its notch, the figure of
+// the open run beside it, the right card (Simulate and Variables) on its gutter, and the dialogs of a part, Extend… and
+// New class.
 import type { KeyBinding } from "@codemirror/view";
 import {
   describe,
@@ -7,6 +8,7 @@ import {
   type MenuEntry,
   type NotchHandle,
   type NotchOwner,
+  SLIM_WIDTH,
   Spinner,
   Split as Gutter,
   type TransferMode,
@@ -15,8 +17,17 @@ import {
 } from "@paperboatlab/ui";
 import type { DocStates, EditorSettings } from "@paperboatlab/ui/editor";
 import type { FileHistory } from "@paperboatlab/ui/files";
-import type { SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
-import { type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction, useState } from "react";
+import type { SharedHub, SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
+import {
+  type Dispatch,
+  type DragEvent,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+  useState,
+} from "react";
+import type { Dragged } from "../boards/cards.ts";
 import { ComponentDialog } from "../component/ComponentDialog.tsx";
 import { ComponentPopover } from "../component/index.tsx";
 import { IconEditorProvider } from "../icon/editor.tsx";
@@ -25,21 +36,19 @@ import { ExtendDialog } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { RunNotch } from "../notch/index.tsx";
 import type { OmcClient } from "../omc/omc.ts";
-import { stopWords } from "../simulate/Simulate.tsx";
-import { SimulatePanel } from "../simulate/SimulatePanel.tsx";
-import type { View } from "../source/Split.tsx";
+import { type PanelSide, SimulatePanel } from "../simulate/SimulatePanel.tsx";
+import { stopWords } from "../simulate/StopCard.tsx";
 import type { Dialog, DialogsView } from "../state/dialogs.ts";
 import type { LastCheck } from "../state/messages.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { Actions, RunFailure } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import type { Run as TransferRun } from "../transfer/Transfer.tsx";
-import { InterfaceSheet, SHEET_GAP, SLIM } from "../variables/index.tsx";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
-import type { Focus, Side, Stage } from "./commands.ts";
+import type { Side, Stage, TextView } from "./commands.ts";
 import { HELP } from "./docs.ts";
 import { type AddedPart, FilesRail } from "./FilesRail.tsx";
-import { STAGE_MIN } from "./layout.ts";
+import { FIGURE_MIN, GUTTER, SIMULATE_W, STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
@@ -62,6 +71,7 @@ export type WorkbenchProps = {
   classes: ClassIndex;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
+  coming: StageViewProps["coming"];
   createNewClass: (spec: NewClassSpec) => Promise<void>;
   current: string | null;
   dialogs: DialogsView;
@@ -72,19 +82,23 @@ export type WorkbenchProps = {
   editing: string | null;
   editor: EditorSettings;
   editorHandle: RefObject<TextEditorHandle | null>;
-  exportReady: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   extending: { cls: string; as: "copy" | "extend" } | null;
   fileSteps: FileHistory;
+  /** The figure of the open run is there; its width, dragged on the gutter to the stage, and the one it has at first. */
+  figure: boolean;
+  figureW: number;
+  figureWidth: () => number;
   fileWords: { say: string; detail: string } | null;
   fit: ReturnType<typeof usePanelFit>;
-  /** Files' width and the sheet's, dragged on their inner edge (shell/layout.ts). */
+  /** Files' width, dragged on its inner edge (shell/layout.ts). */
   filesW: number;
-  focus: Focus;
+  /** The open folder's or hub's path, while it is this window's; none while another window has another one open. */
+  folder: string;
   git: GitState | null;
   keep: (id: string | null) => void;
-  laid: Record<Side | "v", boolean>;
+  laid: Record<Side | "f", boolean>;
   lastCheck: LastCheck | null;
   libClass: LibTab | null;
   markOf: StageViewProps["markOf"];
@@ -98,6 +112,8 @@ export type WorkbenchProps = {
   notch: RefObject<NotchHandle | null>;
   notes: ReturnType<typeof useToasts>;
   omc: OmcClient;
+  /** Runs dragged out of the Simulate panel, to a Board. */
+  onDragOut: (what: Dragged, e: DragEvent) => void;
   onRunning: (r: boolean) => void;
   openDialog: (dialog: Dialog) => void;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
@@ -133,25 +149,26 @@ export type WorkbenchProps = {
   setChosenFiles: Dispatch<SetStateAction<string[]>>;
   setEditing: Dispatch<SetStateAction<string | null>>;
   setExtending: Dispatch<SetStateAction<{ cls: string; as: "copy" | "extend" } | null>>;
-  setFocus: Dispatch<SetStateAction<Focus>>;
   setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
+  setFigure: Dispatch<SetStateAction<boolean>>;
+  bringFigure: (inList: boolean) => void;
+  setFigureW: (width: number) => void;
   setFilesW: (width: number) => void;
   setPopover: Dispatch<SetStateAction<string | null>>;
   setRail: Dispatch<SetStateAction<RailTab>>;
-  setSheetW: (width: number) => void;
   setShapeRun: Dispatch<SetStateAction<ShapeRun | null>>;
   setShownLib: Dispatch<SetStateAction<string | null>>;
   setSimSlot: Dispatch<SetStateAction<HTMLElement | null>>;
   setSimWidth: Dispatch<SetStateAction<number>>;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTextDirty: Dispatch<SetStateAction<boolean>>;
-  setView: Dispatch<SetStateAction<View>>;
+  setTextView: Dispatch<SetStateAction<TextView>>;
+  sharedHub: SharedHub | undefined;
   shapeRun: ShapeRun | null;
   shared: SharedSettings;
-  sheet: boolean;
-  sheetW: number;
-  /** How wide the sheet may be dragged; undefined: as wide as the kit lets it. */
-  sheetRoom?: number;
+  /** Which side the right card shows. */
+  panelSide: PanelSide;
+  onPanelSide: (side: PanelSide) => void;
   show: ReturnType<typeof useToasts>["show"];
   shown: "light" | "dark";
   shownDocs: Doc[];
@@ -168,12 +185,13 @@ export type WorkbenchProps = {
   textWaits: "The text doesn't parse: Simulate waits for it (see the mark in Text)" | undefined;
   toggle: (id: string, hide?: boolean) => void;
   trash: TrashList | null;
-  view: View;
+  textView: TextView;
   workspace: Workspace | null;
 };
 
 export function Workbench(o: WorkbenchProps) {
   const [unbalanced, setUnbalanced] = useState(false); // the notch's badge, for Simulate's warnings (#275)
+  const [figureSlot, setFigureSlot] = useState<HTMLElement | null>(null);
   const {
     actions,
     added,
@@ -188,6 +206,7 @@ export function Workbench(o: WorkbenchProps) {
     classes,
     closeDialog,
     closeDocuments,
+    coming,
     createNewClass,
     current,
     dialogs,
@@ -198,15 +217,17 @@ export function Workbench(o: WorkbenchProps) {
     editing,
     editor,
     editorHandle,
-    exportReady,
     exportWhy,
     fail,
     extending,
+    figure,
+    figureW,
+    figureWidth,
     fileSteps,
     fileWords,
     filesW,
     fit,
-    focus,
+    folder,
     git,
     keep,
     laid,
@@ -223,6 +244,7 @@ export function Workbench(o: WorkbenchProps) {
     notch,
     notes,
     omc,
+    onDragOut,
     onRunning,
     openDialog,
     openDocument,
@@ -252,28 +274,29 @@ export function Workbench(o: WorkbenchProps) {
     saveAs,
     saveCurrent,
     say,
+    bringFigure,
     setChanged,
     setChosenFiles,
     setEditing,
     setExtending,
-    setFocus,
+    setFigure,
+    setFigureW,
     setFilesW,
     setLastRun,
     setPopover,
     setRail,
-    setSheetW,
     setShapeRun,
     setShownLib,
     setSimSlot,
     setSimWidth,
     setStageView,
     setTextDirty,
-    setView,
+    setTextView,
+    sharedHub,
     shapeRun,
     shared,
-    sheet,
-    sheetRoom,
-    sheetW,
+    panelSide,
+    onPanelSide,
     show,
     shown,
     shownDocs,
@@ -290,7 +313,7 @@ export function Workbench(o: WorkbenchProps) {
     textWaits,
     toggle,
     trash,
-    view,
+    textView,
     workspace,
   } = o;
   const iconShown = stageView === "icon" && !libClass;
@@ -338,6 +361,7 @@ export function Workbench(o: WorkbenchProps) {
           setExtending,
           setFilesW,
           setRail,
+          sharedHub,
           show,
           spinning,
           toggle,
@@ -369,121 +393,139 @@ export function Workbench(o: WorkbenchProps) {
             <Gutter
               label="Simulate width"
               size={laid.r ? 38 : simWidth}
-              defaultSize={420}
+              defaultSize={SIMULATE_W}
               min={320}
               max={right.roomWidth}
-              otherMin={STAGE_MIN}
+              otherMin={STAGE_MIN + (figure ? (laid.f ? SLIM_WIDTH : figureW) + GUTTER : 0)}
               onSize={(w) => (setSimWidth(w), laid.r && toggle("r", false))}
               onHidden={() => toggle("r", true)}
             >
-              <div className="mid bay">
-                {banner}
-                {needs.notice && (
-                  <div data-help={HELP["model-needs"]} style={{ display: "contents" }}>
-                    {needs.notice}
-                  </div>
-                )}
-                <StageView
-                  {...{
-                    actions,
-                    fail,
-                    api,
-                    classes,
-                    closeDocuments,
-                    current,
-                    docMenu,
-                    docStates,
-                    docs,
-                    editor,
-                    editorHandle,
-                    git,
-                    iconClosed: !!right.hidden && !right.overlay,
-                    keep,
-                    lastCheck,
-                    libClass,
-                    markOf,
-                    model,
-                    omc,
-                    openDocument,
-                    openFile,
-                    pinned,
-                    preview,
-                    readOnly,
-                    runCheck,
-                    saveAs,
-                    setEditing,
-                    setExtending,
-                    setPopover,
-                    setShownLib,
-                    setStageView,
-                    setTextDirty,
-                    shapeRun,
-                    show,
-                    shown,
-                    shownDocs,
-                    sourceLine,
-                    stageOptions,
-                    stageView,
-                    strip,
-                    textDirty,
-                    textKeys,
-                  }}
-                />
-                <RunNotch
-                  openMode={shared.open}
-                  canExport={exportReady}
-                  why={exportWhy}
-                  beforeExport={() =>
-                    // the station is built from the file: one that can't be saved stops here, and says so
-                    saveCurrent().catch((e: Error) => {
-                      fail(e, "articula.msg.not-saved");
-                      throw e;
-                    })
-                  }
-                  onExport={place ? () => openTransfer("export", "station") : undefined}
-                  onLog={say}
-                  running={running}
-                  owner={watched ?? undefined}
-                  checking={checking}
-                  onCheck={() => void runCheck()}
-                  onSlot={setSimSlot}
-                  handle={notch}
-                  changed={changed}
-                  stopped={stopped ? stopWords(stopped).key : undefined}
-                  waits={textWaits}
-                  checked={lastCheck}
-                  unchecked={textDirty}
-                  onUnbalanced={setUnbalanced}
-                  libraries={libraries}
-                />
-              </div>
+              <Gutter
+                label="Figure width"
+                className={`stage-figure${figure ? "" : " away"}${figure && !laid.f ? "" : " fixed"}`}
+                size={!figure ? 0 : laid.f ? SLIM_WIDTH : figureW}
+                defaultSize={figureWidth()}
+                min={FIGURE_MIN}
+                max={fit.panel("f").roomWidth}
+                otherMin={STAGE_MIN}
+                onSize={setFigureW}
+              >
+                <div className="mid bay">
+                  {banner}
+                  {needs.notice && (
+                    <div data-help={HELP["model-needs"]} style={{ display: "contents" }}>
+                      {needs.notice}
+                    </div>
+                  )}
+                  <StageView
+                    {...{
+                      actions,
+                      fail,
+                      api,
+                      classes,
+                      closeDocuments,
+                      coming,
+                      current,
+                      docMenu,
+                      docStates,
+                      docs,
+                      editor,
+                      editorHandle,
+                      git,
+                      iconClosed: !!right.hidden && !right.overlay,
+                      keep,
+                      lastCheck,
+                      libClass,
+                      markOf,
+                      model,
+                      omc,
+                      openDocument,
+                      openFile,
+                      pinned,
+                      preview,
+                      readOnly,
+                      runCheck,
+                      saveAs,
+                      setEditing,
+                      setExtending,
+                      setPopover,
+                      setShownLib,
+                      setStageView,
+                      setTextDirty,
+                      setTextView,
+                      shapeRun,
+                      show,
+                      shown,
+                      shownDocs,
+                      sourceLine,
+                      stageOptions,
+                      stageView,
+                      strip,
+                      textDirty,
+                      textKeys,
+                      textView,
+                    }}
+                  />
+                  <RunNotch
+                    openMode={shared.open}
+                    canExport={canExport}
+                    why={exportWhy}
+                    beforeExport={() =>
+                      // the station is built from the file: one that can't be saved stops here, and says so
+                      saveCurrent().catch((e: Error) => {
+                        fail(e, "articula.msg.not-saved");
+                        throw e;
+                      })
+                    }
+                    onExport={place ? () => openTransfer("export", "station") : undefined}
+                    onLog={say}
+                    running={running}
+                    owner={watched ?? undefined}
+                    checking={checking}
+                    onCheck={() => void runCheck()}
+                    onSlot={setSimSlot}
+                    handle={notch}
+                    changed={changed}
+                    stopped={stopped ? stopWords(stopped).key : undefined}
+                    waits={textWaits}
+                    checked={lastCheck}
+                    unchecked={textDirty}
+                    onUnbalanced={setUnbalanced}
+                    libraries={libraries}
+                  />
+                </div>
+                <div className="figure-slot" ref={setFigureSlot} data-own-keys />
+              </Gutter>
               <SimulatePanel
                 {...{
                   actions,
                   api,
-                  editor,
+                  figureSlot,
+                  side: panelSide,
+                  onSide: onPanelSide,
+                  figureW: figure ? figureW : 0,
                   fit,
-                  focus,
+                  folder,
                   icon: iconShown,
                   model,
+                  onDragOut,
                   onRunning,
                   onWatch: setWatched,
                   openStop,
                   place,
                   readOnly,
+                  mayPin: !!place && !readOnly,
+                  bringFigure,
                   setChanged,
-                  setFocus,
+                  setFigure,
                   setLastRun,
                   setShapeRun,
-                  setView,
                   show,
-                  shown,
                   shownDocs,
                   simSlot,
                   simWidth,
                   textWaits,
                   unbalanced,
-                  view,
                 }}
               />
             </Gutter>
@@ -496,19 +538,6 @@ export function Workbench(o: WorkbenchProps) {
               onClose={() => setEditing(null)}
             />
           )}
-          <InterfaceSheet
-            open={sheet}
-            hidden={laid.v}
-            overlay={fit.overlay === "v"}
-            onFold={() => fit.fold("v")}
-            onOpen={() => fit.set("v", false)}
-            onClose={() => fit.set("v", true)}
-            canExport={canExport}
-            slot={laid.v ? SLIM : laid.r ? sheetW : Math.max(SLIM, sheetW - SHEET_GAP - simWidth)}
-            width={sheetW}
-            roomWidth={sheetRoom}
-            onWidth={setSheetW}
-          />
         </>
       )}
       {extending && (

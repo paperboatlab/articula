@@ -111,31 +111,67 @@ std::string refusal(const mo::Shared& shared, const json& request) {
 // Every op of the server, by what a guest gets where code may not run: "" runs, else the refusal. An op the server
 // gains goes here and into the table of shared.cpp.
 const std::map<std::string, std::set<std::string>> kOps = {
-    {"", {"about",        "build_fresh",   "cancel",
-          "check_model",  "code",          "config",
-          "create_class", "delete_class",  "delete_package",
-          "diagram",      "draw",          "duplicate_class",
-          "example_copy", "examples",      "get_messages",
-          "git",          "icon",          "instantiate_model",
-          "move_class",   "new_package",   "omc",
-          "open",         "packages",      "parse_text",
-          "parts",        "read_data",     "read_file",
-          "recent",       "rename_class",  "run_result",
-          "settings",     "trash_delete",  "trash_empty",
-          "trash_list",   "trash_restore", "tree",
-          "uses",         "workspace",     "inputs",
-          "components",   "catch_up"}},
-    {"needs-run", {"export", "generate", "simulate", "transfer"}},
+    {"",
+     {"about",
+      "build_fresh",
+      "cancel",
+      "check_model",
+      "class_uses",
+      "code",
+      "config",
+      "create_class",
+      "delete_class",
+      "delete_package",
+      "diagram",
+      "draw",
+      "duplicate_class",
+      "example_copy",
+      "examples",
+      "git",
+      "icon",
+      "instantiate_model",
+      "move_class",
+      "new_package",
+      "omc",
+      "open",
+      "packages",
+      "parse_text",
+      "parts",
+      "read_data",
+      "read_file",
+      "recent",
+      "rename_class",
+      "run_result",
+      "settings",
+      "trash_delete",
+      "trash_empty",
+      "trash_list",
+      "trash_restore",
+      "tree",
+      "uses",
+      "workspace",
+      "inputs",
+      "components",
+      "catch_up",
+      "runs",
+      "boards",
+      "board_put",
+      "board_rename",
+      "board_remove",
+      "board_pin",
+      "board_keep_pin",
+      "board_forget_pin"}},
+    {"needs-run", {"allow_code", "export", "generate", "run_pin", "runs_remove", "simulate", "transfer"}},
     {"use-draw", {"put_back", "save", "set_graphic", "set_icon"}},
     {"host-only",
-     {"allow_code",
-      "app_open",
+     {"app_open",
       "apps",
       "close_workspace",
       "connect",
       "example_open",
       "hub_files",
       "hubs",
+      "list",
       "make_machine",
       "manage_runtimes",
       "open_folder",
@@ -148,7 +184,10 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_make",
       "package_pack",
       "package_plan",
+      "prepare_save",
       "recent_forget",
+      "save_prepared",
+      "saved_prepared",
       "sessions",
       "settings_write"}},
 };
@@ -195,7 +234,7 @@ TEST_CASE("a guest gets what the table says, and no op it doesn't list", "[share
       for (const std::string& op : ops) {
         INFO(op);
         // running, and allowing what runs, are for guests of a hub shared for that
-        const bool runs = hub == &open && (answer == "needs-run" || op == "allow_code");
+        const bool runs = hub == &open && answer == "needs-run";
         CHECK(refusal(hub->shared, request_of(*hub, op)) == (runs ? "" : answer));
       }
   }
@@ -392,7 +431,8 @@ TEST_CASE("while one person's run goes, another's run is refused at once, and wh
   CHECK(read.wait_for(std::chrono::seconds(2)) == std::future_status::timeout);
   REQUIRE(op(omc, {{"id", 6}, {"op", "cancel"}}, ada)["ok"] == true);
   REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
-  CHECK(run.get().value("msg", "") == "articula.msg.cancelled");
+  const json ended = run.get();  // stopped before its first row, or after some
+  CHECK((ended.value("msg", "") == "articula.msg.cancelled" || ended["result"]["failure"]["kind"] == "stopped"));
   REQUIRE(read.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
   const json reply = read.get();
   INFO(reply.dump().substr(0, 400));
@@ -624,7 +664,7 @@ TEST_CASE("a guest writes nothing in the hub's packages, nor in a hub inside it"
   CHECK(asked("create_class", "file", hub.at("packages-of-mine.mo")).empty());
 
   // the trash: what was in a package comes back by the host's hand only
-  mo::trash::Folder bin(hub.root, hub.root / ".paperboat" / "trash", "Articula");
+  trash::Folder bin(hub.root, hub.root / ".paperboat" / "trash", "Articula");
   const std::string package = bin.put("packages/rig/Gear.mo")["id"], own = bin.put("parts/Arm.mo")["id"];
   CHECK(asked("trash_restore", "entry", package) == "hub-packages");
   CHECK(asked("trash_restore", "entry", own).empty());
@@ -751,6 +791,7 @@ TEST_CASE("a guest hears how the container engine does, not why it failed nor wh
         json{{"event", "runtime.pulling"}, {"runtime", "julia@1.11.9"}, {"backend", "podman"}});
   CHECK(told({{"event", "runtime.pulling"}, {"runtime", "fortran@1.0"}}).is_null());
   CHECK(told({{"event", "packages.native_only"}, {"runtime", "omc@1.27"}, {"project", secret}}).is_null());
+  CHECK(told({{"event", "list.changed"}}).is_null());
 }
 
 TEST_CASE("a guest's examples are Paperboat's and the hub's own, and Copy takes no other", "[shared]") {
@@ -924,6 +965,10 @@ TEST_CASE("a shared hub simulates one model at a time, and each page hears whose
                      {"who", {{"name", "Ada"}, {"color", 2}}},
                      {"mine", false}});
   CHECK((*runs.message(ada))["run"]["mine"] == true);
+  runs.stage(n, "simulating", 1.2);  // how far it is
+  runs.stage(n, "simulating", 1.2);
+  CHECK(told == 3);
+  CHECK((*runs.message(bo))["run"]["time"] == 1.2);
 
   // another's run stops only when the page names it, having asked
   CHECK_FALSE(runs.stop(bo, std::nullopt));
@@ -931,28 +976,25 @@ TEST_CASE("a shared hub simulates one model at a time, and each page hears whose
   CHECK(runs.stop(bo, n));
   runs.end(n, "cancelled");
   CHECK((*runs.message(ada))["run"]["stoppedBy"] == json{{"name", "Bo"}, {"color", 3}});
+  CHECK_FALSE((*runs.message(ada))["run"].contains("time"));
   CHECK_FALSE(runs.going());
   CHECK_FALSE(runs.stop(ada, n));
   runs.stage(n, "simulating");  // ended: nothing more of it
-  runs.end(n, "done", {{"t", {0}}});
-  CHECK(told == 3);
-  CHECK(refusal([&] { runs.result(n); }) == "run-gone");
+  runs.end(n, "done");
+  CHECK(told == 4);
 
-  // one's own run stops unnamed, and its results are there for whoever watched
+  // one's own run stops unnamed
   const int m = runs.begin(bo, "Furuta.Arm", 1, "/hub/Arm.mo");
   CHECK(m != n);
   CHECK(runs.stop(bo, std::nullopt));
-  runs.end(m, "done", {{"t", {0, 1}}});
+  runs.end(m, "done");
   CHECK((*runs.message(ada))["run"]["stage"] == "done");
   CHECK((*runs.message(ada))["run"]["file"] == "/hub/Arm.mo");  // another file may have a model of its name
   CHECK_FALSE((*runs.message(ada))["run"].contains("stoppedBy"));
-  CHECK(runs.result(m) == json{{"t", {0, 1}}});
-  CHECK(refusal([&] { runs.result(n); }) == "run-gone");
-  // a run that fails says why, and keeps the last results
+  // a run that fails says why
   const int k = runs.begin(ada, "Furuta.Rig", 1);
-  runs.end(k, "failed", nullptr, "omc said no");
+  runs.end(k, "failed", "omc said no");
   CHECK((*runs.message(bo))["run"]["error"] == "omc said no");
-  CHECK(runs.result(m) == json{{"t", {0, 1}}});
 }
 
 #if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
@@ -965,11 +1007,12 @@ struct Page {
   std::map<int, json> replies;
   int closed = 0, last = 0;
   bool open = false;
-  std::vector<json> runs;  // the `run` of each run message
-  std::vector<json> news;  // each `packages` and `runtime` message
+  std::vector<json> runs;    // the `run` of each run message
+  std::vector<json> news;    // each `packages` and `runtime` message
+  std::vector<json> boards;  // each `boards` and `board_write` message
   ix::WebSocket ws;
 
-  Page(int port, const std::string& token, const std::string& name = "") {
+  Page(int port, const std::string& token, const std::string& name = "", const std::string& may = "") {
     ws.setUrl("ws://127.0.0.1:" + std::to_string(port));
     ws.disableAutomaticReconnection();
     ix::WebSocketHttpHeaders headers;
@@ -977,6 +1020,7 @@ struct Page {
     if (!name.empty())  // as the share's front says who a page is
       headers["X-Articula-Person"] = name, headers["X-Articula-Name"] = name + "%20B",
       headers["X-Articula-Color"] = "2";
+    if (!may.empty()) headers["X-Articula-May"] = may;
     ws.setExtraHeaders(headers);
     ws.setOnMessageCallback([this](const ix::WebSocketMessagePtr& m) {
       std::lock_guard lock(mutex);
@@ -988,6 +1032,8 @@ struct Page {
         if (j.is_object() && j.value("op", "") == "run") runs.push_back(j["run"]);
         if (j.is_object() && !j.contains("id") && (j.value("op", "") == "packages" || j.value("op", "") == "runtime"))
           news.push_back(j);
+        if (j.is_object() && !j.contains("id") && (j.value("op", "") == "boards" || j.value("op", "") == "board_write"))
+          boards.push_back(j);
       }
       heard.notify_all();
     });
@@ -1003,6 +1049,14 @@ struct Page {
     const auto found = [&] { return std::ranges::find_if(runs, [&](const json& r) { return r["stage"] == stage; }); };
     heard.wait_for(lock, std::chrono::seconds(10), [&] { return found() != runs.end(); });
     return found() == runs.end() ? json() : *found();
+  }
+
+  // The Boards' news so far, once there is one like `wanted` ({op: "boards"}, or a Board that couldn't be written).
+  std::vector<json> heard_of_boards(const std::string& wanted) {
+    std::unique_lock lock(mutex);
+    heard.wait_for(lock, std::chrono::seconds(10),
+                   [&] { return std::ranges::any_of(boards, [&](const json& b) { return b["op"] == wanted; }); });
+    return std::exchange(boards, {});
   }
 
   json ask(json request) {
@@ -1130,6 +1184,43 @@ TEST_CASE("a shared server answers its front alone, holds a page to the table an
   CHECK(page.ask({{"op", "rename_class"}, {"file", hub.at("Tank.mo")}, {"name", "Tank"}, {"newName", "Sea"}})["ok"] ==
         false);
   CHECK(said() == std::vector<std::string>{R"({"held":true})", R"({"held":false})"});
+
+  CHECK(server.ends_with_its_front());
+  writer.stop();
+}
+
+TEST_CASE("a shared server goes by each person's right, and asks its front again as a run's turn comes", "[shared]") {
+  ix::initNetSystem();
+  const Hub hub;
+  const int port = mo::free_port(), writer_port = mo::free_port();
+  Server server(hub, port, writer_port);
+
+  std::mutex mutex;
+  std::vector<std::string> heard;
+  ix::HttpServer writer(writer_port, "127.0.0.1");
+  writer.setOnConnectionCallback([&](ix::HttpRequestPtr request, std::shared_ptr<ix::ConnectionState>) {
+    std::lock_guard lock(mutex);
+    heard.push_back(request->body);
+    // Ada's right was taken away since her page was opened
+    const bool no = request->body == R"({"may":"Ada"})";
+    return std::make_shared<ix::HttpResponse>(no ? 403 : 200, no ? "Forbidden" : "OK", ix::HttpErrorCode::Ok,
+                                              ix::WebSocketHttpHeaders{}, "");
+  });
+  REQUIRE(writer.listen().first);
+  writer.start();
+  for (int i = 0; i < 100 && Page(port, "token-1").closed != 0; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+  Page ada(port, "token-1", "Ada", "run"), ben(port, "token-1", "Ben", "edit"), older(port, "token-1", "Cleo");
+  CHECK(ada.ask({{"op", "about"}})["result"]["shared"] == json{{"execute", true}});
+  CHECK(ben.ask({{"op", "about"}})["result"]["shared"] == json{{"execute", false}});
+  CHECK(older.ask({{"op", "about"}})["result"]["shared"] == json{{"execute", false}});  // the share's one word
+  const json run{{"op", "simulate"}, {"model", "Tank"}, {"file", "/furuta-lab/Tank.mo"}, {"stop", 1}};
+  CHECK(ben.ask(run)["msg"] == "articula.msg.needs-run");
+  CHECK(ben.ask({{"op", "cancel"}, {"run", 1}})["result"]["stopped"] == 0);
+  CHECK(older.ask(run)["msg"] == "articula.msg.needs-run");
+  CHECK(ada.ask(run)["msg"] == "articula.msg.needs-run");  // by the front's word, as its turn came
+  CHECK(std::ranges::count(heard, std::string(R"({"may":"Ada"})")) == 1);
 
   CHECK(server.ends_with_its_front());
   writer.stop();
@@ -1399,8 +1490,108 @@ TEST_CASE("every page of a shared hub hears a run, as its own or another's", "[s
   CHECK(theirs["error"].get<std::string>().find(hub.root.string()) == std::string::npos);
   CHECK(ada.run("failed")["mine"] == true);
   CHECK(bo.run("starting")["n"] == theirs["n"]);
-  CHECK(bo.ask({{"op", "run_result"}, {"run", theirs["n"]}})["msg"] == "articula.msg.run-gone");
+  // none was kept of it, and a guest asks for the runs of this hub's models alone
+  CHECK(bo.ask({{"op", "runs"}})["result"] == json::array());
+  CHECK(bo.ask({{"op", "run_result"}, {"file", "Tank"}, {"run", 1}})["msg"] == "articula.msg.run-gone");
   CHECK(bo.ask({{"op", "cancel"}})["result"] == json{{"stopped", 0}});
+  CHECK(server.ends_with_its_front());
+}
+
+TEST_CASE("the people of a shared hub have its Boards together, whoever may run code", "[shared]") {
+  const Hub hub;
+  const fs::path dir = hub.root / ".paperboat" / "articula" / "boards";
+  const int port = mo::free_port();
+  Server server(hub, port, 1);
+  for (int i = 0; i < 100 && Page(port, "token-1").closed; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  Page ada(port, "token-1", "ada"), bo(port, "token-1", "bo");
+  REQUIRE(ada.open);
+  REQUIRE(bo.open);
+  const auto files = [&](Page& page) { return page.ask({{"op", "boards"}})["result"]["files"]; };
+
+  // where they are is said from the hub's root, and a Board's text is as its writer typed it
+  const std::string text = "name = \"Compare\"\n# " + hub.root.string() + "\n";
+  const json made =
+      ada.ask({{"op", "board_put"}, {"board", "compare"}, {"text", text}, {"rev", nullptr}, {"fresh", true}});
+  REQUIRE(made["ok"] == true);
+  const json rev = made["result"]["rev"];
+  CHECK(read_text(dir / "compare.toml") == text);
+  CHECK(bo.heard_of_boards("boards") == std::vector<json>{{{"op", "boards"}}});
+  const json listed = bo.ask({{"op", "boards"}})["result"];
+  CHECK(listed["dir"] == "/furuta-lab/.paperboat/articula/boards");
+  CHECK(listed["files"] == json::array({{{"file", "compare"}, {"text", text}, {"rev", rev}}}));
+
+  // two at once: the second gets the first's, and nothing is written
+  const std::string next = "name = \"Compare\"\ncolumns = 3\n";
+  const json second = bo.ask({{"op", "board_put"}, {"board", "compare"}, {"text", next}, {"rev", rev}});
+  REQUIRE(second["ok"] == true);
+  CHECK(ada.heard_of_boards("boards").size() == 1);  // and not of its own
+  const json stale = ada.ask({{"op", "board_put"}, {"board", "compare"}, {"text", text}, {"rev", rev}});
+  CHECK(stale["result"] == json{{"conflict", {{"text", next}, {"rev", second["result"]["rev"]}}}});
+  CHECK(read_text(dir / "compare.toml") == next);
+
+  for (const char* name : {"../../../../outside/x", "../hub", "/etc/x", ".hidden"}) {
+    INFO(name);
+    CHECK(ada.ask({{"op", "board_put"}, {"board", name}, {"text", text}, {"fresh", true}})["msg"] ==
+          "articula.msg.board-name");
+    CHECK(ada.ask({{"op", "board_rename"}, {"board", "compare"}, {"to", name}, {"text", next}, {"rev", rev}})["msg"] ==
+          "articula.msg.board-name");
+  }
+  CHECK(ada.ask({{"op", "board_keep_pin"}, {"board", "compare"}, {"card", "../../c1"}, {"pin", {{"run", 3}}}})["ok"] ==
+        true);
+  CHECK(fs::exists(dir / "compare" / "..%2F..%2Fc1.json"));
+  CHECK(bo.heard_of_boards("boards").size() == 1);  // told when the pin copy lands
+  CHECK(bo.ask({{"op", "board_pin"}, {"board", "compare"}, {"card", "../../c1"}})["result"]["pin"] == json{{"run", 3}});
+
+  const json renamed = bo.ask({{"op", "board_rename"},
+                               {"board", "compare"},
+                               {"to", "damping"},
+                               {"text", next},
+                               {"rev", second["result"]["rev"]}});
+  CHECK(renamed["result"]["file"] == "damping");
+  // edited by hand in the hub: both are told
+  CHECK(ada.heard_of_boards("boards").size() == 1);
+  std::ofstream(dir / "by-hand.toml") << "name = \"By hand\"\n";
+  CHECK(ada.heard_of_boards("boards").size() == 1);
+  CHECK(bo.heard_of_boards("boards").size() == 1);
+  CHECK(ada.ask({{"op", "board_remove"}, {"board", "by-hand"}})["ok"] == true);
+  CHECK(ada.ask({{"op", "board_remove"}, {"board", "by-hand"}})["msg"] == "articula.msg.board-unknown");
+  CHECK(files(bo).size() == 1);
+
+  // one that can't be written: both are told, by its name, and nothing said holds where the hub is
+  if (::geteuid() != 0) {
+    fs::permissions(dir, fs::perms::owner_read | fs::perms::owner_exec);
+    const json held =
+        ada.ask({{"op", "board_put"}, {"board", "damping"}, {"text", text}, {"rev", renamed["result"]["rev"]}});
+    CHECK(held["ok"] == true);
+    for (Page* page : {&ada, &bo}) {
+      const auto news = page->heard_of_boards("board_write");
+      CHECK(std::ranges::find(news, json{{"op", "board_write"},
+                                         {"file", "damping"},
+                                         {"name", "Compare"},
+                                         {"error", "its folder is read-only"}}) != news.end());
+    }
+    const json refused = bo.ask({{"op", "board_remove"}, {"board", "damping"}});
+    CHECK(refused["msg"] == "articula.msg.cannot-write");
+    CHECK(refused.dump().find(hub.root.string()) == std::string::npos);
+    fs::permissions(dir, fs::perms::owner_all);
+    const auto news = bo.heard_of_boards("board_write");
+    CHECK(std::ranges::find(
+              news, json{{"op", "board_write"}, {"file", "damping"}, {"name", "Compare"}, {"error", nullptr}}) !=
+          news.end());
+    CHECK(read_text(dir / "damping.toml") == text);
+  }
+
+  // the hub's Boards folder a link out of it: nothing of what is there, and nothing goes there
+  fs::rename(dir, hub.outside / "boards");
+  fs::create_directory_symlink(hub.outside / "boards", dir);
+  const json out = ada.ask({{"op", "boards"}});
+  CHECK(out["msg"] == "articula.msg.board-unread");
+  CHECK(out.dump().find(hub.base.string()) == std::string::npos);
+  CHECK(ada.ask({{"op", "board_put"}, {"board", "new"}, {"text", text}, {"fresh", true}})["ok"] == false);
+  CHECK(ada.ask({{"op", "board_remove"}, {"board", "damping"}})["ok"] == false);
+  CHECK_FALSE(fs::exists(hub.outside / "boards" / "new.toml"));
+  CHECK(fs::exists(hub.outside / "boards" / "damping.toml"));
   CHECK(server.ends_with_its_front());
 }
 #endif

@@ -2,6 +2,7 @@
 // moved as a part is, by what is drawn of it; the squares at its corners or its points give it another size or shape,
 // and a double-click on a text rewords it. One that can't be changed by itself is only drawn.
 
+import { commandKey } from "@paperboatlab/ui";
 import { EdgeLabelRenderer, useReactFlow, type Node, type NodeProps } from "@xyflow/react";
 import { createContext, useContext, useRef, useState, type CSSProperties } from "react";
 import { fontOf, GraphicArt, textSize } from "../icon/art.tsx";
@@ -21,10 +22,9 @@ type Changes = {
   locked: boolean;
   /** The one that has squares to take: selected, and alone. */
   open: string | null;
+  /** The text whose words are typed over, which the field stands in for. */
   rewording: string | null;
   reshape(id: string, points: Xy[]): Promise<void>;
-  /** `words`: null keeps what it says. */
-  reword(id: string, words: string | null): void;
 };
 /** What the canvas lets its wires and its drawings do. */
 export const Changing = createContext<Changes>({
@@ -32,7 +32,6 @@ export const Changing = createContext<Changes>({
   open: null,
   rewording: null,
   reshape: () => Promise.resolve(),
-  reword: () => undefined,
 });
 
 /** The graphic's box on the canvas, in its px. A flat line has some height too: a box of none is in every other. */
@@ -66,8 +65,9 @@ function Press({ g }: { g: ArtGraphic }) {
 }
 
 /** The words of a text, typed over where they stand. A line break is written `\n`, as in Modelica. */
-function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string | null): void }) {
-  const said = g.text ?? "";
+export function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string | null): void }) {
+  // what it opened with: a text that somebody else words meanwhile is not taken for typing here
+  const [said] = useState(g.text ?? "");
   const broken = said.includes("\n");
   const shown = broken ? said.replaceAll("\n", "\\n") : said;
   const done = useRef(false);
@@ -95,6 +95,8 @@ function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string
       onFocus={(e) => e.currentTarget.select()}
       onBlur={(e) => end(e.currentTarget.value)}
       onKeyDown={(e) => {
+        // Save goes on to the window, with what is typed; the other keys are the field's
+        if (commandKey(e) && e.key.toLowerCase() === "s") return end(e.currentTarget.value);
         e.stopPropagation();
         if (e.key === "Enter") end(e.currentTarget.value);
         if (e.key === "Escape") end(null);
@@ -104,7 +106,7 @@ function Reword({ g, at, onDone }: { g: ArtGraphic; at: Xy; onDone(words: string
 }
 
 export function DrawingView({ id, data, selected, positionAbsoluteX, positionAbsoluteY }: NodeProps<DrawingNode>) {
-  const { open, rewording, reshape, reword } = useContext(Changing);
+  const { open, rewording, reshape } = useContext(Changing);
   const { screenToFlowPosition } = useReactFlow();
   const [draft, setDraft] = useState<Xy[] | null>(null);
   const grab = useRef<{ i: number; from: ArtGraphic; made: Xy[] | null } | null>(null);
@@ -178,11 +180,6 @@ export function DrawingView({ id, data, selected, positionAbsoluteX, positionAbs
               />
             );
           })}
-        </EdgeLabelRenderer>
-      )}
-      {typing && (
-        <EdgeLabelRenderer>
-          <Reword g={g} at={centre} onDone={(words) => reword(id, words)} />
         </EdgeLabelRenderer>
       )}
     </>

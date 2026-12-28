@@ -1,0 +1,25 @@
+# corners 16
+version = 1
+app = "articula"
+name = "articula-open-examples-search"
+
+[open]
+launch = "articula"
+folder = "motor"
+wait = { label = "Folder: motor \u00b7 switch or close" }
+
+[[step]]
+press = "Control+k"
+
+[[step]]
+sleep = 1
+
+[[step]]
+type = "open example"
+
+[[step]]
+sleep = 3
+
+[shots.crop]
+on = { css = ".search-box" }
+pad = 0

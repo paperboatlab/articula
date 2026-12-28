@@ -2,58 +2,17 @@
 // trash, read and save, the config file, a screenshot, data for an import.
 
 #include "ops.hpp"
+#include "shared.hpp"
 #include "state.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <future>
-#include <iostream>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
+#include <deque>
+#include <list>
 
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
+#include "common.hpp"
 #include "articula/draw.hpp"
-#include "articula/generate.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
 #include "articula/splice.hpp"
+#include "articula/uses.hpp"
 #include "articula/write.hpp"
-#include "text.hpp"
 
 namespace articula {
 
@@ -250,7 +209,6 @@ files::Beneath at(const fs::path& path) { return files::Beneath::to_write(path);
 
 // ── The trash (paperboat-ui#205): Delete… moves a class or a package there, and it comes back (Restore, Ctrl Z in
 // Files). In a hub the hub's `.paperboat/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
-/** How long the trash keeps things, in ms (null: until emptied): 30 days in a folder, a hub's `keep` in a hub. */
 /** A path in the workspace as the trash names it: relative to the root, with `/`. */
 std::string in_root(const fs::path& abs) {
   return abs.lexically_relative(real_path(workspace_root())).generic_string();
@@ -265,14 +223,55 @@ void write_order(const fs::path& order_file, const std::vector<std::string>& nam
   write_file(order_file, text);
 }
 
-// A file and the place it moves to, held for one step on both: in one order, so that no two steps wait for each other.
+// A file or folder of the workspace to the trash, held as by any writer meanwhile: what is written into it by now goes
+// with it, and nothing puts it back.
+json to_trash(const fs::path& abs) {
+  const std::string path = in_root(abs);
+  std::optional<FileHold> held;
+  try {
+    held.emplace(abs);
+  } catch (const Unwritten& e) {  // said as the trash says what it can't move
+    const bool denied = e.code == std::errc::permission_denied || e.code == std::errc::operation_not_permitted;
+    throw say("articula.msg.not-trashed", {{"path", path}, {"why", denied ? "permission is denied" : e.why}});
+  }
+  json out = trash_here().put(path);
+  out.erase("changed");  // for an undo that says what it expects, which this page's doesn't
+  return out;
+}
+
+// The place a trash entry goes back to, held as by any writer: one that found no file there, and is about to make one,
+// would write over what came back.
+void hold_return(const trash::Folder& bin, const std::string& id, std::optional<FileHold>& held) {
+  for (const json& entry : bin.list()) {
+    if (entry["id"] != id) continue;
+    const std::string path = entry["path"];
+    const fs::path to = bin.inside(path);
+    if (to == bin.root()) continue;  // nothing is beside the folder itself to hold it by
+    try {
+      at(to).what();  // a link on the way, where none is followed: refused as the trash does, not as a file not written
+    } catch (const files::Refused& e) {
+      throw trash::Refused(path + ": " + e.what(), "refused");
+    }
+    held.emplace(to);
+  }
+}
+
+// The files one step writes or moves, held for all of it: in one order, so that no two steps wait for each other.
 class FileHolds {
  public:
-  FileHolds(const fs::path& a, const fs::path& b) : first_(std::min(a, b)), second_(std::max(a, b)) {}
-  void check() const { first_.check(), second_.check(); }
+  explicit FileHolds(std::vector<fs::path> files) {
+    std::ranges::sort(files);
+    const auto twice = std::ranges::unique(files);
+    files.erase(twice.begin(), twice.end());
+    for (const fs::path& file : files) held_.emplace_back(file);
+  }
+  FileHolds(const fs::path& a, const fs::path& b) : FileHolds(std::vector<fs::path>{a, b}) {}
+  void check() const {
+    for (const FileHold& one : held_) one.check();
+  }
 
  private:
-  FileHold first_, second_;
+  std::list<FileHold> held_;
 };
 
 // An op that writes more than once takes back what it did when a later step fails.
@@ -424,27 +423,25 @@ void order_without(const fs::path& dir, const std::string& name, Undo& undo) {
   undo.add([order_file, listed, left = read_whole(order_file)] { write_over(order_file, left, listed); });
 }
 
-// Put `to` where `from` stood in a package.order (append it when `from` is not listed).
+// Put `to` where `from` stands in a package.order (append it when `from` is not listed). Every other byte stays.
 void order_rename(const fs::path& dir, const std::string& from, const std::string& to) {
   const fs::path order_file = order_of(dir);
   const FileHold held(order_file);
-  std::vector<std::string> lines;
+  std::string text = fs::exists(order_file) ? read_whole(order_file) : std::string();
   bool found = false;
-  if (fs::exists(order_file)) {
-    std::ifstream in = open_file(order_file);
-    for (std::string line; std::getline(in, line);) {
-      const std::size_t first = line.find_first_not_of(" \t\r");
-      if (first == std::string::npos) continue;
-      std::string one = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
-      if (one == from) {
-        one = to;
-        found = true;
-      }
-      lines.push_back(one);
+  for (std::size_t line = 0; line < text.size();) {
+    const std::size_t first = text.find_first_not_of(" \t\r", line);
+    if (first == std::string::npos) break;
+    const std::size_t after = std::min(text.find_first_of(" \t\r\n", first), text.size());
+    if (std::string_view(text).substr(first, after - first) == from) {
+      text.replace(first, from.size(), to);
+      found = true;
     }
+    const std::size_t end = text.find('\n', first);
+    line = end == std::string::npos ? text.size() : end + 1;
   }
-  if (!found) lines.push_back(to);
-  write_order(order_file, lines);
+  if (!found) text += (text.empty() || text.back() == '\n' ? "" : "\n") + to + "\n";
+  write_file(order_file, text);
 }
 
 }  // namespace
@@ -494,30 +491,198 @@ json op_duplicate_class(const json& in) {
   return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
 }
 
-// Rename a class: the file (Name.mo), the class name inside it (as duplicate does: every whole
-// word), and its line in package.order, keeping its place. Other classes that use it are not edited.
-json op_rename_class(const json& in) {
+namespace {
+
+// Every .mo file of the open folder or hub, for what uses a class of it (uses.hpp): not those of hidden folders (the
+// trash, the recovery copies), nor those reached through a link.
+std::vector<uses::Source> model_sources() {
+  constexpr std::size_t most = 20000;  // .mo files: a rename that leaves some out would break what uses them
+  std::vector<uses::Source> out;
+  std::error_code ec;
+  std::size_t seen = 0;
+  for (auto it = fs::recursive_directory_iterator(real_path(workspace_root()),
+                                                  fs::directory_options::skip_permission_denied, ec);
+       !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    const fs::path& path = it->path();
+    std::error_code none;
+    if (hidden_name(path.filename().string())) {
+      if (it->is_directory(none)) it.disable_recursion_pending();
+      continue;
+    }
+    if (path.extension() != ".mo" || !fs::is_regular_file(it->symlink_status(none))) continue;
+    if (++seen > most) throw say("articula.msg.rename-too-many");
+    const fs::path package = package_of(path);
+    try {
+      out.push_back(
+          {path, package.empty() ? path.parent_path() : package.parent_path().parent_path(), read_whole(path)});
+    } catch (const Said&) {  // gone meanwhile, or not to be read
+    }
+  }
+  std::ranges::sort(out, {}, &uses::Source::file);
+  return out;
+}
+
+// A file as the rename's words name it, as Files lists it: the class's name, a package's its folder's.
+std::string listed_name(const fs::path& file) {
+  return file.filename() == "package.mo" ? file.parent_path().filename().string() : file.stem().string();
+}
+
+// Whether omc can't read the file's text.
+bool mistaken(Omc& omc, const uses::Source& source) {
+  try {
+    const std::string found =
+        omc.call("parseString(" + quote(as_utf8(source.text)) + ", " + quote(source.file.string()) + ")");
+    if (!parse_value(found).items.empty()) return false;
+    omc.call("getErrorString()");  // the rename says it, the Console needn't
+    return true;
+  } catch (const OmcError&) {  // no OpenModelica: nothing is known of mistakes
+    return false;
+  }
+}
+
+// Why a rename leaves `source` as it is, "" when it changes it.
+std::string unchangeable(Omc& omc, const uses::Source& source) {
+  if (example_at(source.file)) return "example";
+  std::error_code ec;
+  if (no_write_bit(fs::status(source.file, ec)) || no_write_bit(fs::status(source.file.parent_path(), ec)))
+    return "read-only";
+  if (const auto& shared = server_state().shared; shared && only_the_hosts(*shared, source.file)) return "read-only";
+  return mistaken(omc, source) ? "mistake" : "";
+}
+
+// Where the class `name` of the file `file` is used, and what a rename to `new_name` makes of each of those files.
+struct Renaming {
+  std::vector<uses::Source> files;
+  std::size_t target = 0;
+  uses::Found found;
+  std::vector<std::size_t> others;  // the other files that use it, those read badly that say its name among them
+};
+
+// `leave`: the files (from the root) that the rename was told to leave as they are.
+Renaming renaming(Omc& omc, const fs::path& file, const std::string& name, const std::string& new_name,
+                  const std::set<std::string>& leave = {}) {
+  Renaming out;
+  out.files = model_sources();
+  const auto at = std::ranges::find(out.files, file, &uses::Source::file);
+  if (at == out.files.end()) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
+  out.target = static_cast<std::size_t>(at - out.files.begin());
+  std::set<std::size_t> left;
+  for (std::size_t f = 0; !leave.empty() && f < out.files.size(); ++f)
+    if (leave.contains(in_root(out.files[f].file))) left.insert(f);
+  std::optional<std::vector<fs::path>> libraries;
+  out.found = uses::rename(
+      out.files, out.target, name, new_name,
+      [&] {
+        if (!libraries) try {
+            libraries = omc.libraries();
+          } catch (const OmcError&) {  // no OpenModelica: no library's names are known
+            libraries.emplace();
+          }
+        return *libraries;
+      },
+      left);
+  std::set<std::size_t> others;
+  for (const auto& [f, text] : out.found.texts) others.insert(f);
+  const std::regex word("\\b" + name + "\\b");
+  for (const std::size_t f : out.found.unread)
+    if (std::regex_search(out.files[f].text, word)) others.insert(f);
+  others.erase(out.target);
+  out.others.assign(others.begin(), others.end());
+  std::ranges::sort(out.others, {}, [&](std::size_t f) { return listed_name(out.files[f].file); });
+  return out;
+}
+
+}  // namespace
+
+// What a rename of the class would change, for the question that asks for the new name: {uses: [{file, name, kind,
+// classKind}], left: [{file, name, kind, classKind, why}]}, `left` the files it can't change (why: "read-only",
+// "mistake", "example"). `file` from the root.
+json op_class_uses(Omc& omc, const json& in) {
+  const std::string name = in.value("name", "");
+  if (!identifier(name)) throw say("articula.msg.names-identifiers");
+  const fs::path file = refuse_outside_workspace(fs::absolute(in.value("file", "")));
+  const Renaming r = renaming(omc, file, name, name);
+  json used = json::array(), left = json::array();
+  for (const std::size_t f : r.others) {
+    const fs::path& used_in = r.files[f].file;
+    json one{{"file", in_root(used_in)}, {"name", listed_name(used_in)}, {"kind", "class"}};
+    // as the tree has it: a package's folder, or a file with the kind of its class
+    if (used_in.filename() == "package.mo") one["kind"] = "package";
+    else one["classKind"] = class_kind(used_in);
+    const std::string why = unchangeable(omc, r.files[f]);
+    if (why.empty()) used.push_back(std::move(one));
+    else one["why"] = why, left.push_back(std::move(one));
+  }
+  return {{"uses", used}, {"left", left}};
+}
+
+// Rename a class: the file (Name.mo), its line in package.order (keeping its place), and its name wherever Modelica's
+// lookup finds it, in this file and in every other of the open folder or hub (uses.hpp). All in one step: every file is
+// held and changed, or none is. A file that uses it and can't be changed stops the rename, unless `leave` names it (from
+// the root): the question said so. A rename that goes through can be turned round by the rename back, which gives every
+// file its text again (uses.hpp). {file, model, also: [names], changed: [files]}.
+json op_rename_class(Omc& omc, const json& in) {
   const std::string file_name = in.value("file", "");
   const std::string name = in.value("name", "");
   const std::string new_name = in.value("newName", "");
   const std::string within = in.value("within", "");
-  if (!identifier(name) || !identifier(new_name)) throw say("articula.msg.names-identifiers");
+  // nor is a keyword, a predefined type or `time` a name for a class. A function's (`hold`) is one, where no file says it
+  static const std::set<std::string_view> predefined = {
+      "AssertionLevel", "Boolean", "Clock", "ExternalObject", "Integer", "Real", "StateSelect", "String", "time"};
+  if (!identifier(name) || !identifier(new_name) || keyword(new_name) || predefined.contains(new_name))
+    throw say("articula.msg.names-identifiers");
   // by the file's name: what the trash put beside a newcomer, "Tank (restored).mo", may take its class's name
   if (new_name == fs::path(file_name).stem().string()) throw say("articula.msg.rename-same-name");
   if (file_name.empty()) throw say("articula.msg.bad-request", {{"why", "rename_class needs a file"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(file_name));
   refuse_in_example(file);
   const fs::path target = refuse_outside_workspace(file.parent_path() / (new_name + ".mo"));
-  const FileHolds held(file, target);
   if (!fs::is_regular_file(file) || file.extension() != ".mo")
     throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   if (fs::exists(target)) throw trash::Refused(target.filename().string() + " is there now", "taken");
+
+  const std::set<std::string> leave = in.value("leave", std::set<std::string>());
+  const Renaming r = renaming(omc, file, name, new_name, leave);
+  if (r.found.unread.contains(r.target))
+    throw say("articula.msg.rename-left", {{"file", listed_name(file)}, {"why", "it has a mistake in it"}});
+  if (!r.found.taken.empty())
+    throw say("articula.msg.rename-taken",
+              {{"name", new_name}, {"file", listed_name(r.files[*r.found.taken.begin()].file)}});
+  std::vector<std::size_t> changed;  // the other files that get a new text
+  for (const std::size_t f : r.others) {
+    const std::string why = unchangeable(omc, r.files[f]);
+    if (why.empty()) {
+      if (r.found.texts.contains(f)) changed.push_back(f);
+    } else if (!leave.contains(in_root(r.files[f].file))) {
+      throw say("articula.msg.rename-left", {{"file", listed_name(r.files[f].file)},
+                                             {"why", why == "read-only" ? "the file is read-only"
+                                                     : why == "example" ? "it stands in an example"
+                                                                        : "it has a mistake in it"}});
+    }
+  }
+
+  std::vector<fs::path> all{file, target};
+  for (const std::size_t f : changed) all.push_back(r.files[f].file);
+  const FileHolds held(all);
+  if (!fs::is_regular_file(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
+  if (fs::exists(target)) throw trash::Refused(target.filename().string() + " is there now", "taken");
   if (fs::exists(file.parent_path() / "package.mo")) order_of(file.parent_path());  // before anything is written
-  const std::string text = read_whole(file);
-  // the new text into the file itself (refused when read-only, its mode kept), then the file takes the new name
+  const bool loaded = std::ranges::any_of(omc.read_files(), [&](const fs::path& one) {
+    std::error_code ec;
+    return fs::equivalent(one, file, ec);
+  });
   Undo undo;
-  write_file(file, std::regex_replace(text, std::regex("\\b" + name + "\\b"), new_name));
-  undo.add([file, text] { write_file(file, text); });
+  // each new text over the one it was made from: a file that somebody wrote since stops all of it
+  const auto write = [&](std::size_t f, const std::string& text) {
+    const fs::path& one = r.files[f].file;
+    const std::string& was = r.files[f].text;
+    if (!write_over(one, was, text)) throw say("articula.msg.changed-on-disk", {{"path", one.string()}});
+    undo.add([one, was] { write_file(one, was); });
+  };
+  for (const std::size_t f : changed) write(f, r.found.texts.at(f));
+  // the new text into the file itself (refused when read-only, its mode kept), then the file takes the new name
+  const auto text = r.found.texts.find(r.target);
+  write(r.target, text == r.found.texts.end() ? r.files[r.target].text : text->second);
   held.check();
   if (!at(file).rename_new(at(target))) throw trash::Refused(in_root(target) + " is there now", "taken");
   undo.add([file, target] { at(target).rename(at(file)); });
@@ -527,7 +692,31 @@ json op_rename_class(const json& in) {
     else order_add(file.parent_path(), new_name);
   }
   undo.keep();
-  return {{"file", target.string()}, {"model", within.empty() ? new_name : within + "." + new_name}};
+  omc.read_again();  // what it had read of these files is what they say now
+  // the class under its new name, which the models that use it now name
+  if (loaded) try {
+      load_class_file(omc, target);
+    } catch (const OmcError&) {  // what omc can't read is said when it is shown
+      omc.call("getErrorString()");
+    }
+
+  json also = json::array(), written = json::array();
+  std::map<std::string, int> named;
+  for (const std::size_t f : changed) ++named[listed_name(r.files[f].file)];
+  for (const std::size_t f : changed) {
+    const fs::path& one = r.files[f].file;
+    // two of one name are told apart by their folders
+    const std::string shown =
+        named[listed_name(one)] > 1
+            ? in_root(one.filename() == "package.mo" ? one.parent_path() : fs::path(one).replace_extension())
+            : listed_name(one);
+    also.push_back(shown);
+    written.push_back(one.string());
+  }
+  return {{"file", target.string()},
+          {"model", within.empty() ? new_name : within + "." + new_name},
+          {"also", also},
+          {"changed", written}};
 }
 
 json op_delete_class(const json& in) {
@@ -543,7 +732,7 @@ json op_delete_class(const json& in) {
     // out of the list first: a list that can't be written leaves the class where it is
     order_without(file.parent_path(), name, undo);
   }
-  json out = trash_here().put(in_root(file));  // to the trash: it can come back
+  json out = to_trash(file);  // it can come back
   undo.keep();
   out["file"] = file.string();
   return out;
@@ -565,13 +754,17 @@ json op_delete_package(const json& in) {
   for (; b != root.end(); ++a, ++b)
     if (a == dir.end() || *a != *b)
       throw say("articula.msg.outside-folder", {{"path", dir.string()}, {"root", root.string()}});
-  json out = trash_here().put(in_root(dir));  // to the trash, with everything in it: it can come back
+  json out = to_trash(dir);  // with everything in it: it can come back
   out["dir"] = dir.string();
   return out;
 }
 
 // What is in the trash, newest first, and how long it keeps things (ms; null: until emptied).
-json op_trash_list() { return {{"list", trash_here().list()}, {"keep", trash_keep()}}; }
+json op_trash_list() {
+  const Place p = current_place();
+  const auto keep = p.kind == "hub" ? trash::kept_in_hub(p.root) : trash::kept_in_folder;
+  return {{"list", trash_here().list()}, {"keep", keep ? json(keep->count()) : json(nullptr)}};
+}
 
 // Back where it was (beside a newcomer as "name (restored)"), and into its package's package.order again.
 // `entry`: the trash entry's id (never `id`, the message's own: articula#236).
@@ -579,7 +772,13 @@ json op_trash_restore(const json& in) {
   const std::string id = in.value("entry", "");
   refuse_in_example(workspace_root());
   trash::Folder bin = trash_here();
-  json out = bin.restore(id);
+  json out;
+  {
+    std::optional<FileHold> held;
+    hold_return(bin, id, held);
+    out = bin.restore(id);
+  }
+  out.erase("expect");  // as `changed` in to_trash; and a guest learns nothing of where a link leads
   const fs::path abs = real_path(bin.root() / fs::path(out["path"].get<std::string>()));
   const fs::path dir = abs.parent_path();
   const bool mo_file = abs.extension() == ".mo" && abs.stem() != "package";
@@ -588,7 +787,7 @@ json op_trash_restore(const json& in) {
   const std::string name = mo_file ? abs.stem().string() : abs.filename().string();
   if ((mo_file || package) && identifier(name) && fs::exists(dir / "package.mo")) {
     Undo undo;
-    undo.add([&bin, abs] { bin.put(in_root(abs)); });  // back to the trash: a restore is whole
+    undo.add([abs] { to_trash(abs); });  // back to the trash: a restore is whole
     order_add(dir, name);
     undo.keep();
   }
@@ -774,8 +973,10 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& to
   static std::atomic<unsigned> serial{0};
   const fs::path scratch = fs::path(omc.workdir()) / ("save-" + std::to_string(serial++) + ".mo");
   const auto point = [&](const std::string& file) {
-    for (const std::string& cls : held)
+    for (const std::string& cls : held) {
+      const auto turn = omc.alone();  // a refusal's reason is read by a second call
       if (omc.call("setSourceFile(" + cls + ", " + quote(file) + ")") != "true") throw failed(omc.errors());
+    }
   };
   std::error_code ec;
   fs::remove(scratch, ec);
@@ -783,9 +984,12 @@ std::string saved_text(Omc& omc, const std::string& model, const std::string& to
   back.add([&] { fs::remove(scratch, ec); });
   back.add([&] { point(source); });
   point(scratch.string());
-  // parseFile: a disk full under the scratch file leaves half a class, whatever save() said
-  if (omc.call("save(" + top + ")") != "true" || omc.call("parseFile(" + quote(scratch.string()) + ")") == "{}")
-    throw failed(omc.errors());
+  {
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
+    // parseFile: a disk full under the scratch file leaves half a class, whatever save() said
+    if (omc.call("save(" + top + ")") != "true" || omc.call("parseFile(" + quote(scratch.string()) + ")") == "{}")
+      throw failed(omc.errors());
+  }
   // save() writes the one class over the whole file, so only its text goes into the file that is there (#414)
   std::error_code gone;
   const std::string saved = read_whole(scratch);
@@ -842,10 +1046,13 @@ std::pair<std::string_view, std::string_view> replaced(std::string_view was, std
   return {out(was), out(now)};
 }
 
+// What a save wrote over what: the Text view's Ctrl Z takes this change back, and nothing that the file had by then.
+json wrote(const std::string& was, const std::string& now) { return {{"was", as_utf8(was)}, {"now", as_utf8(now)}}; }
+
 // The edits of the classes in `file` that nobody saved, made in the text it holds by now: another program, or a guest of
-// a hub that is shared, wrote it since omc read it, and neither's work is lost (#517). False: they can't be made there,
-// or what one changes was changed there, too.
-bool saved_into(Omc& omc, const fs::path& file) {
+// a hub that is shared, wrote it since omc read it, and neither's work is lost (#517). It answers what it wrote over
+// what; null: they can't be made there, or what one changes was changed there, too.
+json saved_into(Omc& omc, const fs::path& file) {
   const Omc::Edits edits = omc.edits(file);
   std::error_code ec;
   for (int turn = 0; !edits.text.empty() && !edits.made.empty() && turn < 5 && fs::exists(file, ec); ++turn) {
@@ -853,14 +1060,14 @@ bool saved_into(Omc& omc, const fs::path& file) {
     std::string mine = edits.text, text = was;
     for (const auto& [cls, call] : edits.made) {
       auto here = text_with(mine, cls, json::array({call})), there = text_with(text, cls, json::array({call}));
-      if (!here || !there || (*there != text && replaced(mine, *here) != replaced(text, *there))) return false;
+      if (!here || !there || (*there != text && replaced(mine, *here) != replaced(text, *there))) return nullptr;
       mine = std::move(*here), text = std::move(*there);
     }
     if (!omc.saves(file, true, [&] { return write_over(file, was, text); })) continue;  // written again meanwhile
     omc.read_again();
-    return true;
+    return wrote(was, text);
   }
-  return false;
+  return nullptr;
 }
 
 }  // namespace
@@ -879,6 +1086,8 @@ json op_catch_up(Omc& omc, const json& in) {
   refuse_other_file(omc, in);
   const std::string text = as_read(as_utf8(read_whole(file)));
   const auto unread = [&](bool whole) {
+    const auto turn = omc.alone();  // what omc says of the text is read by a second call
+    omc.errors();
     const std::string found = omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")");
     json out = is(whole || parse_value(found).items.empty() ? "kept" : "gone");
     out["messages"] = messages_json(omc.messages());
@@ -923,8 +1132,9 @@ json op_save(Omc& omc, const json& in) {
   const fs::path of = source.empty() ? file : source;
   // `base`: the file's text the new one was made from, or that a person was asked about and chose to write over
   const bool based = in.contains("base") && in["base"].is_string();
-  if (in_place && !content && !based && omc.changed_outside(of) && saved_into(omc, of))
-    return {{"file", file}, {"others", true}};
+  if (in_place && !content && !based && omc.changed_outside(of))
+    if (json into = saved_into(omc, of); !into.is_null())
+      return {{"file", file}, {"others", true}, {"wrote", std::move(into)}};
   // a save nobody asked for, as a view or another file opens: never over what changed the file since omc read it
   if (in.value("unasked", false) && in_place && !content && omc.changed_outside(of))
     throw say("articula.msg.changed-outside", {{"path", file}});
@@ -949,6 +1159,7 @@ json op_save(Omc& omc, const json& in) {
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
     // (it may be outside the workspace omc sees: a hub's folder).
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const std::string listed = text_of(omc.call("list(" + model + ")"));
     if (listed.empty()) throw say("articula.msg.save-failed", {{"model", model}, {"omc", omc.errors()}});
     fs::create_directories(fs::absolute(file).parent_path());
@@ -963,12 +1174,14 @@ json op_save(Omc& omc, const json& in) {
       const bool asked = !was || (based && as_utf8(*was) == in["base"].get<std::string>());
       // somebody else wrote it, maybe while omc laid out the text: it goes into what the file says by now, as above
       if ((over && !asked) || !omc.saves(of, true, [&] { return write_over(file, was, text); })) {
-        if (!based && saved_into(omc, of)) return {{"file", file}, {"others", true}};
+        if (json into = based ? json() : saved_into(omc, of); !into.is_null())
+          return {{"file", file}, {"others", true}, {"wrote", std::move(into)}};
         // never over a change from outside before the person is asked (#420)
         if (over || turn == 5) throw say("articula.msg.changed-on-disk", {{"path", file}});
         continue;
       }
       if (over) omc.read_again();  // what was written over the change is what omc has read from here on
+      out["wrote"] = wrote(was.value_or(""), text);
       out["was"] = kept_text(was.value_or(""));
       out["now"] = kept_text(std::move(text));
       break;
@@ -977,27 +1190,90 @@ json op_save(Omc& omc, const json& in) {
   return out;
 }
 
+namespace {
+
+// What prepare_save worked out, for save_prepared to write while omc reads the model again (#597): the last few, by
+// their token, whichever window asked.
+struct Prepared {
+  std::string token{};
+  fs::path file{}, of{};  // what is written, and the file as omc names it
+  std::string was{}, text{};
+  std::size_t made = 0;  // the edits omc had taken of it by then
+};
+std::mutex prepared_mutex;
+std::deque<Prepared> prepared;
+
+Prepared prepared_by(const json& in) {
+  const std::string token = in.value("token", "");
+  const std::lock_guard lock(prepared_mutex);
+  const auto one = std::ranges::find(prepared, token, &Prepared::token);
+  if (one == prepared.end()) throw say("articula.msg.changed-on-disk", {{"path", "the file"}});
+  return *one;
+}
+
+void stay_in_workspace(const fs::path& file) {
+  std::error_code ec;
+  refuse_outside_workspace(fs::is_symlink(file, ec) ? real_path(file) : fs::absolute(file));
+}
+
+}  // namespace
+
+void clear_prepared() {
+  const std::lock_guard lock(prepared_mutex);
+  prepared.clear();
+}
+
+// What a save of the class's own file in place would write now, worked out and kept, not written: {token} for
+// save_prepared, {} where only the save itself can say. The page asks after an edit, before it reads the model again,
+// which takes omc seconds on a big one, so that a save asked for meanwhile needn't wait for that (#597).
+json op_prepare_save(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  const std::string source = text_of(omc.call("getSourceFile(" + model + ")"));
+  if (source.empty()) return json::object();
+  const fs::path file = source;
+  refuse_in_example(file);
+  stay_in_workspace(file);
+  std::error_code ec;
+  if (!fs::is_regular_file(file, ec) || omc.changed_outside(file)) return json::object();
+  // code of the folder that was allowed stays so only through a save that omc sees (allow.hpp)
+  if (const auto before = omc.may_carry(); before && before->allowed) return json::object();
+  Prepared next{.file = file, .of = file, .made = omc.edits(file).made.size()};
+  next.text = text_to_save(omc, model, source, in.value("calls", json()));
+  next.was = read_whole(file);
+  if (omc.changed_outside(file)) return json::object();  // written while omc worked
+  static std::atomic<unsigned long long> count{0};
+  next.token = std::to_string(++count);
+  const std::lock_guard lock(prepared_mutex);
+  prepared.push_back(std::move(next));
+  if (prepared.size() > 8) prepared.pop_front();
+  return {{"token", prepared.back().token}};
+}
+
+// Writes what prepare_save kept, over the text it was made from. The disk alone, so it is answered while omc works.
+json op_save_prepared(const json& in) {
+  const Prepared p = prepared_by(in);
+  refuse_in_example(p.file);
+  stay_in_workspace(p.file);
+  if (!write_over(p.file, p.was, p.text)) throw say("articula.msg.changed-on-disk", {{"path", p.file.string()}});
+  return {{"file", p.file.string()},
+          {"wrote", wrote(p.was, p.text)},
+          {"was", kept_text(p.was)},
+          {"now", kept_text(p.text)}};
+}
+
+// omc is told that the file holds what save_prepared wrote of its classes.
+json op_saved_prepared(Omc& omc, const json& in) {
+  const Prepared p = prepared_by(in);
+  omc.wrote_prepared(p.of, p.was, p.text, p.made);
+  return json::object();
+}
+
 trash::Folder trash_here() {
   const Place p = current_place();
   if (p.root.empty()) throw say("articula.msg.no-folder-open");
   const fs::path root = real_path(p.root);
   return trash::Folder(root, p.kind == "hub" ? root / ".paperboat" / "trash" : root / ".articula" / "trash",
                        "Articula");
-}
-
-json trash_keep() {
-  const Place p = current_place();
-  if (p.kind != "hub") return 30LL * 86400000LL;
-  std::ifstream in(p.root / ".paperboat" / "hub.toml");
-  static const std::regex keep_line(R"re(^\s*keep\s*=\s*"([^"]*)".*)re");
-  std::string k = "always";
-  std::smatch m;
-  for (std::string line; std::getline(in, line);)
-    if (std::regex_match(line, m, keep_line)) {
-      k = m.str(1);
-      break;
-    }
-  return k == "90d" ? json(90LL * 86400000LL) : k == "1y" ? json(365LL * 86400000LL) : json(nullptr);
 }
 
 namespace {

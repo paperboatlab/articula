@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
+import { ended, openPlotVars, press } from "./run-cards.ts";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("setup.test.ts", { omc: true });
@@ -75,10 +76,9 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
     // the run takes the setup's override: x(1) = e^-1, not e^-2 (the notch is open still: the focus went back to its key)
     await openNotch(page);
     await page.locator(".notch-full").getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
-    const x = Number(await page.locator(".vars-list .var", { hasText: /^x/ }).first().locator(".vv").innerText());
+    await ended(page, 1);
+    const picker = await openPlotVars(page);
+    const x = Number(await picker.locator(".var", { hasText: /^x/ }).first().locator(".vv").innerText());
     assert.ok(Math.abs(x - Math.exp(-1)) < 0.01, `x(1) = ${x}`);
 
     // a new window reads it back from the model
@@ -132,10 +132,9 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
     assert.equal(await heun.getAttribute("aria-checked"), "true");
     assert.equal(await intervals.inputValue(), "40");
     await dlg.getByRole("button", { name: "Simulate", exact: true }).click();
-    await page.waitForFunction(() => /completed/.test(document.querySelector(".sim-status")?.textContent ?? ""), null, {
-      timeout: 300_000,
-    });
+    await ended(page, 1);
     assert.equal(fs.readFileSync(file, "utf8"), text);
+    await press(page, 1); // its figure is over the diagram, and the notch
 
     // a flag that Heun sets itself, which the run refuses: the setup says so, and the model isn't given it
     await open();
@@ -173,6 +172,125 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
     const saved = fs.readFileSync(file, "utf8");
     assert.match(saved, /gbm = "heun", gbctrl = "const", noRestart = "\(\)"/);
     assert.doesNotMatch(saved, /esdirk3/);
+  } finally {
+    await close();
+  }
+});
+
+test("an override in the model that is no number is told, and Done leaves the model what it says", {
+  skip,
+  timeout: 600_000,
+}, async () => {
+  const tmp = tempDir("articula-setup-override-");
+  const file = path.join(tmp, "work", "Decay.mo"),
+    text = MODEL.replace(
+      "end Decay",
+      '  annotation(experiment(StopTime = 1, Interval = 0.05), __OpenModelica_simulationFlags(s = "dassl", override = "k=2*3"));\nend Decay',
+    );
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, text);
+  const { page, close } = await startApp(file, tmp);
+  try {
+    const dlg = page.getByRole("dialog", { name: "Simulation setup" });
+    const open = async () => {
+      await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+        timeout: 180_000,
+      });
+      await openNotch(page);
+      await page.locator(".notch-full .run-solver").click();
+      await dlg.waitFor();
+    };
+    await open();
+    assert.equal(
+      await dlg.locator(".setup-note").innerText(),
+      "Not kept in the model: the override k=2*3 isn't a number.",
+    );
+    const intervals = dlg.getByRole("textbox", { name: "Output intervals" });
+    await intervals.fill("40");
+    await intervals.press("Tab");
+    await dlg.getByRole("tab", { name: "Simulation flags" }).click();
+    await dlg.getByText("name = number, comma-separated: k=2*3 isn't").waitFor();
+    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.waitFor({ state: "detached" });
+    // put right it is kept, and it is the first change that the model has had
+    await open();
+    await dlg.getByRole("tab", { name: "Simulation flags" }).click();
+    await dlg.getByRole("textbox", { name: "Override" }).fill("k=6");
+    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.waitFor({ state: "detached" });
+    await page.keyboard.press("ControlOrMeta+s");
+    for (let i = 0; i < 100 && fs.readFileSync(file, "utf8") === text; i++)
+      await new Promise((r) => setTimeout(r, 100));
+    const saved = fs.readFileSync(file, "utf8");
+    assert.match(saved, /Interval = 0\.025/);
+    assert.match(saved, /override = "k=6"/);
+  } finally {
+    await close();
+  }
+});
+
+test("a model runs with the output intervals it asks for, and its plot says that it shows fewer times (#647)", {
+  skip,
+  timeout: 600_000,
+}, async () => {
+  const tmp = tempDir("articula-setup-fine-");
+  const file = path.join(tmp, "work", "Decay.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(
+    file,
+    MODEL.replace("end Decay", "  annotation(experiment(StopTime = 1, Interval = 5e-5));\nend Decay"),
+  );
+  const { page, close } = await startApp(file, tmp);
+  try {
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+      timeout: 180_000,
+    });
+    await openNotch(page);
+    await page.locator(".notch-full .run-solver").click();
+    const dlg = page.getByRole("dialog", { name: "Simulation setup" });
+    assert.equal(await dlg.getByRole("textbox", { name: "Output intervals" }).inputValue(), "20000");
+    // Keep in the model writes the setup, and leaves the interval as the model has it
+    await dlg.getByRole("textbox", { name: "Tolerance" }).fill("1e-7");
+    await dlg.getByRole("textbox", { name: "Tolerance" }).press("Tab");
+    await dlg.getByRole("button", { name: "Simulate", exact: true }).click();
+    await ended(page, 1);
+    await page.keyboard.press("ControlOrMeta+s");
+    for (let i = 0; i < 100 && !/Tolerance/.test(fs.readFileSync(file, "utf8")); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    const saved = fs.readFileSync(file, "utf8");
+    assert.match(saved, /Tolerance\s*=\s*1e-0?7\b/);
+    assert.match(saved, /Interval\s*=\s*5e-0?5\b/);
+    const figure = page.locator(".figure");
+    await figure.locator(".fig-fewer").waitFor();
+    // the run has a row for each interval and one for the start, and the last moment can stand there twice
+    const said = await figure.locator(".fig-fewer").innerText();
+    const [, shown, all] = /^([\d,]+) of (20,00[12]) times shown$/.exec(said) ?? [];
+    assert.ok(all, said);
+    assert.ok(Number(shown.replace(",", "")) <= 10_001, said);
+    await shot(page, "fewer-times");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Save the plotted curves (CSV)" }).click(),
+    ]);
+    const lines = fs
+      .readFileSync(await download.path(), "utf8")
+      .trimEnd()
+      .split("\n").length;
+    assert.equal(lines, Number(all.replace(",", "")) + 1, "the CSV has them all, under its head");
+
+    // on a Board the card shows fewer still, and says it
+    await page.locator(".run-list .pb-picture-card-face", { hasText: "Run 1" }).hover();
+    await page.mouse.down();
+    await page.mouse.move(700, 400, { steps: 6 });
+    const board = page.locator(".board-layer-board");
+    await board.locator(".board-tabs-drop").waitFor();
+    await page.mouse.move(200, 300, { steps: 4 });
+    await page.mouse.up();
+    await page.locator(".toast", { hasText: "added to" }).getByRole("button", { name: "Show" }).click();
+    await board.locator(".board-run .pb-plot2d canvas").first().waitFor();
+    const onCard = await board.locator(".fig-fewer").innerText();
+    assert.match(onCard, new RegExp(`^1,\\d{3} of ${all} times shown$`));
+    await shot(page, "fewer-times-board");
   } finally {
     await close();
   }

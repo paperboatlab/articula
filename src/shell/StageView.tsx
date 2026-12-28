@@ -3,6 +3,7 @@
 import type { KeyBinding } from "@codemirror/view";
 import { Icon, Key, type MenuEntry, type Message, Segmented, type useToasts } from "@paperboatlab/ui";
 import { type DocStates, type EditorSettings, EditorTabs } from "@paperboatlab/ui/editor";
+import { baseName } from "@paperboatlab/ui/workspace";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Canvas } from "../canvas/Canvas.tsx";
 import { IconView } from "../icon/IconView.tsx";
@@ -15,8 +16,9 @@ import type { Actions } from "../store/index.tsx";
 import { type TextEditorHandle, TextStage } from "../text/TextStage.tsx";
 import type { MessageId, Values } from "../messages.ts";
 import { type ShapeRun, Viewport3D } from "../viewport3d/Viewport3D.tsx";
-import type { Stage } from "./commands.ts";
+import type { Stage, TextView } from "./commands.ts";
 import { HELP, toast } from "./docs.ts";
+import type { Coming } from "./hubs.ts";
 import { classOf, isLib, libId, type LibTab } from "./strip.ts";
 import { Glyph } from "./Rail.tsx";
 import type { Doc, GitState, WorkspaceEntry } from "./workspace.ts";
@@ -26,6 +28,8 @@ export type StageViewProps = {
   api: StudioApi;
   classes: ClassIndex;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
+  /** The file on its way, and once it is here its own model till all of it is read. */
+  coming: Coming | undefined;
   current: string | null;
   docMenu: (file: string) => MenuEntry[];
   docStates: DocStates;
@@ -55,6 +59,7 @@ export type StageViewProps = {
   setShownLib: Dispatch<SetStateAction<string | null>>;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTextDirty: Dispatch<SetStateAction<boolean>>;
+  setTextView: Dispatch<SetStateAction<TextView>>;
   shapeRun: ShapeRun | null;
   show: ReturnType<typeof useToasts>["show"];
   saveAs: () => void;
@@ -66,6 +71,7 @@ export type StageViewProps = {
   strip: string[];
   textDirty: boolean;
   textKeys: KeyBinding[];
+  textView: TextView;
 };
 
 export function StageView(o: StageViewProps) {
@@ -75,6 +81,7 @@ export function StageView(o: StageViewProps) {
     api,
     classes,
     closeDocuments,
+    coming,
     current,
     docMenu,
     docStates,
@@ -102,6 +109,7 @@ export function StageView(o: StageViewProps) {
     setShownLib,
     setStageView,
     setTextDirty,
+    setTextView,
     shapeRun,
     saveAs,
     show,
@@ -113,7 +121,10 @@ export function StageView(o: StageViewProps) {
     strip,
     textDirty,
     textKeys,
+    textView,
   } = o;
+  // the class of the part selected here, which F1 opens the documentation of (shell/f1.ts)
+  const selected = model.components.find((c) => api?.selection.includes(c.name))?.class;
   return (
     <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
       <EditorTabs
@@ -167,18 +178,34 @@ export function StageView(o: StageViewProps) {
         />
       )}
       <div className="stage-view" hidden={!!libClass}>
-        <div className="stage-pane" hidden={stageView !== "diagram"}>
-          <Canvas
-            api={api}
-            actions={actions}
-            classes={classes}
-            onOpen={setPopover}
-            onEdit={(n) => (setPopover(null), setEditing(n))}
-          />
+        <div className="stage-pane" hidden={stageView !== "diagram"} data-f1-class={selected}>
+          {model.unread ? (
+            <p className="stage-empty">
+              <span>
+                <span className="mono">{baseName(model.file ?? model.name)}</span>{" "}
+                {model.unread.line ? `has a mistake on line ${model.unread.line}` : "has no model that can be read"}:
+                nothing can be drawn until it is corrected in Text.
+              </span>
+            </p>
+          ) : (
+            <Canvas
+              front={stageView === "diagram" && !libClass}
+              api={api}
+              actions={actions}
+              classes={classes}
+              onOpen={setPopover}
+              onEdit={(n) => (setPopover(null), setEditing(n))}
+            />
+          )}
         </div>
         {stageView === "3d" &&
           (shapeRun?.shapes?.length ? (
-            <Viewport3D run={shapeRun} theme={shown} />
+            <Viewport3D
+              run={shapeRun}
+              theme={shown}
+              say={(text, level) => dispatch({ type: "console/log", line: { level, text } })}
+              onMessages={(messages) => dispatch({ type: "messages/drawn", messages })}
+            />
           ) : (
             <p className="stage-empty">
               <span>
@@ -197,6 +224,9 @@ export function StageView(o: StageViewProps) {
             onNotSaved={(e) => fail(e, "articula.msg.not-saved")}
             actions={actions}
             active={stageView === "text"}
+            coming={coming?.file === model.file ? undefined : coming}
+            view={textView}
+            onView={setTextView}
             line={sourceLine}
             theme={shown}
             settings={editor}

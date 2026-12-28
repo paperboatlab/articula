@@ -89,13 +89,13 @@ export function CodeNotice({
             <code>{code.file}</code> {code.gone ? "was deleted" : "changed"} outside Articula:
           </b>{" "}
           {code.gone
-            ? "Save asks before it writes it back with your changes."
+            ? "Save as writes it, with your changes, where you choose."
             : "Save keeps your changes, Open again takes the file's."}
         </>
       ) : !theirs ? (
         <>
           <b>This hub has code that can run a program.</b> {at}
-          {at && ". "}The host hasn't allowed running code in this hub.
+          {at && ". "}The host hasn't let you run code in this hub. Ask the host to allow it.
         </>
       ) : !code.key ? (
         <>
@@ -104,7 +104,7 @@ export function CodeNotice({
       ) : code.changed ? (
         <>
           <b>The code you allowed has changed.</b> {at}
-          {at && ", changed outside Articula."}
+          {at && (code.shared ? "." : ", changed outside Articula.")}
         </>
       ) : (
         <>

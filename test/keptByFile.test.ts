@@ -41,12 +41,12 @@ test("a model's setup and signals are kept by its file, and what was kept by its
       { timeout: 30_000 },
     );
 
-    const signal = page.getByRole("textbox", { name: "u value", exact: true });
+    const signal = page.getByRole("textbox", { name: "u", exact: true });
     await signal.fill("5");
     await page.getByRole("tree", { name: "Workspace" }).getByText("B", { exact: true }).click();
     await page.getByRole("tab", { name: /B/ }).first().waitFor();
     await page.waitForFunction(
-      () => document.querySelector<HTMLInputElement>('input[aria-label="u value"]')?.value === "0",
+      () => document.querySelector<HTMLInputElement>('input[aria-label="u"]')?.value === "0",
       null,
       { timeout: 60_000 },
     );
@@ -55,18 +55,18 @@ test("a model's setup and signals are kept by its file, and what was kept by its
     const rows = page.getByRole("tree", { name: "Workspace" });
     await rows.getByText("A", { exact: true }).click();
     await page.waitForFunction(
-      () => document.querySelector<HTMLInputElement>('input[aria-label="u value"]')?.value === "5",
+      () => document.querySelector<HTMLInputElement>('input[aria-label="u"]')?.value === "5",
       null,
       { timeout: 60_000 },
     );
     await rows.getByText("A", { exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: /Rename/ }).click();
     await page.getByLabel("New class name").fill("C");
-    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Rename", exact: true }).click(); // once it knows what uses the class
     await page.waitForFunction(
       (f) =>
         localStorage.getItem(`articula-solver:${f}`)?.includes("cvode") &&
-        document.querySelector<HTMLInputElement>('input[aria-label="u value"]')?.value === "5",
+        document.querySelector<HTMLInputElement>('input[aria-label="u"]')?.value === "5",
       path.join(work, "C.mo"),
       { timeout: 60_000 },
     );

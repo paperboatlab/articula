@@ -1,8 +1,8 @@
 // `/` on the canvas: the kit's floating search over the class library. Pick a part and it lands at the centre, or,
 // with a wire selected, splices into that wire; the line under the list (the kit Search's preview) is the edit it
-// will make, or why it can't.
+// will make, or why it can't. For a wire it opens beside it, so that the wire and its two parts stay in view.
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Search, pageZoom, type SearchItem } from "@paperboatlab/ui";
 import { type ClassIndex, indexRow, indexWords } from "../library/classIndex.ts";
 import { partItems } from "../library/partItems.ts";
@@ -19,10 +19,37 @@ type Props = {
   onRefused(why: string): void;
   /** Where it opens: the canvas, in the viewport. */
   at: DOMRect | undefined;
+  /** The selected wire and its two parts, in the viewport. */
+  around?: Rect;
   onClose(): void;
 };
 
-export function QuickAdd({ index, wire, plan, onPlace, onRefused, at, onClose }: Props) {
+type Place = Pick<ComponentProps<typeof Search>, "at" | "line">;
+type Rect = { left: number; top: number; right: number; bottom: number };
+/** The kit's box is this wide, at interface scale 1; with less height than this its list shows too few parts. */
+const WIDTH = 400,
+  LOW = 300,
+  GAP = 8;
+/** Where the search stands beside `around`: under it or over it, as the kit does at a line of text; at its right or
+ *  left when both are too low. Undefined with no room anywhere, or when nothing of it shows in the canvas. */
+export function besideWire(
+  around: Rect,
+  canvas: Rect,
+  view: { width: number; height: number },
+  z: number,
+): Place | undefined {
+  const top = Math.max(around.top, canvas.top) - GAP,
+    bottom = Math.min(around.bottom, canvas.bottom) + GAP,
+    left = Math.max(around.left, canvas.left) - GAP,
+    right = Math.min(around.right, canvas.right) + GAP;
+  if (bottom - top <= 2 * GAP || right - left <= 2 * GAP) return undefined;
+  if (Math.max(top, view.height - bottom) >= LOW * z)
+    return { line: { top, bottom, left: Math.max(canvas.left + GAP, (left + right - WIDTH * z) / 2) } };
+  const x = view.width - right >= (WIDTH + 2 * GAP) * z ? right : left - WIDTH * z;
+  return x < 0 ? undefined : { at: { x: x / z, y: top / z } };
+}
+
+export function QuickAdd({ index, wire, plan, onPlace, onRefused, at, around, onClose }: Props) {
   const items = useMemo<SearchItem[]>(
     () =>
       partItems(index.names, (cls) => {
@@ -34,14 +61,18 @@ export function QuickAdd({ index, wire, plan, onPlace, onRefused, at, onClose }:
       }),
     [index.names, wire, plan, onPlace, onRefused],
   );
-  // at the canvas's top, centred, in the page's own px (CSS zoom at interface scale)
-  const z = pageZoom(),
-    place = at && { x: (at.left + at.width / 2 - 200) / z, y: (at.top + at.height * 0.18) / z };
+  // beside the wire, or at the canvas's top, centred, in the page's own px (CSS zoom at interface scale)
+  const [place] = useState((): Place => {
+    if (!at) return {};
+    const z = pageZoom(),
+      beside = around && besideWire(around, at, { width: window.innerWidth, height: window.innerHeight }, z);
+    return beside ?? { at: { x: (at.left + at.width / 2) / z - WIDTH / 2, y: (at.top + at.height * 0.18) / z } };
+  });
   return (
     <Search
       items={items}
       app="articula"
-      at={place}
+      {...place}
       limit={12}
       action={wire ? "insert" : "add"}
       placeholder={wire ? `Insert into ${wire}…` : "Add a part…"}

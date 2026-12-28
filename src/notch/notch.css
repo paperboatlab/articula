@@ -101,7 +101,8 @@
 .run-mid > * {
   flex: none;
 }
-.run-err-narrow {
+.run-err-narrow,
+.run-short {
   display: none;
 }
 /* an unconnected port in a balanced model: legal, a hint (#147) */
@@ -112,7 +113,7 @@
 }
 .notch-content[data-drop~="wide"] .run-wide,
 .notch-content[data-drop~="solver"] .run-solver,
-.notch-content[data-drop~="inline"] .run-err.one,
+.notch-content[data-drop~="inline"] :is(.run-err.one, .run-long),
 .notch-content[data-drop~="minor"] .run-minor .run-word,
 .notch-content[data-drop~="words"] :is(.run-word, .run-stage, .select-wrap),
 .notch-content[data-drop~="stop"] .sim-stop,
@@ -120,7 +121,7 @@
 .notch-content[data-drop~="bare"] .run-word-main {
   display: none;
 }
-.notch-content[data-drop~="inline"] .run-err-narrow {
+.notch-content[data-drop~="inline"] :is(.run-err-narrow, .run-short) {
   display: contents;
 }
 .run-stage {

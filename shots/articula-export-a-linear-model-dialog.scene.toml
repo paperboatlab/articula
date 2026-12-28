@@ -1,0 +1,52 @@
+# corners 14
+version = 1
+app = "articula"
+name = "articula-export-a-linear-model-dialog"
+
+[open]
+launch = "articula"
+folder = "linear/pendulum"
+wait = { label = "Folder: pendulum \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "Pendulum", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+press = "Control+e"
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+click = { css = "button[data-kind=\"linear\"]" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { text = "Python", in = { css = ".dialog" } }
+
+[[step]]
+wait = { css = ".dialog" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".dialog-head h2" }
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = { css = ".dialog" }
+pad = 0

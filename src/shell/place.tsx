@@ -2,7 +2,16 @@
 // the documents opened and closed in it, Save as, a new hub, and an example's copy.
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
-import { ExampleBanner, exampleFromUrl, examplePackage, hubsWindow, type Log, type useToasts } from "@paperboatlab/ui";
+import {
+  ExampleBanner,
+  exampleFooter,
+  exampleFromUrl,
+  examplePackage,
+  hubsWindow,
+  type Log,
+  type SearchItem,
+  type useToasts,
+} from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import type { Hub } from "@paperboatlab/ui/hub";
 import {
@@ -15,6 +24,7 @@ import {
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { type Offer, useExamples } from "../library/examples.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
@@ -51,7 +61,7 @@ export type PlaceOf = {
   /** A shared hub's guest: Save as and the examples stay in the hub. */
   guest: boolean;
   home: string | undefined;
-  leaving: RefObject<boolean>;
+  setLeaving: (leaving: boolean) => void;
   leftAt: RefObject<number>;
   malachite: boolean;
   model: StudioModel | undefined;
@@ -66,7 +76,7 @@ export type PlaceOf = {
   say: (text: string, level?: Log["level"]) => void;
   setDocs: Dispatch<SetStateAction<Doc[]>>;
   setExample: Dispatch<SetStateAction<PlaceExample | null>>;
-  setFileOpen: Dispatch<SetStateAction<{ file: string; step?: OpenStep } | null>>;
+  setFileOpen: Dispatch<SetStateAction<{ file: string; step?: OpenStep; cached?: boolean } | null>>;
   setLibs: Dispatch<SetStateAction<LibTab[]>>;
   setPinned: Dispatch<SetStateAction<ReadonlySet<string>>>;
   setPlace: Dispatch<SetStateAction<Place | null | undefined>>;
@@ -89,7 +99,6 @@ export function usePlace(o: PlaceOf) {
     fileDirty,
     guest,
     home,
-    leaving,
     leftAt,
     malachite,
     model,
@@ -105,6 +114,7 @@ export function usePlace(o: PlaceOf) {
     setDocs,
     setExample,
     setFileOpen,
+    setLeaving,
     setLibs,
     setPinned,
     setPlace,
@@ -218,10 +228,11 @@ export function usePlace(o: PlaceOf) {
     const letGo = async () => {
       if (!last() || !(await autosaved()) || !last()) return false;
       const left = actions.shown();
-      if (left?.file) modelCache.current.set(left.file, left);
+      if (left?.file && !left.unread) modelCache.current.set(left.file, left);
       return true;
     };
-    if (!cached) setFileOpen({ file }); // before the autosave: it waits on omc too
+    // before the autosave, which waits on omc too: from here the text on its way out takes no letters (they would be lost)
+    setFileOpen({ file, cached: !!cached });
     try {
       if (autosave && !(await letGo())) return false;
       if (cached) actions.restore(cached);
@@ -268,19 +279,18 @@ export function usePlace(o: PlaceOf) {
     new Promise<boolean>((ok) =>
       guard(what, async (autosave) => {
         if (autosave && !(await autosaved())) return ok(false);
-        // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back
-        leaving.current = true;
+        // until the page goes; a morph that doesn't (its page down, Back's too, or a New window) gives the warning back.
+        // Told at once: what comes next may leave before React draws again
+        flushSync(() => setLeaving(true));
         clearTimeout(leftAt.current);
-        leftAt.current = window.setTimeout(() => {
-          leaving.current = false;
-        }, LEAVE_MS);
+        leftAt.current = window.setTimeout(() => setLeaving(false), LEAVE_MS);
         ok(true);
       }),
     );
   /** The window stays here (a New window opened, or the other app's page didn't answer): the page asks again on leaving. */
   const stayed = () => {
     clearTimeout(leftAt.current);
-    leaving.current = false;
+    setLeaving(false);
   };
   const stay = (err: unknown, id: MessageId, params?: Values) => {
     stayed();
@@ -343,15 +353,13 @@ export function usePlace(o: PlaceOf) {
   // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
   const copyTo = example ? exampleTo : place?.root;
   // the examples for Ctrl K, Open example, and the offer to install the package of one you don't have
-  const {
-    examples,
-    offer,
-    offerExample,
-    closeOffer,
-    openExample,
-    offerAdapter,
-    footer: exampleFooter,
-  } = useExamples(omc, copyTo, show, fail, state.dialogs.search);
+  const { examples, offer, offerExample, closeOffer, openExample, offerAdapter } = useExamples(
+    omc,
+    copyTo,
+    show,
+    fail,
+    state.dialogs.search,
+  );
   /** A guest's example: a copy in a new folder of the hub, then its model; nothing opens on the host's computer. */
   const copyIntoHub = async (id: string) => {
     const root = place!.root;
@@ -521,9 +529,10 @@ export function usePlace(o: PlaceOf) {
     closeOffer,
     closePlace,
     copyExample,
-    exampleFooter: guest
-      ? (sel: Parameters<typeof exampleFooter>[0]) => exampleFooter(sel) && "Its package isn't on the host's computer"
-      : exampleFooter,
+    exampleSays: (sel: SearchItem | undefined) => {
+      const said = exampleFooter(examples, sel);
+      return said && guest ? "Its package isn't on the host's computer" : said;
+    },
     examples,
     guard,
     offerAdapter,

@@ -30,6 +30,7 @@ import {
   fixDanglingPort,
   openAfterSave,
   peekOf,
+  UNPARSED,
   runStationExport,
   undrawnNote,
   type BalanceResult,
@@ -138,7 +139,6 @@ export function RunNotch({
     error?: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const exportOff = useGuestWhy("file.export");
   const serveOff = useGuestWhy("station.serve"); // a station answers on the host's own computer
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   // an export's or a station's last word goes to the Console
@@ -390,10 +390,8 @@ export function RunNotch({
     {
       id: "export",
       label: "Export station…",
-      disabled: !!exportOff || blocked || !onExport,
-      why:
-        exportOff ??
-        (!canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words),
+      disabled: blocked || !onExport,
+      why: !canExport ? why : !onExport ? "open a folder or a hub first: an export goes into it" : balance.words,
       run: () => onExport?.(),
     },
     {
@@ -486,8 +484,9 @@ export function RunNotch({
           <NotchSep />
           <span className="run-mid" data-notch-fit>
             {waits && (
-              <span className="run-err one run-waits" title={waits}>
-                <span>{waits}</span>
+              <span className="run-err run-waits" title={waits}>
+                <span className="run-long">{waits}</span>
+                <span className="run-short">{UNPARSED}</span>
               </span>
             )}
             {!waits && (!found.length || !isBalanced || needs.length > 0) && pill}

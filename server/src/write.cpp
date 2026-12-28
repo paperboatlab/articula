@@ -22,7 +22,7 @@ namespace fs = std::filesystem;
 namespace {
 
 [[noreturn]] void refuse(const fs::path& file, const std::string& why, std::error_code code = {}) {
-  throw Unwritten(say("articula.msg.cannot-write", {{"path", file.string()}, {"why", why}}), code);
+  throw Unwritten(say("articula.msg.cannot-write", {{"path", file.string()}, {"why", why}}), why, code);
 }
 
 [[noreturn]] void refuse(const fs::path& file, std::error_code code) { refuse(file, code.message(), code); }
@@ -50,11 +50,10 @@ fs::path lands(const fs::path& file) {
   return shared && at_or_inside(file, shared->root) ? file : link_end(file);
 }
 
-// `step`, which makes a file beneath the folder of `file`; what stops it is said of `file`.
-template <typename Step>
-auto beneath(const fs::path& file, Step step) {
+// What paperboat::files threw, said of `file`: called where it is caught.
+[[noreturn]] void refuse_thrown(const fs::path& file) {
   try {
-    return step();
+    throw;
   } catch (const files::Refused&) {
     refuse(file, "a link is in its place or on the way to it");
   } catch (const fs::filesystem_error& e) {
@@ -62,6 +61,18 @@ auto beneath(const fs::path& file, Step step) {
     const bool denied = e.code() == std::errc::permission_denied || e.code() == std::errc::operation_not_permitted;
     std::error_code ec;
     refuse(file, denied && fs::is_directory(e.path1(), ec) ? "its folder is read-only" : e.code().message(), e.code());
+  }
+}
+
+// `step`, which makes a file beneath the folder of `file`; what stops it is said of `file`.
+template <typename Step>
+auto beneath(const fs::path& file, Step step) {
+  try {
+    return step();
+  } catch (const files::Refused&) {
+    refuse_thrown(file);
+  } catch (const fs::filesystem_error&) {
+    refuse_thrown(file);
   }
 }
 
@@ -110,6 +121,8 @@ std::string held_again(const fs::path& at, const std::string& is) {
 }
 
 }  // namespace
+
+void refuse_write(const fs::path& file) { refuse_thrown(file); }
 
 std::function<void(const fs::path&)> about_to_replace;
 
@@ -192,6 +205,11 @@ std::ifstream open_file(const fs::path& file) {
   }
 }
 
+bool no_write_bit(const fs::file_status& status) {
+  constexpr fs::perms writes = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+  return fs::exists(status) && (status.permissions() & writes) == fs::perms::none;
+}
+
 std::string read_whole(const fs::path& file) {
   std::ifstream in = open_file(file);
   std::string text;
@@ -209,9 +227,7 @@ bool put(const fs::path& file, std::string_view bytes, const std::function<bool(
   std::error_code ec;
   const fs::file_status was = fs::status(target, ec);
   if (fs::exists(was) && !fs::is_regular_file(was)) refuse(file, "it isn't a regular file");
-  // no write bit at all is read-only, to the administrator too
-  constexpr fs::perms writes = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
-  if (fs::exists(was) && (was.permissions() & writes) == fs::perms::none) refuse(file, "the file is read-only");
+  if (no_write_bit(was)) refuse(file, "the file is read-only");
   std::optional<FileHold> held;  // from right before the bytes take the file's place, until they have
   const auto ready = [&] {
     if (about_to_replace) about_to_replace(target);
@@ -236,6 +252,17 @@ bool write_over(const fs::path& file, const std::optional<std::string>& was, std
       return false;
     }
   });
+}
+
+bool write_file(const files::Beneath& file, std::string_view bytes, const files::Beneath::Put& how) {
+  try {
+    file.make_parents();
+    return file.put(bytes, how);
+  } catch (const files::Refused&) {
+    refuse_write(file.at());
+  } catch (const fs::filesystem_error&) {
+    refuse_write(file.at());
+  }
 }
 
 }  // namespace articula

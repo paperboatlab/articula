@@ -22,6 +22,7 @@ import type { EditorSettings } from "@paperboatlab/ui/editor";
 import type { FileHistory } from "@paperboatlab/ui/files";
 import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
+import type { Boards } from "../boards/useBoards.ts";
 import type { ClassIndex } from "../library/classIndex.ts";
 import type { Offer } from "../library/examples.ts";
 import { MAKE_WHY } from "../library/make.ts";
@@ -29,22 +30,23 @@ import { partItems } from "../library/partItems.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
-import type { View } from "../source/Split.tsx";
 import type { ConsoleTab } from "../state/console.ts";
 import type { Dialog } from "../state/dialogs.ts";
 import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
-import { articulaCommands, type Focus, type Stage, showSource } from "./commands.ts";
-import { f1Key, HELP, keyWords } from "./docs.ts";
-import { type Guest, guestCommands } from "./guest.ts";
+import { articulaCommands, type Stage, type TextView } from "./commands.ts";
+import { f1Key, HELP, keyWords, openDocs } from "./docs.ts";
+import { classAt } from "./f1.ts";
+import { type Guest, guestCommands, guestWhy } from "./guest.ts";
 import { omHelp } from "./help.ts";
-import { commandItems } from "./menus.ts";
+import { commandRows } from "./menus.ts";
 import { inWorkspace, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type StudioCommandsOf = {
   actions: Actions;
   api: StudioApi | null;
+  boards: Boards;
   chosenFiles: string[];
   /** The library's parts, by their full names (quick add's list). */
   classes: ClassIndex;
@@ -58,7 +60,6 @@ export type StudioCommandsOf = {
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   fileSteps: FileHistory;
   fit: ReturnType<typeof usePanelFit>;
-  focus: Focus;
   focusMode: { on: boolean; toggle: () => void; leave: () => void };
   guest: Guest | undefined;
   guard: (closing: string | undefined, then: (autosave: boolean) => Promise<void> | void) => void;
@@ -96,12 +97,13 @@ export type StudioCommandsOf = {
   saveAs: () => void;
   saveCurrent: (asked?: boolean) => Promise<void>;
   setEditor: (next: EditorSettings) => void;
-  setFocus: Dispatch<SetStateAction<Focus>>;
   setSide: (f: (shown: boolean) => boolean) => void;
+  showVariables: () => void;
   setStageView: Dispatch<SetStateAction<Stage>>;
   setTheme: (t: Theme) => void;
-  setView: Dispatch<SetStateAction<View>>;
   showFiles: () => void;
+  /** The Text view, on the model's own text or on what is made of it. */
+  showText: (text: TextView) => void;
   side: boolean;
   stageOptions: { value: Stage; label: string; hint: string }[];
   stageView: Stage;
@@ -109,7 +111,7 @@ export type StudioCommandsOf = {
   theme: Theme;
   toggleConsole: () => void;
   undoWords: { files: boolean; undo: string; redo: string };
-  view: View;
+  textView: TextView;
   workspace: Workspace | null;
 };
 
@@ -117,6 +119,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   const {
     actions,
     api,
+    boards,
     chosenFiles,
     classes,
     closeDocuments,
@@ -129,7 +132,6 @@ export function useStudioCommands(o: StudioCommandsOf) {
     fail,
     fileSteps,
     fit,
-    focus,
     focusMode,
     guard,
     guest,
@@ -166,12 +168,12 @@ export function useStudioCommands(o: StudioCommandsOf) {
     saveAs,
     saveCurrent,
     setEditor,
-    setFocus,
     setSide,
     setStageView,
+    showVariables,
     setTheme,
-    setView,
     showFiles,
+    showText,
     side,
     stageOptions,
     stageView,
@@ -179,11 +181,21 @@ export function useStudioCommands(o: StudioCommandsOf) {
     theme,
     toggleConsole,
     undoWords,
-    view,
+    textView,
     workspace,
   } = o;
   const { setQuestion, setMaking } = useWorkflow();
-  // F1: the selected text, else the class of the selected part, read when the key is pressed.
+  // F1: the docs window at the page of the panel or dialog with the focus (its help id, the kit's helpAtFocus), shown or
+  // hidden with nothing focused; on a part of the diagram, a class in the Library or a name in the text, Help with that
+  // class's documentation (classAt). The window's key, so Help… in a menu or Ctrl K always opens Help.
+  const latestHelp = useRef(openHelp);
+  latestHelp.current = openHelp;
+  useEffect(() => {
+    const on = f1Key(() => latestHelp.current(classAt(document.activeElement!) ?? ""));
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Help…: the selected text, else the class of the selected part, read when it is chosen.
   const latestApi = useRef(api);
   latestApi.current = api;
   const helpContext = () => {
@@ -193,14 +205,6 @@ export function useStudioCommands(o: StudioCommandsOf) {
     const part = now?.model?.components.find((c) => now.selection.includes(c.name));
     return part?.class ?? "";
   };
-  // F1 (the window's, so Help… in a menu or Ctrl K always opens Help): the docs' page of the panel or dialog with the
-  // focus (its help id, the kit's helpAtFocus); on the model itself, its diagram or text, or with nothing focused,
-  // Help with the class's documentation, as before
-  useEffect(() => {
-    const on = f1Key(() => openHelp(helpContext()));
-    addEventListener("keydown", on);
-    return () => removeEventListener("keydown", on);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // every render: the File menu's handlers close over the workspace and the open model
   // Screenshot and annotate (the kit's): Save writes into the folder's or hub's screenshots/ (the server's
@@ -229,6 +233,11 @@ export function useStudioCommands(o: StudioCommandsOf) {
         : null,
     notify: notes.show,
   });
+  /** What shows something of the model goes back to it from the Board. */
+  const work = (show: () => void) => {
+    boards.close();
+    show();
+  };
   const own = articulaCommands({
     place: place ?? null,
     model: !!model,
@@ -238,7 +247,13 @@ export function useStudioCommands(o: StudioCommandsOf) {
     chosen: chosenFiles.length,
     makeWhy: keyWords(MAKE_WHY),
     stationWhy: exportWhy,
-    exportKinds: exportKinds({ model, canExport, stationWhy: exportWhy || undefined, run: lastRun }),
+    exportKinds: exportKinds({
+      model,
+      canExport,
+      stationWhy: exportWhy || undefined,
+      run: lastRun,
+      noRun: guestWhy(guest, "export"),
+    }),
     importKinds: importKinds(model),
     undo: {
       files: !!undoWords.files,
@@ -255,10 +270,10 @@ export function useStudioCommands(o: StudioCommandsOf) {
     running,
     stages: stageOptions,
     stage: stageView,
-    view,
-    focus,
+    text: textView,
     shown: (s) => (s === "l" ? fit.shown("l") : side),
     focusMode: { on: focusMode.on, onToggle: focusMode.toggle },
+    board: { on: boards.on, onToggle: boards.toggle },
     theme,
     examples,
     tabs: { current, preview },
@@ -304,7 +319,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       undo: actions.undo,
       redo: actions.redo,
       check: () => void runCheck(),
-      flat: () => showSource({ view: setView, focus: setFocus, side: setSide }, "flat"),
+      flat: () => work(() => showText("flat")),
       messages: () => openConsole("messages"),
       simulate: () => (
         setSide(() => true), requestAnimationFrame(() => window.dispatchEvent(new Event("articula:simulate")))
@@ -314,13 +329,14 @@ export function useStudioCommands(o: StudioCommandsOf) {
       libraries: () => openDialog("packages"),
       runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
       search: () => openDialog("search"),
-      toggle: (s) => fit.toggle(s),
+      toggle: (s) => work(() => fit.toggle(s)),
+      variables: () => work(showVariables),
       console: toggleConsole,
-      notch: () => notch.current?.toggle(),
-      stage: setStageView,
-      view: (v) => showSource({ view: setView, focus: setFocus, side: setSide }, v),
-      focus: (f) => (setFocus(f), setSide(() => true)),
+      notch: () => work(() => notch.current?.toggle()),
+      stage: (s) => work(() => setStageView(s)),
+      text: (t) => work(() => showText(t)),
       setTheme,
+      docs: openDocs,
       help: () => openHelp(helpContext()),
       shortcuts: () => openSettings("shortcuts"),
       about: () => openDialog("about"),
@@ -334,12 +350,25 @@ export function useStudioCommands(o: StudioCommandsOf) {
           version: e.version ?? undefined,
           index: e.index ?? undefined,
         }),
-      files: showFiles,
+      files: () => work(showFiles),
       switchApp: openSwitcher,
       make: () => setMaking(chosenFiles),
     },
   });
-  const commands: Command[] = [...guestCommands(own, guest), ...shot.commands];
+  const commands: Command[] = [...guestCommands(own, guest), ...shot.commands].map((c) => {
+    // on the Board, Undo brings back the card that was removed last, and the model under it stays as it is
+    if (boards.on && c.id === "undo")
+      return {
+        ...c,
+        label: "Undo Board change",
+        enabled: !!boards.undo,
+        why: "no card was removed from this Board",
+        run: () => boards.undo?.(),
+      };
+    return boards.on && c.id === "redo"
+      ? { ...c, label: "Redo", enabled: false, why: "go back to the model to redo a change of it" }
+      : c;
+  });
   useShortcuts(commands);
   // Articula's shortcuts in the Text view's editor go ahead of Vim's or Helix's mode (Ctrl B is Vim's page up, Ctrl R
   // its redo): the editor claims the key, so the mode leaves it, and the window's useShortcuts runs the command as
@@ -369,6 +398,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   const add = useRef<(cls: string) => void>(() => {});
   add.current = (cls) => {
     if (!model || !api) return;
+    boards.close();
     setStageView("diagram");
     void actions.place(cls).then((name) => name && api.select([name]));
   };
@@ -384,7 +414,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
   );
   const searchItems = useMemo<SearchItem[]>(
     () => [
-      ...commandItems(commands),
+      ...commandRows(commands),
       ...parts,
       ...(workspace?.entries ?? [])
         .filter((e) => e.kind === "class")
@@ -395,7 +425,10 @@ export function useStudioCommands(o: StudioCommandsOf) {
             group: "Files",
             icon: "file",
             detail: e.path.slice((workspace?.root.length ?? 0) + 1),
-            run: () => void openDocument(e.path, undefined, true, true),
+            run: () => {
+              boards.close();
+              void openDocument(e.path, undefined, true, true);
+            },
           }),
         ),
       // the other files, after the classes: each shows in the preview window or opens in its app
@@ -412,7 +445,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
           }),
         ),
     ],
-    [commands, parts, workspace],
+    [boards.close, commands, parts, workspace],
   );
   return { commands, helpProvider, searchItems, shot, textKeys };
 }

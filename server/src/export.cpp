@@ -1,59 +1,15 @@
 // Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results),
 // export --from-pst.
 
+#include "columns.hpp"
 #include "ops.hpp"
 #include "state.hpp"
 #include "temp_dir.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <future>
-#include <iostream>
-#include <map>
 #include <memory>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
 
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
-#include "articula/generate.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
+#include "common.hpp"
 #include "articula/write.hpp"
-#include "text.hpp"
 
 namespace articula {
 
@@ -154,6 +110,8 @@ json make_station(Omc& omc, const json& in, const Session& session, const fs::pa
   json g = in;
   g["out"] = dir.string();
   g["dry"] = false;
+  std::error_code ec;
+  fs::remove_all(dir / "meshes", ec);  // an earlier export's: one the model no longer draws isn't packed
   json out = op_generate(omc, g, session);
   if (session.push)
     session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", "build"}, {"fraction", 0.8}}));
@@ -164,6 +122,7 @@ json make_station(Omc& omc, const json& in, const Session& session, const fs::pa
 // `pst_path`.
 json pack_station(Omc& omc, const json& in, const Session& session, const fs::path& dir) {
   json out = make_station(omc, in, session, dir);
+  if (session.done_with_omc) session.done_with_omc();  // the build below takes long: the others go on
   const auto tell = [&](const std::string& line) {
     if (session.push && !line.empty()) session.push(wire(json{{"op", "log"}, {"level", "info"}, {"text", line}}));
   };
@@ -244,20 +203,6 @@ void leave_stations() {
 
 // ── Export as ▸ (the kit's TransferDialog; plans/2026-11-27_10-55_articula_export_import.md): writes into the workspace.
 
-// `alpha0=0,u=1` → omc's -override list; names and numbers only, so nothing else reaches the simulator's flags.
-std::string overrides(const json& set) {
-  static const std::regex name(R"([A-Za-z_][A-Za-z0-9_.\[\]]*)"), number(R"([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)");
-  std::string out;
-  if (!set.is_object()) return out;
-  for (const auto& [k, v] : set.items()) {
-    const std::string value = v.is_number() ? v.dump() : v.get<std::string>();
-    if (!std::regex_match(k, name) || !std::regex_match(value, number))
-      throw say("articula.msg.set-syntax", {{"name", k}, {"value", value}});
-    out += (out.empty() ? "" : ",") + k + "=" + value;
-  }
-  return out;
-}
-
 namespace {
 
 std::string slurp(const fs::path& p) {
@@ -267,26 +212,25 @@ std::string slurp(const fs::path& p) {
 }
 
 // omc's linearize at the operating point, its model written in `lang` (julia, python, matlab, modelica): the file, and
-// the values of the point that omc didn't take (untaken).
+// the values of the point and of the model's own setup that omc didn't take (untaken).
 std::pair<fs::path, json> linearize(Omc& omc, const std::string& model, const json& in, const std::string& lang) {
   static const std::map<std::string, std::string> ext{
       {"julia", "jl"}, {"python", "py"}, {"matlab", "m"}, {"modelica", "mo"}};
   if (!ext.contains(lang))
     throw say("articula.msg.bad-request", {{"why", "the language is julia, python, matlab or modelica, not " + lang}});
   const double at = in.value("at", 0.0);
-  const json set = in.value("set", json::object());
-  const std::string flags = overrides(set);
+  json set = in.value("set", json::object());
+  const std::string flags = own_flags(omc, model, set).text();
   const auto alone = omc.alone();  // the option is omc's, for every call
   const Omc::Undo option(omc, "setCommandLineOptions(\"--linearizationDumpLanguage=modelica\")");
   omc.call("setCommandLineOptions(\"--linearizationDumpLanguage=" + lang + "\")");
   const fs::path file = fs::path(omc.workdir()) / ("linearized_model." + ext.at(lang));
   std::error_code ec;
   fs::remove(file, ec);
-  const std::string said = omc.call("linearize(" + model + ", startTime=0, stopTime=" + std::to_string(at) +
-                                        (flags.empty() ? "" : ", simflags=\"-override=" + flags + "\"") + ")",
-                                    Omc::kToItsEnd);
+  const std::string said = omc.call(
+      "linearize(" + model + ", startTime=0, stopTime=" + std::to_string(at) + ", simflags=" + quote(flags) + ")",
+      Omc::kToItsEnd);
   if (!fs::is_regular_file(file)) throw say("articula.msg.linearize-failed", {{"omc", omc.errors()}, {"said", said}});
-  if (flags.empty()) return {file, json::array()};
   return {file, untaken(omc, model, fs::path(omc.workdir()) / (model + "_init.xml"), "", set)};
 }
 
@@ -434,7 +378,8 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   json notes = json::array();
   const auto went_without = [&](const json& left) {
     for (const auto& one : left)
-      notes.push_back(overrides({{one["name"].get<std::string>(), one["value"]}}) +
+      notes.push_back(one["name"].get<std::string>() + "=" +
+                      (one["value"].is_string() ? one["value"].get<std::string>() : one["value"].dump()) +
                       " was not used: " + one["why"].get<std::string>());
   };
   if (kind == "station") {
@@ -455,13 +400,16 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const Linear l = read_linear(slurp(linearized));
     went_without(left);
     std::string stem = model.substr(model.rfind('.') == std::string::npos ? 0 : model.rfind('.') + 1) + "Linear";
-    const std::string at = overrides(taken(in.value("set", json::object()), left));
+    const std::string at = override_list(taken(in.value("set", json::object()), left));
     const std::string comment = model + " linearised at " + (at.empty() ? "its start" : at) + " (Articula)";
     const fs::path file = fs::path(omc.workdir()) / (stem + ".mo");
     std::ofstream(file) << linear_class(l, stem, comment);
     const Omc::Undo drop(omc, "deleteClass(" + stem + ")");
-    if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true")
-      throw say("articula.msg.linear-load", {{"omc", omc.errors()}});
+    {
+      const auto turn = omc.alone();  // a refusal's reason is read by a second call
+      if (omc.call("loadFile(" + quote(omc.omc_path(file.string())) + ")") != "true")
+        throw say("articula.msg.linear-load", {{"omc", omc.errors()}});
+    }
     json g = in;
     g["model"] = stem;
     g["source"] = file.string();
@@ -502,6 +450,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     copy(built.atom);
   } else if (kind == "flat") {
     stage("flattening");
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const std::string text = text_of(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2)));
     if (text.empty()) throw say("articula.msg.omc-failed", {{"call", "instantiateModel"}, {"omc", omc.errors()}});
     write(text);
@@ -510,6 +459,7 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     const std::string level = in.value("stage", "backEnd");
     if (level != "flat" && level != "optimiser" && level != "backEnd")
       throw say("articula.msg.bad-request", {{"why", "the stage is flat, optimiser or backEnd"}});
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const OmValue dump = parse_value(omc.call("dumpXMLDAE(" + model + ", translationLevel=" + quote(level) +
                                                   ", addMathMLCode=" + (in.value("mathml", false) ? "true" : "false") +
                                                   ", addSolvingInfo=" + (in.value("solving", true) ? "true" : "false") +
@@ -519,9 +469,35 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
       throw say("articula.msg.omc-failed", {{"call", "dumpXMLDAE"}, {"omc", omc.errors()}});
     copy(dump[1].atom);
   } else if (kind == "results") {
-    const std::string text = in.value("text", "");
-    if (text.empty()) throw say("articula.msg.no-results");
-    write(text);
+    if (!in.contains("run") || !in["run"].is_number_integer()) throw say("articula.msg.no-results");
+    if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
+    const std::string of = in.value("source", "").empty() ? model : in["source"].get<std::string>();
+    auto [names, values] = server_state().kept.values(of, in["run"].get<int>(), nullptr);
+    std::vector<std::string> heads;
+    std::vector<std::size_t> which;
+    for (std::size_t i = 0; i < names.size(); ++i)
+      if (!omc_own(names[i])) heads.push_back(std::move(names[i])), which.push_back(i);
+    static std::atomic<std::uint64_t> parts{0};
+    const fs::path tmp = out.parent_path() / (out.filename().string() + ".part-" + std::to_string(parts++));
+    struct Part {
+      fs::path file;
+      bool keep = false;
+      ~Part() {
+        if (!keep) {
+          std::error_code ec;
+          fs::remove(file, ec);
+        }
+      }
+    } part{tmp};
+    std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
+    write_csv(file, heads, only_columns(std::move(values), std::move(which)));
+    file.close();
+    if (!file) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", "the disk is full"}});
+    if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
+    std::error_code ec;
+    fs::rename(tmp, out, ec);
+    if (ec) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", ec.message()}});
+    part.keep = true;
   } else {
     throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
   }
@@ -597,9 +573,12 @@ json export_from_pst(Omc& omc, const fs::path& pst, const fs::path& out_path, bo
     return out_names;
   };
   const std::set<std::string> before = names("getClassNames()");
-  if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
-    throw say("articula.msg.pst-source-unloaded",
-              {{"source", sources[0]}, {"path", from.string()}, {"omc", omc.errors()}});
+  {
+    const auto turn = omc.alone();  // a refusal's reason is read by a second call
+    if (omc.call("loadFile(" + quote(omc.omc_path(source.string())) + ")") != "true")
+      throw say("articula.msg.pst-source-unloaded",
+                {{"source", sources[0]}, {"path", from.string()}, {"omc", omc.errors()}});
+  }
   std::vector<std::string> found;
   for (const auto& top : names("getClassNames()")) {
     if (before.contains(top)) continue;
@@ -635,7 +614,7 @@ json op_transfer(Omc& omc, const json& in, const Session& session) {
   if (in.value("mode", "export") != "export")
     throw say("articula.msg.bad-request", {{"why", "transfer exports; an import runs in the app"}});
   // under the name its page gave it, for its Stop (`cancel`)
-  const Stops::Going going(server_state().stops, session.person, in.value("job", ""));
+  const Stops::Going going(server_state().stops, session.person, in.value("job", ""), true);
   Session mine = session;
   mine.stop = going.token();
   try {

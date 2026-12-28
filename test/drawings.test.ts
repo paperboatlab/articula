@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
+import type { ArtGraphic } from "../src/model/types.ts";
 import { buildPage, launch, shot, skipPage } from "./browser.ts";
 
 /** A page with the diagram drawn, and where a place of it, in its units, is on the screen by now. */
@@ -124,6 +125,24 @@ test(
       assert.equal((await graphics(page)).g[2]!.text, "The tank");
       assert.deepEqual((await graphics(page)).opened, ["b"]);
 
+      // Ctrl S takes what is typed and saves it; so it does after Enter, before the model has the new words
+      const saved = () => page.evaluate(() => window.saved);
+      await page.evaluate(() => (window.slow = 600));
+      await page.mouse.dblclick(...(await at(10, 35)));
+      await field.fill("The pump");
+      await field.press("ControlOrMeta+s");
+      await field.waitFor({ state: "detached" });
+      await page.waitForTimeout(200);
+      assert.deepEqual(await saved(), ["The pump"]);
+      await page.mouse.dblclick(...(await at(10, 35)));
+      await field.fill("The tank");
+      await field.press("Enter");
+      await page.keyboard.press("ControlOrMeta+s");
+      await field.waitFor({ state: "detached" });
+      await page.waitForTimeout(200);
+      assert.deepEqual(await saved(), ["The pump", "The tank"]);
+      await page.evaluate(() => (window.slow = 0));
+
       // T, then a click on the plate: it goes there, and is the one selected
       await page.getByRole("button", { name: "Text on the diagram", exact: true }).click();
       await page.mouse.click(...(await at(150, 30)));
@@ -143,6 +162,90 @@ test(
         (await graphics(page)).g.map((g) => g.text ?? g.t),
         ["Rectangle", "The tank", "Far away", "A note"],
       );
+    }),
+);
+
+test(
+  "a text typed on the diagram stays until Enter, Escape or a press elsewhere, whatever arrives meanwhile",
+  {
+    skip: skipPage,
+    timeout: 180_000,
+  },
+  () =>
+    diagram(async (page, at) => {
+      const field = page.getByRole("textbox", { name: "Text on the diagram" });
+      const all = async () => (await graphics(page)).g;
+      const words = async () => (await all()).map((g) => g.text ?? g.t);
+      /** What another window or program wrote of the graphics, as this one reads it; null: a reading that has none. */
+      const theirs = async (g: ArtGraphic[] | null) => {
+        await page.evaluate((to) => window.theirs(to), g);
+        await settle(page);
+      };
+      const open = async (x: number, y: number) => {
+        await page.mouse.dblclick(...(await at(x, y)));
+        await field.waitFor();
+      };
+      const stays = async (value: string) => {
+        assert.equal(await field.inputValue({ timeout: 1000 }), value);
+        assert.ok(await field.evaluate((e) => e === document.activeElement), "typed in still");
+      };
+      const moved = (place: number) => async (origin: [number, number]) =>
+        theirs((await all()).map((one, i) => (i === place ? { ...one, origin } : one)));
+
+      await open(0, 40);
+      await page.keyboard.type("The pu");
+      // moved, and the field with it
+      await moved(2)([0, 40]);
+      await stays("The pu");
+      const box = (await field.boundingBox())!;
+      const middle = await at(0, 80);
+      assert.ok(Math.abs(box.y + box.height / 2 - middle[1]) < 4, JSON.stringify({ box, middle }));
+      // one drawn before it, so that it is at another place in the list
+      await theirs([{ t: "Rectangle", extent: [-90, 90, -70, 80] }, ...(await all())]);
+      await stays("The pu");
+      // a reading of the class that has no graphics, and the next one that has them
+      const had = await all();
+      await theirs(null);
+      await stays("The pu");
+      await theirs(had);
+      await page.keyboard.type("mp");
+      await stays("The pump");
+      await field.press("Enter");
+      await field.waitFor({ state: "detached" });
+      assert.deepEqual(await words(), ["Rectangle", "Rectangle", "Rectangle", "The pump", "Line", "Far away"]);
+
+      // worded by another while nothing is typed here: a press elsewhere leaves theirs
+      await open(0, 80);
+      await theirs((await all()).map((one, i) => (i === 3 ? { ...one, text: "Their tank" } : one)));
+      await stays("The pump");
+      await page.mouse.click(...(await at(-150, -80)));
+      await field.waitFor({ state: "detached" });
+      assert.equal((await words())[3], "Their tank");
+      // … and with something typed, what is typed, on the diagram as on a part
+      for (const [typed, where] of [
+        ["The vessel", [-150, -80]],
+        ["The drum", [0, 0]],
+      ] as const) {
+        await open(0, 80);
+        await page.keyboard.type(typed);
+        await page.mouse.click(...(await at(where[0], where[1])));
+        await field.waitFor({ state: "detached" });
+        assert.equal((await words())[3], typed);
+      }
+
+      // taken away by another: the field stays, and Enter says that there is nothing to word
+      await open(0, 80);
+      await page.keyboard.type("Too late");
+      const without = (await all()).filter((_, i) => i !== 3);
+      await theirs(without);
+      await stays("Too late");
+      await field.press("Enter");
+      await field.waitFor({ state: "detached" });
+      assert.deepEqual(await all(), without);
+      // (a press on the diagram says "": nothing)
+      assert.deepEqual(await page.evaluate(() => window.said.filter(Boolean)), [
+        "Nothing changed: that drawing isn't in the text any more",
+      ]);
     }),
 );
 
@@ -180,4 +283,38 @@ test("an example's graphics are selected and not changed, and those without word
     assert.deepEqual((await graphics(page)).selection, []);
     assert.equal(await page.locator(".diagram-art text").count(), 2);
   }, "#fixed");
+});
+
+test("the parts of an opened diagram show where they stay: a click on one right away is on it", {
+  skip: skipPage,
+  timeout: 180_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-fitted-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("drawings", dir);
+    const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+    // every place the part is drawn at, frame by frame
+    await page.addInitScript(() => {
+      const places = new Set<string>();
+      const look = () => {
+        const part = document.querySelector('.react-flow__node[data-id="b"]');
+        if (part && getComputedStyle(part).visibility === "visible") {
+          const { x, y, width } = part.getBoundingClientRect();
+          places.add([x, y, width].map(Math.round).join(" "));
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+      Object.assign(window, { places });
+    });
+    await page.goto(url);
+    await page.locator('.react-flow__node[data-id="b"]').waitFor();
+    await page.waitForTimeout(500);
+    const places = await page.evaluate(() => [...(window as unknown as { places: Set<string> }).places]);
+    assert.equal(places.length, 1, places.join(", "));
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

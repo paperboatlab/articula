@@ -29,18 +29,19 @@ test("the text's messages change nothing when they are the same again", () => {
 
 test("the list: a stopped run's card first, then the text's, Check's and the run's", () => {
   let s = messagesReducer(NO_MESSAGES, { type: "messages/ran", messages: [warn("ran")] });
+  s = messagesReducer(s, { type: "messages/drawn", messages: [warn("drawn")] });
   s = messagesReducer(s, { type: "messages/checked", messages: [warn("checked")] });
   s = messagesReducer(s, { type: "messages/parsed", messages: [warn("parsed")] });
   assert.deepEqual(
     listed(s, card).map((m) => m.text),
-    ["parsed", "checked", "ran"],
+    ["parsed", "checked", "ran", "drawn"],
   );
   const stopped = { kind: "assert", text: "h > hmax" } as RunFailure;
   s = messagesReducer(s, { type: "messages/stopped", stopped });
   assert.equal(messagesReducer(s, { type: "messages/stopped", stopped }), s);
   assert.deepEqual(
     listed(s, card).map((m) => m.text),
-    ["stopped: h > hmax", "parsed", "checked", "ran"],
+    ["stopped: h > hmax", "parsed", "checked", "ran", "drawn"],
   );
 });
 

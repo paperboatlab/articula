@@ -2,7 +2,7 @@
 // C++, from a dry-run generate. Both are read-only, and asked for only while they show.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Key, Tabs } from "@paperboatlab/ui";
+import { copyText, Key, Tabs } from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
 import { goneTitle } from "@paperboatlab/ui/files";
 import type { StudioModel } from "../model/types.ts";
@@ -126,7 +126,7 @@ export function useGenerated(o: {
 /** Copy, for a text that has come. */
 export const CopyKey = ({ text }: { text?: string }) =>
   text === undefined ? null : (
-    <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(text)}>
+    <Key size="sm" kind="quiet" icon="copy" onClick={() => void copyText(text)}>
       Copy
     </Key>
   );

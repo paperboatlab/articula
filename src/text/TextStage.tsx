@@ -21,7 +21,7 @@ import {
 import { createPortal } from "react-dom";
 import { EditorSelection, Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, DraftKeys, Key, Segmented } from "@paperboatlab/ui";
+import { commandKey, copyText, DraftKeys, Key, Segmented } from "@paperboatlab/ui";
 import { merge3 } from "@paperboatlab/collab/merge";
 import {
   Editor as CodeEditor,
@@ -478,7 +478,7 @@ function LiveStage({
           }}
           recovery={live.recovery}
         />
-        <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(live.text())}>
+        <Key size="sm" kind="quiet" icon="copy" onClick={() => void copyText(live.text())}>
           Copy
         </Key>
       </Head>

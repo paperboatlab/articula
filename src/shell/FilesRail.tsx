@@ -1,5 +1,5 @@
 // The left card: Files (the folder's or hub's tree, its steps and its trash) and the Library.
-import type { Log, usePanelFit, useToasts } from "@paperboatlab/ui";
+import { copyText, type Log, type usePanelFit, type useToasts } from "@paperboatlab/ui";
 import { type FileHistory, fileStepMenu, trashMenuItem } from "@paperboatlab/ui/files";
 import type { SharedHub } from "@paperboatlab/ui/workspace";
 import type { Dispatch, RefObject, SetStateAction } from "react";
@@ -167,7 +167,7 @@ export function FilesRail(o: FilesRailProps) {
         void checkAll(qualified(entry), entry.kind === "package" ? `${entry.path}/package.mo` : undefined)
       }
       onCopyPath={(entry) => {
-        void navigator.clipboard?.writeText(entry.path);
+        void copyText(entry.path);
         say(`Copied ${entry.path}`);
       }}
     >

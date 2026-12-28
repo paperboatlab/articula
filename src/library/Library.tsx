@@ -1,7 +1,7 @@
 // The component browser: a package tree, and the cards of the chosen package (or of a search)
 // in a column beside it: vector thumbnails, docstrings, connector summaries, drag-and-drop.
 
-import { ActionMenu, type ActionPoint, Icon, Key, RemoveKey } from "@paperboatlab/ui";
+import { ActionMenu, type ActionPoint, copyText, Icon, Key, RemoveKey } from "@paperboatlab/ui";
 import { BlockIcon } from "@paperboatlab/ui/canvas";
 import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
@@ -576,7 +576,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
             { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
             "-",
             { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },
-            { id: "copy", label: "Copy name", run: () => void navigator.clipboard?.writeText(menu.cls) },
+            { id: "copy", label: "Copy name", run: () => void copyText(menu.cls) },
           ]}
         />
       )}

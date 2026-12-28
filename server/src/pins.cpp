@@ -227,11 +227,16 @@ bool untouched(const fs::path& file) {
          std::ranges::all_of(container.parts, [](const auto& part) { return part.second.role == "table"; });
 }
 
+// A copy that didn't come through, in the system's words.
+fs::filesystem_error failed(bool read) {
+  return {"copy", std::make_error_code(read ? std::errc::io_error : std::errc::no_space_on_device)};
+}
+
 void copy(std::ifstream in, const fs::path& to) {
   std::ofstream out(to, std::ios::binary | std::ios::trunc);
   out << in.rdbuf();
   out.close();
-  if (!out || !in) throw std::runtime_error("the disk is full");
+  if (!out || !in) throw failed(!in);
 }
 
 // `made` whole beside `there` under a hidden name, from which one step puts it there.
@@ -243,7 +248,7 @@ files::Beneath half_of(const fs::path& made, const files::Beneath& there) {
   out.close();
   if (!out || !in) {
     half.remove();
-    throw std::runtime_error("the disk is full");
+    throw failed(!in);
   }
   return half;
 }
@@ -407,7 +412,7 @@ bool Pins::convert(const fs::path& file, const fs::path& scratch) const {
     } catch (const std::exception&) {}
     if (!reads) {
       half.remove();
-      throw std::runtime_error(in_folder(file) + " does not read back as it was");
+      throw say("articula.msg.cannot-write", {{"path", in_folder(file)}, {"why", "it does not read back as it was"}});
     }
     half.rename(pbr);
   }

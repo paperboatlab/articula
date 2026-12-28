@@ -732,10 +732,17 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       server_state().kept.moved(in.value("file", ""), out["result"].value("file", ""),
                                 out["result"].value("model", ""));
     if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
-    if (held && (op == "rename_class" || op == "move_class"))
-      held->moved(in.value("file", ""), out["result"].value("file", ""));
-    if (session.tell)
-      if (const auto news = files_news(op, in, out["result"], session.person.name)) session.tell(wire(*news));
+    if (const auto news = files_news(op, in, out["result"], session.person.name)) {
+      if (session.tell) session.tell(wire(*news));
+      // what isn't where it was, for the live text of a shared hub: the guests' server says it to the writer as the hold
+      // ends, the host's to the share of its hub
+      std::vector<std::pair<fs::path, fs::path>> gone;
+      for (const json& g : (*news)["gone"])
+        if (const std::string from = g.value("file", ""); !from.empty()) gone.emplace_back(from, g.value("to", ""));
+      if (held)
+        for (const auto& [from, to] : gone) held->moved(from, to);
+      else if (!shared && !gone.empty()) tell_share(gone);
+    }
   } catch (const Said& e) {
     out["ok"] = false;
     out["error"] = readonly_hint(e.what(), current_place(), omc.workdir());

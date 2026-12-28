@@ -48,7 +48,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | --- | --- |
 | `server/` | The server and CLI (CMake; `server/build/` is the build output). |
 | `src/` | The page. |
-| `share/` | What `paperboat share` loads (`gateway.ts`, built as `gateway.mjs`): runs the server as a child in shared mode and passes signed-in people's requests on to it. `live.ts` answers `live/`: the live text of the hub's models, which it alone writes. |
+| `share/` | What `paperboat share` loads (`gateway.ts`, built as `gateway.mjs`): runs the server as a child in shared mode and passes signed-in people's requests on to it. `live.ts` answers `live/`: the live text of the hub's models, which it alone writes, and says to every window what was renamed or trashed. |
 | `test/` | The page's tests and the browser tests (see [Tests](#tests)). |
 | `server/tests/` | The server's tests (Catch2) and their data. |
 | `scripts/` | The page build, the test runner, the docs export and its offline check, the test sandbox ([scripts/README.md](scripts/README.md)). |
@@ -62,7 +62,7 @@ Inside the page, **Studio** is the code's name for the editor window and the API
 | --- | --- |
 | `main.cpp` | The `articula-server` binary: argument parsing, the CLI commands, then `serve_articula`. |
 | `server.cpp`, `server.hpp` | HTTP and WebSocket (ixwebsocket), and every `articula/0` op by name. `handle()` answers a message; `ops()` is the table of ops, each with its function and whether it is disk-only. `serve_articula()` starts it. |
-| `live_share.cpp` | The host's window while `paperboat share` shares the open hub (`paperboat::shares`): the share is found and each page told of it, the page's `live/<hub>/` requests are passed on to it, and its live WebSockets joined to the share's. |
+| `live_share.cpp` | The host's window while `paperboat share` shares the open hub (`paperboat::shares`): the share is found and each page told of it, the page's `live/<hub>/` requests are passed on to it, its live WebSockets joined to the share's, and what this server renames or trashes is said to the share. |
 | `ops.hpp` | What the server's files share: the ops `ops()` routes to and the helpers they call, by the file that has them. |
 | `state.hpp` | `ServerState`: what the server keeps between messages, one of each per server (`server_state()`): the workspace, the examples seen, package jobs and made folders, each model's last build and Cancel, the stations served. Each part has its lock beside what it guards. |
 | `paperboat_cli.cpp` | The paperboat CLI: its binary, a command's output or JSON, a process streamed to a log, a free port. |

@@ -12,8 +12,16 @@ import type { LiveRoute } from "@paperboatlab/collab/session";
 import { readWithin, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { WebSocketServer } from "ws";
 
-/** `may`: what the host lets this person do, from a Paperboat that says it for each person (0.18.0 on). */
-export type Person = { session: string; actor: string; name: string; color: number; may?: "edit" | "run" };
+/** `may`: what the host lets this person do, from a Paperboat that says it for each person (0.18.0 on). `role`: whether
+ *  they are the one who shares. */
+export type Person = {
+  session: string;
+  actor: string;
+  name: string;
+  color: number;
+  may?: "edit" | "run";
+  role?: "host" | "guest";
+};
 
 /** How long holds stand if the server never says it has finished. */
 const HOLD_MS = 120_000;
@@ -155,6 +163,23 @@ export function liveModels(
     },
     sockets: new WebSocketServer({ noServer: true, maxPayload: 1 << 20 }),
   });
+  /** Whether `file` is a name the hub's own files have, there now or not. */
+  const ours = (file: unknown) => {
+    try {
+      return typeof file === "string" && !!hubPath(root, file);
+    } catch {
+      return false;
+    }
+  };
+  /** Files that were renamed or moved, or went to the trash (`to`: null), each `[from, to]` from the hub's root: every
+   *  window hears of them, so that one on such a file can follow it. */
+  function moved(list: unknown) {
+    if (!Array.isArray(list)) return;
+    const said = list.filter(
+      (pair) => Array.isArray(pair) && pair.length === 2 && ours(pair[0]) && (pair[1] === null || ours(pair[1])),
+    );
+    if (said.length) live.tell(() => ({ type: "moved", moved: said }));
+  }
   const who = (person: Person) => ({
     name: person.name,
     actor: person.actor,
@@ -165,6 +190,7 @@ export function liveModels(
   return {
     /** Who `person` is, as the gateway and a page ask it. */
     who,
+    moved,
     /** The server is about to write files, or has: each `true` has its `false`. */
     hold(on: boolean) {
       holds = on ? holds + 1 : Math.max(0, holds - 1);
@@ -184,6 +210,17 @@ export function liveModels(
       if (req.method === "GET" && route === "events") {
         if (url.searchParams.get("actor") !== person.actor) return send(res, 403, {});
         return void live.events(res, url.searchParams.get("window") ?? "", access);
+      }
+      // the host's own window renames and trashes by its own server, which says so here
+      if (req.method === "POST" && route === "moved") {
+        if (person.role !== "host") return send(res, 403, {});
+        if (!saysJson(req)) return send(res, 415, {});
+        try {
+          moved((await json(req)).moved);
+        } catch {
+          return send(res, 400, {});
+        }
+        return send(res, 200, {});
       }
       if (req.method !== "POST" || !/^(join|steps|save|keep|leave|here)$/.test(route)) return send(res, 404, {});
       if (!saysJson(req)) return send(res, 415, {});

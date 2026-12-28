@@ -886,7 +886,8 @@ TEST_CASE("the writer is told to wait before a write and to go on after it", "[s
     const mo::Session ada{{}, {}, {"a1", "Ada", 2}, [&](const std::string& text) { told = json::parse(text); }};
     REQUIRE(op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada)["ok"] == true);
     CHECK(told == json{{"op", "files"}, {"by", "Ada"}, {"gone", {{{"file", "/furuta-lab/Tank.mo"}}}}});
-    CHECK(said() == std::vector<std::string>{held, gone});
+    // what went to the trash is said with the release, for the windows that show it
+    CHECK(said() == std::vector<std::string>{held, "/_hold token-1 {\"held\":false,\"moved\":[[\"Tank.mo\",null]]}"});
     mo::server_state().shared.reset();
     op(omc, {{"op", "close_workspace"}});
   }

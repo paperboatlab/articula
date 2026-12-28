@@ -115,33 +115,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: release-darwin-arm64, path: "${{ env.TARBALL }}", if-no-files-found: error }
 
-  # the release's entry for the package index (paperboat's scripts/index_entry.py), from the two archives: attached to
-  # the release, and the index's pull request is its files. A prerelease has none: the index lists releases
+  # the release's entry for the package index, from the two archives: attached to the release, and the index's pull
+  # request is its files (Paperboat's app-index-entry.yml, the same for every app). A prerelease has none
   index-entry:
     needs: [tarball, macos-arm]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: paperboatlab/paperboat, ref: a8367e12e1fe7a18e9ea3a9d8040c21cc5d01538, path: .paperboat, persist-credentials: false }  # v0.15.1
-      - uses: actions/download-artifact@v4
-        with: { pattern: "release*", merge-multiple: true, path: archives }
-      - name: paperboat-cli, which checks the app.toml
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          gh release download v0.9.1 -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -D "$RUNNER_TEMP/pb"
-          dpkg-deb -x "$RUNNER_TEMP"/pb/paperboat-cli_*_amd64.deb "$RUNNER_TEMP/pb/root"
-      - run: |
-          case $GITHUB_REF_TYPE/$GITHUB_REF_NAME in tag/*-*) exit 0 ;; esac
-          v=$(node -p 'require("./package.json").version')
-          python3 .paperboat/scripts/index_entry.py index-entry \
-            "linux-x86_64=archives/articula-$v.tar.gz" "darwin-arm64=archives/articula-$v-darwin-arm64.tar.gz" \
-            --repo "https://github.com/$GITHUB_REPOSITORY" --license GPL-3.0-only --requires ">=0.17.0" \
-            --paperboat "$RUNNER_TEMP/pb/root/usr/bin/paperboat"
-          tar -czf "index-entry-articula-$v.tar.gz" -C index-entry "$(ls index-entry)"  # the folder the script writes: packages-2
-      - uses: actions/upload-artifact@v4
-        with: { name: release-index-entry, path: "index-entry-articula-*.tar.gz", if-no-files-found: ignore }
+    uses: paperboatlab/paperboat/.github/workflows/app-index-entry.yml@3cf345b224bd3e7aff125400584e332d9904641d
 
   # the release as a user installs it, with the newest paperboat and apps: nothing is published until its journeys
   # pass (paperboat journeys/), so a failure stops the release here. Linux's archive only: they run on Linux

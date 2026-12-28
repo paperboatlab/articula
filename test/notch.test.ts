@@ -74,9 +74,26 @@ test("the run notch: errors and their Fix, balanced, Ctrl ., Simulate's ring (st
       for (const sel of sels)
         assert.ok(await inside(sel), `${sel} whole in the notch at ${page.viewportSize()!.width}`);
     };
+    // A new size moves the notch's room and, over 320 ms, what is in it (the kit's --notch-move): what fits is read once
+    // both have stood still, however long a slow machine takes for that (articula#873).
     const size = async (width: number, height: number) => {
       await page.setViewportSize({ width, height });
-      await page.waitForTimeout(500);
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) => {
+            let was = "",
+              since = performance.now();
+            const look = () => {
+              const now = JSON.stringify(
+                [".notch-full", ".notch-content"].map((s) => document.querySelector(s)!.getBoundingClientRect()),
+              );
+              if (now !== was) [was, since] = [now, performance.now()];
+              if (performance.now() - since > 500) done();
+              else requestAnimationFrame(look);
+            };
+            look();
+          }),
+      );
     };
     await whole(SIMULATE, ".run-errors", MORE);
     assert.match(await page.locator(".run-errors").innerText(), /2 unconnected/);

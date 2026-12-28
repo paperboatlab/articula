@@ -202,9 +202,8 @@ TEST_CASE("an export as a station takes nothing from an earlier one", "[cli][omc
   fs::remove_all(dir);
 }
 
-// The folder a command runs in is its open folder: each kind of export lands where it was named, nothing that omc or a
-// build writes lands beside it, and none goes through a link there. The station's module is built and packed by a
-// paperboat of the test's own.
+// The folder a command runs in is its open folder: each kind of export lands where it was named, and nothing that omc or
+// a build writes lands beside it. The station's module is built and packed by a paperboat of the test's own.
 TEST_CASE("every kind of export writes the file it names into the folder and nothing else", "[cli][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-export-kinds-test", project = dir / "project";
@@ -235,14 +234,20 @@ TEST_CASE("every kind of export writes the file it names into the folder and not
     if (e.is_regular_file()) there.insert(e.path().lexically_relative(project).generic_string());
   CHECK(there == expected);
 
-  fs::create_directory_symlink(dir / "away", project / "linked");
-  for (const auto& [kind, out] : kinds) {
-    const auto [code, said] = run("export Tank.mo --model Tank --as " + kind + " --out linked/x", project);
-    INFO(kind << ": " << said);
-    CHECK(code == 1);
-    CHECK_THAT(said, Catch::Matchers::ContainsSubstring("linked is a link"));
-  }
-  CHECK(fs::is_empty(dir / "away"));
+  // a link of the person's own on the way to a typed target is followed, as every command does
+  fs::create_directory_symlink(dir / "away", project / "build");
+  const auto [typed, followed] = run("export Tank.mo --model Tank --as flat --out build/tank.flat.mo", project);
+  INFO(followed);
+  CHECK(typed == 0);
+  CHECK(fs::is_regular_file(dir / "away" / "tank.flat.mo"));
+  // the default name, which nobody typed, goes through none
+  std::ofstream(dir / "away" / "other") << "other";
+  fs::create_symlink(dir / "away" / "other", project / "Tank.flat.mo");
+  const auto [untyped, why] = run("export Tank.mo --model Tank --as flat --replace", project);
+  INFO(why);
+  CHECK(untyped == 1);
+  CHECK_THAT(why, Catch::Matchers::ContainsSubstring("Tank.flat.mo is a link"));
+  CHECK(read_text(dir / "away" / "other") == "other");
   fs::remove_all(dir);
 }
 

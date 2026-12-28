@@ -21,7 +21,7 @@ if(PAPERBOAT_ENGINE_DIR)
   set(PAPERBOAT_ENGINE_DIR "${PAPERBOAT_ENGINE_DIR}" CACHE PATH "Paperboat engine sources")
   add_subdirectory(${PAPERBOAT_ENGINE_DIR} paperboat EXCLUDE_FROM_ALL)
 else()
-  find_package(Paperboat 0.1 CONFIG REQUIRED)
+  find_package(Paperboat CONFIG REQUIRED)
 endif()
 # The program lands in build/ under every generator (station.toml's run), also multi-config ones.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")

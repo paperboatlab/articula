@@ -312,6 +312,10 @@ struct Store {
     mo::handle(omc, R"({"op": "close_workspace"})");
   }
   ~Store() {
+    // The open folder is one for the whole test program (articula#869): an example left open here would make a later
+    // case's edits read-only.
+    mo::Omc omc;
+    mo::handle(omc, R"({"op": "close_workspace"})");
     stop_daemon(socket);  // its runtimes end with it
     unsetenv("PAPERBOAT_BIN");
     fs::remove_all(home.parent_path());

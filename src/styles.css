@@ -2192,21 +2192,6 @@ body.dragging-card .library {
   color: var(--text);
 }
 
-/* a guest of a shared hub: what only the host may do is greyed, with a line why (shell/guest.ts) */
-.host-only {
-  display: contents;
-}
-.host-only .seg button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.host-only-why {
-  margin: 0;
-  padding: var(--space-3) var(--space-3) 0;
-  color: var(--text-muted);
-  font-size: var(--size-2xs);
-}
-
 /* a menu is as wide as its items; a note under them wraps, however long (the notch's ⋯, what isn't drawn) */
 .menu .menu-note {
   max-width: 280px;

@@ -4,7 +4,7 @@
 // 2026-12-06): the server's `packages` op lists and installs them through paperboat's packages (`paperboat package
 // list|add omc`, its user scope).
 import { useEffect, useState } from "react";
-import { PackagePanel, type RegistryItem } from "@paperboatlab/ui/packages";
+import { HostOnly, PackagePanel, type RegistryItem } from "@paperboatlab/ui/packages";
 import type { OmcClient } from "../omc/omc.ts";
 import { PACKAGES_WHY, useGuestWhy } from "../shell/guest.ts";
 
@@ -115,13 +115,9 @@ export function Packages({ omc }: { omc: Pick<OmcClient, "call" | "op" | "onPack
       }}
     />
   );
-  if (!off) return panel;
   return (
-    <>
-      <p className="host-only-why">{PACKAGES_WHY}</p>
-      <fieldset className="host-only" disabled>
-        {panel}
-      </fieldset>
-    </>
+    <HostOnly why={PACKAGES_WHY} off={off}>
+      {panel}
+    </HostOnly>
   );
 }

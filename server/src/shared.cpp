@@ -856,15 +856,27 @@ Held::Held(const Shared& shared) : shared_(shared) {
 Held::~Held() {
   json said{{"held", false}};
   if (!moved_.empty()) said["moved"] = moved_;
+  if (!by_.empty()) said["by"] = by_;
   if (!tell_writer(shared_, said)) std::cerr << "articula: the shared text stays held until the hold runs out\n";
 }
 
-void Held::moved(const fs::path& from, const fs::path& to) {
+void Held::moved(const std::vector<Moved>& moved, const std::string& by) {
+  moved_ = moved_said(shared_.root, moved);
+  if (std::ranges::any_of(moved, [](const Moved& m) { return !m.entry.empty(); })) by_ = by;
+}
+
+json moved_said(const fs::path& root, const std::vector<Moved>& moved) {
   const auto named = [&](const fs::path& file) {
-    return file.lexically_normal().lexically_relative(shared_.root).generic_string();
+    return file.empty() ? json() : json(file.lexically_normal().lexically_relative(root).generic_string());
   };
-  if (to.empty()) moved_.push_back(json::array({named(from), nullptr}));
-  else if (named(from) != named(to)) moved_.push_back(json::array({named(from), named(to)}));
+  json said = json::array();
+  for (const Moved& m : moved) {
+    json item = json::array({named(m.from), named(m.to)});
+    if (!m.entry.empty()) item.push_back(m.entry);
+    else if (item[0] == item[1]) continue;
+    said.push_back(std::move(item));
+  }
+  return said;
 }
 
 }  // namespace articula

@@ -15,16 +15,16 @@
 
 #include "ops.hpp"
 #include "outbox.hpp"
+#include "shared.hpp"
 
 namespace articula {
 
 // The running share of the open hub, with Articula's models live in it: none when there is none, or no hub is open.
 std::optional<paperboat::shares::Share> open_share();
 
-// Tells the share of the open hub, if one runs, which of its files and folders this server renamed or moved, or put in
-// the trash (`to` empty), so that every window on such a file hears of it. A Paperboat whose share doesn't pass this on
-// answers 404.
-void tell_share(const std::vector<std::pair<fs::path, fs::path>>& gone);
+// Tells the share of the open hub, if one runs, what this server did to its files and folders (moved_said of shared.hpp),
+// so that every window on such a file hears of it. A Paperboat whose share doesn't pass this on answers 404.
+void tell_share(const std::vector<Moved>& moved);
 
 // What a page is told of it: {"op": "share", "hub": its id, or null}. The page's live routes are then under live/<hub>/.
 json share_message(const std::optional<paperboat::shares::Share>& share);

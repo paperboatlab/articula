@@ -177,16 +177,27 @@ export function liveModels(
       return false;
     }
   };
-  /** Files that were renamed or moved, or went to the trash (`to`: null), each `[from, to]` from the hub's root: every
-   *  window hears of them, so that one on such a file can follow it. */
-  function moved(list: unknown) {
+  /** What the server did to files, each path from the hub's root: `[from, to]` renamed or moved; with the trash's entry,
+   *  `[from, null, entry]` went to the trash, `[from, to, entry]` came back from it and `[null, null, entry]` was deleted
+   *  for good. `by`: who did that. Every window hears of each, so that one on such a file can follow it. */
+  function moved(list: unknown, by?: unknown) {
     if (!Array.isArray(list)) return;
+    const named = (file: unknown) => file === null || ours(file);
     const said = list.filter(
-      (pair) => Array.isArray(pair) && pair.length === 2 && ours(pair[0]) && (pair[1] === null || ours(pair[1])),
+      (item): item is [string | null, string | null, string?] =>
+        Array.isArray(item) &&
+        named(item[0]) &&
+        named(item[1]) &&
+        (item.length === 2 ? item[0] !== null : item.length === 3 && typeof item[2] === "string" && !!item[2]),
     );
-    // its live copy goes along, with what is typed into it and its history
-    for (const [from, to] of said) if (to !== null) live.moved(from, to);
-    if (said.length) live.tell(() => ({ type: "moved", moved: said }));
+    // its live copy goes along, with what is typed into it and its history; in the trash it waits
+    for (const [from, to, entry] of said) {
+      if (entry === undefined) to !== null && live.moved(from!, to);
+      else if (to !== null) live.restored(entry, to);
+      else if (from !== null) live.trashed(from, entry);
+      else live.deleted(entry);
+    }
+    if (said.length) live.tell(() => ({ type: "moved", moved: said, ...(typeof by === "string" && by && { by }) }));
   }
   const who = (person: Person) => ({
     name: person.name,
@@ -224,7 +235,7 @@ export function liveModels(
         if (person.role !== "host") return send(res, 403, {});
         if (!saysJson(req)) return send(res, 415, {});
         try {
-          moved((await json(req)).moved);
+          moved((await json(req)).moved, person.name);
         } catch {
           return send(res, 400, {});
         }

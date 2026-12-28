@@ -1,15 +1,13 @@
 name: nightly
 
 # Each night, main as the pre-release tagged `nightly`: what Paperboat's dev channel installs (the owner, 2026-12-13;
-# paperboat's src/cli/channel.hpp). One nightly at a time, replaced each night; its title is its version,
-# <X.Y.Z>-nightly.<yyyymmddhhmm>.g<commit>, numbered from the newest tag: the patch after it when it is a release,
-# its own X.Y.Z when it is a beta or rc of X.Y.Z, so that dev follows main (a nightly sorts above every beta and rc of
-# X.Y.Z and below X.Y.Z itself, as paperboat's channel.cpp orders versions),
-# and the tarball is articula-<that version>.tar.gz, as a release's. A night when main hasn't changed since the
-# nightly is skipped (Run workflow with force builds it again). The beta channel never takes it: it is told by its tag
-# and version. Linux x86_64 only, as the releases; no journeys, they gate the releases.
+# paperboat's src/cli/channel.hpp). One nightly at a time, replaced each night; its title is its version, and the
+# tarball is articula-<that version>.tar.gz, as a release's. The version, the nights that are skipped (Run workflow with
+# force builds again) and the publishing, from main alone, are Paperboat's app-nightly-version.yml and
+# app-nightly-publish.yml, the same for every app. The beta channel never takes it: it is told by its tag and version.
+# Linux x86_64 only, as the releases; no journeys, they gate the releases.
 # The PM's automation starts this workflow at 00:00 Europe/Rome (workflow_dispatch); the schedule is its backup, as
-# GitHub starts scheduled runs hours late: a scheduled run skips when the nightly is under 20 hours old.
+# GitHub starts scheduled runs hours late.
 
 on:
   schedule:
@@ -30,47 +28,9 @@ permissions:
 
 jobs:
   version:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.v.outputs.version }}
-      commit: ${{ steps.v.outputs.commit }}
-      skip: ${{ steps.v.outputs.skip }}
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }  # the tags: the newest one
-      - id: v
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FORCE: ${{ inputs.force || github.event_name == 'pull_request' }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          commit=$(git rev-parse HEAD)
-          # a late scheduled run, the backup of the midnight dispatch, never replaces that night's nightly
-          if [ "$EVENT" = schedule ]; then
-            at=$(gh release view nightly --repo "$GITHUB_REPOSITORY" --json publishedAt -q .publishedAt 2>/dev/null || true)
-            if [ -n "$at" ] && [ $(( $(date -u +%s) - $(date -u -d "$at" +%s) )) -lt 72000 ]; then
-              echo "nightly was published at $at, under 20 hours ago: skipped"
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          last=$(gh release view nightly --repo "$GITHUB_REPOSITORY" --json name -q .name 2>/dev/null || true)
-          if [ "${last##*.g}" = "${commit:0:7}" ] && [ "$FORCE" != true ]; then
-            echo "main is still at ${commit:0:7}, as nightly $last: skipped"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # the newest tag, betas and rcs included (versionsort.suffix puts X.Y.Z-beta.N below X.Y.Z): a release is
-          # followed by the patch after it, a beta or rc of X.Y.Z by X.Y.Z itself, so dev follows main
-          tag=$(git -c versionsort.suffix=- tag --list 'v[0-9]*' --sort=-v:refname | head -1)
-          core=${tag#v}; core=${core%%+*}
-          IFS=. read -r major minor patch <<< "${core%%-*}"
-          patch=${patch:-0}
-          [[ $core == *-* ]] || patch=$(( patch + 1 ))
-          version="${major:-0}.${minor:-0}.${patch}-nightly.$(date -u +%Y%m%d%H%M).g${commit:0:7}"
-          echo "nightly $version, of main at $commit (the newest tag: ${tag:-none})"
-          { echo "version=$version"; echo "commit=$commit"; echo "skip=false"; } >> "$GITHUB_OUTPUT"
+    uses: paperboatlab/paperboat/.github/workflows/app-nightly-version.yml@3cf345b224bd3e7aff125400584e332d9904641d
+    with:
+      force: ${{ inputs.force == true }}
 
   tarball:
     needs: version
@@ -105,19 +65,8 @@ jobs:
 
   publish:
     needs: [version, tarball]
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
     permissions: { contents: write }
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: nightly }
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
-          COMMIT: ${{ needs.version.outputs.commit }}
-        run: |
-          gh release delete nightly --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
-          gh release create nightly articula-*.tar.gz --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
-            --target "$COMMIT" --title "$VERSION" \
-            --notes "Main at $COMMIT, built $(date -u '+%Y-%m-%d %H:%M') UTC: what the dev channel installs. Replaced each night."
+    uses: paperboatlab/paperboat/.github/workflows/app-nightly-publish.yml@3cf345b224bd3e7aff125400584e332d9904641d
+    with:
+      version: ${{ needs.version.outputs.version }}
+      commit: ${{ needs.version.outputs.commit }}

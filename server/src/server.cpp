@@ -997,6 +997,12 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       page.out->say(wire(said));
     }
   };
+  // a kept run is a results file too, in the service's kept runs
+  server_state().kept.write = [](const std::string& group, const RunFile& run, const Values& values,
+                                 const std::function<bool()>& cancelled) {
+    const paperboat::pbr::Client service(paperboat_runtime_dir() / "pbr.sock", start_paperboatd);
+    return write_run_file(service, run_spool(), group, run, values, cancelled);
+  };
   server_state().boards.changed = [&] { push(wire({{"op", "boards"}})); };
   server_state().boards.wrote = [&](const std::string& board, const std::string& name, const std::string& why) {
     push(wire({{"op", "board_write"}, {"file", board}, {"name", name}, {"error", why.empty() ? json() : json(why)}}));
@@ -1199,8 +1205,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   server.stop();
   server_state().boards.open(std::nullopt);
   server_state().runs.changed = nullptr;  // what they tell is this scope's
-  server_state().kept.changed = nullptr;
   server_state().kept.clear();
+  server_state().kept.written();  // what was being written is given up, and tells nothing any more
+  server_state().kept.changed = nullptr;
+  server_state().kept.write = nullptr;
   server_state().boards.changed = nullptr;
   server_state().boards.wrote = nullptr;
   leave_stations();

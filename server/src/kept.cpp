@@ -27,6 +27,7 @@
 
 #include "articula/said.hpp"
 #include "ops.hpp"
+#include "state.hpp"
 
 namespace articula {
 
@@ -48,10 +49,29 @@ std::string computer() {
 }
 #endif
 
-// What servers of this computer left that were killed: their folders are named after them. A home that several computers
-// share has other computers' too, and whether those run can't be told here.
-void clear_left(const fs::path& runs) {
-  const std::string own = computer() + "-";
+// A spool's name holds a-z, 0-9, - and _ alone.
+std::string plain(std::string name) {
+  for (char& c : name) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '-';
+  }
+  return name;
+}
+
+// What this computer's spools are named by, but for the server's number.
+std::string spool_of_computer() { return "articula-" + plain(computer()).substr(0, 40) + "-"; }
+
+std::uintmax_t folder_bytes(const fs::path& folder) {
+  std::error_code ec;
+  std::uintmax_t out = 0;
+  for (fs::recursive_directory_iterator at(folder, ec), end; !ec && at != end; at.increment(ec))
+    if (at->is_regular_file(ec)) out += at->file_size(ec);
+  return out;
+}
+
+// What servers of this computer left that were killed: their folders are named after them, `own` and their number. A
+// home that several computers share has other computers' too, and whether those run can't be told here.
+void clear_left(const fs::path& runs, const std::string& own) {
   std::error_code ec;
   std::vector<fs::path> left;
   for (const auto& entry : fs::directory_iterator(runs, ec)) {
@@ -330,6 +350,16 @@ const std::string& of(const Kept::About& about) { return about.file.empty() ? ab
 
 }  // namespace
 
+std::string run_spool() {
+  std::string share;
+  if (const char* home = std::getenv("PAPERBOAT_SHARE_HOME"); server_state().shared && home) {
+    fs::path at = fs::path(home).lexically_normal();
+    if (at.filename().empty()) at = at.parent_path();
+    share = plain(at.filename().string()).substr(0, 55);
+  }
+  return share.empty() ? spool_of_computer() + std::to_string(own_pid()) : "articula-" + share;
+}
+
 // The folder of this server's runs, made for the user alone; what a killed one left goes first. Made again when it is
 // gone: somebody emptied Paperboat's cache while Articula was open.
 fs::path Kept::place() {
@@ -341,6 +371,8 @@ fs::path Kept::place() {
     for (auto& [_, own] : runs_)
       for (Run& run : own) {
         run.file.clear();
+        forget_results(run.results);
+        run.results.clear(), run.results_bytes = 0;
         bytes_ -= std::exchange(run.bytes, 0);
         run.held = false;  // its two files waited there
         if (run.pin.empty()) run.gone = true;
@@ -349,7 +381,10 @@ fs::path Kept::place() {
   }
   const fs::path runs = paperboat_home() / "cache" / "articula" / "runs";
   fs::create_directories(runs, ec);
-  clear_left(runs);
+  clear_left(runs, computer() + "-");
+  const fs::path spools = paperboat_home() / "cache" / "pbr" / "spool";
+  clear_left(spools, spool_of_computer());
+  if (server_state().shared) fs::remove_all(spools / run_spool(), ec);  // a killed server of this share's
   // a number too: a test has several
   static std::atomic<int> made{0};
   const int n = made++;
@@ -404,6 +439,22 @@ void Kept::moved(const std::string& from, const std::string& to, const std::stri
   if (changed) changed(to);
 }
 
+Kept::Run* Kept::numbered(std::uint64_t order) {
+  for (auto& [_, all] : runs_)
+    for (Run& run : all)
+      if (run.order == order) return &run;
+  return nullptr;
+}
+
+// A results file goes, and the folders that held it while they are empty.
+void Kept::forget_results(const fs::path& folder) {
+  if (folder.empty()) return;
+  std::error_code ec;
+  fs::remove_all(folder, ec);
+  fs::remove(folder.parent_path(), ec);                // its model's
+  fs::remove(folder.parent_path().parent_path(), ec);  // the server's
+}
+
 Kept::Run* Kept::find(const std::string& of, int n) {
   const auto it = runs_.find(of);
   if (it == runs_.end()) return nullptr;
@@ -416,9 +467,11 @@ void Kept::drop(std::vector<Run>& runs, std::size_t at) {
   Run& run = runs[at];
   std::error_code ec;
   fs::remove(run.file, ec);
+  forget_results(run.results);
   bytes_ -= run.bytes;
   run.file.clear();
-  run.bytes = 0;
+  run.results.clear();
+  run.bytes = run.results_bytes = 0;
   if (!run.pin.empty()) return;
   forget_copies(run);
   runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(at));
@@ -484,7 +537,70 @@ std::set<std::string> Kept::make_room(std::uint64_t order, bool copies) {
   return told;
 }
 
-json Kept::add(const Began& began, About about, const json& result, const Values* values) {
+// Writes the results files, one at a time: each from its run's own file, which is opened here, so it is whole also when
+// the run goes meanwhile.
+void Kept::write_behind(const std::stop_token& stop) {
+  while (true) {
+    Waiting job;
+    const auto in = std::make_shared<std::ifstream>();
+    Write how;
+    {
+      std::unique_lock lock(mutex_);
+      if (!work_.wait(lock, stop, [&] { return !waiting_.empty(); })) return;
+      job = std::move(waiting_.front());
+      waiting_.pop_front();
+      writing_ = true;
+      how = write;
+      if (const Run* run = job.folder == folder_ ? numbered(job.order) : nullptr; run && !run->file.empty())
+        in->open(run->file, std::ios::binary);
+    }
+    const auto wanted = [&] {
+      const Run* run = job.folder == folder_ ? numbered(job.order) : nullptr;
+      return run && !run->file.empty();
+    };
+    std::optional<fs::path> made;
+    try {
+      if (in->is_open() && how)
+        made = how(job.group, job.run, open_run(in).second, [&] {
+          std::lock_guard lock(mutex_);
+          return stop.stop_requested() || !wanted();
+        });
+    } catch (const std::exception& e) {  // the run is as it was, without one
+      // once for a model and a reason: one that is too large would be said at every run of it
+      if (unwritten_.insert(job.run.model + ": " + e.what()).second)
+        std::cerr << "articula: no results file for a run of " << job.run.model << ": " << e.what() << '\n';
+    }
+    std::set<std::string> told;
+    {
+      std::lock_guard lock(mutex_);
+      if (wanted()) {
+        Run& run = *numbered(job.order);
+        const std::uintmax_t bytes = made ? folder_bytes(*made) : 0;
+        run.bytes = run.bytes - run.results_bytes + bytes;
+        bytes_ = bytes_ - run.results_bytes + bytes;
+        run.results_bytes = bytes;
+        if (made) run.results = *made;
+        told = make_room(run.order);
+      } else if (made) {
+        forget_results(*made);
+      }
+    }
+    if (changed)
+      for (const auto& whose : told) changed(whose);
+    {
+      std::lock_guard lock(mutex_);
+      writing_ = false;
+    }
+    work_.notify_all();
+  }
+}
+
+void Kept::written() {
+  std::unique_lock lock(mutex_);
+  work_.wait(lock, [&] { return waiting_.empty() && !writing_; });
+}
+
+json Kept::add(const Began& began, About about, const json& result, const Values* values, RunFacts facts) {
   // what it went without was never its own, whoever set it
   const json unused = result.value("unused", json::array());
   std::erase_if(about.hand, [&](const std::string& name) {
@@ -560,6 +676,25 @@ json Kept::add(const Began& began, About about, const json& result, const Values
     const auto counts = [](const Run& r) { return r.pin.empty() && !r.busy && !r.gone; };
     while (static_cast<std::size_t>(std::ranges::count_if(own, counts)) > kRuns)
       drop(own, static_cast<std::size_t>(std::ranges::find_if(own, counts) - own.begin()));  // the oldest
+    if (write) {
+      // about what its results file will take counts from now on, so the disk doesn't fill past the limit meanwhile
+      Run& kept = own.back();
+      const json names = result.value("names", json::array());
+      kept.results_bytes = run_file_estimate(kept.rows, names.size());
+      kept.bytes += kept.results_bytes;
+      bytes_ += kept.results_bytes;
+      Waiting job{.folder = folder_, .order = kept.order, .group = of(about)};
+      for (const auto& [key, value] : result.items())
+        if (key != "t" && key != "series") job.run.head[key] = value;
+      keep_last(job.run.head);  // as much of what was said as a pinned one keeps: one request takes no more than 64 MiB
+      job.run.model = about.model, job.run.at = about.at, job.run.ms = about.ms;
+      job.run.start = about.start, job.run.stop = about.stop;
+      if (const json setup = json::parse(about.setup, nullptr, false); setup.is_object()) job.run.setup = setup;
+      job.run.facts = std::move(facts);
+      waiting_.push_back(std::move(job));
+      if (!writer_.joinable()) writer_ = std::jthread([this](const std::stop_token& stop) { write_behind(stop); });
+      work_.notify_all();
+    }
     told.merge(make_room(run.order));
   }
   tell();
@@ -945,6 +1080,9 @@ void Kept::clear() {
 
 void Kept::forget() {
   ++folder_;
+  waiting_.clear();
+  for (const auto& [_, all] : runs_)
+    for (const Run& run : all) forget_results(run.results);
   pins_.reset();
   moves_.clear();
   runs_.clear();

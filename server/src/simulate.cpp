@@ -638,7 +638,7 @@ std::string unprefixed(const std::string& cell, const std::string& prefix) {
 
 // What a build's list (<model>_init.xml) says: the parameters that a run may set, {name: {value, unit?}}, and the units
 // of the variables, {name: unit}.
-std::pair<json, json> listed_in(const fs::path& init, const std::string& prefix) {
+std::pair<json, json> listed_in(const fs::path& init, const std::string& prefix, RunFacts& facts) {
   json parameters = json::object(), units = json::object();
   std::ifstream f(init, std::ios::binary);
   const std::string text((std::istreambuf_iterator<char>(f)), {});
@@ -647,14 +647,23 @@ std::pair<json, json> listed_in(const fs::path& init, const std::string& prefix)
     const auto end = std::min(text.find(close, at), text.size());
     const std::string_view entry = std::string_view(text).substr(at, end - at);
     at = end;
-    const bool parameter = attribute(entry, "variability") == "parameter";
-    if (parameter && attribute(entry, "isValueChangeable") != "true") continue;
+    const std::string variability(attribute(entry, "variability"));
+    const bool parameter = variability == "parameter";
     const std::string written_name = unescaped(attribute(entry, "name")), name = unprefixed(written_name, prefix);
     if (!prefix.empty() && name == written_name) continue;  // the harness's own
     const std::string_view start = entry.substr(std::min(entry.find('<', 1), entry.size()));
     const std::string written = unescaped(attribute(start, "start")), unit = unescaped(attribute(start, "unit"));
+    // what a results file says of each (the library's rule for its own import of this file)
+    if (const std::string says = unescaped(attribute(entry, "description")); !says.empty())
+      facts.descriptions[name] = says;
+    if (variability == "discrete") facts.discrete.push_back(name);
+    if (parameter && attribute(entry, "isValueChangeable") != "true") continue;
     if (!parameter) {
       if (!unit.empty()) units[name] = unit;
+      if (attribute(start, "fixed") == "true") {
+        if (start.starts_with("<Boolean")) facts.initials[name] = written == "true";
+        else if (const auto v = parse_num(written)) facts.initials[name] = *v;
+      }
       continue;
     }
     json one = json::object();
@@ -726,6 +735,46 @@ std::string version_of(Omc& omc, const std::string& model, const std::string& fi
   const std::lock_guard lock(simulate.built_mutex);
   simulate.versions[model] = {fingerprint, version};
   return version;
+}
+
+// OpenModelica and the libraries it has loaded, with their versions: what a results file says made a run.
+std::vector<std::pair<std::string, std::string>> made_with(Omc& omc) {
+  std::string version = text_of(omc.call("getVersion()"));
+  if (version.starts_with("OpenModelica ")) version.erase(0, 13);
+  std::vector<std::pair<std::string, std::string>> out{{"OpenModelica", std::move(version)}};
+  for (const OmValue& library : parse_value(omc.call("getLoadedLibraries()")).items)
+    if (library.is_list && library.size() && !library[0].atom.empty())
+      if (std::string of = text_of(omc.call("getVersion(" + library[0].atom + ")")); !of.empty())
+        out.emplace_back(library[0].atom, std::move(of));
+  return out;
+}
+
+// The model's own files, by their paths in the open folder: its class's file, or all of its package's when that is a
+// folder. A library's are none of the folder's: the library is named instead.
+std::vector<std::pair<std::string, std::string>> files_of(Omc& omc, const std::string& model) {
+  const auto& shared = server_state().shared;
+  const fs::path root = shared ? shared->root : current_place().root;
+  const fs::path file = text_of(omc.call("getSourceFile(" + model.substr(0, model.find('.')) + ")"));
+  std::vector<std::pair<std::string, std::string>> out;
+  if (root.empty() || file.empty()) return out;
+  std::error_code ec;
+  std::vector<fs::path> files;
+  if (file.filename() != "package.mo") files.push_back(file);
+  else
+    for (fs::recursive_directory_iterator at(file.parent_path(), ec), end; !ec && at != end; at.increment(ec))
+      if (at->path().filename().string().starts_with(".")) at.disable_recursion_pending();
+      else if (at->path().extension() == ".mo" && at->is_regular_file(ec)) files.push_back(at->path());
+  std::ranges::sort(files);
+  std::uintmax_t left = std::uintmax_t{8} << 20;  // as much as a results file copies
+  for (const fs::path& one : files) {
+    const std::string in = real_path(one).lexically_relative(real_path(root)).generic_string();
+    const std::uintmax_t bytes = fs::file_size(one, ec);
+    if (in.empty() || in.starts_with("..") || ec || bytes > left) continue;
+    std::ifstream read(one, std::ios::binary);
+    out.emplace_back(in, std::string(std::istreambuf_iterator<char>(read), {}));
+    left -= bytes;
+  }
+  return out;
 }
 
 // The time a line names: "at time 0.6", "at time=0.372", "at time: 1.002".
@@ -861,6 +910,7 @@ namespace {
 struct Simulated {
   json result;
   Values values;
+  RunFacts facts = {};  // what a results file of it holds beside
 };
 Simulated simulate_run(Omc& omc, const json& in, RunLog& log, const std::atomic<bool>& gone, Stops::Going& going,
                        std::optional<bool>& stopped);
@@ -1022,7 +1072,8 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
                             .setup = setup.dump(),
                             .unchanged = !result.value("rebuilt", true) && result.contains("unused"),
                             .hand = in.value("hand", std::vector<std::string>{})};
-    if (json row = kept.add(began, about, result, &sim.values); !row.is_null()) result["kept"] = std::move(row);
+    if (json row = kept.add(began, about, result, &sim.values, std::move(sim.facts)); !row.is_null())
+      result["kept"] = std::move(row);
     for_the_page(result);
     runs.end(shared, cancelled ? "cancelled" : "done");
     return result;
@@ -1256,6 +1307,7 @@ Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::ato
   std::string header;
   // what omc said while it translated (articula#153): an initialization or a start value it assumed, for Messages; and
   // the overrides the run went without; then the parameters as it ran, and which of them the model has otherwise
+  RunFacts facts;
   const auto said = [&](json out) {
     if (rebuilt) {
       std::ranges::move(omc.messages(), std::back_inserter(told));
@@ -1264,8 +1316,11 @@ Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::ato
       if (fingerprint.empty()) fingerprint = build_fingerprint(omc);
     }
     out["version"] = version_of(omc, model, fingerprint);
+    facts.components = made_with(omc);
+    facts.sources = files_of(omc, model);
+    omc.errors();  // nothing of these is the run's to say
     if (!unused.empty()) out["unused"] = unused;
-    auto [parameters, units] = listed_in(init, prefix);
+    auto [parameters, units] = listed_in(init, prefix, facts);
     json over = json::object();
     const json took = taken(overrides, unused);
     for (const auto& [name, value] : took.items()) {
@@ -1289,7 +1344,8 @@ Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::ato
                       {"names", json::array()},
                       {"rebuilt", rebuilt},
                       {"failure", failure_of(omc, failed)}}),
-            {}};
+            {},
+            std::move(facts)};
   if (file.empty() || (failed.empty() && !std::getline(csv, header))) {
     const auto m = answer.find("messages = \"");
     std::string why = m == std::string::npos ? "" : answer.substr(m + 12, answer.find("\",\n", m) - m - 12);
@@ -1355,7 +1411,7 @@ Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::ato
     for (auto& sh : out["shapes"]) sh["ident"] = unprefix(sh["ident"].get<std::string>());
     give_shape_files(omc, out["shapes"]);
   }
-  return {said(std::move(out)), std::move(values)};
+  return {said(std::move(out)), std::move(values), std::move(facts)};
 }
 
 }  // namespace

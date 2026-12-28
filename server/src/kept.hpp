@@ -7,7 +7,9 @@
 #pragma once
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -17,7 +19,9 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -26,8 +30,14 @@
 #include "articula/server.hpp"
 #include "columns.hpp"
 #include "pins.hpp"
+#include "run_file.hpp"
 
 namespace articula {
+
+// The app under which this server keeps its runs' results files: a share's is `articula-<the share's name>`, which
+// `paperboat share` removes when it ends; a desktop's `articula-<computer>-<pid>`, which a later server removes when
+// this one was killed.
+std::string run_spool();
 
 class Kept {
  public:
@@ -48,6 +58,15 @@ class Kept {
   // here and below, is the one or the other. Tells every page that a model's changed: the server sets it before a page
   // is there.
   std::function<void(const std::string& of)> changed;
+  // A kept run is a results file too, in the service's kept runs (run_file.hpp): `write` makes it and returns its
+  // folder, or none when `cancelled`, which it asks on the way. It is called behind the run's answer, for one run at a
+  // time, so the run is in the list and read from its own file meanwhile. None set: the runs' own files alone. Set
+  // before a page is there, as `changed` is.
+  using Write = std::function<std::optional<std::filesystem::path>(
+      const std::string& group, const RunFile& run, const Values& values, const std::function<bool()>& cancelled)>;
+  Write write;
+  // Waits until no run is waiting for its results file, as a test does.
+  void written();
 
   struct About {
     std::string model, file = {};
@@ -71,7 +90,9 @@ class Kept {
   // Keeps a run that `began`, with what `simulate` answers of it, under the next number of its model. Its row
   // of the list; null when another folder was opened meanwhile. One that is `unchanged` and like the last of its model
   // is that one over again: its row, and none is added. `values`: its curves, when the `result` holds none itself.
-  nlohmann::json add(const Began& began, About about, const nlohmann::json& result, const Values* values = nullptr);
+  // `facts`: what its results file holds beside.
+  nlohmann::json add(const Began& began, About about, const nlohmann::json& result, const Values* values = nullptr,
+                     RunFacts facts = {});
   // The runs of a model, the oldest first, as the page of `person` hears them, and the number that its next one gets:
   // {file, model?, runs: [{run, at, ms, start, stop, rows, over, values?, hand?, pinned?, version?,
   // failure?: {kind, time?}, who?, mine?}], next},
@@ -113,9 +134,11 @@ class Kept {
     std::string version = {};     // which version of the model it is of
     nlohmann::json failure = {};  // null: it ran to its end
     std::filesystem::path file = {};
-    std::uintmax_t bytes = 0;
-    std::uint64_t order = 0;  // among all models' runs
-    bool gone = false;        // deleted, and still here to bring back
+    std::uintmax_t bytes = 0;            // of `file` and `results` together
+    std::filesystem::path results = {};  // its results file's folder, once written
+    std::uintmax_t results_bytes = 0;    // that folder's, or about what it will take while it is being written
+    std::uint64_t order = 0;             // among all models' runs
+    bool gone = false;                   // deleted, and still here to bring back
     std::chrono::steady_clock::time_point deleted = {};
     std::filesystem::path pin = {};  // where the folder has it, when pinned: `file` can then be empty until it is read
     nlohmann::json more = {};        // of a pinned one, what its file here has beside the curves
@@ -128,6 +151,15 @@ class Kept {
                                               nlohmann::json* kept);
   nlohmann::json listed(const std::string& of, const Person& person) const;
   Run* find(const std::string& of, int run);
+  Run* numbered(std::uint64_t order);  // among all models' runs
+  struct Waiting {
+    int folder = 0;
+    std::uint64_t order = 0;
+    std::string group;
+    RunFile run;
+  };
+  void write_behind(const std::stop_token& stop);
+  static void forget_results(const std::filesystem::path& folder);
   void drop(std::vector<Run>& runs, std::size_t at);
   // The run whose file goes first, but for that of `order`: a copy of what the folder has, then one deleted a while
   // ago, then the oldest; `copies`: of the first kind alone. Null: none can go.
@@ -164,7 +196,12 @@ class Kept {
   std::map<std::string, std::vector<Run>> runs_;  // by the model's file, else its name
   std::map<std::string, int> last_;               // each model's last number: one is never given twice
   std::uintmax_t bytes_ = 0;
-  std::filesystem::path place_;  // made with the first run
+  std::filesystem::path place_;      // made with the first run
+  std::deque<Waiting> waiting_;      // for their results files
+  bool writing_ = false;             // one is being written
+  std::set<std::string> unwritten_;  // what the log has said of runs without one, the writer's alone
+  std::condition_variable_any work_;
+  std::jthread writer_;  // started with the first; the last member, so it ends before what it reads goes
 };
 
 }  // namespace articula

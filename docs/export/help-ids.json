@@ -1104,11 +1104,6 @@
       "title": "the run can't be pinned: {why}"
     },
     {
-      "id": "articula.msg.results-too-large",
-      "kind": "message",
-      "title": "its results are {size} GB, and Paperboat takes at most 1 GB"
-    },
-    {
       "id": "articula.msg.pin-unread",
       "kind": "message",
       "title": "the pinned run can't be read from {path}: {why}"

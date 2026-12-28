@@ -45,18 +45,12 @@ std::vector<double> Values::column(std::size_t i) const {
   return out;
 }
 
-Values read_values(std::istream& csv, std::size_t width, const std::filesystem::path& file) {
-  const auto blank = [](const std::string& line) { return line.empty() || line == "\r"; };
-  // the rows are counted first: a column's place in the file follows from that
-  const auto start = csv.tellg();
-  std::size_t rows = 0;
-  for (std::string line; std::getline(csv, line);) rows += !blank(line);
-  csv.clear();
-  csv.seekg(start);
+Values values_by_rows(std::size_t rows, std::size_t width, const std::filesystem::path& file,
+                      const std::function<bool(double* row)>& next) {
   const auto scratch = std::make_shared<Scratch>(file);
   std::ofstream out(file, std::ios::binary | std::ios::trunc);
   const std::size_t block = std::max<std::size_t>(1, kBlock / std::max<std::size_t>(1, width));
-  std::vector<double> held(block * width);
+  std::vector<double> held(block * width), row(width);
   std::size_t done = 0, now = 0;
   const auto flush = [&] {
     for (std::size_t c = 0; c < width; ++c) {
@@ -66,8 +60,35 @@ Values read_values(std::istream& csv, std::size_t width, const std::filesystem::
     }
     done += now, now = 0;
   };
-  for (std::string line; done + now < rows && std::getline(csv, line);) {
-    if (blank(line)) continue;
+  while (done + now < rows && next(row.data())) {
+    for (std::size_t c = 0; c < width; ++c) held[c * block + now] = row[c];
+    if (++now == block) flush();
+  }
+  flush();
+  out.close();
+  if (!out) throw say("articula.msg.run-not-kept", {{"folder", file.parent_path().string()}});
+  scratch->in.open(file, std::ios::binary);
+  if (done != rows) throw say("articula.msg.run-gone");
+  return {rows, [scratch, rows](std::size_t column, std::size_t from, std::size_t count, double* to) {
+            scratch->in.seekg(static_cast<std::streamoff>((column * rows + from) * sizeof(double)));
+            scratch->in.read(reinterpret_cast<char*>(to), static_cast<std::streamsize>(count * sizeof(double)));
+            if (!scratch->in) throw say("articula.msg.run-gone");
+          }};
+}
+
+Values read_values(std::istream& csv, std::size_t width, const std::filesystem::path& file) {
+  const auto blank = [](const std::string& line) { return line.empty() || line == "\r"; };
+  // the rows are counted first: a column's place in the file follows from that
+  const auto start = csv.tellg();
+  std::size_t rows = 0;
+  for (std::string line; std::getline(csv, line);) rows += !blank(line);
+  csv.clear();
+  csv.seekg(start);
+  std::string line;
+  return values_by_rows(rows, width, file, [&](double* row) {
+    do {
+      if (!std::getline(csv, line)) return false;
+    } while (blank(line));
     if (line.back() == '\r') line.pop_back();
     const char *at = line.data(), *end = at + line.size();
     for (std::size_t c = 0; c < width; ++c) {
@@ -75,20 +96,11 @@ Values read_values(std::istream& csv, std::size_t width, const std::filesystem::
       double v = 0;
       const auto parsed = double_from_chars(at, cell_end, v);
       const bool is = parsed.ec == std::errc() && parsed.ptr == cell_end && std::isfinite(v);
-      held[c * block + now] = is ? v : std::nan("");
+      row[c] = is ? v : std::nan("");
       at = cell_end != end ? cell_end + 1 : end;
     }
-    if (++now == block) flush();
-  }
-  flush();
-  out.close();
-  if (!out) throw say("articula.msg.run-not-kept", {{"folder", file.parent_path().string()}});
-  scratch->in.open(file, std::ios::binary);
-  return {rows, [scratch, rows](std::size_t column, std::size_t from, std::size_t count, double* to) {
-            scratch->in.seekg(static_cast<std::streamoff>((column * rows + from) * sizeof(double)));
-            scratch->in.read(reinterpret_cast<char*>(to), static_cast<std::streamsize>(count * sizeof(double)));
-            if (!scratch->in) throw say("articula.msg.run-gone");
-          }};
+    return true;
+  });
 }
 
 Values only_columns(Values values, std::vector<std::size_t> which) {

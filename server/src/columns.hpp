@@ -25,6 +25,11 @@ struct Values {
   std::vector<double> column(std::size_t i) const;
 };
 
+// `rows` rows of `width` numbers each, which `next` gives one after the other: kept in `scratch` for as long as the
+// values live. Throws when `next` has fewer.
+Values values_by_rows(std::size_t rows, std::size_t width, const std::filesystem::path& scratch,
+                      const std::function<bool(double* row)>& next);
+
 // The rows that follow in `csv`, `width` numbers each, NaN where there is none: column i is the CSV's. They are in
 // `scratch` for as long as the values live.
 Values read_values(std::istream& csv, std::size_t width, const std::filesystem::path& scratch);

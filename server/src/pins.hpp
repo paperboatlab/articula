@@ -1,7 +1,10 @@
-// The runs a person pinned (articula#653), which stay with the folder or hub: each a results file (.pbr), which every
-// Paperboat app reads and which `paperboat pbr` writes and reads here, and beside it what only Articula knows of the run
-// (.toml). In a hub they are in .paperboat/articula/runs/<Model>/, in a folder in .articula/runs/<Model>/. As with the
-// trash, nothing is read, written or deleted through a link, and no name is taken twice.
+// The runs a person pinned (articula#653), which stay with the folder or hub: each one results file (.pbr), which every
+// Paperboat app reads, with what only Articula knows of the run as a part of its own (run_file.hpp). In a hub they are
+// in .paperboat/articula/runs/<Model>/, in a folder in .articula/runs/<Model>/. As with the trash, nothing is read,
+// written or deleted through a link, and no name is taken twice.
+//
+// A pinned run of the form before this one had what Articula knows of it in a .toml beside the .pbr. Such a one is read
+// as it is, and made one file where the folder may be written (`convert`).
 
 #pragma once
 
@@ -14,8 +17,12 @@
 #include <paperboat/files/files.hpp>
 
 #include "columns.hpp"
+#include "run_file.hpp"
 
 namespace articula {
+
+// What a pinned run keeps of `simulate`'s answer beside its curves and what its row of the list says.
+inline constexpr const char* kBeside[] = {"over", "parameters", "failure", "messages", "said", "shapes"};
 
 class Pins {
  public:
@@ -25,29 +32,36 @@ class Pins {
   struct Pin {
     std::filesystem::path file;  // the .pbr
     nlohmann::json about;        // {model, file?, run, at, …}, and all else that was given to `put`
+    bool old = false;            // a .toml is beside it still
   };
   // Those there, the oldest first; one that can't be read is left out.
   std::vector<Pin> list() const;
-  // Writes a run (`run`: `simulate`'s `names` and `units`, with its `values`) and what is known `about` it. `scratch`: a
-  // .csv that isn't there, outside the folder, for the numbers on their way.
+  // Writes a run (`run`: `simulate`'s `names` and `units`, with its `values`) and what is known `about` it, with `facts`
+  // and `setup` as a results file holds them. `scratch`: a path outside the folder that nothing has, with whatever
+  // ending, for what is on its way; so it is for all that takes one here.
   Pin put(const nlohmann::json& about, const nlohmann::json& run, const Values& values,
-          const std::filesystem::path& scratch) const;
-  // The `names`, `units` and values of one as they were given.
+          const std::filesystem::path& scratch, const RunFacts& facts = {},
+          const nlohmann::json& setup = nlohmann::json::object()) const;
+  // The `names`, `units` and values of one, as its file has them.
   using Read = std::pair<nlohmann::json, Values>;
   Read read(const std::filesystem::path& file, const std::filesystem::path& scratch) const;
   // The same of the .pbr of one that was taken out of the folder.
   static Read read_held(const std::filesystem::path& pbr, const std::filesystem::path& scratch);
   void remove(const std::filesystem::path& file) const;
-  // The two files of one as they are, byte for byte, into `to`.pbr and `to`.toml, outside the folder; a .toml that isn't
-  // there is left out. False: its .pbr is gone, and there is nothing to take.
+  // The file of one as it is, byte for byte, into `to`.pbr, outside the folder, and its .toml, if it has one, into
+  // `to`.toml. False: its .pbr is gone, and there is nothing to take.
   bool take(const std::filesystem::path& file, const std::filesystem::path& to) const;
-  // Those two back where they were, or under the next name that is free: where the .pbr is now. Both, or neither.
+  // What was taken, back where it was, or under the next name that is free: where the .pbr is now. All, or nothing.
   std::filesystem::path give_back(const std::filesystem::path& file, const std::filesystem::path& from) const;
   // What a folder made a hub has in `old` moves here, a name that is taken gets -2, never through a link; what can't be
   // moved stays where it is.
   void take_in(const std::filesystem::path& old) const;
-  // One's model is `model` in `in_folder` from now on, a file of the folder: its .toml says so, where it is.
-  void follow(const std::filesystem::path& file, const std::string& in_folder, const std::string& model) const;
+  // One's model is `model` in `in_folder` from now on, a file of the folder: its file says so.
+  void follow(const std::filesystem::path& file, const std::string& in_folder, const std::string& model,
+              const std::filesystem::path& scratch) const;
+  // Makes one of the form before one file: written beside it, read back, and only then put in its place, after which
+  // the .toml goes. False: it isn't of that form. Throws, and it is as it was.
+  bool convert(const std::filesystem::path& file, const std::filesystem::path& scratch) const;
 
  private:
   // `file` from the folder on: how it is opened, through no link, and all of it that a guest is told.

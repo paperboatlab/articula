@@ -1,5 +1,6 @@
-// A run as a results file (Paperboat's docs/pbr/results.md) in the pbr service's kept runs. The server writes it through
-// the service (pbr::ServiceWriter): the format is Paperboat's, and there is no code of it here.
+// A run as a results file (Paperboat's docs/pbr/results.md): a kept one in the pbr service's kept runs
+// (pbr::ServiceWriter), a pinned one in the folder or hub (pins.hpp, pbr::ResultsWriter). The format is Paperboat's, and
+// there is no code of it here.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 #include <paperboat/pbr/client.hpp>
+#include <paperboat/pbr/results.hpp>
 
 #include "columns.hpp"
 
@@ -37,12 +39,25 @@ struct RunFile {
   RunFacts facts = {};
 };
 
+// Articula's own part of a results file: what it knows of the run beside what the format says.
+inline constexpr const char* kRunPart = "extensions/articula/run.json";
+
+// The manifest a results file of `run` begins with, which a writer of it is made with. Throws paperboat::pbr::Error for
+// a run of more variables than one holds.
+paperboat::pbr::Value results_manifest(const RunFile& run);
+
+// All else of the file into `w`: `own` as kRunPart, the sources, the parameters, what omc said, and the curves. `values`:
+// column 0 the time, column i that of head["names"][i - 1]. False when `cancelled`, which is asked between two blocks of
+// rows; `w` is then left as it is.
+bool fill_results(paperboat::pbr::RunWriter& w, const RunFile& run, const std::string& own, const Values& values,
+                  const std::function<bool()>& cancelled);
+
 // The bytes that a run of `rows` rows and `columns` columns takes as a file, about.
 std::uintmax_t run_file_estimate(std::size_t rows, std::size_t columns);
 
-// Writes a run to the kept runs of `spool`, by `group` (a model's runs), and returns its folder. `values`: column 0 the
-// time, column i that of head["names"][i - 1]. `cancelled` is asked between two blocks of rows; then nothing is left of
-// it and there is no folder. Throws paperboat::pbr::Error, and what `start` throws.
+// Writes a run to the kept runs of `spool`, by `group` (a model's runs), and returns its folder. `values` and `cancelled`
+// are as fill_results takes them; when cancelled, nothing is left of it and there is no folder. Throws
+// paperboat::pbr::Error, and what `start` throws.
 std::optional<std::filesystem::path> write_run_file(const paperboat::pbr::Client& service, const std::string& spool,
                                                     const std::string& group, const RunFile& run, const Values& values,
                                                     const std::function<bool()>& cancelled);

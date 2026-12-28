@@ -65,7 +65,7 @@ class Kept {
   using Write = std::function<std::optional<std::filesystem::path>(
       const std::string& group, const RunFile& run, const Values& values, const std::function<bool()>& cancelled)>;
   Write write;
-  // Waits until no run is waiting for its results file, as a test does.
+  // Waits until no run is waiting for its results file, and no pinned one for its file to be changed, as a test does.
   void written();
 
   struct About {
@@ -119,8 +119,8 @@ class Kept {
   // Pins a run, which writes it into the folder, or unpins it: it is one of the others again.
   void pin(const std::string& of, int run, bool on);
   // Another folder is opened: none of the last one's is kept, and those pinned in this one are there.
-  // `root`: the folder, as the page names its files.
-  void open(const Pins& pins, const std::filesystem::path& root);
+  // `root`: the folder, as the page names its files. `may_write`: those of the form before are made one file each.
+  void open(const Pins& pins, const std::filesystem::path& root, bool may_write = true);
   // No folder is open any more, or the server ends: none is kept.
   void clear();
 
@@ -144,6 +144,7 @@ class Kept {
     nlohmann::json more = {};        // of a pinned one, what its file here has beside the curves
     bool busy = false;               // being pinned, unpinned or put back: it makes no room meanwhile
     bool held = false;               // unpinned without a `file`: its two files wait at taken(), and are read there
+    std::filesystem::path was = {};  // where the folder had it, while what it had there waits at taken()
   };
   static nlohmann::json row(const Run& run, const Person& person);
   // A run's file, open, and its row of the list; one of another day is read first. Throws run-gone.
@@ -155,10 +156,14 @@ class Kept {
   struct Waiting {
     int folder = 0;
     std::uint64_t order = 0;
-    std::string group;
-    RunFile run;
+    std::string group = {};
+    RunFile run = {};
+    // of a pinned one, instead: its file is made one of the form before, or says where its model is now
+    enum class Pinned { no, convert, follow } pinned = Pinned::no;
   };
   void write_behind(const std::stop_token& stop);
+  void tend(const Waiting& job);
+  void start_writer();  // with mutex_ held
   static void forget_results(const std::filesystem::path& folder);
   void drop(std::vector<Run>& runs, std::size_t at);
   // The run whose file goes first, but for that of `order`: a copy of what the folder has, then one deleted a while
@@ -197,7 +202,7 @@ class Kept {
   std::map<std::string, int> last_;               // each model's last number: one is never given twice
   std::uintmax_t bytes_ = 0;
   std::filesystem::path place_;      // made with the first run
-  std::deque<Waiting> waiting_;      // for their results files
+  std::deque<Waiting> waiting_;      // for their results files, and to be made one file
   bool writing_ = false;             // one is being written
   std::set<std::string> unwritten_;  // what the log has said of runs without one, the writer's alone
   std::condition_variable_any work_;

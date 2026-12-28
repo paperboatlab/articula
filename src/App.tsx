@@ -584,10 +584,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => omc.onLine((up) => up && rejoined.current()), [omc]);
   // another page made, renamed, moved or removed a class: Files shows it here too, and the shown model hears of its own
   const others = useRef((_: FilesNews) => {});
+  const follows = useRef<(from: string, to: string) => boolean>(() => false);
   others.current = (news) => {
     for (const { file, to } of news.gone) if (to) moved(place ?? null, file, to, false);
     refreshWorkspace();
-    actions.heard(news);
+    // in a shared hub the documents go along with a rename; the rest is said
+    const sharing = inSharedHub(location.pathname) || !!omc.share;
+    actions.heard({ ...news, gone: news.gone.filter((g) => !(g.to && sharing && follows.current(g.file, g.to))) });
   };
   useEffect(() => omc.onFiles((news) => others.current(news)), [omc]);
   const shownDocs = orderTabs(
@@ -644,6 +647,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const {
     duplicate,
     fileSteps,
+    followMoved,
     moveEntry,
     newPackage,
     openNewClass,
@@ -674,6 +678,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     show,
     workspace,
   });
+  follows.current = followMoved;
 
   const openConsole = (tab: ConsoleTab) => dispatch({ type: "console/open", tab });
   const toggleConsole = () => dispatch({ type: "console/toggle" });

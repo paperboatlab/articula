@@ -38,6 +38,13 @@ export interface LiveText {
 
 /** A file's live text as the window that shows it has it: LiveText, and what the Text view and the registry need. */
 export interface LiveFile extends LiveText {
+  /** Its own, whatever its file is called by now. */
+  readonly id: string;
+  /** Whether `path` is its file's, by the name it has now or the one before: a window hears of a rename before it
+   *  shows the file under its new name. */
+  is(path: string): boolean;
+  /** The file is at `path` now, in the hub and at its live writer: the text goes on there, with its history. */
+  moved(path: string): void;
   /** For the one editor view that shows the text, made with `state().doc`: the view then holds the text and its history,
    *  and shows the others' carets, selections and pointers. `again` is called when the view has to be made anew. */
   editing(again: () => void): Extension;
@@ -52,6 +59,8 @@ export interface LiveFile extends LiveText {
   part(): Promise<void>;
   /** Words the file couldn't take, kept in this window until the host has them. */
   recovery: ReadonlySet<string>;
+  /** This computer's own window: what the file may hold of its typing (host.ts); none for a guest's. */
+  sent(): string[];
   /** Nothing typed or drawn here still waits to be written. */
   written(): boolean;
   /** Something typed or drawn in this window would be lost with it: not in the file yet, or kept here alone. */
@@ -68,4 +77,5 @@ export type Link = {
   /** As the session's, and hears a text appear in `recovery` or leave it. */
   subscribe?(fn: () => void): () => void;
   recovery?: ReadonlySet<string>;
+  sent?(): string[];
 };

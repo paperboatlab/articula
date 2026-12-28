@@ -223,6 +223,10 @@ export class OmcClient {
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
   private readonly boardListeners = new Set<BoardNews>();
+  /** The id of the open hub while `paperboat share` shares it, else null. The server says it as the socket opens and
+   *  as it changes, so whoever asks late reads it here. */
+  share: string | null = null;
+  private readonly shareListeners = new Set<() => void>();
   private readonly keptListeners = new Set<(of: string, kept: KeptRuns) => void>();
   /** The run that goes, for a listener that comes after it was said. */
   private going: SharedRun | undefined;
@@ -360,6 +364,12 @@ export class OmcClient {
   onPackages(fn: (change: LibraryChange) => void): () => void {
     this.packageListeners.add(fn);
     return () => void this.packageListeners.delete(fn);
+  }
+
+  /** `fn` hears when `share` has changed; returns stop. */
+  onShare(fn: () => void): () => void {
+    this.shareListeners.add(fn);
+    return () => void this.shareListeners.delete(fn);
   }
 
   /** `fn` with each change of which files the folder or hub has that another page made; returns stop. */
@@ -648,6 +658,13 @@ export class OmcClient {
     if (msg.op === "workspace" && msg.id === undefined) {
       // another window switched; one of this window's own on its way is answered in turn
       if (msg.workspace && !this.moving) this.heard(msg.workspace);
+      return;
+    }
+    if (msg.op === "share" && msg.id === undefined) {
+      const { hub = null } = msg as unknown as { hub?: string | null };
+      if (hub === this.share) return;
+      this.share = hub;
+      for (const l of this.shareListeners) l();
       return;
     }
     if (msg.op === "settings" && msg.id === undefined) {

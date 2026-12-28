@@ -56,6 +56,8 @@ jobs:
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
       PAPERBOAT_VERSION: v0.17.0 # what the release asks for: its stations draw a 3D view's mesh files
+      MALACHITE_VERSION: v0.15.5 # the two apps a share opens a hub with, beside this checkout
+      SIMPLICIAL_VERSION: v0.14.1
       GH_TOKEN: ${{ github.token }}
       ARTICULA_SHARED_STRICT: 1 # a missing tool fails a scenario here, never skips it
     steps:
@@ -92,6 +94,23 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           scripts/sandbox.sh -- paperboat runtime pull omc
+      # a real `paperboat share` for test/shared/hostWindow.test.ts: only it has the socket the host's server finds. Its
+      # gateway is built from the Paperboat above
+      - if: hashFiles('share/gateway.ts') != ''
+        name: A real paperboat share, and the apps it opens a hub with
+        run: |
+          mkdir -p "$RUNNER_TEMP"/share/{malachite,simplicial,paperboat}
+          cd "$RUNNER_TEMP/share"
+          for app in "malachite $MALACHITE_VERSION" "simplicial $SIMPLICIAL_VERSION"; do
+            read -r name tag <<< "$app"
+            gh release download "$tag" -R "paperboatlab/$name" -p "$name-${tag#v}.tar.gz"
+            tar xzf "$name-${tag#v}.tar.gz" -C "$name" --strip-components 1
+          done
+          cd paperboat
+          git init -q && git fetch -q --depth 1 https://github.com/paperboatlab/paperboat.git "refs/tags/$PAPERBOAT_VERSION" && git checkout -q FETCH_HEAD
+          npm ci -w @paperboat/share && npm run build -w @paperboat/share
+          echo "ARTICULA_SHARE_GATEWAY=$PWD/apps/share/dist/main.mjs" >> "$GITHUB_ENV"
+          echo "ARTICULA_SHARE_APPS=$RUNNER_TEMP/share" >> "$GITHUB_ENV"
       - run: scripts/test-shared.sh
       - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
         uses: actions/cache/save@v4

@@ -18,7 +18,7 @@ import { DrawHistory } from "./drawHistory.ts";
 import type { Link, LiveFile } from "./types.ts";
 
 /** `changes` without what each one writes again as it was, so that those line ends are not touched. */
-function minimal(changes: ChangeSet, doc: Text) {
+export function minimal(changes: ChangeSet, doc: Text) {
   const out: { from: number; to: number; insert: string }[] = [];
   changes.iterChanges((from, to, _a, _b, inserted) => {
     const was = doc.sliceString(from, to),
@@ -46,6 +46,10 @@ function keptEnds(changes: ChangeSet, doc: Text, endings: string[]): Break[] {
 
 export function liveText(path: string, link: Link): LiveFile & { close(): void } {
   const { session, socket, close } = link;
+  const id = crypto.randomUUID();
+  /** The file's name now, and before it was moved. */
+  let at = path,
+    before: string | undefined;
   // fileTextHistory: an undo of typing brings back the line ends the typing removed
   const typing = (doc: Text, extensions: Extension[] = []) =>
     EditorState.create({ doc, extensions: [...extensions, history(), fileTextHistory(session)] });
@@ -113,7 +117,7 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     listenPresence: (fn) =>
       socket.listenPresence((frame) => {
         // no frame: the connection is gone, and everyone with it
-        if (!frame || frame.path === path) fn(frame);
+        if (!frame || frame.path === at) fn(frame);
       }),
     publish: (data) => {
       const base = session.presenceBase;
@@ -159,7 +163,17 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     send(tr.changes, keptEnds(tr.changes, tr.startState.doc, session.state.endings));
   };
   return {
-    path,
+    id,
+    get path() {
+      return at;
+    },
+    is: (path) => path === at || path === before,
+    moved(path) {
+      [before, at] = [at, path];
+      session.moved(path);
+      session.again(); // what was said of it under the new name before this went by unheard
+      changed();
+    },
     state: current,
     editing,
     dispatch: (spec) => joined() && typed(spec),
@@ -193,6 +207,7 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     show: () => session.show(),
     part: () => session.part(),
     recovery,
+    sent: () => link.sent?.() ?? [],
     written,
     unsaved: () => recovery.size > 0 || (mine && !written()),
     subscribe(fn) {

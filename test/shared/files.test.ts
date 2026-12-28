@@ -57,12 +57,9 @@ test("a class that one person makes, renames or removes does so in the other's F
     await ada.getByRole("button", { name: "Rename", exact: true }).click(); // once it knows what uses the class
     await row(ben, "Gainer").waitFor();
     assert.equal(await row(ben, "Fresh").count(), 0);
-    await notice.getByText("Ada renamed Fresh.mo to Gainer.mo.").waitFor();
-    await ben.keyboard.press("ControlOrMeta+s"); // Save as, which he leaves
-    await ben.keyboard.press("Escape");
-    await row(ben, "Gainer").click();
-    await shows(ben, "Gainer.mo");
-    await notice.waitFor({ state: "detached" });
+    await shows(ben, "Gainer.mo"); // his window went along
+    await ben.keyboard.press("ControlOrMeta+s");
+    await ben.waitForTimeout(1000);
     assert.deepEqual(files(), [...before, "Gainer.mo"].sort(), "nothing wrote Fresh again");
 
     // removed, while Ben has it open: he is told, and neither Ctrl S nor something drawn on it brings it back

@@ -436,7 +436,10 @@ function LiveStage({
   });
   const s = live.status();
   const waits = !s.joined && !view;
-  const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked();
+  // in the trash, what shows is read and copied, not changed. A file that only looks gone for a moment, as one that is
+  // being renamed does, keeps taking what is typed
+  const binned = s.trash !== undefined || !!actions.gone?.entry;
+  const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked() || binned;
   const said = s.joined || live.revoked() || s.off || s.away ? standing(live, answered) : "";
   const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, nth]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl S and `:w` have nothing to save: they write what was just typed without waiting
@@ -461,7 +464,7 @@ function LiveStage({
           )
         }
       >
-        {s.joined && !s.off && s.head === "not saved" && (
+        {s.joined && !s.off && s.trash === undefined && s.head === "not saved" && (
           <Key size="sm" disabled={s.away} onClick={save}>
             Retry save
           </Key>

@@ -6,7 +6,7 @@ import { editUndoLabels, type FileOps, type FileStep, undoFocus, useFileHistory 
 import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
 import { inHub } from "../live/hub.ts";
-import { moveLive, watchMoved } from "../live/open.ts";
+import { type Binned, moveLive, watchBinned, watchMoved } from "../live/open.ts";
 import { renamedWords } from "../rename.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
@@ -270,6 +270,33 @@ export function useFiles(o: FilesOf) {
       root === undefined ? undefined : watchMoved((from, to) => followNow.current(`${root}/${from}`, `${root}/${to}`)),
     [root],
   );
+  /** What a shared hub says of its trash: the shown model's file may have gone to it, or be back. */
+  const followBinned = ({ from, to, entry, by }: Binned) => {
+    trashChanged();
+    refreshWorkspace();
+    const [was, now] = [from, to].map((path) => (path === null ? undefined : `${workspace?.root}/${path}`));
+    if (was && !now) {
+      // this window's own step closes what showed it
+      if (!own.current.has(was)) actions.heard({ by: by ?? "", gone: [{ file: was }] });
+      return;
+    }
+    actions.binSaid(entry, !now);
+    if (!was || !now) return;
+    if (was !== now) followNow.current(was, now);
+    void actions.follow();
+  };
+  const binNow = useRef(followBinned);
+  binNow.current = followBinned;
+  useEffect(() => (root === undefined ? undefined : watchBinned((news) => binNow.current(news))), [root]);
+  /** `step`, which puts `paths` in the trash and closes what showed them: what the share says of them is for the others. */
+  const binning = async (paths: string[], step: () => Promise<void>) => {
+    for (const path of paths) own.current.add(path);
+    try {
+      await step();
+    } finally {
+      for (const path of paths) own.current.delete(path);
+    }
+  };
   /** A class renamed: its documents, cache and kept text states follow. */
   const renameTo = async (file: string, name: string, newName: string, within: string, leave: string[]) => {
     await saveFirst();
@@ -304,10 +331,16 @@ export function useFiles(o: FilesOf) {
     // a redo of Move to trash: a class file or a package folder, by its path in the folder or hub
     trash: async (rel) => {
       const p = abs(rel);
-      const r = p.endsWith(".mo")
-        ? await actions.deleteClass({ file: p, name: baseName(p).replace(/\.mo$/, "") })
-        : await actions.deletePackage({ dir: p, root: workspace?.root ?? "" });
-      return { id: r.id, path: r.path };
+      own.current.add(p); // until what showed it is closed (follow.trashed)
+      try {
+        const r = p.endsWith(".mo")
+          ? await actions.deleteClass({ file: p, name: baseName(p).replace(/\.mo$/, "") })
+          : await actions.deletePackage({ dir: p, root: workspace?.root ?? "" });
+        return { id: r.id, path: r.path };
+      } catch (e) {
+        own.current.delete(p);
+        throw e;
+      }
     },
     restore: async (id) => {
       const r = await actions.trashRestore(id);
@@ -317,7 +350,11 @@ export function useFiles(o: FilesOf) {
   const fileSteps = useFileHistory(fileOps, {
     show,
     before: saveFirst,
-    follow: { trashed: (rel) => void trashedHere(rel), restored: restoredHere, done: refreshWorkspace },
+    follow: {
+      trashed: (rel) => void trashedHere(rel).finally(() => own.current.delete(abs(rel))),
+      restored: restoredHere,
+      done: refreshWorkspace,
+    },
   });
   const step = (st: FileStep) => {
     fileSteps.record(st);
@@ -398,8 +435,10 @@ export function useFiles(o: FilesOf) {
     void (async () => {
       try {
         await saveFirst();
-        const r = await actions.deleteClass({ file: entry.path, name: entry.name });
-        await trashStep([{ path: r.path, id: r.id }]);
+        await binning([entry.path], async () => {
+          const r = await actions.deleteClass({ file: entry.path, name: entry.name });
+          await trashStep([{ path: r.path, id: r.id }]);
+        });
       } catch (err) {
         fail(err as Error);
       }
@@ -419,8 +458,10 @@ export function useFiles(o: FilesOf) {
     void (async () => {
       try {
         await saveFirst();
-        const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
-        await trashStep([{ path: r.path, id: r.id }]);
+        await binning([entry.path], async () => {
+          const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
+          await trashStep([{ path: r.path, id: r.id }]);
+        });
       } catch (err) {
         fail(err as Error);
       }
@@ -437,7 +478,7 @@ export function useFiles(o: FilesOf) {
       say("leave one class unchosen; the last document stays open", "error");
       return;
     }
-    void (async () => {
+    const step = async () => {
       const gone: { path: string; id: string }[] = [];
       try {
         await saveFirst();
@@ -454,7 +495,11 @@ export function useFiles(o: FilesOf) {
       // what did go is one step, when another of them wouldn't
       if (!gone.length) return;
       await trashStep(gone);
-    })();
+    };
+    void binning(
+      chosen.map((e) => e.path),
+      step,
+    );
   };
   return {
     duplicate,

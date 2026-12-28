@@ -81,9 +81,11 @@ export const ENDED = "Access ended. Copy what you need, then sign in again.";
 /** Writes each file that has something of this window's to write; rejects with why one isn't written. */
 export async function saveUnwritten() {
   for (const live of unwritten()) {
-    const { saved, movedOn, why } = await live.save();
-    // moved on: the hub has this window's words, and somebody's newer ones are on their way to the file
-    if (!saved && !movedOn) throw new Error(live.revoked() ? ENDED : (why ?? "the shared hub doesn't answer"));
+    const { saved, movedOn, why, trash } = await live.save();
+    // moved on: the hub has this window's words, and somebody's newer ones are on their way to the file. In the trash:
+    // they wait there with the file
+    if (!saved && !movedOn && trash === undefined)
+      throw new Error(live.revoked() ? ENDED : (why ?? "the shared hub doesn't answer"));
     // words the file couldn't take are in this window alone
     if (live.recovery.size) throw new Error("Not saved: what you typed is still here");
   }

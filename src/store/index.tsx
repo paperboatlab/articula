@@ -49,6 +49,7 @@ import { goneWords, paced, pointerWatch } from "./follow.ts";
 import { type Gone, goneRefused, trashedAs } from "./gone.ts";
 import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
 import { inSharedHub, saveUnwritten, useLiveFile } from "../live/hub.ts";
+import { inTrash, rejoinLive } from "../live/open.ts";
 import { typingFits } from "../live/host.ts";
 import {
   atRest,
@@ -380,6 +381,8 @@ export type Actions = {
   follow(): Promise<Message[] | null>;
   /** Another page of the folder or hub changed which files it has: the shown model's may be gone, or back (#639). */
   heard(news: FilesNews): void;
+  /** A shared hub says the trash's entry was restored, or deleted for good (`deleted`): it may hold the shown file. */
+  binSaid(entry: string, deleted: boolean): void;
   /** What omc says of a text, parsed and never loaded (the Text view's marks on a pause). */
   parseText(text: string): Promise<Message[]>;
   /** Write the whole file, reload it through omc and re-read the canvas. `base`: the file's text this one was made
@@ -904,6 +907,13 @@ export function useStudioStore(
   const settledNow = useRef<(text: LiveFile) => Promise<boolean>>(undefined);
   const settled = useCallback((text: LiveFile) => settledNow.current!(text), []);
   const live = useLiveFile(omc, model?.file, reread, settled);
+  const liveNow = useRef(live);
+  liveNow.current = live;
+  /** In a shared hub, the shown file's live text while it is the one that went to the trash. */
+  const binnedText = useCallback(() => {
+    const text = liveNow.current;
+    return typeof text === "object" && (inTrash(text.path) || text.status().trash !== undefined) ? text : undefined;
+  }, []);
   // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
   useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
 
@@ -968,6 +978,14 @@ export function useStudioStore(
           const missing = async (file: string) => (await there(file)) === "articula.msg.no-file";
           if (goneRef.current && goneRef.current.file === m?.file) {
             if (await there(m.file)) return none;
+            const text = binnedText();
+            if (text) {
+              // still in the trash: what has its name now is another file
+              const { entry } = goneRef.current;
+              const { list } = await omc.op<{ list: TrashItem[] }>("trash_list");
+              if (!entry || list.some((item) => item.id === entry)) return none;
+              await rejoinLive(text.path);
+            }
             back();
           }
           behind.current = !!m && (dirtyNow.current || drawn.current?.model === m.name);
@@ -1003,7 +1021,7 @@ export function useStudioStore(
           return { took: performance.now() - began, said: messages };
         });
       }),
-    [ask, back, forgetOwn, isGone, lose, omc, own, refresh, textOfModel],
+    [ask, back, binnedText, forgetOwn, isGone, lose, omc, own, refresh, textOfModel],
   );
 
   followNow.current = follow;
@@ -1989,11 +2007,18 @@ export function useStudioStore(
         void lose(file).catch(() => {});
       },
       back,
+      binSaid(entry, deleted) {
+        const was = goneRef.current;
+        if (was?.entry !== entry) return;
+        // deleted for good: nothing restores it
+        if (deleted) setGone({ file: was.file });
+        else back();
+      },
       async bringBack() {
         const entry = goneRef.current?.entry;
         if (!entry) return;
         await enqueue(() => omc.op("trash_restore", { entry }));
-        back();
+        if (!binnedText()) back(); // else `follow` joins the file anew first
         await follow();
       },
       lastText() {

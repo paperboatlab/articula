@@ -564,6 +564,19 @@ std::optional<json> files_news(const std::string& op, const json& in, const json
   return json{{"op", "files"}, {"by", by}, {"gone", gone}};
 }
 
+// The same for the writer of a shared hub's live text, which keeps a file's text while it is in the trash: with the
+// trash's entry where it went, came back from or is deleted for good.
+std::vector<Moved> writer_news(const std::string& op, const json& in, const json& result, const json& gone) {
+  std::vector<Moved> moved;
+  for (const json& g : gone)
+    if (const std::string from = g.value("file", ""); !from.empty())
+      moved.push_back({from, g.value("to", ""), g.contains("to") ? "" : result.value("id", "")});
+  if (op == "trash_restore")
+    moved.push_back({result.value("from", ""), result.value("file", ""), in.value("entry", "")});
+  for (const json& id : result.value("went", json::array())) moved.push_back({{}, {}, id.get<std::string>()});
+  return moved;
+}
+
 }  // namespace
 
 std::string handle(Omc& omc, const std::string& message, const Session& session) {
@@ -640,9 +653,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   };
   try {
     Theirs theirs{omc};
-    if (shared && guest_op(*shared, in)) {
-      held.emplace(*shared);
-      if (guests_may_not_run()) omc.wrote_without_run(), theirs.writes = true;
+    if (shared) {
+      const bool writes = guest_op(*shared, in);
+      // the writer of the live text also hears what leaves the trash for good, as the hold ends
+      if (writes || op == "trash_delete" || op == "trash_empty") held.emplace(*shared);
+      if (writes && guests_may_not_run()) omc.wrote_without_run(), theirs.writes = true;
     }
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
@@ -756,14 +771,11 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
     if (const auto news = files_news(op, in, out["result"], session.person.name)) {
       if (session.tell) session.tell(wire(*news));
-      // what isn't where it was, for the live text of a shared hub: the guests' server says it to the writer as the hold
+      // what it did to files, for the live text of a shared hub: the guests' server says it to the writer as the hold
       // ends, the host's to the share of its hub
-      std::vector<std::pair<fs::path, fs::path>> gone;
-      for (const json& g : (*news)["gone"])
-        if (const std::string from = g.value("file", ""); !from.empty()) gone.emplace_back(from, g.value("to", ""));
-      if (held)
-        for (const auto& [from, to] : gone) held->moved(from, to);
-      else if (!shared && !gone.empty()) tell_share(gone);
+      const std::vector<Moved> moved = writer_news(op, in, out["result"], (*news)["gone"]);
+      if (held) held->moved(moved, session.person.name);
+      else if (!shared && !moved.empty()) tell_share(moved);
     }
   } catch (const Said& e) {
     out["ok"] = false;

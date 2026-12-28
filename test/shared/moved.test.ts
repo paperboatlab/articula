@@ -8,7 +8,7 @@ import { needs } from "./needs.ts";
 import { threeInAHub } from "./room.ts";
 import { until } from "./text.ts";
 
-type Listening = typeof globalThis & { moves: [string, string | null][] };
+type Listening = typeof globalThis & { moves: [string, string | null, string?][] };
 
 /** The page listens as its live text does, and keeps what it is told was moved. */
 const listen = (page: Page) =>
@@ -61,7 +61,9 @@ test("what is renamed or trashed is said to every window, by the sharer's own wi
     await ada.page.waitForFunction(() => document.title.includes("Balance"));
     await row("Rod").press("Delete");
     assert.ok(await until(async () => (await heard(ben.page)).length === 2), `${await heard(ben.page)}`);
-    assert.deepEqual((await heard(ben.page))[1], ["Rod.mo", null]);
+    const [from, to, entry] = (await heard(ben.page))[1]!;
+    assert.deepEqual([from, to], ["Rod.mo", null]);
+    assert.match(String(entry), /^\d{4}-/); // by the trash's entry
 
     // a guest can't say it; of what the sharer says, only the hub's own files are passed on
     assert.equal(await say(ada.page, [["Control/Balance.mo", null]]), 403);
@@ -71,6 +73,8 @@ test("what is renamed or trashed is said to every window, by the sharer's own wi
       [".paperboat/hub.toml", null],
       ["Control/Hold.mo", "/etc/passwd"],
       ["short"],
+      [null, null],
+      ["Control/Balance.mo", null, ""],
     ];
     assert.equal(await say(cleo.page, moved), 200);
     assert.ok(await until(async () => (await heard(ben.page)).length === 3), `${await heard(ben.page)}`);

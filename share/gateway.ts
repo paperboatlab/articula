@@ -194,10 +194,10 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
       req.setEncoding("utf8").on("data", (chunk) => (said += chunk));
       return void req.on("end", () => {
         try {
-          const { held, may, moved } = JSON.parse(said);
+          const { held, may, moved, by } = JSON.parse(said);
           if (typeof may === "string") return send(res, stillRuns(may) ? 200 : 403, {});
           models.hold(held === true);
-          models.moved(moved); // after: what it writes from here on is at the new names
+          models.moved(moved, by); // after: what it writes from here on is at the new names
         } catch {
           return send(res, 400, {});
         }

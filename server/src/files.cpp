@@ -241,7 +241,8 @@ json to_trash(const fs::path& abs) {
 
 // The place a trash entry goes back to, held as by any writer: one that found no file there, and is about to make one,
 // would write over what came back.
-void hold_return(const trash::Folder& bin, const std::string& id, std::optional<FileHold>& held) {
+fs::path hold_return(const trash::Folder& bin, const std::string& id, std::optional<FileHold>& held) {
+  fs::path back;  // where it was
   for (const json& entry : bin.list()) {
     if (entry["id"] != id) continue;
     const std::string path = entry["path"];
@@ -253,7 +254,9 @@ void hold_return(const trash::Folder& bin, const std::string& id, std::optional<
       throw trash::Refused(path + ": " + e.what(), "refused");
     }
     held.emplace(to);
+    back = to;
   }
+  return back;
 }
 
 // The files one step writes or moves, held for all of it: in one order, so that no two steps wait for each other.
@@ -773,9 +776,10 @@ json op_trash_restore(const json& in) {
   refuse_in_example(workspace_root());
   trash::Folder bin = trash_here();
   json out;
+  fs::path from;  // where it was: it may come back beside what took that name since
   {
     std::optional<FileHold> held;
-    hold_return(bin, id, held);
+    from = hold_return(bin, id, held);
     out = bin.restore(id);
   }
   out.erase("expect");  // as `changed` in to_trash; and a guest learns nothing of where a link leads
@@ -792,19 +796,29 @@ json op_trash_restore(const json& in) {
     undo.keep();
   }
   out["file"] = abs.string();
+  out["from"] = from.string();
   return out;
 }
 
+namespace {
+
+// What left the trash for good, by its entries' ids.
+json went(const json& gone) {
+  json ids = json::array();
+  for (const json& entry : gone) ids.push_back(entry["id"]);
+  return {{"went", std::move(ids)}};
+}
+
+}  // namespace
+
 json op_trash_delete(const json& in) {
   refuse_in_example(workspace_root());
-  trash_here().purge(in.value("entry", ""));
-  return json::object();
+  return went(trash_here().purge(in.value("entry", "")));
 }
 
 json op_trash_empty() {
   refuse_in_example(workspace_root());
-  trash_here().purge();
-  return json::object();
+  return went(trash_here().purge());
 }
 
 namespace {

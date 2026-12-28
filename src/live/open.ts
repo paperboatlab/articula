@@ -22,8 +22,14 @@ function reach(path: string) {
   let live = open.get(path);
   if (!live) {
     if (!connect) throw new Error("Only a shared hub has live text");
-    live = liveText(path, connect(path));
+    const text = liveText(path, connect(path));
+    live = text;
     live.subscribe(tell);
+    // deleted for good: the text may hear so over its socket before the event stream says it, and then closes the stream
+    live.subscribe(() => {
+      const entry = binned.get(text.path);
+      if (entry && text.status().gone) heardBinned({ from: null, to: null, entry });
+    });
     open.set(path, live);
   }
   return live;
@@ -36,6 +42,7 @@ export function openLive(path: string): LiveText {
 
 /** The window shows the file: its live text, as it was left if it still is connected. */
 export function showLive(path: string): LiveFile {
+  binned.delete(path); // shown anew: there is a file of this name
   const at = left.indexOf(path);
   const live = reach(path);
   if (at >= 0) {
@@ -75,13 +82,58 @@ export function moveLive(from: string, to: string) {
   }
 }
 
-/** What the live writer says was renamed or moved (`live/events`): the live texts go along, then what shows them. */
+/** The live texts whose file is in the trash, by path: the trash's entry that has it. */
+const binned = new Map<string, string>();
+export const inTrash = (path: string) => binned.has(path);
+
+/** The file of this live text left the trash, and the share wasn't told: Paperboat 0.17's passes nothing of the host's
+ *  on. The window leaves the copy that waits there, and joins the file anew. */
+export async function rejoinLive(path: string) {
+  const live = open.get(path);
+  if (!live) return;
+  binned.delete(path);
+  await live.part();
+  live.show();
+}
+
+/** A file or folder that went to the trash (`to`: null), came back from it, or was deleted for good (both null), by the
+ *  trash's entry; `by`: who did it. */
+export type Binned = { from: string | null; to: string | null; entry: string; by?: string };
+const bins = new Set<(news: Binned) => void>();
+/** `fn` hears of each of those while the hub is shared. */
+export function watchBinned(fn: (news: Binned) => void) {
+  bins.add(fn);
+  return () => void bins.delete(fn);
+}
+
+function heardBinned(news: Binned) {
+  const { from, to, entry } = news;
+  if (from !== null && to === null) {
+    for (const path of open.keys()) if (path === from || path.startsWith(`${from}/`)) binned.set(path, entry);
+  } else {
+    // one that opened while its file was in the trash heard of it by its status alone
+    for (const [path, live] of open) if (live.status().trash === entry) binned.set(path, entry);
+    for (const [path, was] of [...binned]) {
+      if (was !== entry) continue;
+      binned.delete(path);
+      // back beside what took its name meanwhile: it goes on under the new one
+      if (from !== null && to !== null && from !== to) moveLive(path, to + path.slice(from.length));
+    }
+  }
+  for (const fn of bins) fn(news);
+}
+
+/** What the live writer says was renamed, moved or put in the trash (`live/events`): the live texts go along, then what
+ *  shows them. Each of them hears it, so said again, nothing moves. */
 export function heardMoved(event: Record<string, unknown>) {
   if (event.type !== "moved" || !Array.isArray(event.moved)) return false;
-  for (const [from, to] of event.moved as [string, string | null][]) {
-    if (to === null) continue;
-    moveLive(from, to);
-    for (const fn of followers) fn(from, to);
+  const by = typeof event.by === "string" ? event.by : undefined;
+  for (const [from, to, entry] of event.moved as [string | null, string | null, string?][]) {
+    if (entry !== undefined) heardBinned({ from, to, entry, by });
+    else if (from !== null && to !== null) {
+      moveLive(from, to);
+      for (const fn of followers) fn(from, to);
+    }
   }
   return true;
 }
@@ -109,6 +161,7 @@ export function resumeLive(actor: string) {
 export function closeLive(path: string) {
   open.get(path)?.close();
   open.delete(path);
+  binned.delete(path);
   const at = left.indexOf(path);
   if (at >= 0) left.splice(at, 1);
   tell();

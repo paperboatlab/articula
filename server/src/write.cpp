@@ -254,6 +254,22 @@ bool write_over(const fs::path& file, const std::optional<std::string>& was, std
   });
 }
 
+void write_file(const files::Beneath& file, std::string_view bytes) {
+  try {
+    std::error_code ec;
+    if (file.what() == files::Beneath::What::file && no_write_bit(fs::symlink_status(file.at(), ec)))
+      refuse(file.at(), "the file is read-only");
+    file.make_parents();
+    const files::Hold held(file);
+    if (!write_file(file, bytes, {.hold = true}))
+      throw say("articula.msg.changed-on-disk", {{"path", file.at().string()}});
+  } catch (const files::Refused&) {
+    refuse_write(file.at());
+  } catch (const fs::filesystem_error&) {
+    refuse_write(file.at());
+  }
+}
+
 bool write_file(const files::Beneath& file, std::string_view bytes, const files::Beneath::Put& how) {
   try {
     file.make_parents();

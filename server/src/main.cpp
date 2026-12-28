@@ -16,6 +16,7 @@
 #include "articula/import.hpp"
 #include "articula/omc.hpp"
 #include "articula/server.hpp"
+#include "ops.hpp"
 
 namespace fs = std::filesystem;
 namespace mo = articula;
@@ -262,6 +263,13 @@ int cmd_export(const std::vector<std::string_view>& args) {
         {"julia", ".jl"}, {"python", ".py"}, {"matlab", ".m"}, {"modelica", ".mo"}};
     const std::string stem = model.substr(model.rfind('.') == std::string::npos ? 0 : model.rfind('.') + 1);
     in["out"] = stem + (kind == "linear" ? lang.at(in.value("lang", "julia")) : ext.contains(kind) ? ext.at(kind) : "");
+  } else if (const std::string typed = in["out"]; fs::path(typed).has_filename()) {
+    // A path the person typed: the links on the way to its folder are theirs, followed as every command does. The
+    // default above, which nobody typed, goes through none.
+    const fs::path out = mo::user_path(typed);
+    std::error_code none;
+    if (const fs::path folder = fs::weakly_canonical(out.parent_path(), none); !none)
+      in["out"] = (folder / out.filename()).string();
   }
   try {
     const mo::AskedToRun asked;  // the command asks for it: an export runs the model's code

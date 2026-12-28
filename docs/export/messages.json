@@ -1680,6 +1680,17 @@
       "fix": "Choose a place inside the hub."
     },
     {
+      "id": "articula.msg.export-linked",
+      "level": "error",
+      "from": "server",
+      "title": "{path} is a link, and an export is written through no link",
+      "params": {
+        "path": "the folder or file that is a link, from the open folder or hub"
+      },
+      "meaning": "An export into the open folder or hub is written the way Boards and pins are.",
+      "fix": "Export to another place, or put a real folder where the link is."
+    },
+    {
       "id": "articula.msg.linearize-failed",
       "level": "error",
       "from": "server",

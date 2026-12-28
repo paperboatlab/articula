@@ -964,6 +964,11 @@
       "title": "an export stays inside the hub: {path}"
     },
     {
+      "id": "articula.msg.export-linked",
+      "kind": "message",
+      "title": "{path} is a link, and an export is written through no link"
+    },
+    {
       "id": "articula.msg.linearize-failed",
       "kind": "message",
       "title": "linearize wrote nothing: {omc}\n{said}"

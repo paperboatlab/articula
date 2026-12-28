@@ -202,6 +202,55 @@ TEST_CASE("an export as a station takes nothing from an earlier one", "[cli][omc
   fs::remove_all(dir);
 }
 
+// The folder a command runs in is its open folder: each kind of export lands where it was named, and nothing that omc or
+// a build writes lands beside it. The station's module is built and packed by a paperboat of the test's own.
+TEST_CASE("every kind of export writes the file it names into the folder and nothing else", "[cli][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-export-kinds-test", project = dir / "project";
+  fs::remove_all(dir);
+  fs::create_directories(project);
+  fs::create_directories(dir / "away");
+  std::ofstream(dir / "paperboat")
+      << "#!/bin/sh\ncase \"$1 $2\" in\n"
+         "\"module build\") mkdir -p \"$3/build-wasm\"\n"
+         "  : > \"$3/build-wasm/station.wasm\"; : > \"$3/build-wasm/station.wasm.json\" ;;\n"
+         "pack*) echo packed > \"$4\" ;;\nesac\n";
+  fs::permissions(dir / "paperboat", fs::perms::owner_all);
+  const SetEnv paperboat("PAPERBOAT_BIN", (dir / "paperboat").string());
+  std::ofstream(project / "Tank.mo") << "model Tank\n  Real h(start = 1, fixed = true);\n  input Real u;\n"
+                                        "  output Real y = h;\nequation\n  der(h) = u - h;\nend Tank;\n";
+  const std::vector<std::pair<std::string, std::string>> kinds{
+      {"flat", "out/tank.flat.mo"}, {"equations", "out/tank.xml"}, {"linear", "out/tank.jl"},
+      {"fmu", "out/tank.fmu"},      {"station", "out/tank.pst"},   {"linear-station", "out/linear.pst"}};
+  std::set<std::string> expected{"Tank.mo"};
+  for (const auto& [kind, out] : kinds) {
+    const auto [code, said] = run("export Tank.mo --model Tank --as " + kind + " --out " + out, project);
+    INFO(kind << ": " << said);
+    CHECK(code == 0);
+    expected.insert(out);
+  }
+  std::set<std::string> there;
+  for (const auto& e : fs::recursive_directory_iterator(project))
+    if (e.is_regular_file()) there.insert(e.path().lexically_relative(project).generic_string());
+  CHECK(there == expected);
+
+  // a link of the person's own on the way to a typed target is followed, as every command does
+  fs::create_directory_symlink(dir / "away", project / "build");
+  const auto [typed, followed] = run("export Tank.mo --model Tank --as flat --out build/tank.flat.mo", project);
+  INFO(followed);
+  CHECK(typed == 0);
+  CHECK(fs::is_regular_file(dir / "away" / "tank.flat.mo"));
+  // the default name, which nobody typed, goes through none
+  std::ofstream(dir / "away" / "other") << "other";
+  fs::create_symlink(dir / "away" / "other", project / "Tank.flat.mo");
+  const auto [untyped, why] = run("export Tank.mo --model Tank --as flat --replace", project);
+  INFO(why);
+  CHECK(untyped == 1);
+  CHECK_THAT(why, Catch::Matchers::ContainsSubstring("Tank.flat.mo is a link"));
+  CHECK(read_text(dir / "away" / "other") == "other");
+  fs::remove_all(dir);
+}
+
 TEST_CASE("export and check take the file of a class in a package, and check fails for too few equations or too many",
           "[cli][omc]") {
   if (!have_omc()) SKIP("omc not installed");

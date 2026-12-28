@@ -118,6 +118,7 @@ inline constexpr Message all[] = {
     {"articula.msg.station-model-only", "only a model or a block can be exported to a Paperboat station"},
     {"articula.msg.station-not-packed", "the station isn't packed: {why}"},
     {"articula.msg.export-in-hub", "an export stays inside the hub: {path}"},
+    {"articula.msg.export-linked", "{path} is a link, and an export is written through no link"},
     {"articula.msg.linearize-failed", "linearize wrote nothing: {omc}\n{said}"},
     {"articula.msg.linear-load", "the linear model didn't load: {omc}"},
     {"articula.msg.linear-sizes", "a linear station needs a state, an input and an output ({states}, {inputs}, {outputs})"},

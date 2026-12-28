@@ -26,6 +26,7 @@ import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo,
 import type { Boards } from "../boards/useBoards.ts";
 import type { ClassIndex } from "../library/classIndex.ts";
 import type { Offer } from "../library/examples.ts";
+import { sharedPage } from "../live/hub.ts";
 import { MAKE_WHY } from "../library/make.ts";
 import { partItems } from "../library/partItems.ts";
 import type { MessageId, Values } from "../messages.ts";
@@ -356,7 +357,10 @@ export function useStudioCommands(o: StudioCommandsOf) {
       make: () => setMaking(chosenFiles),
     },
   });
-  const commands: Command[] = [...guestCommands(own, guest), ...shot.commands].map((c) => {
+  // a shared hub's page: File › Sign out of shared hub
+  const signOut = sharedPage(globalThis.location?.pathname ?? "")?.signOutCommand;
+  const listed = [...guestCommands(own, guest), ...(signOut ? [signOut] : []), ...shot.commands];
+  const commands: Command[] = listed.map((c) => {
     // on the Board, Undo brings back the card that was removed last, and the model under it stays as it is
     if (boards.on && c.id === "undo")
       return {

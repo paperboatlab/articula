@@ -95,6 +95,11 @@ for (const execute of [false, true])
       assert.equal(await page.getByText("yours, in every workspace").count(), 0);
       await page.keyboard.press("Escape");
 
+      // File › Sign out of shared hub, as in the other apps
+      await page.locator('[data-menu="file"]').click();
+      await page.getByRole("menuitem", { name: "Sign out of shared hub" }).waitFor();
+      await page.keyboard.press("Escape");
+
       // the run key, and Ctrl R
       await page.keyboard.press("Control+.");
       await simulate.waitFor();

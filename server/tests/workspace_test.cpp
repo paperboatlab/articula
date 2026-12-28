@@ -46,6 +46,54 @@ TEST_CASE("an export stays in a hub, sets only name = number", "[transfer]") {
   std::filesystem::remove_all(root);
 }
 
+// Inside the open folder or hub an export is written the way Boards and pins are: through no link.
+TEST_CASE("an export of any kind goes through no link in the folder or hub", "[transfer]") {
+#ifdef _WIN32
+  SKIP("making a link needs a right of its own on Windows");
+#endif
+  namespace fs = std::filesystem;
+  using Catch::Matchers::ContainsSubstring;
+  using nlohmann::json;
+  mo::Omc omc;  // never started: a link is refused before omc is asked
+  const fs::path base = fs::canonical(fs::temp_directory_path()) / "articula-export-link-test";
+  fs::remove_all(base);
+  const fs::path root = base / "hub", away = base / "away";
+  fs::create_directories(root / "real");
+  fs::create_directories(away);
+  std::ofstream(away / "other.csv") << "other";
+  fs::create_directory_symlink(away, root / "out");
+  fs::create_symlink(away / "other.csv", root / "real" / "named.csv");
+  fs::create_directory_symlink(away, base / "shortcut");  // one of the person's own, outside the folder
+
+  auto& kept = mo::server_state().kept;
+  const int run =
+      kept.add(kept.began(), {.model = "M"}, {{"t", {0.0}}, {"series", {{"x", {1.0}}}}, {"names", {"x"}}})["run"];
+  const auto exported = [&](const std::string& kind, const std::string& out, bool confined, bool replace = true) {
+    return mo::transfer_export(omc, {{"kind", kind}, {"model", "M"}, {"out", out}, {"run", run}, {"replace", replace}},
+                               root, confined);
+  };
+  for (const std::string kind : {"station", "linear", "linear-station", "fmu", "flat", "equations", "results"})
+    for (const bool hub : {true, false}) {
+      INFO(kind << (hub ? " in a hub" : " in a folder"));
+      CHECK_THROWS_WITH(exported(kind, "out/x", hub), ContainsSubstring("out is a link"));
+      CHECK_THROWS_WITH(exported(kind, "out/new/x", hub), ContainsSubstring("out is a link"));
+      CHECK_THROWS_WITH(exported(kind, "real/named.csv", hub), ContainsSubstring("real/named.csv is a link"));
+      // the same without replace, where a file is there by that name
+      CHECK_THROWS_WITH(exported(kind, "out/other.csv", hub, false), ContainsSubstring("out is a link"));
+    }
+  CHECK(read_text(away / "other.csv") == "other");
+  CHECK(std::distance(fs::directory_iterator(away), fs::directory_iterator{}) == 1);
+
+  // a real folder, made as it is named: the file and nothing beside it
+  CHECK(exported("results", "real/deep/run.csv", true)["bytes"] == 11);
+  CHECK(read_text(root / "real" / "deep" / "run.csv") == "time,x\n0,1\n");
+  CHECK(std::distance(fs::directory_iterator(root / "real" / "deep"), fs::directory_iterator{}) == 1);
+  // outside the folder, a path the person typed goes as they typed it
+  exported("results", (base / "shortcut" / "run.csv").string(), false);
+  CHECK(read_text(away / "run.csv") == "time,x\n0,1\n");
+  fs::remove_all(base);
+}
+
 TEST_CASE("Articula's own folder is where a model goes without a workspace", "[articula]") {
   CHECK(articula::default_workspace().filename() ==
         (std::getenv("ARTICULA_WORKSPACE") ? articula::default_workspace().filename() : "articula"));

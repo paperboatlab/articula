@@ -82,6 +82,10 @@ extern std::function<void(const std::filesystem::path& file)> about_to_replace;
 bool write_file(const paperboat::files::Beneath& file, std::string_view bytes,
                 const paperboat::files::Beneath::Put& how);
 
+// write_file of a file that is named beneath the folder or hub, as above: through no link, under its hold, never over a
+// read-only file, the folders it is in made.
+void write_file(const paperboat::files::Beneath& file, std::string_view bytes);
+
 // What paperboat::files threw, as the refusal to write `file`: called where it is caught.
 [[noreturn]] void refuse_write(const std::filesystem::path& file);
 

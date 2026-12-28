@@ -322,12 +322,31 @@ std::string linear_class(const Linear& l, const std::string& name, const std::st
   return o.str();
 }
 
-// The folders on the way to a file, made before it is worked out: those that were made for it go again while empty.
+// The first link on the way to `file` or in its place, by its path from the folder or hub (`rel` is the file's own);
+// "" when there is none.
+std::string linked(const files::Beneath& file, const std::string& rel) {
+  try {
+    return file.what() == files::Beneath::What::link ? rel : "";
+  } catch (const files::Refused& no) {
+    return no.path;
+  }
+}
+
+// The folders on the way to `file`, made before it is worked out: those that were made for it go again while empty.
+// `beneath`: the file, where it is inside the open folder or hub.
 class MadeFolders {
  public:
-  explicit MadeFolders(const fs::path& folder) : folder_(folder) {
-    for (fs::path at = folder; !at.empty() && !fs::exists(at); at = at.parent_path()) ++made_;
-    fs::create_directories(folder);
+  MadeFolders(const fs::path& file, const std::optional<files::Beneath>& beneath) : folder_(file.parent_path()) {
+    for (fs::path at = folder_; !at.empty() && !fs::exists(at); at = at.parent_path()) ++made_;
+    if (!beneath) {
+      fs::create_directories(folder_);
+      return;
+    }
+    try {
+      beneath->make_parents();
+    } catch (const std::runtime_error&) {
+      refuse_write(file);
+    }
   }
   ~MadeFolders() {
     std::error_code ec;
@@ -361,10 +380,21 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   if (!kinds.contains(kind))
     throw say("articula.msg.bad-request",
               {{"why", "export as " + kind + ": unknown kind"}});  // before making any folder
-  // a file there already: say so and write nothing, unless the caller asked (and so the user agreed) to replace it
   const auto shown = [&] { return inside(out, root) ? out.lexically_relative(root).generic_string() : out.string(); };
-  if (fs::exists(out) && !in.value("replace", false)) return {{"exists", shown()}};
-  const MadeFolders folders(out.parent_path());
+  // Inside the open folder or hub everything is looked at, made and written beneath it, as Boards and pins are: through
+  // no link. Outside it (a path the person typed) as they typed it.
+  std::optional<files::Beneath> beneath;
+  if (inside(out, root) && fs::is_directory(root)) {
+    if (!out.has_filename() || shown() == ".")
+      throw say("articula.msg.cannot-write", {{"path", rel}, {"why", "it isn't a regular file"}});
+    beneath = files::Beneath::under(root, shown());
+    if (const std::string link = linked(*beneath, shown()); !link.empty())
+      throw say("articula.msg.export-linked", {{"path", link}});
+  }
+  // a file there already: say so and write nothing, unless the caller asked (and so the user agreed) to replace it
+  if (!in.value("replace", false) && (beneath ? beneath->what() != files::Beneath::What::nothing : fs::exists(out)))
+    return {{"exists", shown()}};
+  const MadeFolders folders(out, beneath);
   const auto stage = [&](const char* s) {
     if (session.push)
       session.push(wire(json{{"op", "progress"}, {"id", in.value("id", json())}, {"stage", s}, {"fraction", 0}}));
@@ -372,7 +402,8 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
   // written whole, at the end (write_file), and not once it was stopped: a file there before is as it was
   const auto write = [&](const std::string& bytes) {
     if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
-    write_file(out, bytes);
+    if (beneath) write_file(*beneath, bytes);
+    else write_file(out, bytes);
   };
   const auto copy = [&](const fs::path& from) { write(read_whole(from)); };
   json notes = json::array();
@@ -477,31 +508,47 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     std::vector<std::size_t> which;
     for (std::size_t i = 0; i < names.size(); ++i)
       if (!omc_own(names[i])) heads.push_back(std::move(names[i])), which.push_back(i);
+    // beside the file under a name of its own, written as it is made (it may be large), then over the file
     static std::atomic<std::uint64_t> parts{0};
-    const fs::path tmp = out.parent_path() / (out.filename().string() + ".part-" + std::to_string(parts++));
+    const std::string name = out.filename().string() + ".part-" + std::to_string(parts++);
     struct Part {
       fs::path file;
+      std::optional<files::Beneath> beneath;
       bool keep = false;
       ~Part() {
-        if (!keep) {
-          std::error_code ec;
-          fs::remove(file, ec);
-        }
+        std::error_code ec;
+        try {
+          if (!keep && beneath) beneath->remove();
+          else if (!keep) fs::remove(file, ec);
+        } catch (const std::runtime_error&) {}  // a link is on the way to it: it stays
       }
-    } part{tmp};
-    std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
+    } part{out.parent_path() / name, beneath ? std::optional(beneath->beside(name)) : std::nullopt};
+    std::ofstream file;
+    try {
+      file = part.beneath ? part.beneath->write() : std::ofstream(part.file, std::ios::binary | std::ios::trunc);
+    } catch (const std::runtime_error&) {
+      refuse_write(out);
+    }
     write_csv(file, heads, only_columns(std::move(values), std::move(which)));
     file.close();
     if (!file) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", "the disk is full"}});
     if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
-    std::error_code ec;
-    fs::rename(tmp, out, ec);
-    if (ec) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", ec.message()}});
+    if (part.beneath) {
+      try {
+        part.beneath->rename(*beneath);
+      } catch (const std::runtime_error&) {
+        refuse_write(out);
+      }
+    } else {
+      std::error_code ec;
+      fs::rename(part.file, out, ec);
+      if (ec) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", ec.message()}});
+    }
     part.keep = true;
   } else {
     throw say("articula.msg.bad-request", {{"why", "export as " + kind + ": unknown kind"}});
   }
-  return {{"path", shown()}, {"bytes", fs::file_size(out)}, {"notes", notes}};
+  return {{"path", shown()}, {"bytes", beneath ? beneath->bytes() : fs::file_size(out)}, {"notes", notes}};
 }
 
 fs::path keep_old(const fs::path& pst) {

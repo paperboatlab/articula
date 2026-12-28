@@ -706,8 +706,9 @@ void guest_http(const Shared& shared, std::string_view method, std::string_view 
   if (path == "/api/screenshot" && method == "GET") return;
   if (path == "/api/screenshot" && method == "POST") return refuse_hosts_place(shared, shared.root / "screenshots");
   if (path == "/api/file" && method == "GET") return void(hub_path(shared, name, true));
-  if (path == "/api/shape-file" && method == "GET") return;  // a run's own, which shape_file gave a guest
-  if (Results::serves(path)) return;  // the hub's results files, with a guest's rights (results.cpp)
+  if (path == "/api/shape-file" && method == "GET") return;       // a run's own, which shape_file gave a guest
+  if (path == "/api/library-picture" && method == "GET") return;  // library_picture keeps the host's to the host
+  if (Results::serves(path)) return;                              // the hub's results files, with a guest's rights
   if ((method != "GET" && method != "HEAD") || path.starts_with("/api/")) throw say("articula.msg.host-only");
 }
 
@@ -862,7 +863,8 @@ void Held::moved(const fs::path& from, const fs::path& to) {
   const auto named = [&](const fs::path& file) {
     return file.lexically_normal().lexically_relative(shared_.root).generic_string();
   };
-  if (named(from) != named(to)) moved_.push_back(json::array({named(from), named(to)}));
+  if (to.empty()) moved_.push_back(json::array({named(from), nullptr}));
+  else if (named(from) != named(to)) moved_.push_back(json::array({named(from), named(to)}));
 }
 
 }  // namespace articula

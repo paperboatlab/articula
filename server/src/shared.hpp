@@ -106,7 +106,8 @@ class Held {
   ~Held();
   Held(const Held&) = delete;
   Held& operator=(const Held&) = delete;
-  // A model file the op renamed or moved: said with the release, paths from the hub's root.
+  // A file or folder the op renamed or moved, or put in the trash (`to` empty): said with the release, paths from the
+  // hub's root.
   void moved(const fs::path& from, const fs::path& to);
 
  private:

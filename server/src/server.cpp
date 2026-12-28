@@ -281,7 +281,7 @@ ix::HttpResponsePtr refused_guest(const ix::HttpRequestPtr& request, const std::
 
 // The built app's files, only from inside `app`; `/` is index.html.
 
-ix::HttpResponsePtr http(const fs::path& app, Results& results, const ix::HttpRequestPtr& request) {
+ix::HttpResponsePtr http(Omc& omc, const fs::path& app, Results& results, const ix::HttpRequestPtr& request) {
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
   std::string path = request->uri.substr(0, request->uri.find('?'));
   if (const auto no = refused_guest(request, path)) return no;
@@ -367,6 +367,21 @@ ix::HttpResponsePtr http(const fs::path& app, Results& results, const ix::HttpRe
       return response;
     } catch (const Said& e) {
       return respond(404, "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
+    } catch (const std::exception& e) {
+      return respond(500, "application/json", wire({{"error", e.what()}}));
+    }
+  }
+  // a picture that a library's documentation names: GET /api/library-picture?name=<its modelica:// address>
+  if (request->method == "GET" && path == "/api/library-picture") {
+    const auto q = request->uri.find("?name=");
+    try {
+      auto picture =
+          library_picture(omc, q == std::string::npos ? std::string() : unescape(request->uri.substr(q + 6)));
+      if (!picture) return respond(404, "text/plain", "no such picture\n");
+      auto response = respond(200, picture->type, std::move(picture->bytes));
+      response->headers["X-Content-Type-Options"] = "nosniff";
+      response->headers["Content-Security-Policy"] = "sandbox";  // an SVG opened by itself runs no script
+      return response;
     } catch (const std::exception& e) {
       return respond(500, "application/json", wire({{"error", e.what()}}));
     }
@@ -739,10 +754,17 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       server_state().kept.moved(in.value("file", ""), out["result"].value("file", ""),
                                 out["result"].value("model", ""));
     if (shared) out["result"] = guest_result(*shared, op, std::move(out["result"]), omc.last_classes());
-    if (held && (op == "rename_class" || op == "move_class"))
-      held->moved(in.value("file", ""), out["result"].value("file", ""));
-    if (session.tell)
-      if (const auto news = files_news(op, in, out["result"], session.person.name)) session.tell(wire(*news));
+    if (const auto news = files_news(op, in, out["result"], session.person.name)) {
+      if (session.tell) session.tell(wire(*news));
+      // what isn't where it was, for the live text of a shared hub: the guests' server says it to the writer as the hold
+      // ends, the host's to the share of its hub
+      std::vector<std::pair<fs::path, fs::path>> gone;
+      for (const json& g : (*news)["gone"])
+        if (const std::string from = g.value("file", ""); !from.empty()) gone.emplace_back(from, g.value("to", ""));
+      if (held)
+        for (const auto& [from, to] : gone) held->moved(from, to);
+      else if (!shared && !gone.empty()) tell_share(gone);
+    }
   } catch (const Said& e) {
     out["ok"] = false;
     out["error"] = readonly_hint(e.what(), current_place(), omc.workdir());
@@ -893,18 +915,18 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     push(wire(one));
   });
   Results results(port);
-  server.setOnConnectionCallback(
-      [&app, &results, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>& from) {
-        if (!this_computer(request->headers, port) || !fronted(request->headers))
-          return respond(403, "text/plain", "only for this computer's own page\n");
-        if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
-        const auto asked = request->headers.find(kServerHeader);
-        auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
-                            ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
-                            : http(app, results, request);
-        response->headers[kServerHeader] = server_id();
-        return response;
-      });
+  server.setOnConnectionCallback([&omc, &app, &results, port](const ix::HttpRequestPtr& request,
+                                                              const std::shared_ptr<ix::ConnectionState>& from) {
+    if (!this_computer(request->headers, port) || !fronted(request->headers))
+      return respond(403, "text/plain", "only for this computer's own page\n");
+    if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
+    const auto asked = request->headers.find(kServerHeader);
+    auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
+                        ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
+                        : http(omc, app, results, request);
+    response->headers[kServerHeader] = server_id();
+    return response;
+  });
   // Podman's machine is made on a thread of its own, one at a time: a download of 936 MB must not hold this connection's
   // other calls (a save, an open) on its callback thread. Each page that asked hears every line as a `machine.progress`
   // and the end as the reply to its own ask; a page that went meanwhile is sent nothing.

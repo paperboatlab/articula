@@ -8,7 +8,14 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 
-export type Person = { session: string; actor: string; name: string; color: number; may?: May };
+export type Person = {
+  session: string;
+  actor: string;
+  name: string;
+  color: number;
+  may?: May;
+  role?: "host" | "guest";
+};
 /** What the host lets a person do, as Paperboat says it for each from 0.18.0 on. */
 export type May = "edit" | "run";
 type Grant = { execute: boolean };

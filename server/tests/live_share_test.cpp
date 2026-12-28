@@ -223,6 +223,19 @@ TEST_CASE("the host's page is told of a share of the open hub, and its live rout
   CHECK(Client(setup.port, std::string("/live/furuta/socket?window=") + kWindow).close_code() == 4503);
 }
 
+TEST_CASE("what this window puts in the trash is said to the share, by its path in the hub") {
+  const Setup setup;
+  StandIn share(setup.socket, setup.root.string());
+  Client page(setup.port, "/");
+  REQUIRE(page.hears(kShared));
+  page.ws.sendText(
+      json{{"id", 1}, {"op", "delete_class"}, {"file", (setup.root / "Tank.mo").string()}, {"name", "Tank"}}.dump());
+  const std::string said = R"(POST /articula/live/moved {"moved":[["Tank.mo",null]]})";
+  for (int i = 0; i < 100 && !share.was_asked(said); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(share.was_asked(said));
+  CHECK_FALSE(fs::exists(setup.root / "Tank.mo"));
+}
+
 TEST_CASE("the page's live sockets are joined to the share's, until either ends") {
   const Setup setup;
   StandIn share(setup.socket, setup.root.string());

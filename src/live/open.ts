@@ -54,6 +54,9 @@ export async function leaveLive(path: string) {
   for (const old of left.slice(0, -KEPT)) if (open.get(old)?.written()) closeLive(old);
 }
 
+/** Every live text the window has. */
+export const openLives = () => [...open.values()];
+
 /** The live texts with something of this window's that isn't in its file yet. */
 export const unwritten = () => [...open.values()].filter((live) => live.unsaved());
 

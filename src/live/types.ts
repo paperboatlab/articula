@@ -52,6 +52,8 @@ export interface LiveFile extends LiveText {
   part(): Promise<void>;
   /** Words the file couldn't take, kept in this window until the host has them. */
   recovery: ReadonlySet<string>;
+  /** This computer's own window: what the file may hold of its typing (host.ts); none for a guest's. */
+  sent(): string[];
   /** Nothing typed or drawn here still waits to be written. */
   written(): boolean;
   /** Something typed or drawn in this window would be lost with it: not in the file yet, or kept here alone. */
@@ -68,4 +70,5 @@ export type Link = {
   /** As the session's, and hears a text appear in `recovery` or leave it. */
   subscribe?(fn: () => void): () => void;
   recovery?: ReadonlySet<string>;
+  sent?(): string[];
 };

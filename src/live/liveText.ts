@@ -18,7 +18,7 @@ import { DrawHistory } from "./drawHistory.ts";
 import type { Link, LiveFile } from "./types.ts";
 
 /** `changes` without what each one writes again as it was, so that those line ends are not touched. */
-function minimal(changes: ChangeSet, doc: Text) {
+export function minimal(changes: ChangeSet, doc: Text) {
   const out: { from: number; to: number; insert: string }[] = [];
   changes.iterChanges((from, to, _a, _b, inserted) => {
     const was = doc.sliceString(from, to),
@@ -193,6 +193,7 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     show: () => session.show(),
     part: () => session.part(),
     recovery,
+    sent: () => link.sent?.() ?? [],
     written,
     unsaved: () => recovery.size > 0 || (mine && !written()),
     subscribe(fn) {

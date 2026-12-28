@@ -14,7 +14,7 @@ import type { LiveFile, LiveText } from "./types.ts";
 export type LiveModel = LiveFile | "wait" | "outside";
 
 /** What makes `a` into `b`, by whole lines: those between two changes are nobody's change. */
-function between(a: Text, b: Text) {
+export function between(a: Text, b: Text) {
   // each line as a letter, the same for the same line: a comparison of two texts then compares lines
   const letters = new Map<string, string>();
   const read = (doc: Text) => {

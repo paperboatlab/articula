@@ -48,7 +48,8 @@ import { classLook, type IconCache } from "./looks.ts";
 import { goneWords, paced, pointerWatch } from "./follow.ts";
 import { type Gone, goneRefused, trashedAs } from "./gone.ts";
 import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
-import { useLiveFile } from "../live/hub.ts";
+import { inSharedHub, saveUnwritten, useLiveFile } from "../live/hub.ts";
+import { typingFits } from "../live/host.ts";
 import {
   atRest,
   callsOf,
@@ -890,9 +891,19 @@ export function useStudioStore(
     [omc, own],
   );
 
-  // in a shared hub: what the host wrote of the live text is read back into the model; reading the file waits for none
-  const reread = useCallback(() => void ask(() => own(refresh)).catch(() => {}), [ask, own, refresh]);
-  const live = useLiveFile(omc, model?.file, reread);
+  // what a shared hub wrote of the live text is read back into the model: a guest's server has the file already and
+  // reading it waits for none; this computer's own window reads it as it reads any change from outside
+  const guestPage = inSharedHub(globalThis.location?.pathname ?? "");
+  const followNow = useRef<() => Promise<unknown>>(undefined);
+  const reread = useCallback(
+    () => void (guestPage ? ask(() => own(refresh)) : followNow.current!()).catch(() => {}),
+    [ask, guestPage, own, refresh],
+  );
+  // this computer's own window, as `paperboat share` starts: what is unsaved goes into the file before the live text
+  // takes over (set below, where saving is)
+  const settledNow = useRef<(text: LiveFile) => Promise<boolean>>(undefined);
+  const settled = useCallback((text: LiveFile) => settledNow.current!(text), []);
+  const live = useLiveFile(omc, model?.file, reread, settled);
   // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
   useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
 
@@ -994,6 +1005,8 @@ export function useStudioStore(
       }),
     [ask, back, forgetOwn, isGone, lose, omc, own, refresh, textOfModel],
   );
+
+  followNow.current = follow;
 
   const heard = useCallback(
     (news: FilesNews) => {
@@ -1660,6 +1673,15 @@ export function useStudioStore(
     [enqueue, say, trackQueue, writable, write, writeAhead],
   );
 
+  settledNow.current = async (text) => {
+    if (dirtyNow.current || drawn.current?.model === current.current?.name || changingNow.current) {
+      await save();
+      await trackQueue.tail();
+      return false; // asked again: more may have been done meanwhile
+    }
+    return typingFits(current.current?.file, text);
+  };
+
   const actions = useMemo<Actions>(
     () => ({
       notice,
@@ -1938,6 +1960,8 @@ export function useStudioStore(
       live,
       save,
       async settle() {
+        // this computer's window on a live file: what it typed is in the file before a rename, a move or leaving
+        if (!guestPage && typeof live === "object") await saveUnwritten();
         const icon = () => !!drawn.current && drawn.current.model === current.current?.name;
         if (!dirtyNow.current && !icon() && !changingNow.current) return;
         do {

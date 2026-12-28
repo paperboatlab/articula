@@ -109,6 +109,8 @@ struct StandIn {
       std::string said;
       while (ws.read(said)) {
         if (said == "end") break;
+        // quiet for longer than one read of the server's waits (a second)
+        if (said == "later") std::this_thread::sleep_for(std::chrono::milliseconds(2500));
         ws.send("echo " + said);
       }
     });
@@ -228,6 +230,8 @@ TEST_CASE("the page's live sockets are joined to the share's, until either ends"
     socket.ws.sendText(R"({"id":1})");
     CHECK(socket.hears(R"(echo {"id":1})"));
     CHECK(share.was_asked("GET /articula/live/socket" + query));
+    socket.ws.sendText("later");
+    CHECK(socket.hears("echo later"));
     socket.ws.sendText("end");
     CHECK(socket.close_code() == 1000);
   }

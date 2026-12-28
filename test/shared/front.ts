@@ -66,10 +66,11 @@ async function omcAnswers(port: number, headers: Record<string, string>) {
 }
 
 /** The hub `root` shared as "Furuta Lab". Only in a sandbox: the app reads this computer's Paperboat data. `execute` is
- *  the share's one word for everybody; `may` what each person may, as a newer Paperboat says it (else it says nothing). */
+ *  the share's one word for everybody; `may` what each person may, as a newer Paperboat says it (else it says nothing);
+ *  `sharer` the name of who the share takes for the one who shares. */
 export async function startFront(
   root: string,
-  { execute = false, port = 0, may = (_name: string): May | undefined => undefined } = {},
+  { execute = false, port = 0, may = (_name: string): May | undefined => undefined, sharer = "" } = {},
 ): Promise<Front> {
   if (spawnSync(path.join(process.cwd(), "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
     throw new Error("not in a sandbox: run scripts/test-shared.sh");
@@ -83,7 +84,7 @@ export async function startFront(
     const id = req.headers["x-paperboat-session-id"];
     if (req.headers["x-paperboat-gateway"] !== token || req.headers["x-paperboat-hub-id"] !== hub) return;
     for (const { session, actor, name, color, may } of sessions.values())
-      if (session === id) return { session, actor, name, color, may };
+      if (session === id) return { session, actor, name, color, may, role: name === sharer ? "host" : "guest" };
   });
   const open = await fetch(`http://${host}:${share.port}/access`, { redirect: "manual" });
   await open.body?.cancel();

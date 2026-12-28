@@ -813,7 +813,8 @@ void Held::moved(const fs::path& from, const fs::path& to) {
   const auto named = [&](const fs::path& file) {
     return file.lexically_normal().lexically_relative(shared_.root).generic_string();
   };
-  if (named(from) != named(to)) moved_.push_back(json::array({named(from), named(to)}));
+  if (to.empty()) moved_.push_back(json::array({named(from), nullptr}));
+  else if (named(from) != named(to)) moved_.push_back(json::array({named(from), named(to)}));
 }
 
 }  // namespace articula

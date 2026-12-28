@@ -117,31 +117,63 @@ export const KIT_SIZE = {
   cone: [0.5, 1, 0.5],
 } as const;
 
-/** The box of a shape that isn't a mesh, before shapeMatrix. */
-const UNIT = { min: [0, -0.5, -0.5], max: [1, 0.5, 0.5] };
+/** The eight corners of a box. */
+const cornersOf = ({ min, max }: { min: Vec; max: Vec }): Vec[] =>
+  [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [0, 1, 2].map((k) => ((i >> k) & 1 ? max[k] : min[k])) as Vec);
 
-/** The world box [min, max] around the shapes at sample `at`: the eight corners of each through its matrix. `box`: a
- *  mesh's, in its file's numbers; none for one that isn't drawn, which then doesn't count. */
-export function bounds(
+/** An eight-sided ring round a circle of radius 0.5 at `x` along the length, none of the circle outside it. */
+const ring = (x: number): Vec[] =>
+  [1, 3, 5, 7, 9, 11, 13, 15].map((i) => {
+    const [a, r] = [(i * Math.PI) / 8, 0.5 / Math.cos(Math.PI / 8)];
+    return [x, r * Math.cos(a), r * Math.sin(a)];
+  });
+
+/** What holds a shape that isn't a mesh, before shapeMatrix: of a round one points close round it, so that the empty
+ *  corners of its box don't count. A sphere's are those of a solid of 26 faces that all touch it. */
+const HULL = {
+  box: cornersOf({ min: [0, -0.5, -0.5], max: [1, 0.5, 0.5] }),
+  cylinder: [...ring(0), ...ring(1)],
+  cone: [...ring(0), [1, 0, 0] as Vec],
+  sphere: [0, 1, 2].flatMap((long) =>
+    cornersOf({ min: [-1, -1, -1], max: [1, 1, 1] }).map((c) => {
+      const [x, y, z] = c.map((v, k) => (k === long ? v : v * (Math.SQRT2 - 1)) / 2);
+      return [x + 0.5, y, z] as Vec;
+    }),
+  ),
+};
+
+/** Points in the world that hold the shapes at one instant, through each one's matrix. `box`: a mesh's, in its file's
+ *  numbers; none for one that isn't drawn, which then doesn't count. */
+function outline(
   shapes: Shape[],
   at: (v: Value) => number,
   box: (s: Shape) => { min: Vec; max: Vec } | undefined = () => undefined,
-): [Vec, Vec] {
+): Vec[] {
+  const out: Vec[] = [];
+  for (const s of shapes) {
+    const b = inFile(s) ? box(s) : undefined;
+    if (inFile(s) && !b) continue;
+    const m = b ? meshMatrix(s, at) : shapeMatrix(s, at);
+    // written out: a long run of round shapes has hundreds of thousands of these
+    for (const [x, y, z] of b ? cornersOf(b) : HULL[kitShape(s.type)])
+      out.push([
+        m[0] * x + m[4] * y + m[8] * z + m[12],
+        m[1] * x + m[5] * y + m[9] * z + m[13],
+        m[2] * x + m[6] * y + m[10] * z + m[14],
+      ]);
+  }
+  return out;
+}
+
+/** The box [min, max] round the points; all zeros with none. */
+export function around(points: Vec[]): [Vec, Vec] {
   const lo: Vec = [Infinity, Infinity, Infinity];
   const hi: Vec = [-Infinity, -Infinity, -Infinity];
-  for (const s of shapes) {
-    const b = inFile(s) ? box(s) : UNIT;
-    if (!b) continue;
-    const m = inFile(s) ? meshMatrix(s, at) : shapeMatrix(s, at);
-    for (const x of [b.min[0], b.max[0]])
-      for (const y of [b.min[1], b.max[1]])
-        for (const z of [b.min[2], b.max[2]])
-          for (let k = 0; k < 3; k++) {
-            const w = m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k];
-            lo[k] = Math.min(lo[k], w);
-            hi[k] = Math.max(hi[k], w);
-          }
-  }
+  for (const p of points)
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], p[k]);
+      hi[k] = Math.max(hi[k], p[k]);
+    }
   return lo[0] <= hi[0]
     ? [lo, hi]
     : [
@@ -149,6 +181,10 @@ export function bounds(
         [0, 0, 0],
       ];
 }
+
+/** The world box [min, max] around the shapes at sample `at`; `box` as in outline(). */
+export const bounds = (shapes: Shape[], at: (v: Value) => number, box?: Parameters<typeof outline>[2]) =>
+  around(outline(shapes, at, box));
 
 /** How much larger than all else a mesh is that was probably meant in millimetres. */
 const FAR_LARGER = 50;
@@ -187,21 +223,59 @@ export function farLarger(
   });
 }
 
-/** The box around the shapes over the whole run: the view is fitted to where they go, not only where they start. `box`:
- *  as in bounds(). */
-export function runBounds(
+/** The series a shape takes its place or size from: none for one that never moves. */
+const driven = (s: Shape) =>
+  [...s.T, ...s.r, ...s.r_shape, ...s.lengthDir, ...s.widthDir, s.length, s.width, s.height, s.extra].filter(
+    (v) => typeof v === "string",
+  );
+
+/** Of a long run, how many instants spread over it say where the shapes go. */
+const INSTANTS = 1000;
+
+/** The instants that say where the shapes go: all of a short run's; of a long one INSTANTS spread over it, and where
+ *  each of the shapes' series is lowest and highest, so that a shake between two of them isn't lost. */
+function instants(shapes: Shape[], t: number[], series: Record<string, (number | null)[]>): Set<number> {
+  const step = Math.max(1, t.length / INSTANTS);
+  const at = new Set([Math.max(0, t.length - 1)]);
+  for (let i = 0; i < t.length; i += step) at.add(Math.floor(i));
+  if (step > 1)
+    for (const name of new Set(shapes.flatMap(driven))) {
+      const v = series[name] ?? [];
+      let [lo, hi] = [0, 0];
+      for (let i = 1; i < v.length; i++) {
+        if ((v[i] ?? 0) < (v[lo] ?? 0)) lo = i;
+        if ((v[i] ?? 0) > (v[hi] ?? 0)) hi = i;
+      }
+      at.add(lo).add(hi);
+    }
+  return at;
+}
+
+/** Where the shapes go over the whole run, as points: those that hold each at those instants, of one that never moves
+ *  once. The view is fitted to these, not only to where the shapes start. `box` as in outline(). */
+export function runPoints(
   shapes: Shape[],
   t: number[],
   series: Record<string, (number | null)[]>,
-  box?: Parameters<typeof bounds>[2],
-): [Vec, Vec] {
-  const step = Math.max(1, Math.floor(t.length / 200)); // enough samples for a box, however long the run
-  const samples = t.map((_, i) => i).filter((i) => i % step === 0 || i === t.length - 1);
-  const boxes = (samples.length ? samples : [0]).map((i) =>
-    bounds(shapes, (v) => (typeof v === "number" ? v : (series[v]?.[i] ?? 0)), box),
-  );
-  return [
-    [0, 1, 2].map((k) => Math.min(...boxes.map(([lo]) => lo[k]))) as Vec,
-    [0, 1, 2].map((k) => Math.max(...boxes.map(([, hi]) => hi[k]))) as Vec,
-  ];
+  box?: Parameters<typeof outline>[2],
+): Vec[] {
+  const at = (i: number) => (v: Value) => (typeof v === "number" ? v : (series[v]?.[i] ?? 0));
+  const still = shapes.filter((s) => !driven(s).length);
+  const moving = shapes.filter((s) => driven(s).length);
+  const points = outline(still, at(0), box);
+  for (const i of instants(moving, t, series)) for (const p of outline(moving, at(i), box)) points.push(p);
+  return points;
+}
+
+/** The box round runPoints(). */
+export const runBounds = (...run: Parameters<typeof runPoints>) => around(runPoints(...run));
+
+/** Two points above and below the middle of the box [lo, hi], as seen from `from`, that keep the view at least `tall`
+ *  metres high there when they are among the camera's: what is smaller isn't blown up to fill it. */
+export function leastView(lo: Vec, hi: Vec, from: Vec, tall: number): [Vec, Vec] {
+  const middle = sub(hi, scale(sub(hi, lo), 0.5));
+  const back = unit(from);
+  // up as the camera has it; the kit leaves a fifth of the view round its points
+  const half = scale(unit(sub([0, 1, 0], scale(back, back[1]))), 0.4 * tall);
+  return [sub(middle, scale(half, -1)), sub(middle, half)];
 }

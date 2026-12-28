@@ -93,10 +93,6 @@ export function useBoards({
   );
   const texts = useMemo(() => boardTexts(omc), [omc]);
   const store = useMemo(() => textBoards(texts, BOARDS, readPinned), [texts]);
-  // Bumped whenever the server pushes a Board change (including op_board_keep_pin finishing a peer's pin copy), so a
-  // card that raced ahead of op_board_keep_pin and received null re-reads instead of staying permanently "gone".
-  const [pinTick, setPinTick] = useState(0);
-  useEffect(() => texts.listen({ changed: () => setPinTick((n) => n + 1), write: () => undefined }), [texts]);
   const boards = useFolderBoards<BoardCard, Dragged, PinnedRuns>({
     app: "Articula",
     root,
@@ -148,21 +144,6 @@ export function useBoards({
     [boards, read, root, runs],
   );
 
-  /** Re-reads a pinned card's copy after a Board push (recovers from racing ahead of op_board_keep_pin). */
-  const retryPin = useCallback(
-    async (file: string, card: BoardCard) => {
-      if (!card.pinned) return;
-      try {
-        const raw = await texts.pin(file, card.id);
-        if (raw == null) return;
-        boards.pins.took(file, card.id, card.pinned, readPinned(raw));
-      } catch {
-        // still missing or unreadable: keep showing the gone message
-      }
-    },
-    [boards.pins, texts],
-  );
-
   // a card names the model's file from the folder's top, so the Board's file says nothing of where the folder is
   const { startDrag: drag } = boards;
   const startDrag = useCallback(
@@ -170,6 +151,6 @@ export function useBoards({
       drag({ ...what, file: root && file?.startsWith(`${root}/`) ? file.slice(root.length + 1) : undefined }, e),
     [drag, root],
   );
-  return { boards, runs, read, startDrag, changePlot, pinTick, retryPin };
+  return { boards, runs, read, startDrag, changePlot };
 }
 export type Boards = ReturnType<typeof useBoards>["boards"];

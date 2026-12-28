@@ -2,12 +2,9 @@
 // what a name would be there.
 
 import { type WireEnd } from "@paperboatlab/ui/canvas";
+import { RESERVED_WORDS } from "@paperboatlab/ui/modelica";
 import type { StudioModel } from "../model/types.ts";
 import { endOf, joinError, pathOf, portOf } from "./wires.ts";
-
-/** A word of the language, which names nothing. */
-const WORD =
-  /^(algorithm|and|annotation|block|break|class|connect|connector|constant|constrainedby|der|discrete|each|else|elseif|elsewhen|encapsulated|end|enumeration|equation|expandable|extends|external|false|final|flow|for|function|if|import|impure|in|initial|inner|input|loop|model|not|operator|or|outer|output|package|parameter|partial|protected|public|pure|record|redeclare|replaceable|return|stream|then|true|type|when|while|within)$/;
 
 /** Whether the path is a bus, not a signal of one (`bus.speed`). */
 function isBus(model: StudioModel, path: string) {
@@ -110,7 +107,7 @@ export function nameIn(
 ): { why?: string; joins?: string[] } {
   if (!/^[A-Za-z_]\w*$/.test(name))
     return { why: "a signal name starts with a letter or _ and holds letters, digits and _" };
-  if (WORD.test(name)) return { why: `${name} is a word of Modelica's own` };
+  if (RESERVED_WORDS.has(name)) return { why: `${name} is a word of Modelica's own` };
   const there = signalsIn(model, bus).get(name);
   if (!there) return {};
   if (there.bus) return { why: `${name} is a bus of its own in it` };

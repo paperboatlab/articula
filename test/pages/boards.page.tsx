@@ -143,7 +143,7 @@ const model = { name: "Drive", file: DRIVE, entries: [], params: [], components:
 
 function Window() {
   const notes = useToasts();
-  const { boards, runs, read, startDrag, changePlot, pinTick, retryPin } = useBoards({
+  const { boards, runs, read, startDrag, changePlot } = useBoards({
     omc,
     root: ROOT,
     show: (t) => ((w.toast = t), void notes.show(t)),
@@ -172,8 +172,6 @@ function Window() {
               { id: "r", name: "Simulate", onOpen: boards.close },
             ]}
             onPlot={changePlot}
-            pinTick={pinTick}
-            retryPin={retryPin}
           />
         }
       >

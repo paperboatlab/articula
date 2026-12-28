@@ -192,7 +192,8 @@ TEST_CASE("no page reaches an app's kept runs, the host's own or a guest's", "[r
   REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
   Asked host;
   tries(host);
-  const fs::path hub = fs::canonical(store.hub);
+  // a hub of this case's own: what the server reads of a hub.toml it keeps by the hub's path
+  const fs::path hub = fs::canonical(store.base) / "kept-runs-hub";
   fs::create_directories(hub / ".paperboat");
   std::ofstream(hub / ".paperboat" / "hub.toml") << "id = \"h1\"\n";  // a guest who may write
   mo::server_state().shared = mo::Shared{"token", false, "", hub};
@@ -201,6 +202,7 @@ TEST_CASE("no page reaches an app's kept runs, the host's own or a guest's", "[r
   mo::server_state().shared.reset();
   CHECK(there() == 200);
   CHECK_FALSE(fs::exists(hub / "taken.pbr"));
+  CHECK_FALSE(fs::exists(store.hub / "taken.pbr"));
 }
 
 TEST_CASE("a guest reads the hub's results files and writes them where they may write a model, under their own name",

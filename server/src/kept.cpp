@@ -371,10 +371,10 @@ std::pair<RunFacts, json> read_facts(const fs::path& file) {
 
 // A pinned run that is in the folder again says where its model is now. It stays pinned when that can't be written.
 void follow_now(const Pins& pins, const fs::path& pin, const std::string& file, const std::string& model,
-                const fs::path& scratch) {
+                const fs::path& scratch, std::mutex& reading) {
   if (file.empty()) return;
   try {
-    pins.follow(pin, file, model, scratch);
+    pins.follow(pin, file, model, scratch, &reading);
   } catch (const std::exception& e) {
     std::cerr << "articula: a pinned run still has its old file's name: " << e.what() << '\n';
   }
@@ -856,10 +856,7 @@ std::exception_ptr Kept::give_back(const std::string& of, int n) {
   } catch (const std::exception& e) {
     wrong = std::make_exception_ptr(say("articula.msg.not-pinned", {{"why", e.what()}}));
   }
-  if (!wrong) {
-    const std::lock_guard reading(bringing_);
-    follow_now(*pins, now, file, model, scratch);  // its file was renamed or moved meanwhile
-  }
+  if (!wrong) follow_now(*pins, now, file, model, scratch, bringing_);  // its file was renamed or moved meanwhile
   std::lock_guard lock(mutex_);
   if (Run* run = folder == folder_ ? find(of, n) : nullptr) {
     run->pin = now, run->gone = run->busy = false;
@@ -975,8 +972,7 @@ void Kept::set_pin(const std::string& of, int n, bool on) {
       // unpinned a while ago, its file goes back as it was, with all that was written into it
       if (!was.empty() && fs::exists(fs::path(aside).replace_extension(".pbr"), ec)) {
         pin = pins->give_back(was, aside);
-        const std::lock_guard reading(bringing_);
-        follow_now(*pins, pin, file, model, scratch);
+        follow_now(*pins, pin, file, model, scratch, bringing_);
       } else {
         const auto [made, setup] = read_facts(facts);
         pin = pins->put(about, head, values, scratch, made, setup).file;
@@ -1145,8 +1141,7 @@ void Kept::open(const Pins& pins, const fs::path& root, bool may_write) {
 }
 
 void Kept::tend(const Waiting& job) {
-  const std::lock_guard one(pinning_);
-  const std::lock_guard reading(bringing_);  // its file changes under whoever would read it
+  const std::lock_guard one(pinning_);  // the pinned ones are read meanwhile: bringing_ is held for the exchange
   std::optional<Pins> pins;
   fs::path pin, scratch;
   std::string file, model;
@@ -1157,8 +1152,8 @@ void Kept::tend(const Waiting& job) {
     pins = pins_, pin = run->pin, scratch = place() / ("tend-" + std::to_string(run->order));
     file = in_folder(run->about.file), model = run->about.model;
   }
-  if (job.pinned == Waiting::Pinned::follow) pins->follow(pin, file, model, scratch);
-  else pins->convert(pin, scratch);
+  if (job.pinned == Waiting::Pinned::follow) pins->follow(pin, file, model, scratch, &bringing_);
+  else pins->convert(pin, scratch, &bringing_);
 }
 
 void Kept::start_writer() {

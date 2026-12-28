@@ -1,6 +1,7 @@
 #include "pins.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -11,6 +12,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <sstream>
 #include <string_view>
@@ -23,6 +25,7 @@
 #include <toml++/toml.hpp>
 
 #include "articula/said.hpp"
+#include "articula/write.hpp"
 #include "ops.hpp"
 
 namespace articula {
@@ -239,9 +242,13 @@ void copy(std::ifstream in, const fs::path& to) {
   if (!out || !in) throw failed(!in);
 }
 
-// `made` whole beside `there` under a hidden name, from which one step puts it there.
+// `made` whole beside `there` under a hidden name, from which one step puts it there. The name is this server's alone:
+// two never write into one file.
 files::Beneath half_of(const fs::path& made, const files::Beneath& there) {
-  files::Beneath half = there.beside("." + there.at().filename().string() + ".new");
+  static const unsigned seed = std::random_device{}();
+  static std::atomic<unsigned> serial{0};
+  files::Beneath half = there.beside("." + there.at().filename().string() + "." + std::to_string(seed) + "-" +
+                                     std::to_string(serial++) + ".new");
   std::ofstream out = half.write();
   std::ifstream in(made, std::ios::binary);
   out << in.rdbuf();
@@ -251,6 +258,33 @@ files::Beneath half_of(const fs::path& made, const files::Beneath& there) {
     throw failed(!in);
   }
   return half;
+}
+
+// A half file that did not take its place goes.
+struct Unplaced {
+  std::optional<files::Beneath> half;
+  ~Unplaced() {
+    try {
+      if (half) half->remove();
+    } catch (const std::runtime_error&) {}  // the disk is gone
+  }
+};
+
+// What a server that ended on the way left beside the pinned run `name`: nobody writes it, as the run is held.
+void sweep(const files::Beneath& folder, const std::string& name) {
+  const std::string of = "." + name + ".";
+  for (const auto& entry : folder.list())
+    if (entry.what == What::file && entry.name.starts_with(of) && entry.name.ends_with(".new"))
+      folder.in(entry.name).remove();
+}
+
+// What a pinned run is held by: a name that no file has, as the mark of a results file's own would be its writer's
+// folder.
+fs::path held_by(const fs::path& pbr) { return fs::path(pbr) += ".pin"; }
+
+// Held while a new file takes the old one's place, so that none reads it meanwhile; nothing without a lock.
+std::unique_lock<std::mutex> off(std::mutex* reading) {
+  return reading ? std::unique_lock(*reading) : std::unique_lock<std::mutex>();
 }
 
 }  // namespace
@@ -373,30 +407,48 @@ Pins::Read Pins::read_held(const fs::path& pbr, const fs::path& scratch) {
   }
 }
 
-void Pins::follow(const fs::path& file, const std::string& in_folder, const std::string& model,
-                  const fs::path& scratch) const {
-  convert(file, scratch);  // one of the form before is made one file as it is written
+void Pins::follow(const fs::path& file, const std::string& in_folder, const std::string& model, const fs::path& scratch,
+                  std::mutex* reading) const {
   const files::Beneath pbr = at(file);
-  const std::optional<json> about = own_of(pbr);
+  if (pbr.what() != What::file) return;
+  FileHold held(held_by(pbr.at()));
+  held.keep();
+  make_one(held, file, scratch, reading);         // one of the form before is made one file as it is written
+  const std::optional<json> about = own_of(pbr);  // looked at with the hold: what another server did is done
   if (!about) return;
   if (about->value("model", "") == model && about->value("file", "") == in_folder) return;  // it says so: as it is
   pbr::Value ours;
   ours.set("model", pbr::Value(model)), ours.set("file", pbr::Value(in_folder));
   pbr::ResultsPatch patch{.title = model + ", Run " + std::to_string(about->value("run", 0))};
   patch.extensions["articula"] = std::move(ours);
+  sweep(at(file.parent_path()), file.filename().string());
   const Scratch made{ending(scratch, ".pbr")};
   pbr::patch_results(pbr.at(), made.file, patch, {.app = "articula", .app_version = ARTICULA_VERSION});
-  half_of(made.file, pbr).rename(pbr);
+  Unplaced renamed{half_of(made.file, pbr)};
+  if (about_to_replace) about_to_replace(pbr.at());
+  const auto lock = off(reading);
+  held.check();
+  if (pbr.what() != What::file) return;  // deleted meanwhile, by another program
+  renamed.half->rename(pbr);
+  renamed.half.reset();
 }
 
-bool Pins::convert(const fs::path& file, const fs::path& scratch) const {
+bool Pins::convert(const fs::path& file, const fs::path& scratch, std::mutex* reading) const {
+  const files::Beneath pbr = at(file);
+  if (pbr.what() != What::file || pbr.beside(file.stem().string() + ".toml").what() != What::file) return false;
+  // a folder that takes nothing is found out here, before the work
+  FileHold held(held_by(pbr.at()));
+  held.keep();
+  return make_one(held, file, scratch, reading);
+}
+
+bool Pins::make_one(const FileHold& held, const fs::path& file, const fs::path& scratch, std::mutex* reading) const {
   const files::Beneath pbr = at(file), toml = pbr.beside(file.stem().string() + ".toml");
-  if (pbr.what() != What::file || toml.what() != What::file) return false;
+  const auto old = [&] { return pbr.what() == What::file && toml.what() == What::file; };
+  if (!old()) return false;  // or another server made it one while this one waited
+  sweep(at(file.parent_path()), file.filename().string());
+  Unplaced one;
   if (!own_of(pbr)) {
-    // a folder that takes nothing is found out before the work
-    const files::Beneath first = pbr.beside("." + pbr.at().filename().string() + ".new");
-    first.write().close();
-    first.remove();
     const json about = to_json(toml::parse(toml.whole()));
     const Scratch made{ending(scratch, ".pbr")};
     const Read was = numbers_of(pbr.at(), ending(scratch, ".values"));
@@ -404,17 +456,22 @@ bool Pins::convert(const fs::path& file, const fs::path& scratch) const {
     // what another app added stays with it
     else
       pbr::rewrite(pbr.at(), made.file, {}, {{kRunPart, about.dump(-1, ' ', false, json::error_handler_t::replace)}});
-    const files::Beneath half = half_of(made.file, pbr);
+    one.half = half_of(made.file, pbr);
     // read back from the folder before the old one goes
     bool reads = false;
     try {
-      reads = own_of(half) && same(was, numbers_of(half.at(), ending(scratch, ".again")));
+      reads = own_of(*one.half) && same(was, numbers_of(one.half->at(), ending(scratch, ".again")));
     } catch (const std::exception&) {}
-    if (!reads) {
-      half.remove();
+    if (!reads)
       throw say("articula.msg.cannot-write", {{"path", in_folder(file)}, {"why", "it does not read back as it was"}});
-    }
-    half.rename(pbr);
+  }
+  if (about_to_replace) about_to_replace(pbr.at());
+  const auto lock = off(reading);
+  held.check();
+  if (!old()) return false;  // deleted meanwhile, by another program
+  if (one.half) {
+    one.half->rename(pbr);
+    one.half.reset();
   }
   toml.remove();
   return true;
@@ -520,6 +577,8 @@ void Pins::remove(const fs::path& file) const {
   try {
     // the .toml first: a .pbr alone is no pinned run
     const files::Beneath pbr = at(file), toml = pbr.beside(file.stem().string() + ".toml");
+    // not in the middle of another server's step, which would put the file back
+    const FileHold held(held_by(pbr.at()));
     std::optional<std::string> about;
     if (toml.what() == What::file) {
       about = toml.whole();
@@ -529,6 +588,8 @@ void Pins::remove(const fs::path& file) const {
       if (about) toml.put(*about, {.only_new = true});  // both, or neither
       refuse("it can't be deleted");
     }
+  } catch (const Unwritten& e) {  // without where the folder is: a guest reads it too
+    refuse(e.why);
   } catch (const Said&) {
     throw;
   } catch (const std::exception& e) {

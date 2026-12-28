@@ -5,10 +5,14 @@
 //
 // A pinned run of the form before this one had what Articula knows of it in a .toml beside the .pbr. Such a one is read
 // as it is, and made one file where the folder may be written (`convert`).
+//
+// Two servers have one hub open: the host's window's and `paperboat share`'s. So whatever writes a pinned run's file
+// anew, or deletes it, holds that run (FileHold) for all of it, and then looks at what there is still to do.
 
 #pragma once
 
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +24,8 @@
 #include "run_file.hpp"
 
 namespace articula {
+
+class FileHold;
 
 // What a pinned run keeps of `simulate`'s answer beside its curves and what its row of the list says.
 inline constexpr const char* kBeside[] = {"over", "parameters", "failure", "messages", "said", "shapes"};
@@ -56,17 +62,22 @@ class Pins {
   // What a folder made a hub has in `old` moves here, a name that is taken gets -2, never through a link; what can't be
   // moved stays where it is.
   void take_in(const std::filesystem::path& old) const;
-  // One's model is `model` in `in_folder` from now on, a file of the folder: its file says so.
+  // One's model is `model` in `in_folder` from now on, a file of the folder: its file says so. `reading`, if there is
+  // one, is held only while the new file takes the old one's place.
   void follow(const std::filesystem::path& file, const std::string& in_folder, const std::string& model,
-              const std::filesystem::path& scratch) const;
+              const std::filesystem::path& scratch, std::mutex* reading = nullptr) const;
   // Makes one of the form before one file: written beside it, read back, and only then put in its place, after which
-  // the .toml goes. False: it isn't of that form. Throws, and it is as it was.
-  bool convert(const std::filesystem::path& file, const std::filesystem::path& scratch) const;
+  // the .toml goes. False: it isn't of that form, or not any more. Throws, and it is as it was. `reading` as for follow.
+  bool convert(const std::filesystem::path& file, const std::filesystem::path& scratch,
+               std::mutex* reading = nullptr) const;
 
  private:
   // `file` from the folder on: how it is opened, through no link, and all of it that a guest is told.
   std::string in_folder(const std::filesystem::path& file) const;
   paperboat::files::Beneath at(const std::filesystem::path& file) const;
+  // `convert`, with the run held.
+  bool make_one(const FileHold& held, const std::filesystem::path& file, const std::filesystem::path& scratch,
+                std::mutex* reading) const;
   std::filesystem::path root_, dir_;
 };
 

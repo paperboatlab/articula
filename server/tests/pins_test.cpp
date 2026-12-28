@@ -9,6 +9,7 @@
 #include "../src/shape_files.hpp"
 #include "../src/state.hpp"
 
+#include <atomic>
 #include <future>
 #include <thread>
 #ifdef __linux__
@@ -888,8 +889,8 @@ TEST_CASE("a crash on the way to one file loses nothing, and the next opening fi
   const Lab lab;
   const fs::path file = old_pin(lab.dir / "Drive", "run-1", kOldCsv, kOldToml);
   const std::string results = mo::read_whole(file), about = mo::read_whole(fs::path(file).replace_extension(".toml"));
-  // stopped while the new one was on its way: the old pair is whole, and what was begun is written over
-  std::ofstream(lab.dir / "Drive" / ".run-1.pbr.new") << "half a file";
+  // stopped while the new one was on its way: the old pair is whole, and what was begun goes
+  std::ofstream(lab.dir / "Drive" / ".run-1.pbr.123-4.new") << "half a file";
   mo::Kept kept;
   kept.open(lab.pins(), lab.folder, false);
   CHECK(numbers(kept, "Drive") == std::vector<int>{1});
@@ -910,6 +911,110 @@ TEST_CASE("a crash on the way to one file loses nothing, and the next opening fi
   kept.written();
   CHECK(lab.files(lab.dir) == std::set<std::string>{"Drive/run-1.pbr", "Drive/run-1.toml"});
   CHECK(mo::read_whole(file) == results.substr(0, results.size() / 2));
+}
+
+namespace {
+
+// Stops the first step that is about to put a file over `name`, at that point, until it is let go.
+class Stopped {
+ public:
+  explicit Stopped(const std::string& name) {
+    mo::about_to_replace = [state = state_, name](const fs::path& file) {
+      if (file.filename() != name || state->times++) return;
+      state->there.set_value();
+      state->released.wait();
+    };
+  }
+  ~Stopped() { go(); }
+  void wait() { state_->there.get_future().wait(); }
+  void go() {
+    if (!std::exchange(state_->gone, true)) state_->on.set_value();
+  }
+  int times() const { return state_->times; }
+
+ private:
+  struct State {
+    std::promise<void> there, on;
+    std::shared_future<void> released = on.get_future().share();
+    std::atomic<int> times = 0;
+    bool gone = false;
+  };
+  std::shared_ptr<State> state_ = std::make_shared<State>();
+};
+
+struct Unhooked {
+  ~Unhooked() { mo::about_to_replace = nullptr; }
+};
+
+}  // namespace
+
+TEST_CASE("a pinned run is read while another is being made one file", "[kept][pins]") {
+  const Lab lab;
+  old_pin(lab.dir / "Drive", "run-1", kOldCsv, kOldToml);
+  std::string next = kOldToml;
+  next.replace(next.find("run = 1"), 7, "run = 2");
+  old_pin(lab.dir / "Drive", "run-2", kOldCsv, next);
+  const Unhooked after;
+  mo::Kept kept;
+  std::future<double> read;
+  Stopped first("run-1.pbr");
+  kept.open(lab.pins(), lab.folder);  // the older one is made first
+  first.wait();                       // written and read back, about to take the old one's place
+  const auto w = [&](int run) { return kept.result("Drive", run, {})["series"]["load.w"][0].get<double>(); };
+  read = std::async(std::launch::async, [&] { return w(2) + w(1); });
+  CHECK(read.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
+  first.go();
+  CHECK(read.get() == 1.0);
+  kept.written();
+  CHECK(lab.files(lab.dir) == std::set<std::string>{"Drive/run-1.pbr", "Drive/run-2.pbr"});
+}
+
+TEST_CASE("two servers on one hub take turns at a pinned run's file", "[kept][pins]") {
+  const Lab lab;
+  const fs::path file = old_pin(lab.dir / "Drive", "run-1", kOldCsv, "file = \"Drive.mo\"\n" + std::string(kOldToml));
+  const mo::Pins one = lab.pins(), two = lab.pins();
+  const Unhooked after;
+  {
+    std::future<bool> first, second;
+    Stopped stopped("run-1.pbr");
+    first = std::async(std::launch::async, [&] { return one.convert(file, lab.at / "one"); });
+    stopped.wait();
+    second = std::async(std::launch::async, [&] { return two.convert(file, lab.at / "two"); });
+    // the second waits, for longer than a hold lasts that nobody keeps
+    CHECK(second.wait_for(mo::FileHold::kLeft + std::chrono::seconds(2)) == std::future_status::timeout);
+    stopped.go();
+    CHECK(first.get());
+    CHECK_FALSE(second.get());  // it looked again: nothing was left to do
+    CHECK(stopped.times() == 1);
+    CHECK(lab.files(lab.dir) == std::set<std::string>{"Drive/run-1.pbr"});
+  }
+  // a new name into it from both, one after the other; and a Delete that waits, so what it deletes doesn't come back
+  const auto follow = [&](const mo::Pins& pins, const char* scratch) {
+    return std::async(std::launch::async,
+                      [&, scratch] { pins.follow(file, "parts/Drive.mo", "Drive", lab.at / scratch); });
+  };
+  {
+    std::future<void> first, second;
+    Stopped stopped("run-1.pbr");
+    first = follow(one, "one");
+    stopped.wait();
+    second = follow(two, "two");
+    CHECK(second.wait_for(std::chrono::milliseconds(300)) == std::future_status::timeout);
+    stopped.go();
+    first.get(), second.get();
+    CHECK(stopped.times() == 1);
+    const pbr::Value manifest = pbr::Container::open(file).manifest;
+    CHECK(manifest.find("extensions")->find("articula")->string_or("file") == "parts/Drive.mo");
+  }
+  std::future<void> first, gone;
+  Stopped stopped("run-1.pbr");
+  first = std::async(std::launch::async, [&] { one.follow(file, "Drive.mo", "Drive", lab.at / "one"); });
+  stopped.wait();
+  gone = std::async(std::launch::async, [&] { two.remove(file); });
+  CHECK(gone.wait_for(std::chrono::milliseconds(300)) == std::future_status::timeout);
+  stopped.go();
+  first.get(), gone.get();
+  CHECK(lab.files(lab.dir).empty());
 }
 
 // The CSV of `rows` rows of `curves` curves after the time, made as it is read.

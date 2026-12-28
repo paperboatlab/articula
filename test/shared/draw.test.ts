@@ -10,6 +10,7 @@ import type { Locator, Page } from "playwright-core";
 import { PX_PER_UNIT } from "../../src/store/exprs.ts";
 import { acrossIcon, launch, openVariable, tempDir } from "../browser.ts";
 import type { May } from "./app.ts";
+import { bare, drag, graphic, move, node } from "./diagram.ts";
 import { startFront } from "./front.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
@@ -131,26 +132,10 @@ const seen = (page: Page) =>
       ].sort(),
     );
 
-const node = (page: Page, name: string) => page.locator(`.react-flow__node[data-id="${name}"]`);
-
-async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 });
-  await page.mouse.move(to.x, to.y, { steps: 5 });
-  await page.mouse.up();
-}
-
 async function port(page: Page, part: string, id: string) {
   // a port that a wire goes in and out of has a handle for each, one on the other
   const box = (await node(page, part).locator(`.react-flow__handle[data-handleid="${id}"]`).first().boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-async function move(page: Page, part: string, by: number) {
-  const box = (await node(page, part).boundingBox())!;
-  const at = { x: box.x + box.width / 2, y: box.y + 6 }; // no port there
-  await drag(page, at, { x: at.x, y: at.y + by });
 }
 
 /** `part` chosen, then `key`. */
@@ -172,18 +157,6 @@ async function importInto(page: Page, kind: string, read: string | RegExp, more?
     .last()
     .click();
   await dialog.waitFor({ state: "hidden" });
-}
-
-/** A press on the bare diagram, under the parts. */
-async function bare(page: Page) {
-  const [canvas, part] = [await page.locator(".react-flow").boundingBox(), await node(page, "b").boundingBox()];
-  await page.mouse.click(part!.x, (part!.y + part!.height + canvas!.y + canvas!.height) / 2);
-}
-
-/** One of the diagram's own tools, then a click under the parts. */
-async function graphic(page: Page, tool: string) {
-  await page.getByRole("button", { name: tool, exact: true }).click();
-  await bare(page);
 }
 
 /** The part `cls`, from the Library. */

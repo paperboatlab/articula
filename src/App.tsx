@@ -12,7 +12,7 @@ import {
   DocsScope,
   HelpScope,
   hubsWindow,
-  Key,
+  NoConnection,
   type NotchHandle,
   type NotchOwner,
   settingItems,
@@ -813,21 +813,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           {/* its server stopped and another took the port (another session's, another Paperboat home's): it says so */}
           <HelpScope id={HELP["server-gone"]}>
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
-            {/* a shared hub's server is out of reach: Malachite's banner; or it lets this page in no more */}
-            {(cut || ended) && !replaced && (
-              <Banner
-                float
-                keys={
-                  !ended && (
-                    <Key size="sm" onClick={() => omc.tryNow()}>
-                      Try now
-                    </Key>
-                  )
-                }
-              >
-                {ended ? ENDED : "No connection · You can keep typing"}
-              </Banner>
-            )}
+            {/* a shared hub's server is out of reach, or it lets this page in no more */}
+            <NoConnection up={!cut || ended || replaced} onTry={() => omc.tryNow()} />
+            {ended && !replaced && <Banner float>{ENDED}</Banner>}
             {elsewhere && unsaved && (
               <Elsewhere
                 open={elsewhere}

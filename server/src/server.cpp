@@ -1,6 +1,7 @@
 // The transport for articula/0: the only file in engine/modelica that knows sockets.
 
 #include "ops.hpp"
+#include "live_share.hpp"
 #include "shape_files.hpp"
 #include "outbox.hpp"
 #include "state.hpp"
@@ -278,6 +279,13 @@ ix::HttpResponsePtr http(const fs::path& app, const ix::HttpRequestPtr& request)
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
   std::string path = request->uri.substr(0, request->uri.find('?'));
   if (const auto no = refused_guest(request, path)) return no;
+  // the page's live requests, for the share of the open hub (live_share.hpp); a shared hub's go to its front
+  if (!server_state().shared && request->method == "POST" && path.starts_with("/live/")) {
+    if (!says_json(request->headers)) return respond(415, "text/plain", "a live request, as application/json\n");
+    const auto answer = pass_live(path, request->body);
+    const ix::WebSocketHttpHeaders headers(answer.headers.begin(), answer.headers.end());
+    return std::make_shared<ix::HttpResponse>(answer.status, "", ix::HttpErrorCode::Ok, headers, answer.body);
+  }
   // a page's settings flush as it goes (a keepalive request outlives it; the socket's ops wait in turn and go with
   // it); this_computer() has already turned away another site's page
   if (request->method == "POST" && path == "/api/settings") {
@@ -847,6 +855,11 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   };
   std::map<ix::WebSocket*, Page> clients;
   std::vector<std::shared_ptr<Outbox>> gone;  // of pages that went: their threads are joined by `watch`, below
+  // A page's live sockets, joined to the share's (live_share.hpp): not clients, they hear only the share. Those that
+  // went are ended by `watch`, as above. Under `mutex`, with what a page is told of the share.
+  std::map<ix::WebSocket*, std::shared_ptr<LiveRelay>> relays;
+  std::vector<std::shared_ptr<LiveRelay>> over;
+  json share_said = share_message(std::nullopt);
   // What paperboatd said of the engine that still holds: a start with no end, a start that failed, a missing machine.
   // omc starts as the server does, before any page is there, so each socket is told as it connects (julix#308). Under
   // `mutex` with `clients`: a page hears an event here or as it is said to all, never both.
@@ -974,6 +987,14 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           Page page;
           for (const auto& socket : server.getClients())  // the server holds it before it says Open
             if (socket.get() == &ws) page.out = std::make_shared<Outbox>(socket);
+          if (msg->openInfo.uri.starts_with("/live/")) {
+            std::shared_ptr<LiveRelay> relay = shared ? nullptr : LiveRelay::open(msg->openInfo.uri, page.out);
+            if (!relay) return ws.close(4503, "no share to join");
+            std::lock_guard lock(mutex);  // as for a page: a socket found gone as it is sent to is taken out after
+            relays.emplace(&ws, relay);
+            relay->start();
+            return;
+          }
           if (shared) page.person = person_of(msg->openInfo.headers);
           std::lock_guard lock(mutex);
           page.out->say(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
@@ -982,24 +1003,33 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           if (!engine_now.is_null() && !(being_made && engine_now["event"] == "engine.machine_missing"))
             page.out->say(wire(json{{"op", "runtime"}, {"event", engine_now}}));
           if (shared && server_state().runs.going()) say_run(page);
+          if (!share_said["hub"].is_null()) page.out->say(wire(share_said));
           clients.emplace(&ws, std::move(page));
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);
           if (auto page = clients.extract(&ws)) {
             page.mapped().out->end();
             gone.push_back(std::move(page.mapped().out));  // not let go here: this may be its own thread
+          } else if (auto relay = relays.extract(&ws)) {
+            over.push_back(std::move(relay.mapped()));
           }
         } else if (msg->type == ix::WebSocketMessageType::Message) {
           Person person;
           std::shared_ptr<Outbox> out;
+          std::shared_ptr<LiveRelay> relay;
           {
             // a refused socket: IXWebSocket has already answered its upgrade, so what it sends still arrives here
             std::lock_guard lock(mutex);
-            const auto it = clients.find(&ws);
-            if (it == clients.end()) return;
-            person = it->second.person;
-            out = it->second.out;
+            if (const auto live = relays.find(&ws); live != relays.end()) {
+              relay = live->second;
+            } else {
+              const auto it = clients.find(&ws);
+              if (it == clients.end()) return;
+              person = it->second.person;
+              out = it->second.out;
+            }
           }
+          if (relay) return relay->heard(msg->str);
           // Podman's machine: on a thread of its own, answered when it ends (above)
           // (a guest's is the host's to make: handle() refuses it)
           if (const json in = json::parse(msg->str, nullptr, false);
@@ -1072,9 +1102,22 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     for (bool first = true; !stop_watch.load();
          first = false, std::this_thread::sleep_for(std::chrono::milliseconds(250))) {
       std::vector<std::shared_ptr<Outbox>> done;  // joined without `mutex`: a last send of theirs may be waiting for it
+      std::vector<std::shared_ptr<LiveRelay>> ended;
+      bool watched = false;  // a page is there
       {
         std::lock_guard lock(mutex);
         done.swap(gone);
+        ended.swap(over);
+        watched = !clients.empty();
+      }
+      // every 2 s while a page is there: the share of the open hub, said to every page when it comes or goes
+      if (!shared && watched && turn % 8 == 0) {
+        json now = share_message(open_share());
+        std::lock_guard lock(mutex);
+        if (now != share_said) {
+          share_said = std::move(now);
+          say_all(wire(share_said));
+        }
       }
       if (turn++ % 4 == 0) server_state().boards.look();
       std::error_code ec;
@@ -1106,6 +1149,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   stop_watch = true;
   watch.join();
   packages.reset();
+  {
+    std::map<ix::WebSocket*, std::shared_ptr<LiveRelay>> ending;  // ended without `mutex`, as `watch` ends them
+    std::vector<std::shared_ptr<LiveRelay>> ended;
+    std::lock_guard lock(mutex);
+    ending.swap(relays);
+    ended.swap(over);
+  }
   {
     // the machine's making ends with the server (its program is told to stop), before the sockets it writes to go
     std::lock_guard lock(making.mutex);

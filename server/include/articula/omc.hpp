@@ -37,6 +37,9 @@ struct OmcAnswerError : OmcError {
   using OmcError::OmcError;
 };
 
+// Paperboat's runtime folder: paperboatd's socket is there, and those of `paperboat share`.
+std::filesystem::path paperboat_runtime_dir();
+
 enum class OmcState { Ready, Checking, Failed };
 std::string_view name(OmcState state);  // "ready", "checking", "failed"
 

@@ -472,17 +472,18 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
   CHECK(code.find("p_.shape_bar_vis_22 = of(\"shape bar.vis 22\");") != std::string::npos);
   CHECK(code.find("//# 0x1p-3 shape bar.vis 22\n") != std::string::npos);  // width, 0.125
   CHECK(code.find("  double k = 0.0;\n") != std::string::npos);
-  CHECK(code.find("std::array<std::array<double, 24>, 4> shape_values(double t, const State& x, const Values& in, "
-                  "const Params& p_)") != std::string::npos);
-  // drawn at the latest time derivatives() or outputs() was given, with that call's inputs (#240)
-  CHECK(code.find("auto shape_rows() const { return shape_values(t_, x(), in_, p_); }") != std::string::npos);
+  CHECK(code.find("std::array<std::array<double, 24>, 4> shape_values(double t, Span x, Span u, const Params& p_)") !=
+        std::string::npos);
+  // drawn at the latest time derivatives_into() or outputs_into() was given, with that call's inputs (#240)
+  CHECK(code.find("auto shape_rows() const { return shape_values(t_, x(), u_, p_); }") != std::string::npos);
   // the camera the page opens with is worked out by the station, so a length or a mass moves it without a build
   CHECK(code.find("nlohmann::json start_view(const paperboat::Registry& registry") != std::string::npos);
-  CHECK(code.find("    keep(t, in);  // for the shapes\n    const Vars v = eval(t, x, in, p_);\n") !=
+  CHECK(code.find("    keep(t, u);  // for the shapes\n    [[maybe_unused]] const Vars v = eval(t, x, u, p_);\n") !=
         std::string::npos);
-  CHECK(code.find("    if (t > t_) keep(t, in);") != std::string::npos);
-  CHECK(code.find("    if (t < t_) return;\n    t_ = t;\n    in_ = in;\n") != std::string::npos);
-  CHECK(code.find("  mutable double t_ = 0.0;\n  mutable Values in_;\n") != std::string::npos);
+  CHECK(code.find("    if (t > t_) keep(t, u);") != std::string::npos);
+  CHECK(code.find("    if (t < t_) return;\n    t_ = t;\n    std::ranges::copy(u, u_.begin());\n") !=
+        std::string::npos);
+  CHECK(code.find("  mutable double t_ = 0.0;\n  mutable std::array<double, 0> u_{};\n") != std::string::npos);
   CHECK(code.find("paperboat::Entity shape_entity(") != std::string::npos);
   CHECK(code.find("entities(const std::string&, double) const override { return {}; }") == std::string::npos);
   // no shapes: no scene
@@ -501,6 +502,7 @@ static const char* kDiscreteSdk = R"(#pragma once
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -572,9 +574,52 @@ class Model : public StationObject {
   }
   solve::State x_, d_;
 };
+// The SDK's: x, u and y as arrays, and Model's Values forms as its adapters, by the linked block's port ids.
+class NumericModel : public Model {
+ public:
+  using Model::Model;
+  virtual void derivatives_into(double t, std::span<const double> x, std::span<const double> u,
+                                std::span<double> dx) const = 0;
+  virtual void outputs_into(double, std::span<const double>, std::span<const double>, std::span<double>) const {}
+  virtual std::size_t event_count() const { return 0; }
+  virtual void events_into(double, std::span<const double>, std::span<const double>, std::span<double>) const {}
+  virtual void take_event(std::size_t, double, std::span<double>, std::span<const double>) {}
+  solve::State derivatives(double t, const solve::State& x, const Values& in) const final {
+    solve::State dx(x.size(), 0.0);
+    derivatives_into(t, x, numbers(in), dx);
+    return dx;
+  }
+  Values outputs(double t, const solve::State& x, const Values& in) const final { return named_outputs(t, x, numbers(in)); }
+  solve::State events(double t, const solve::State& x, const Values& in) const final {
+    solve::State g(event_count(), 0.0);
+    events_into(t, x, numbers(in), g);
+    return g;
+  }
+  void on_event(std::size_t which, double t, solve::State& x, const Values& in) final { take_event(which, t, x, numbers(in)); }
+  Values read() const final { return named_outputs(0.0, x(), numbers({})); }
+  void set_ports(std::vector<std::string> inputs, std::vector<std::string> outputs) {
+    inputs_ = std::move(inputs);
+    outputs_ = std::move(outputs);
+  }
+ private:
+  std::vector<double> numbers(const Values& in) const {
+    std::vector<double> u;
+    for (const auto& id : inputs_) u.push_back(get_or(in, id));
+    return u;
+  }
+  Values named_outputs(double t, const solve::State& x, const std::vector<double>& u) const {
+    std::vector<double> y(outputs_.size(), 0.0);
+    outputs_into(t, x, u, y);
+    Values out;
+    for (std::size_t j = 0; j < y.size(); ++j) out[outputs_[j]] = y[j];
+    return out;
+  }
+  std::vector<std::string> inputs_, outputs_;
+};
 }  // namespace toolkit
 namespace solve = toolkit::solve;
 using toolkit::Model;
+using toolkit::NumericModel;
 enum class Kind { Source };
 struct Port { std::string id = {}, kind = {}, unit = {}; };
 struct BlockDef { std::string type = {}, label = {}; Kind kind = Kind::Source; std::vector<Port> inputs = {}, outputs = {}; std::vector<int> params = {}; bool feedthrough = false; };
@@ -582,7 +627,16 @@ struct PropDef { std::string id = {}; double default_value = 0; std::string unit
 struct ObjectDef { std::string type = {}, label = {}, role = {}; std::vector<PropDef> props = {}; std::vector<int> links = {}; BlockDef block = {}; std::string description = {}; };
 using Make = std::function<std::unique_ptr<Model>(const Values&)>;
 template <class T>
-Make define_object(std::string, ObjectDef) { return [](const Values& p) { return std::make_unique<T>(p); }; }
+Make define_object(std::string, ObjectDef def) {
+  return [def](const Values& p) {
+    auto model = std::make_unique<T>(p);
+    std::vector<std::string> inputs, outputs;
+    for (const auto& port : def.block.inputs) inputs.push_back(port.id);
+    for (const auto& port : def.block.outputs) outputs.push_back(port.id);
+    model->set_ports(inputs, outputs);
+    return model;
+  };
+}
 struct Registry {
   Make make;
   void add(Make m) { make = std::move(m); }
@@ -618,6 +672,7 @@ struct EventRun {
   std::vector<std::pair<int, double>> events;         // (which, t)
   std::map<double, std::vector<double>> x, d;         // at each target, and at 0
   std::map<double, std::map<std::string, double>> y;  // the outputs there
+  std::map<std::string, double> read;                 // what read() gives after the run
   std::string ended;                                  // what it ended with before the last target
   bool at(int which, double when, double margin = 1e-9) const {
     return std::any_of(events.begin(), events.end(),
@@ -707,6 +762,7 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
     of = -1.0;
     show(target);
   }
+  for (const auto& [key, v] : m->read()) std::printf("r 0 %s %.17g\n", key.c_str(), v);  // as a finished run does
 }
 int main() {
   try {
@@ -738,6 +794,11 @@ int main() {
       double when = 0;
       words >> when;
       r.events.emplace_back(static_cast<int>(a), when);
+      continue;
+    }
+    if (kind == "r") {
+      std::string key;
+      words >> key >> r.read[key];
       continue;
     }
     if (kind == "o") {
@@ -876,6 +937,33 @@ TEST_CASE("a closed chain goes on the same way round when a relation switches wh
     for (const auto& [t, to] : {std::pair{0.5, 0.45}, std::pair{1.5, 2.4}})
       CHECK((run->y.contains(t) &&
              std::abs(std::remainder(run->y.at(t).at("y") - (to - lag), 2 * std::acos(-1.0))) < 1e-9));
+  }
+  fs::remove_all(dir);
+}
+
+// read() is NumericModel's, asked after a finished run at t = 0 with no inputs. Two cranks of 0.3 on a ground of 0.5 and
+// links of 0.4, one turned by the time and one by a state, in step: their tips stay 0.5 apart through the run. At t = 0
+// with the state half a turn on they would be 1.1 apart, further than the links reach.
+TEST_CASE("a closed chain reads out after its run also where it can't be followed back to t = 0 (simplicial#811)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-read-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const std::string code = solver_code(
+      omc, dir, "Apart",
+      "model Apart\n  parameter Real a = 0.3, b = 0.4, g = 0.5;\n"
+      "  Real th2(unit = \"rad\", start = 0.9), th3(unit = \"rad\", start = 2.25);\n"
+      "  Real s(start = 3.141592653589793, fixed = true);\n  output Real y = th2;\nequation\n  der(s) = 1;\n"
+      "  a*cos(3.141592653589793 + time) + b*cos(th2) - g - a*cos(s) - b*cos(th3) = 0;\n"
+      "  a*sin(3.141592653589793 + time) + b*sin(th2) - a*sin(s) - b*sin(th3) = 0;\nend Apart;\n");
+  if (const auto run =
+          run_events("apart", code, R"({"a", 0.3}, {"b", 0.4}, {"g", 0.5}, {"s_start", 3.141592653589793})",
+                     {3.141592653589793}, 1e-3, R"({"none", 0.0})")) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    CHECK((run->read.contains("y") && std::abs(run->read.at("y") - std::acos(0.25 / 0.4)) < 1e-9));
   }
   fs::remove_all(dir);
 }
@@ -1192,7 +1280,7 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
   CHECK(code.find("void Articula_CombiTimeTable_restoreState(void*, const double*);\n") != std::string::npos);
   CHECK(code.find("    const TableStates tables = save_tables(p_);\n    try {\n      State& d = discrete();\n") !=
         std::string::npos);
-  CHECK(code.find("      settle(t, x, in, p_, d, which);\n    } catch (...) {\n      restore_tables(p_, tables);\n"
+  CHECK(code.find("      settle(t, x, u, p_, d, which);\n    } catch (...) {\n      restore_tables(p_, tables);\n"
                   "      throw;\n    }\n  }\n") != std::string::npos);
   // a station with no time table has none of it
   CHECK(ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml"), "Relay").find("TableStates") ==
@@ -3414,7 +3502,8 @@ end TwoLinear;
   CHECK_FALSE(fs::exists(dir / "leak-cpp" / "build-wasm"));  // pack would take it as this station's module
   const std::string leak = read_text(dir / "leak-cpp" / "domain" / "model.cpp");
   INFO(leak);
-  CHECK(leak.find("Values outputs(double t, const State& x, const Values& in) const override") != std::string::npos);
+  CHECK(leak.find("void outputs_into(double t, Span x, Span u, std::span<double> y) const override") !=
+        std::string::npos);
   CHECK(leak.find("bool feedthrough() const override { return true; }") != std::string::npos);  // z reads u
   // the states in x()'s order (omc's), each with its name and unit
   CHECK(leak.find(R"({.id = "h", .unit = "m"})") != std::string::npos);

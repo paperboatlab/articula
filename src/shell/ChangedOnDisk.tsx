@@ -1,7 +1,7 @@
 // The file holds something else by now than what the unsaved work was made from: the person says which stays. The Text
 // view asks it of typed text (#418), the window of a save from the Diagram (#420).
 
-import { Dialog, Key } from "@paperboatlab/ui";
+import { ChangedOnDisk as Question } from "@paperboatlab/ui/workspace";
 
 export function ChangedOnDisk({
   name,
@@ -21,26 +21,10 @@ export function ChangedOnDisk({
   onNotNow: () => void;
 }) {
   return (
-    <Dialog
-      title={`${name} changed on disk`}
-      wait
-      onClose={onNotNow}
-      actions={
-        <>
-          <Key onClick={onLoad}>Load from disk</Key>
-          <Key onClick={onKeep}>Keep mine</Key>
-          {/* focused, not the first key: it opens as someone types, and Enter or Space must lose nothing */}
-          <Key shortcut="Esc" autoFocus onClick={onNotNow}>
-            Not now
-          </Key>
-        </>
-      }
-    >
-      <p>
-        It was changed since {since}. Load from disk drops yours. Keep mine{" "}
-        {joins ? "keeps yours where both changed, and their other changes stay" : "saves yours over it"}. Not now saves
-        neither: Articula asks again when you save.
-      </p>
-    </Dialog>
+    <Question name={name} onLoad={onLoad} onKeep={onKeep} onNotNow={onNotNow}>
+      It was changed since {since}. Load from disk drops yours. Keep mine{" "}
+      {joins ? "keeps yours where both changed, and their other changes stay" : "saves yours over it"}. Not now saves
+      neither: Articula asks again when you save.
+    </Question>
   );
 }

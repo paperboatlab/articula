@@ -54,6 +54,38 @@ export async function leaveLive(path: string) {
   for (const old of left.slice(0, -KEPT)) if (open.get(old)?.written()) closeLive(old);
 }
 
+const followers = new Set<(from: string, to: string) => void>();
+/** `fn` hears of each file or folder that was renamed or moved while the hub is shared. */
+export function watchMoved(fn: (from: string, to: string) => void) {
+  followers.add(fn);
+  return () => void followers.delete(fn);
+}
+
+/** The live texts of the file or folder at `from`, which is at `to` now, go along. Said again, nothing moves. */
+export function moveLive(from: string, to: string) {
+  for (const [path, live] of [...open]) {
+    if (path !== from && !path.startsWith(`${from}/`)) continue;
+    const next = to + path.slice(from.length);
+    closeLive(next); // one opened under the new name meanwhile has nothing of this window's
+    open.delete(path);
+    open.set(next, live);
+    const at = left.indexOf(path);
+    if (at >= 0) left[at] = next;
+    live.moved(next);
+  }
+}
+
+/** What the live writer says was renamed or moved (`live/events`): the live texts go along, then what shows them. */
+export function heardMoved(event: Record<string, unknown>) {
+  if (event.type !== "moved" || !Array.isArray(event.moved)) return false;
+  for (const [from, to] of event.moved as [string, string | null][]) {
+    if (to === null) continue;
+    moveLive(from, to);
+    for (const fn of followers) fn(from, to);
+  }
+  return true;
+}
+
 /** Every live text the window has. */
 export const openLives = () => [...open.values()];
 

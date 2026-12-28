@@ -48,6 +48,9 @@ function installApps(home: string) {
   };
 }
 
+/** Whether this share passes on what the host's server says was renamed or trashed (Paperboat after 0.17). */
+export const passesMoved = () => fs.readFileSync(gateway!, "utf8").includes("POST /live/moved");
+
 export interface Share {
   child: ChildProcess;
   /** Articula's address for the hub's people, and this run's developer code. */

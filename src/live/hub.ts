@@ -6,7 +6,7 @@ import type { HubData } from "@paperboatlab/ui/hub";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { OmcCalls, OmcClient } from "../omc/omc.ts";
 import { endLive, endShare, hostLink } from "./host.ts";
-import { connectWith, leaveLive, refused, resumeLive, showLive, unwritten } from "./open.ts";
+import { connectWith, heardMoved, leaveLive, refused, resumeLive, showLive, unwritten } from "./open.ts";
 import type { LiveFile } from "./types.ts";
 
 /** The shared hub's own address (`/h/<id>/`) on a page of it; undefined on the desktop. */
@@ -52,7 +52,7 @@ async function askWho() {
 /** A guest's page's live text of `path`, as the person signed in. */
 function guestLink(path: string) {
   let revoked = () => {};
-  const c = connect({ path, base: "live/", actor, revoked: () => revoked() });
+  const c = connect({ path, base: "live/", actor, revoked: () => revoked(), event: heardMoved });
   return {
     session: c.session,
     socket: c.socket,
@@ -237,9 +237,9 @@ export function useLiveFile(
       window.clearTimeout(timer);
     };
   }, [live, saved]);
-  if (!shared) return share !== null && over && over.path === path ? over : undefined;
+  if (!shared) return share !== null && over && path !== undefined && over.is(path) ? over : undefined;
   if (!file) return undefined;
   if (root === undefined) return "wait";
   if (path === undefined) return "outside";
-  return live?.path === path ? live : "wait";
+  return live?.is(path) ? live : "wait";
 }

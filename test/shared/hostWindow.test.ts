@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { hostAndShare, isLive, needsShare } from "./share.ts";
+import { hostAndShare, isLive, needsShare, passesMoved } from "./share.ts";
 import { agree, lineAfter, openText, textSeen, type, typeAfter, until } from "./text.ts";
 
 const parts = ["share", "guestRules", "liveRoutes", "liveText"] as const;
@@ -135,6 +135,81 @@ test("a class the host renames while the hub is shared keeps what was typed, and
     await openText(ada.page, "Rod.mo");
     await agree([host, ada], renamed, { Host: ["// before the rename", "// after the rename"] });
     assert.ok(!fs.existsSync(path.join(hub.root, "Pendulum.mo")), "the old file came back");
+  } finally {
+    await hub.close();
+  }
+});
+
+test("a class a guest renames while the host types keeps the host's editor, its caret and its undo", {
+  skip: needsShare(...parts),
+  timeout: 240_000,
+}, async () => {
+  const hub = await hostAndShare();
+  try {
+    const running = await hub.start();
+    const host = await hub.open("Pendulum.mo");
+    assert.ok(await until(() => isLive(host)), "the host's window didn't join");
+    const ada = await hub.join(running, "Ada");
+    await openText(ada.page, "Pendulum.mo");
+    await typeAfter(host.page, "parameter Real l", "// the host's words:");
+    const editor = await host.page.locator(".stage-text .cm-content").elementHandle();
+
+    await ada.page.locator('.file-row[data-path$="/Pendulum.mo"]').click({ button: "right" });
+    await ada.page.getByRole("menuitem", { name: /Rename/ }).click();
+    const dialog = ada.page.getByRole("dialog", { name: "Rename Pendulum" });
+    await dialog.getByLabel("New class name").fill("Rod");
+    // no click from here on: the host types on as the name changes
+    const typing = type(host.page, " typed as it is renamed");
+    await dialog.getByRole("button", { name: "Rename", exact: true }).click();
+    await host.page.waitForFunction(() => document.title.includes("Rod"));
+    await typing;
+    await type(host.page, " and after it");
+
+    const renamed = path.join(hub.root, "Rod.mo");
+    const words = "// the host's words: typed as it is renamed and after it";
+    assert.ok(await until(() => read(renamed).includes(words)), read(renamed));
+    await agree([host, ada], renamed, { Host: [words] });
+    assert.ok(await editor!.evaluate((e) => e.isConnected), "the host's editor was made anew");
+    assert.ok(!fs.existsSync(path.join(hub.root, "Pendulum.mo")), "the old file came back");
+    for (let i = 0; i < 12; i++) await host.page.keyboard.press("ControlOrMeta+z");
+    assert.ok(await until(() => !read(renamed).includes("and after it")), read(renamed));
+    assert.match(read(renamed), /model Rod/); // the rename is no step of theirs
+    assert.deepEqual(host.errors, []);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("a class the host renames goes on in the renamed file for the guests, in the same editor", {
+  skip: needsShare(...parts) || (!passesMoved() && "the share passes no `moved` on"),
+  timeout: 240_000,
+}, async () => {
+  const hub = await hostAndShare();
+  try {
+    const running = await hub.start();
+    const host = await hub.open("Pendulum.mo");
+    assert.ok(await until(() => isLive(host)), "the host's window didn't join");
+    const ada = await hub.join(running, "Ada");
+    await openText(ada.page, "Pendulum.mo");
+    await typeAfter(ada.page, "parameter Real l", "// Ada's words:");
+    const editor = await ada.page.locator(".stage-text .cm-content").elementHandle();
+
+    await host.page.locator('.file-row[data-path$="/Pendulum.mo"]').click({ button: "right" });
+    await host.page.getByRole("menuitem", { name: /Rename/ }).click();
+    const dialog = host.page.getByRole("dialog", { name: "Rename Pendulum" });
+    await dialog.getByLabel("New class name").fill("Rod");
+    await dialog.getByRole("button", { name: "Rename", exact: true }).click();
+    await ada.page.waitForFunction(() => document.title.includes("Rod"));
+    await type(ada.page, " and after the rename");
+
+    const renamed = path.join(hub.root, "Rod.mo");
+    const words = "// Ada's words: and after the rename";
+    assert.ok(await until(() => read(renamed).includes(words)), read(renamed));
+    assert.ok(await until(() => isLive(host)), "the host's window left the live text");
+    await agree([host, ada], renamed, { Ada: [words] });
+    assert.ok(await editor!.evaluate((e) => e.isConnected), "Ada's editor was made anew");
+    assert.ok(!fs.existsSync(path.join(hub.root, "Pendulum.mo")), "the old file came back");
+    assert.deepEqual([...host.errors, ...ada.errors], []);
   } finally {
     await hub.close();
   }

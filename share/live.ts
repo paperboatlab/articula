@@ -107,8 +107,9 @@ export function liveModels(
         return false;
       }
     },
-    open(file, allowed, emit) {
-      const abs = model(root, file);
+    open(opened, allowed, emit) {
+      let file = opened,
+        abs = model(root, file);
       // whether the text holds what somebody who may only edit typed and the file doesn't have yet
       let theirs = false;
       const document = liveFile({
@@ -145,6 +146,11 @@ export function liveModels(
       });
       return {
         ...document,
+        moved(to: string) {
+          file = to;
+          abs = path.resolve(root, to); // whether it may be shared there is asked as it is read
+          document.moved(to, abs);
+        },
         handle: (scope, route, body) => {
           if (holds && !(route === "leave" && !body.flush)) return { status: 409, body: { busy: true } };
           const [was, version] = [theirs, document.head().version];
@@ -178,6 +184,8 @@ export function liveModels(
     const said = list.filter(
       (pair) => Array.isArray(pair) && pair.length === 2 && ours(pair[0]) && (pair[1] === null || ours(pair[1])),
     );
+    // its live copy goes along, with what is typed into it and its history
+    for (const [from, to] of said) if (to !== null) live.moved(from, to);
     if (said.length) live.tell(() => ({ type: "moved", moved: said }));
   }
   const who = (person: Person) => ({

@@ -3,7 +3,7 @@
 // This is the page's way to the share, and what goes from the live text to the file's own view when the share ends.
 import { connect, FileTextSession, type LiveStream, type Reach, reachBeside } from "@paperboatlab/collab/client";
 import { merge3 } from "@paperboatlab/collab/merge";
-import { closeLive, openLives } from "./open.ts";
+import { closeLive, heardMoved, openLives } from "./open.ts";
 import type { LiveFile, Link } from "./types.ts";
 
 const lines = (text: string) => text.replace(/\r\n?/g, "\n");
@@ -85,6 +85,7 @@ export function hostLink(hub: string) {
       path,
       reach,
       revoked: () => revoked(),
+      event: heardMoved,
       open: (options) => new HostSession(options),
     });
     return {

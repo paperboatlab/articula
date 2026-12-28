@@ -339,7 +339,7 @@ export function TextStage({ coming: next, ...props }: Props) {
         {shown.made?.body ?? READING}
       </section>
     );
-  return <LiveStage key={live.path} {...shown} live={live} />;
+  return <LiveStage key={live.id} {...shown} live={live} />;
 }
 
 /** Where the live text stands, in Julix's words. `answered`: why the hub didn't save when asked just now. */

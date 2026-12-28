@@ -5,6 +5,8 @@ import type { DocStates } from "@paperboatlab/ui/editor";
 import { editUndoLabels, type FileOps, type FileStep, undoFocus, useFileHistory } from "@paperboatlab/ui/files";
 import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
+import { inHub } from "../live/hub.ts";
+import { moveLive, watchMoved } from "../live/open.ts";
 import { renamedWords } from "../rename.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
@@ -209,10 +211,69 @@ export function useFiles(o: FilesOf) {
         void openDocument(f);
       }
   };
+  /** The files this window is renaming or moving itself: what the share says of them is for the others. */
+  const own = useRef(new Set<string>());
+  /** `step`, which renames or moves `file`: a live text of it goes along. */
+  const moving = async <T extends { file: string }>(file: string, step: () => Promise<T>) => {
+    own.current.add(file);
+    try {
+      const made = await step();
+      const [from, to] = [file, made.file].map((path) => inHub(workspace?.root ?? "", path));
+      if (from && to) moveLive(from, to);
+      return made;
+    } finally {
+      own.current.delete(file);
+    }
+  };
+  /** The paths whose shown model is being read at its new name: said of again meanwhile, that is under way. */
+  const onTheWay = useRef(new Set<string>());
+  /** The file or folder at `from` is at `to` now, renamed or moved elsewhere in a shared hub: its documents go along
+   *  with their kept states, and the shown model is read there, under the editor that stays. False: nothing of it is
+   *  open here, or something of the shown one is unsaved, which only the line above the diagram answers. */
+  const followMoved = (from: string, to: string) => {
+    if (onTheWay.current.has(from)) return true;
+    const went = docsRef.current.filter((d) => within_(d.file, from));
+    if (!went.length || own.current.has(from)) return false;
+    const shown = shownFile.current;
+    const here = shown && within_(shown, from) ? to + shown.slice(from.length) : undefined;
+    if (here && (actions.dirty || editorHandle.current?.dirty)) return false;
+    for (const { file } of went) {
+      const now = to + file.slice(from.length);
+      modelCache.current.delete(file);
+      modelCache.current.delete(now);
+      moved(place ?? null, file, now, false); // its runs, plots, setup and signals
+    }
+    docStates.rename(from, to);
+    setDocs((list) =>
+      list.map((doc) => {
+        if (!within_(doc.file, from)) return doc;
+        const name = doc.file === from && to.endsWith(".mo") ? classIn(baseName(to).slice(0, -3)) : doc.name;
+        return { file: to + doc.file.slice(from.length), name };
+      }),
+    );
+    // read in place: the text on its way goes on taking what is typed, as opening it from Files would not
+    if (here) {
+      onTheWay.current.add(from);
+      void actions
+        .openFile(here)
+        .catch((e: Error) => fail(e, "articula.msg.model-not-opened"))
+        .finally(() => onTheWay.current.delete(from));
+    }
+    refreshWorkspace();
+    return true;
+  };
+  const followNow = useRef(followMoved);
+  followNow.current = followMoved;
+  const root = workspace?.root;
+  useEffect(
+    () =>
+      root === undefined ? undefined : watchMoved((from, to) => followNow.current(`${root}/${from}`, `${root}/${to}`)),
+    [root],
+  );
   /** A class renamed: its documents, cache and kept text states follow. */
   const renameTo = async (file: string, name: string, newName: string, within: string, leave: string[]) => {
     await saveFirst();
-    const made = await actions.renameClass({ file, name, newName, within, leave });
+    const made = await moving(file, () => actions.renameClass({ file, name, newName, within, leave }));
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     for (const other of made.changed) modelCache.current.delete(other);
@@ -228,7 +289,7 @@ export function useFiles(o: FilesOf) {
   /** A class moved into another package: the same. */
   const moveTo = async (file: string, targetDir: string, within: string) => {
     await saveFirst();
-    const made = await actions.moveClass({ file, targetDir, within });
+    const made = await moving(file, () => actions.moveClass({ file, targetDir, within }));
     modelCache.current.delete(file);
     modelCache.current.delete(made.file);
     docStates.rename(file, made.file);
@@ -398,6 +459,7 @@ export function useFiles(o: FilesOf) {
   return {
     duplicate,
     fileSteps,
+    followMoved,
     moveEntry,
     newPackage,
     openNewClass,

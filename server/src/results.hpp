@@ -10,7 +10,8 @@
 
 namespace articula {
 
-// The door to it, for as long as the server on `port` runs.
+// The door to it, for as long as the server on `port` runs. Made once it is known whether this is a shared hub's server,
+// whose kept runs have a place of their own (run_spool).
 class Results {
  public:
   explicit Results(int port);

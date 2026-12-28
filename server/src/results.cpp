@@ -1,6 +1,7 @@
 // /__paperboat/pbr/…: the results service (paperboat's docs/pbr/api.md) for the page. What the page asks goes to
 // paperboatd's service by paperboat::pbr::Relay, which knows one folder: the one that is open. Every route that reads or
-// writes a .pbr is the service's; here is only what the page, or a shared hub's guest, may do with it.
+// writes a .pbr is the service's; here is only what the page, or a shared hub's guest, may do with it: with the folder's
+// files, and with the runs that this server keeps.
 
 #include "results.hpp"
 
@@ -11,6 +12,7 @@
 #include <optional>
 #include <string>
 
+#include "kept.hpp"
 #include "state.hpp"
 
 namespace articula {
@@ -51,12 +53,15 @@ std::optional<pbr::Relay::Open> opened(bool read) {
 
 pbr::Client service() { return pbr::Client(paperboat_runtime_dir() / "pbr.sock", start_paperboatd); }
 
+// The open folder, and this server's own kept runs, which a page reads and saves by what the list of them says
+// (kept.hpp): it lists none there, and changes and removes none.
+pbr::Relay::Options asks(bool read) {
+  return {.open = [read] { return opened(read); }, .spool = run_spool(), .runs_by_name = true};
+}
+
 }  // namespace
 
-Results::Results(int port)
-    : port_(port),
-      reading_(service(), {.open = [] { return opened(true); }}),
-      writing_(service(), {.open = [] { return opened(false); }}) {}
+Results::Results(int port) : port_(port), reading_(service(), asks(true)), writing_(service(), asks(false)) {}
 
 ix::HttpResponsePtr Results::answer(const ix::HttpRequestPtr& request, const std::string& person) {
   pbr::Relay::Request asked{.method = request->method, .target = request->uri, .headers = {}, .body = request->body};

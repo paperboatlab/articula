@@ -217,7 +217,10 @@ test("a share that starts while the host simulates lets the run end, and the nex
     await host.page.keyboard.press("ControlOrMeta+e");
     const dialog = host.page.getByRole("dialog", { name: "Export" });
     await dialog.getByRole("option", { name: /^Flat model/ }).click();
-    await dialog.getByRole("button", { name: /^Export\b/ }).last().click();
+    await dialog
+      .getByRole("button", { name: /^Export\b/ })
+      .last()
+      .click();
     const flat = path.join(hub.root, "out/Pendulum.flat.mo");
     assert.ok(await until(() => fs.existsSync(flat), 60_000), "no flat model was written");
     assert.match(fs.readFileSync(flat, "utf8"), /so was the host/);

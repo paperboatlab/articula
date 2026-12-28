@@ -132,6 +132,10 @@ json op_board_pin(const json& in);
 json op_board_keep_pin(const json& in, const Session& session);
 json op_board_forget_pin(const json& in);
 
+// ── omc.cpp: paperboatd, starting it.
+
+void start_paperboatd();  // returns when it answers; throws an OmcError that says why it doesn't
+
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
 
 json op_git(const json& in);
@@ -173,7 +177,6 @@ json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
 json op_screenshots();
 std::string workspace_file(const std::string& path, std::size_t most);
-json op_results_app(const json& in);
 json op_save_screenshot(const std::string& name, const std::string& bytes);
 json op_read_data(const json& in);
 

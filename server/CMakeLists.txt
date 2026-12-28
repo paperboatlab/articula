@@ -43,21 +43,10 @@ FetchContent_Declare(ixwebsocket SYSTEM
 
 FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 
-# miniz (MIT), its amalgamated release: reads a .pst, a zip (export --from-pst, articula#186)
-pinned_url(miniz_url MINIZ)
-FetchContent_Declare(miniz
-  URL ${miniz_url}
-  URL_HASH SHA256=${PIN_MINIZ_SHA256})
-FetchContent_MakeAvailable(miniz)
-enable_language(C)
-add_library(articula_miniz STATIC ${miniz_SOURCE_DIR}/miniz.c)
-target_include_directories(articula_miniz SYSTEM PUBLIC ${miniz_SOURCE_DIR})
-target_compile_definitions(articula_miniz PUBLIC MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
-set_target_properties(articula_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
 # From paperboat at PAPERBOAT_COMMIT (cmake/pins.cmake): paperboat::files, a file of the folder or hub is opened and put in
 # place beneath it, paperboat::local, whose program a connection to the server is, paperboat::trash, the trash every
-# Paperboat app shares, and paperboat::shares, the running share of a hub.
+# Paperboat app shares, paperboat::shares, the running share of a hub, and paperboat::pbr, by which the page's requests
+# go to Paperboat's results service.
 # -DFETCHCONTENT_SOURCE_DIR_PAPERBOAT_SRC=<a paperboat checkout> builds another.
 pinned_url(paperboat_url PAPERBOAT)
 FetchContent_Declare(paperboat_src
@@ -75,6 +64,22 @@ FetchContent_Declare(paperboat_httplib
   DOWNLOAD_EXTRACT_TIMESTAMP ON
   SOURCE_SUBDIR "cmake/do-not-build")
 add_subdirectory(${paperboat_src_SOURCE_DIR}/src/shares ${paperboat_src_BINARY_DIR}-shares)
+# miniz (MIT), its amalgamated release, which src/pbr declares too: the same
+pinned_url(miniz_url MINIZ)
+FetchContent_Declare(paperboat_miniz
+  URL ${miniz_url}
+  URL_HASH SHA256=${PIN_MINIZ_SHA256}
+  DOWNLOAD_EXTRACT_TIMESTAMP ON
+  SOURCE_SUBDIR "cmake/do-not-build")
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/pbr ${paperboat_src_BINARY_DIR}-pbr)
+# The program's one miniz is that library's, built with the functions for zips: a .pst is one (export --from-pst,
+# articula#186)
+FetchContent_GetProperties(paperboat_miniz)
+set_property(TARGET paperboat_pbr_miniz PROPERTY COMPILE_DEFINITIONS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+add_library(articula_miniz INTERFACE)
+target_include_directories(articula_miniz SYSTEM INTERFACE ${paperboat_miniz_SOURCE_DIR})
+target_compile_definitions(articula_miniz INTERFACE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+target_link_libraries(articula_miniz INTERFACE paperboat::pbr)
 
 add_library(articula_warnings INTERFACE)
 if(MSVC)
@@ -118,6 +123,7 @@ add_library(articula_lib
   src/pins.cpp
   src/partial.cpp
   src/run_log.cpp
+  src/results.cpp
   src/stops.cpp
   src/boards.cpp
 )
@@ -128,8 +134,8 @@ if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) beh
 endif()
 target_link_libraries(articula_lib
   PUBLIC nlohmann_json::nlohmann_json paperboat::files paperboat::trash
-  PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::local paperboat::shares articula_miniz articula_warnings
-          ${CMAKE_DL_LIBS}
+  PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::local paperboat::shares paperboat::pbr articula_miniz
+          articula_warnings ${CMAKE_DL_LIBS}
 )
 if(WIN32)
   # processes and the environment on Windows; the POSIX code stays in place
@@ -175,6 +181,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/omc_test.cpp
     tests/packages_test.cpp
     tests/posix_test.cpp
+    tests/results_test.cpp
     tests/run_log_test.cpp
     tests/station_test.cpp
     tests/streamed_answer_test.cpp

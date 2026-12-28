@@ -50,7 +50,6 @@ export const UNOFFERED = [
   "app_open", // a guest's list of apps is Articula alone: no "Open in…" on another app's file
   "apps",
   "list", // nor are what Paperboat lists: its rows open another app or install
-  "results_app", // asked only while there is another app
   "sessions",
   "open_packages", // behind the missing-library and Make notices, which a guest never gets
   "package_check",

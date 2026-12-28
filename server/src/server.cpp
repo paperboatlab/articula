@@ -23,6 +23,12 @@
 #include <nlohmann/json.hpp>
 #include <paperboat/local/local.hpp>
 
+#include "articula/generate.hpp"
+#include "articula/import.hpp"
+#include "articula/pst.hpp"
+#include "results.hpp"
+#include "text.hpp"
+
 namespace articula {
 
 ServerState& server_state() {
@@ -275,7 +281,7 @@ ix::HttpResponsePtr refused_guest(const ix::HttpRequestPtr& request, const std::
 
 // The built app's files, only from inside `app`; `/` is index.html.
 
-ix::HttpResponsePtr http(Omc& omc, const fs::path& app, const ix::HttpRequestPtr& request) {
+ix::HttpResponsePtr http(Omc& omc, const fs::path& app, Results& results, const ix::HttpRequestPtr& request) {
   if (app.empty()) return respond(404, "text/plain", "articula/0: connect over WebSocket\n");
   std::string path = request->uri.substr(0, request->uri.find('?'));
   if (const auto no = refused_guest(request, path)) return no;
@@ -302,10 +308,12 @@ ix::HttpResponsePtr http(Omc& omc, const fs::path& app, const ix::HttpRequestPtr
   // the open folder's or hub's screenshots/; GET /api/screenshot lists what is there
   // the open folder's or hub's files, for the page that is on it
   std::shared_lock<std::shared_mutex> staying(server_state().workspace.moving, std::defer_lock);
-  if (path == "/api/screenshot" || path == "/api/file") {
+  if (path == "/api/screenshot" || path == "/api/file" || Results::serves(path)) {
     staying.lock();
     if (const auto no = refused_elsewhere(request)) return no;
   }
+  if (Results::serves(path))
+    return results.answer(request, server_state().shared ? person_of(request->headers).name : "");
   if (request->method == "GET" && path == "/api/screenshot") {
     try {
       return respond(200, "application/json", wire(op_screenshots()));
@@ -475,7 +483,6 @@ const std::map<std::string, Op>& ops() {
       {"sessions", {.run = route(op_sessions), .disk_only = false, .anywhere = true}},
       {"list", {.run = route(op_list), .disk_only = true, .anywhere = true}},
       {"app_open", {.run = route(op_app_open), .disk_only = false, .anywhere = true}},
-      {"results_app", {.run = route(op_results_app), .disk_only = true}},
       {"uses", {.run = route(op_uses), .disk_only = false}},
       {"package_check", {.run = route(op_package_check), .disk_only = true, .anywhere = true}},
       {"package_install", {.run = route(op_package_install), .disk_only = true, .anywhere = true}},
@@ -907,18 +914,19 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     if (message.column > 0) one["column"] = message.column;
     push(wire(one));
   });
-  server.setOnConnectionCallback(
-      [&omc, &app, port](const ix::HttpRequestPtr& request, const std::shared_ptr<ix::ConnectionState>& from) {
-        if (!this_computer(request->headers, port) || !fronted(request->headers))
-          return respond(403, "text/plain", "only for this computer's own page\n");
-        if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
-        const auto asked = request->headers.find(kServerHeader);
-        auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
-                            ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
-                            : http(omc, app, request);
-        response->headers[kServerHeader] = server_id();
-        return response;
-      });
+  Results results(port);
+  server.setOnConnectionCallback([&omc, &app, &results, port](const ix::HttpRequestPtr& request,
+                                                              const std::shared_ptr<ix::ConnectionState>& from) {
+    if (!this_computer(request->headers, port) || !fronted(request->headers))
+      return respond(403, "text/plain", "only for this computer's own page\n");
+    if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
+    const auto asked = request->headers.find(kServerHeader);
+    auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
+                        ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
+                        : http(omc, app, results, request);
+    response->headers[kServerHeader] = server_id();
+    return response;
+  });
   // Podman's machine is made on a thread of its own, one at a time: a download of 936 MB must not hold this connection's
   // other calls (a save, an open) on its callback thread. Each page that asked hears every line as a `machine.progress`
   // and the end as the reply to its own ask; a page that went meanwhile is sent nothing.

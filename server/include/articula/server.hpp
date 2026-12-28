@@ -36,7 +36,6 @@
 //   hubs, hub_files {root}: the hubs (`paperboat hub list --json`)
 //   apps, sessions                              → [...]              `paperboat app list`, `session list` ([] without the CLI)
 //   app_open {app, root, path}                  → {url}              another app's page on the workspace at that file
-//   results_app {path}                          → {app?}             the app that wrote a results file (`paperboat pbr inspect`)
 //   create_class {file, name, kind, within?, base?}
 //                                              → {file, model}      write a class file; append package.order
 //                                                  when it lands in a package

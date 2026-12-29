@@ -229,7 +229,7 @@ test("an override in the model that is no number is told, and Done leaves the mo
   }
 });
 
-test("a model runs with the output intervals it asks for, and its plot says that it shows fewer times (#647)", {
+test("a model runs with the output intervals it asks for, and its plot and CSV have every time (#647)", {
   skip,
   timeout: 600_000,
 }, async () => {
@@ -261,13 +261,10 @@ test("a model runs with the output intervals it asks for, and its plot says that
     assert.match(saved, /Tolerance\s*=\s*1e-0?7\b/);
     assert.match(saved, /Interval\s*=\s*5e-0?5\b/);
     const figure = page.locator(".figure");
-    await figure.locator(".fig-fewer").waitFor();
-    // the run has a row for each interval and one for the start, and the last moment can stand there twice
-    const said = await figure.locator(".fig-fewer").innerText();
-    const [, shown, all] = /^([\d,]+) of (20,00[12]) times shown$/.exec(said) ?? [];
-    assert.ok(all, said);
-    assert.ok(Number(shown.replace(",", "")) <= 10_001, said);
-    await shot(page, "fewer-times");
+    await figure.locator(".pb-results canvas").first().waitFor();
+    // the answer of a long run has 10,001 of its times; once its results file is written the plot draws from that
+    await figure.locator(".fig-fewer").waitFor({ state: "detached" });
+    await shot(page, "every-time");
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Save the plotted curves (CSV)" }).click(),
@@ -276,9 +273,10 @@ test("a model runs with the output intervals it asks for, and its plot says that
       .readFileSync(await download.path(), "utf8")
       .trimEnd()
       .split("\n").length;
-    assert.equal(lines, Number(all.replace(",", "")) + 1, "the CSV has them all, under its head");
+    // the run has a row for each interval and one for the start, and the last moment can stand there twice
+    assert.ok(lines === 20_002 || lines === 20_003, `the CSV has every time, under its head: ${lines} lines`);
 
-    // on a Board the card shows fewer still, and says it
+    // on a Board the card keeps a copy of its own: it shows fewer still, and says it
     await page.locator(".run-list .pb-picture-card-face", { hasText: "Run 1" }).hover();
     await page.mouse.down();
     await page.mouse.move(700, 400, { steps: 6 });
@@ -287,8 +285,9 @@ test("a model runs with the output intervals it asks for, and its plot says that
     await page.mouse.move(200, 300, { steps: 4 });
     await page.mouse.up();
     await page.locator(".toast", { hasText: "added to" }).getByRole("button", { name: "Show" }).click();
-    await board.locator(".board-run .pb-plot2d canvas").first().waitFor();
+    await board.locator(".board-run .pb-results canvas").first().waitFor();
     const onCard = await board.locator(".fig-fewer").innerText();
+    const all = (lines - 1).toLocaleString("en-US");
     assert.match(onCard, new RegExp(`^1,\\d{3} of ${all} times shown$`));
     await shot(page, "fewer-times-board");
   } finally {

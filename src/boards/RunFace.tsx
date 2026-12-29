@@ -7,6 +7,7 @@ import { Instrument } from "@paperboatlab/ui/plot";
 import { useEffect, useMemo, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import { type About, type Kept, type Plot } from "../simulate/plots.ts";
+import { type OpenRun, useRunFiles } from "../simulate/runFiles.ts";
 import { RunPlot } from "../simulate/RunPlot.tsx";
 import { runState, runWords } from "../simulate/runWords.ts";
 import { shortWhen } from "@paperboatlab/ui";
@@ -89,6 +90,8 @@ export function RunFace({
   copyAt,
   person,
   onPlot,
+  open,
+  onNotice,
 }: {
   card: BoardCard;
   /** Its name as the Board shows it. */
@@ -107,6 +110,10 @@ export function RunFace({
   person?: string;
   /** Called when the user edits the card's plotted variables, kind, or replacements. */
   onPlot?: (next: Plot) => void;
+  /** A run's results file, for the plot of a card that isn't pinned. */
+  open: OpenRun;
+  /** What an export of the plot did, or why it failed. */
+  onNotice?: (text: string, failed?: boolean) => void;
 }) {
   const of = keyOf(card, runs ?? {}, root);
   const row = card.pinned ? undefined : newestOf(runs?.[of]?.runs);
@@ -132,11 +139,14 @@ export function RunFace({
         names: about?.names ?? Object.keys(r.series),
         units: about?.units,
         parameters: about?.parameters,
+        // a pinned card draws its copy
+        ...(row?.results ? { results: row.results } : {}),
         ...(r.by && r.by !== person ? { by: r.by } : {}),
         ...(card.pinned ? { pinned: true } : {}),
       };
     });
-  }, [copies, card.pinned, pinnedAbout, newest?.about, person]);
+  }, [copies, card.pinned, pinnedAbout, newest?.about, row?.results, person]);
+  const files = useRunFiles(keptRuns ?? [], open);
 
   const gone = (why: string) => <BoardGone name={name} detail={card.model} why={why} />;
   if (card.pinned && (pin === null || (pin && !isCopyOf(card, pin))))
@@ -170,6 +180,8 @@ export function RunFace({
     >
       <RunPlot
         runs={keptRuns}
+        files={files}
+        onNotice={onNotice}
         plot={plot}
         onChange={onPlot ?? (() => undefined)}
         legend={many}

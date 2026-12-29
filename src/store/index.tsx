@@ -9,6 +9,7 @@ import { forOmc, type ModelSetup, readSetup, type SolverChoice } from "../simula
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import type { Message } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
+import { openResults } from "@paperboatlab/ui/results";
 import type { Edge, Node } from "@xyflow/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -25,6 +26,8 @@ import { drawingAt, drawingId } from "../model/drawings.ts";
 import { type FilesNews, isOtherFile, type KeptRuns, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
 import type { KeptRun, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import type { Curves, Read } from "../simulate/plots.ts";
+import type { OpenRun } from "../simulate/runFiles.ts";
+import { resultsService } from "../shell/results.ts";
 import type { Wrote } from "../text/steps.ts";
 import { parseValue } from "../omc/parse.ts";
 import { markedLine } from "../text/textLint.ts";
@@ -280,8 +283,10 @@ export type Actions = {
   pinRun(of: string, run: number, pinned: boolean): Promise<void>;
   /** What `simulate` answered of one of them. */
   runResult(of: string, run: number): ReturnType<Actions["simulate"]>;
-  /** The curves `vars` of one of them; a variable it lacks is left out. `all`: every row of a long run. */
-  runCurves(of: string, run: number, vars: string[], about: boolean, all?: boolean): Promise<Read>;
+  /** The curves `vars` of one of them; a variable it lacks is left out. */
+  runCurves(of: string, run: number, vars: string[], about: boolean): Promise<Read>;
+  /** A kept run's results file, for the plots. */
+  openRun: OpenRun;
   /** One curve of one of them, no finer than a card's picture shows. */
   runPicture(of: string, run: number, name: string): Promise<Curves>;
   /** Whether Re-simulate can run `of`'s last build: nothing it compiled has changed since (articula#109). */
@@ -1967,8 +1972,9 @@ export function useStudioStore(
           .then((all) => Object.fromEntries(all.map(({ file, ...kept }) => [file, kept]))),
       onKeptRuns: (fn) => omc.onKept(fn),
       runResult: (file, run) => omc.read("run_result", { file, run }),
-      runCurves: (file, run, vars, about, all) =>
-        omc.read("run_result", { file, run, vars, about, ...(all ? { all } : {}) }),
+      runCurves: (file, run, vars, about) => omc.read("run_result", { file, run, vars, about }),
+      openRun: ({ root, path }) =>
+        openResults(path, { client: resultsService(omc).spool(root.slice("spool:".length)) }),
       runPicture: (file, run, name) => omc.read("run_result", { file, run, vars: [name], points: 54 }),
       removeRuns: async (file, runs, back) =>
         (await omc.once<{ lost: number[] }>("runs_remove", { file, runs, back: !!back })).lost,

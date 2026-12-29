@@ -34,10 +34,10 @@ test("a run that one drags onto a Board is there for the others, and goes for al
 
   // Ben's Board has it, drawn, and says whose it is
   await ben.page.keyboard.press("Alt+b");
-  await card(ben.page).locator(".pb-plot2d canvas").waitFor();
+  await card(ben.page).locator(".pb-results canvas").waitFor();
   assert.match(await card(ben.page).locator("figcaption").innerText(), /Ada/);
   await ada.page.keyboard.press("Alt+b");
-  await card(ada.page).locator(".pb-plot2d canvas").waitFor();
+  await card(ada.page).locator(".pb-results canvas").waitFor();
   assert.doesNotMatch(await card(ada.page).locator("figcaption").innerText(), /Ada/, "her own isn't named after her");
   await ben.page.waitForTimeout(400);
   await shot(ben.page, "shared-board");

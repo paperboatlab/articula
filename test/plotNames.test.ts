@@ -25,7 +25,7 @@ test("a name with _ ^ or \\ stands in the plots as written: chips, axes and a ru
     await simulate();
     await chips.first().waitFor();
     assert.deepEqual((await chips.allInnerTexts()).sort(), [...NAMES].sort());
-    assert.equal(await plot.getByRole("list").count(), 0, "single run uses chips, not Plot2D legend");
+    assert.equal(await plot.getByRole("list").count(), 0, "single run uses chips, not a legend of the plot");
 
     // a second run with another alpha_0, and an x–y plot: names on its chips and axes, the run's words over it
     await page.getByRole("textbox", { name: "alpha_0", exact: true }).fill("0.3");
@@ -38,10 +38,8 @@ test("a name with _ ^ or \\ stands in the plots as written: chips, axes and a ru
     await page.keyboard.press("Escape");
     await picker.waitFor({ state: "hidden" });
     assert.deepEqual(await chips.allInnerTexts(), ["'k\\alpha'", "'x^2'"]);
+    await plot.locator(".pb-results canvas").first().waitFor();
     assert.equal(await plot.locator(".pb-tex-math").count(), 0, "TeX in the plot");
-    // x is the first name plotted, y the second
-    assert.equal(await plot.locator(".pb-plot2d-xlabel").innerText(), "'k\\alpha'");
-    assert.equal(await plot.locator(".pb-plot2d-ylabel").innerText(), "'x^2'");
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

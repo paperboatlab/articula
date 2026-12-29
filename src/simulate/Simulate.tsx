@@ -273,6 +273,7 @@ const forFigure = ({ run, list, read }: Pick<Session, "run" | "list" | "read">):
     over: r.over,
     version: r.version,
     pinned: r.pinned,
+    results: r.results,
     ...(r.mine === false ? { by: r.who?.name } : {}),
     ...((run?.kept?.run === r.run ? run : read[r.run]) ?? { t: [], series: {} }),
     rows: r.rows,
@@ -1428,7 +1429,8 @@ export function Simulate({
                 ? (e) => onDragOut({ ...named(view), runs: rows.filter((r) => r.rows > 0), plot }, e)
                 : undefined
             }
-            readAll={(m, n, vars) => acts.current.runCurves(m, n, vars, false, true)}
+            open={(file) => acts.current.openRun(file)}
+            onNotice={onToast && ((title, failed) => void onToast({ title, state: failed ? "failed" : "done" }))}
             onClose={() => setFigureOpen(false)}
           />,
           figure.slot,

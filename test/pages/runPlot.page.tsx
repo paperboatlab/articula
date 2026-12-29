@@ -5,6 +5,7 @@ import "../../src/styles.css";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Kept, Plot } from "../../src/simulate/plots.ts";
+import { inMemory } from "../../src/simulate/runFiles.ts";
 import { RunPlot } from "../../src/simulate/RunPlot.tsx";
 
 const mode = location.search.slice(1) || "single";
@@ -101,7 +102,13 @@ function App() {
         borderRadius: 12,
       }}
     >
-      <RunPlot runs={s.runs} allRuns={s.allRuns} plot={plot} onChange={setPlot} />
+      <RunPlot
+        runs={s.runs}
+        files={new Map(s.runs.map((r) => [r.id, inMemory(r)]))}
+        allRuns={s.allRuns}
+        plot={plot}
+        onChange={setPlot}
+      />
     </div>
   );
 }

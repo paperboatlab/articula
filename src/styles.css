@@ -91,18 +91,23 @@ body {
 .board-run .fig-one:last-child > .sim-plot {
   flex-basis: 102px;
 }
-.board-run .pb-plot2d {
+.board-run .pb-results {
   position: relative;
+  background: none;
 }
-.board-run .pb-plot2d-foot {
+.board-run .pb-results-plot {
+  min-height: 0;
+}
+.board-run .pb-results-bar {
   position: absolute;
   inset: auto 0 0;
   z-index: 3;
   background: var(--surface-raised);
+  border-bottom: 0;
   opacity: 0;
   transition: opacity var(--motion);
 }
-.board-run .pb-plot2d:is(:hover, :focus-within) .pb-plot2d-foot {
+.board-run .pb-results:is(:hover, :focus-within) .pb-results-bar {
   opacity: 1;
 }
 /* what of the plot a run has nothing of */
@@ -1549,7 +1554,7 @@ body.dragging-card .library {
   display: flex;
   flex-direction: column;
 }
-/* all of one height, whatever they were before; the last one's tools and the word on time stand under them all */
+/* all of one height; the last one has the tools */
 .fig-one > .sim-plot {
   flex: 1 0 140px;
   min-height: 0;
@@ -1558,7 +1563,7 @@ body.dragging-card .library {
 .fig-one:last-child > .sim-plot {
   flex-basis: 170px;
 }
-.fig-one:not(:last-child) :is(.pb-plot2d-tools, .pb-plot2d-help-tag) {
+.fig-one:not(:last-child) .pb-results-bar {
   display: none;
 }
 .fig-name {
@@ -1575,6 +1580,24 @@ body.dragging-card .library {
 }
 .fig-name small {
   font: inherit;
+}
+/* which colour is which run, on a Board card */
+.fig-legend {
+  margin: 2px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font: var(--size-2xs) var(--font-mono);
+  color: var(--text-muted);
+}
+.fig-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.fig-legend svg {
+  width: 14px;
+  height: 4px;
 }
 /* that the plot shows fewer times than its runs have (articula#647) */
 .fig-fewer {

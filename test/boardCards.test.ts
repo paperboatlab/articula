@@ -1,5 +1,5 @@
 // The cards of a Board (articula#653): what a run dragged there becomes, how it is written in the Board's file and beside
-// it, and what a card draws of its runs.
+// it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -8,7 +8,6 @@ import {
   CARDS,
   copyOf,
   type Dragged,
-  drawnOn,
   isCopyOf,
   keyOf,
   needs,
@@ -19,7 +18,7 @@ import {
   runsOf,
 } from "../src/boards/cards.ts";
 import type { KeptRun } from "../src/omc/omc.ts";
-import type { Drawn, Plot } from "../src/simulate/plots.ts";
+import type { Plot } from "../src/simulate/plots.ts";
 
 const AT = Date.UTC(2026, 11, 25, 13, 20);
 const row = (run: number, over: KeptRun["over"] = {}, more: Partial<KeptRun> = {}): KeptRun => ({
@@ -41,8 +40,6 @@ const curves = (...names: string[]) => ({
 });
 const copy = (run: number, over: KeptRun["over"] = {}, names = ["load.w"], more: Partial<KeptRun> = {}): RunCopy =>
   copyOf(row(run, over, more), curves(...names));
-const color = (k: number) => `c${k}`;
-const looks = (all: Drawn[]) => all.map((d) => [d.name, ...d.series.map((s) => `${s.label} ${s.color}`)]);
 
 test("a run dropped is a card that keeps it: named by its number, told by when it began", () => {
   const one = dropped(dragged([row(3)]));
@@ -158,51 +155,4 @@ test("a card without a pin follows the newest run that has something to plot", (
   assert.equal(newestOf(undefined), undefined);
   assert.equal(newestOf([row(1, {}, { rows: 0 })]), undefined);
   assert.equal(newestOf([row(1), row(2), row(3, {}, { rows: 0 })])?.run, 2);
-});
-
-test("one run: its number's colour, and what it had otherwise; several variables have a colour each", () => {
-  const card = { model: "Drive", vars: ["load.w"] };
-  const third = drawnOn(card, [copy(3, { J: 0.3, d: 0.2 })], color);
-  assert.deepEqual(looks(third.plots), [[undefined, "load.w c2"]]);
-  assert.equal(third.detail, "J = 0.3 · d = 0.2");
-  assert.deepEqual(looks(drawnOn(card, [copy(9)], color).plots), [[undefined, "load.w c2"]]);
-  const two = drawnOn({ ...card, vars: ["load.w", "tau"] }, [copy(3, {}, ["load.w", "tau"])], color);
-  assert.deepEqual(looks(two.plots), [[undefined, "load.w c0", "tau c1"]]);
-  assert.equal(two.detail, "");
-});
-
-test("several runs: a plot for each variable, a colour for each run, which the legend tells apart", () => {
-  const runs = [copy(1, {}, ["load.w", "tau"]), copy(2, { J: 0.3 }, ["load.w", "tau"])];
-  const { plots, detail } = drawnOn({ model: "Drive", vars: ["load.w", "tau"] }, runs, color);
-  const both = ["Run 1 c0", "Run 2 · J = 0.3 c1"];
-  assert.deepEqual(looks(plots), [
-    ["load.w", ...both],
-    ["tau", ...both],
-  ]);
-  assert.equal(detail, "Drive");
-  const xy = drawnOn({ model: "Drive", vars: ["load.w", "tau"], xy: true }, runs, color);
-  assert.deepEqual(looks(xy.plots), [[undefined, ...both]]);
-});
-
-test("a run that failed says when; one of somebody else says whose, but not to them", () => {
-  const ada = { who: { name: "Ada", color: 1 }, failure: { kind: "assert", time: 1.2 } };
-  const card = { model: "Drive", vars: ["load.w"] };
-  assert.equal(drawnOn(card, [copy(4, {}, ["load.w"], ada)], color).detail, "Ada · failed at 1.2 s");
-  assert.equal(drawnOn(card, [copy(4, {}, ["load.w"], ada)], color, "Ada").detail, "failed at 1.2 s");
-});
-
-test("a variable that a run lacks is said; the others are drawn, also under the name that takes its place", () => {
-  const card = { model: "Drive", vars: ["load.w", "tau"] };
-  const part = drawnOn(card, [copy(1, {}, ["load.w", "tau"]), copy(5, {}, ["rotor.w", "tau"])], color);
-  assert.equal(part.lacks, "load.w is not in Run 5");
-  assert.deepEqual(
-    part.plots.map((d) => d.series.length),
-    [1, 2],
-  );
-  const same = { ...card, vars: ["load.w"], also: ["load.w = rotor.w"] };
-  const both = drawnOn(same, [copy(1), copy(5, {}, ["rotor.w"])], color);
-  assert.equal(both.lacks, "");
-  assert.equal(both.plots[0].series.length, 2);
-  const none = drawnOn({ ...card, vars: ["v"] }, [copy(1), copy(5)], color);
-  assert.deepEqual([none.plots, none.lacks], [[], "v is not in Runs 1, 5"]);
 });

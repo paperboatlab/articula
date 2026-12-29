@@ -28,24 +28,15 @@ pins = [{ pin = "D1", at = [40, 8] }, { pin = "D2", text = "2", at = [60, 8] }, 
         { pin = "GND", at = [200, 192] }, { pin = "3V3", at = [220, 192] }]
 )";
 
-// A Paperboat folder with a toolkit of two boards, the second without volts, bits and amps
-struct Toolkits {
-  fs::path home = fs::temp_directory_path() / "articula-rig-board-test";
-  Toolkits() {
-    fs::remove_all(home);
-    const fs::path rover = home / "toolkits" / "rover";
-    fs::create_directories(rover / "targets");
-    std::ofstream(rover / "toolkit.toml") << "name = \"rover\"\n";
-    std::ofstream(rover / "targets" / "mk2.toml") << kBoard;
-    std::ofstream(rover / "targets" / "old-one.toml") << "name = \"Rover\"\n[pins]\ndigital = [\"D1\"]\n";
-  }
-  ~Toolkits() { fs::remove_all(home); }
-};
+// The test's board, and one whose file says nothing of its pins' volts, bits and amps
+Toolkit installed_boards_of(const std::string& tag) {
+  return {tag, {{"mk2", std::string(kBoard)}, {"old-one", "name = \"Rover\"\n[pins]\ndigital = [\"D1\"]\n"}}};
+}
 
 }  // namespace
 
 TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
-  const Toolkits installed;
+  const Toolkit installed = installed_boards_of("rig-board");
   const mo::BoardLibrary boards = mo::board_library(installed.home / "toolkits");
   CHECK(boards.notes ==
         std::vector<std::string>{"No part for Rover (rover/old-one): its board file gives no volts, bits and amps"});
@@ -73,7 +64,7 @@ TEST_CASE("a model that names an installed board loads as omc starts, with its p
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
   { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
-  const Toolkits installed;
+  const Toolkit installed = installed_boards_of("rig-loads");
   const SetEnv home("PAPERBOAT_HOME", installed.home.string());
   std::ofstream(installed.home / "Wired.mo") << R"(model Wired
   PaperboatBoards.rover.mk2 board(pinD1(drive = 1));

@@ -3,6 +3,7 @@
 #include "articula/import.hpp"
 #include "articula/server.hpp"
 #include "articula/write.hpp"
+#include "rig.hpp"
 #include "run_flags.hpp"
 #include "shape_files.hpp"
 #include "text.hpp"
@@ -1734,6 +1735,8 @@ struct Spec {
   bool feedthrough = false;                                 // an output reads an input (Model::feedthrough())
   std::string linear;                                       // a linear station's LinearModel, as C++ (Model::linear())
   bool torn = false;                                        // a torn set: eval() calls solve_torn() or solve_newton()
+  bool pins = false;                                        // a rig's: its ports are named after a board's pins
+  std::set<std::string> open;                               // inputs that the starter holds at -1 (rig.hpp)
   // The initial problem: start() solves these residuals (through eval()'s v and x) for these states by solve_newton()
   std::vector<std::string> init_residuals;
   std::vector<std::size_t> init_states;
@@ -4653,8 +4656,13 @@ std::string descriptor(const Spec& s, bool scene = false) {
   std::string edges;
   int y = 0;
   for (const auto& p : s.inputs) {
-    nodes += "  { id = " + toml_string("step-" + p.id) + ", type = \"step\", pos = [0, " + std::to_string(y) + "] },\n";
-    edges += "  { from = [" + toml_string("step-" + p.id) + ", \"y\"], to = [" + toml_string(s.name + "-1") + ", " +
+    // an input of a board's pin with nothing on it reads 0, which drives the pin low: -1 leaves it open
+    const bool open = s.open.contains(p.id);
+    const std::string from = (open ? "constant-" : "step-") + p.id;
+    nodes += "  { id = " + toml_string(from) +
+             (open ? ", type = \"constant\", params = { value = -1 }" : ", type = \"step\"") + ", pos = [0, " +
+             std::to_string(y) + "] },\n";
+    edges += "  { from = [" + toml_string(from) + ", \"y\"], to = [" + toml_string(s.name + "-1") + ", " +
              toml_string(p.id) + "] },\n";
     y += 120;
   }
@@ -4676,13 +4684,15 @@ std::string descriptor(const Spec& s, bool scene = false) {
          ".cpp (its props: the model's\n"
          "# parameters and fixed starts); each one spawns a linked block on the Flow page.\n"
          "domain = " +
-         toml_string(s.name) + "\nimport = [\"signal\", \"math\", \"board\"]\n\n" + connectors_toml(s) +
+         toml_string(s.name) + "\nimport = [\"signal\", \"math\", \"board\"" + (s.pins ? ", \"pins\"" : "") + "]\n\n" +
+         connectors_toml(s) +
          (scene ? "# Its MultiBody shapes draw in the Station's 3D scene.\n[station]\nview = \"scene\"\nobjects = ["
                 : "# A model has no geometry of its own: the Station shows its objects as a graph.\n"
                   "[station]\nview = \"graph\"\nobjects = [") +
          "\n  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) +
          " },\n]\n\n"
-         "# Starter: a step on each input, a graph on each output.\n[graph]\nnodes = [\n" +
+         "# Starter: a step on each input" +
+         (s.open.empty() ? "" : ", -1 on each pin of the board") + ", a graph on each output.\n[graph]\nnodes = [\n" +
          nodes + "]\nedges = [\n" + edges + "]\n";
 }
 
@@ -5445,10 +5455,11 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     r.model = o.model;
     const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const std::string said = trim(parse_value(omc.call("checkModel(" + r.model + ")")).atom);
-    if (said.find("completed successfully") == std::string::npos) throw GenerateError(said + "\n" + omc.errors());
+    if (said.find("completed successfully") == std::string::npos)
+      throw GenerateError(with_board_hint(said + "\n" + omc.errors()));
   } else {
     r.model = load(omc, o.source, o.model);
-    if (const CheckResult c = check(omc, o.source, r.model); !c.ok) throw GenerateError(c.message);
+    if (const CheckResult c = check(omc, o.source, r.model); !c.ok) throw GenerateError(with_board_hint(c.message));
   }
 
   progress("flatten", 0.25);
@@ -5500,15 +5511,24 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   };
   Unfolded unfolded(omc, r.model);
   unfold(unfolded);
-  std::string model = unfolded.model;  // what the station is built from
-  Spec spec = equations(model, unfolded.fixed);
+  // A model with a board is a rig: its station is built from a class that extends it, with a port at each wired pin.
+  const Rig rig = rig_of(omc, r.model);
+  RigClass wired(omc, rig, r.model);
+  components.insert(components.end(), rig.variables.begin(), rig.variables.end());  // the ports, in the board's order
+  std::string model = unfolded.model;                                               // what the station is built from
+  Spec spec = equations(wired.around(model), unfolded.fixed);
   if (spec.ode_blocker && model != r.model) {
     // Kept a parameter, a structural if-equation stays one, and the model can't be an ODE: it can as it was,
     // with those parameters fixed.
     std::set<std::string> all = unfolded.fixed;
     all.insert(unfolded.kept.begin(), unfolded.kept.end());
-    if (Spec as_was = equations(r.model, all); !as_was.ode_blocker) spec = std::move(as_was), model = r.model;
+    if (Spec as_was = equations(wired.around(r.model), all); !as_was.ode_blocker)
+      spec = std::move(as_was), model = r.model;
   }
+  for (Port& port : spec.outputs)
+    if (const auto at = rig.ports.find(port.modelica); at != rig.ports.end()) port.id = at->second;
+  spec.pins = rig.board;
+  spec.open = rig.open;
   const OmValue description = parse_value(omc.call("getClassComment(" + r.model + ")"));
   spec.description = trim(description.atom);
 
@@ -5681,6 +5701,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
       const std::string port = text.substr(at, text.find('"', at) - at);
       if (known.insert(port).second) gone += (gone.empty() ? "" : ", ") + port;
     }
+    if (spec.pins && text.find("\"pins\"") == std::string::npos)
+      r.notices.push_back("descriptor.toml is kept as it was: add \"pins\" to its import, for the board's pin blocks");
     if (!gone.empty())
       r.notices.push_back("descriptor.toml is kept as it was, and wires " + gone +
                           ", which the model no longer has: change it there, or delete the file and generate again");

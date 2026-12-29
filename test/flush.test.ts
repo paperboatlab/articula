@@ -1,6 +1,7 @@
 // A pick the page hasn't written yet when it goes (a morph, a close) is flushed as it goes, a keepalive POST /api/settings
 // (paperboat-ui#131's SettingsIO.flush); the server writes it through the CLI. A stand-in CLI whose first write hangs,
-// then fails: only the flush can get the pick into settings.json.
+// then fails: only the flush can get the pick into settings.json. It writes the file beside and renames it into place, as
+// the CLI does: the test reads it meanwhile, and must never find it half written.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -30,7 +31,7 @@ if (process.argv[3] !== "set") { console.log(fs.readFileSync(f, "utf8")); proces
 const p = JSON.parse(fs.readFileSync(0, "utf8"));
 if (!fs.existsSync(${JSON.stringify(first)})) { fs.writeFileSync(${JSON.stringify(first)}, ""); setTimeout(() => process.exit(1), 4000); return; }
 const s = JSON.parse(fs.readFileSync(f, "utf8")); Object.assign(s, p); s.rev++;
-fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
+fs.writeFileSync(f + ".t", JSON.stringify(s)); fs.renameSync(f + ".t", f); console.log(JSON.stringify(s));
 `,
     { mode: 0o755 },
   );

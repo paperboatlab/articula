@@ -1,10 +1,10 @@
 // The stage: the open tabs, then the model shown as its diagram, its icon, its text or its last run in 3D,
-// or a library class read-only.
+// or a library class read-only. The tabs and the library class need no model (OpenTabs).
 import type { KeyBinding } from "@codemirror/view";
 import { Icon, Key, type MenuEntry, type Message, Segmented, type useToasts } from "@paperboatlab/ui";
 import { type DocStates, type EditorSettings, EditorTabs } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { Canvas } from "../canvas/Canvas.tsx";
 import { IconView } from "../icon/IconView.tsx";
 import type { ClassIndex } from "../library/classIndex.ts";
@@ -74,59 +74,38 @@ export type StageViewProps = {
   textView: TextView;
 };
 
-export function StageView(o: StageViewProps) {
-  const { dispatch } = usePage();
-  const {
-    actions,
-    api,
-    classes,
-    closeDocuments,
-    coming,
-    current,
-    docMenu,
-    docStates,
-    docs,
-    editor,
-    editorHandle,
-    fail,
-    git,
-    iconClosed,
-    keep,
-    lastCheck,
-    libClass,
-    markOf,
-    model,
-    omc,
-    openDocument,
-    openFile,
-    pinned,
-    preview,
-    readOnly,
-    runCheck,
-    setEditing,
-    setExtending,
-    setPopover,
-    setShownLib,
-    setStageView,
-    setTextDirty,
-    setTextView,
-    shapeRun,
-    saveAs,
-    show,
-    shown,
-    shownDocs,
-    sourceLine,
-    stageOptions,
-    stageView,
-    strip,
-    textDirty,
-    textKeys,
-    textView,
-  } = o;
-  // the class of the part selected here, which F1 opens the documentation of (shell/f1.ts)
-  const selected = model.components.find((c) => api?.selection.includes(c.name))?.class;
+/** What the open tabs and a lock tab's class take: the part of the stage that needs no model. */
+export type OpenTabsProps = Pick<
+  StageViewProps,
+  | "actions"
+  | "closeDocuments"
+  | "current"
+  | "docMenu"
+  | "docs"
+  | "editor"
+  | "keep"
+  | "libClass"
+  | "markOf"
+  | "omc"
+  | "openDocument"
+  | "openFile"
+  | "pinned"
+  | "preview"
+  | "setExtending"
+  | "setShownLib"
+  | "shown"
+  | "shownDocs"
+  | "strip"
+  | "textDirty"
+> & { model: StudioModel | undefined; children?: ReactNode };
+
+/** The open tabs, and the library class that a lock tab shows. The empty start draws them too, so that a lock tab left
+ *  open when the last model has gone stays in view (#910). */
+export function OpenTabs(o: OpenTabsProps) {
+  const { actions, closeDocuments, current, docMenu, docs, editor, keep, libClass, markOf, model, omc } = o;
+  const { openDocument, openFile, pinned, preview, setExtending, setShownLib, shown, shownDocs, strip, textDirty } = o;
   return (
-    <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
+    <>
       <EditorTabs
         label="Open models"
         current={current}
@@ -140,7 +119,7 @@ export function StageView(o: StageViewProps) {
                 id,
                 label: d.name,
                 icon: <Glyph entry={markOf(d)} />,
-                dirty: id === model.file && (actions.unsaved || textDirty),
+                dirty: id === model?.file && (actions.unsaved || textDirty),
                 pinned: pinned.has(id),
                 closable: shownDocs.length > 1,
                 preview: id === preview,
@@ -158,10 +137,7 @@ export function StageView(o: StageViewProps) {
         onClose={(f) => void closeDocuments([f])}
       >
         <Key size="sm" kind="quiet" round icon="add" label="Open a .mo file" onClick={openFile} />
-        {/* a lock tab has its own Diagram/Text (articula#154) */}
-        {!libClass && (
-          <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
-        )}
+        {o.children}
       </EditorTabs>
       {libClass && (
         <LibraryClass
@@ -177,6 +153,53 @@ export function StageView(o: StageViewProps) {
           onClose={() => void closeDocuments([libId(libClass.cls)])}
         />
       )}
+    </>
+  );
+}
+
+export function StageView(o: StageViewProps) {
+  const { dispatch } = usePage();
+  const {
+    actions,
+    api,
+    classes,
+    coming,
+    docStates,
+    editor,
+    editorHandle,
+    fail,
+    git,
+    iconClosed,
+    lastCheck,
+    libClass,
+    model,
+    readOnly,
+    runCheck,
+    setEditing,
+    setPopover,
+    setStageView,
+    setTextDirty,
+    setTextView,
+    shapeRun,
+    saveAs,
+    show,
+    shown,
+    sourceLine,
+    stageOptions,
+    stageView,
+    textKeys,
+    textView,
+  } = o;
+  // the class of the part selected here, which F1 opens the documentation of (shell/f1.ts)
+  const selected = model.components.find((c) => api?.selection.includes(c.name))?.class;
+  return (
+    <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
+      <OpenTabs {...o}>
+        {/* a lock tab has its own Diagram/Text (articula#154) */}
+        {!libClass && (
+          <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />
+        )}
+      </OpenTabs>
       <div className="stage-view" hidden={!!libClass}>
         <div className="stage-pane" hidden={stageView !== "diagram"} data-f1-class={selected}>
           {model.unread ? (

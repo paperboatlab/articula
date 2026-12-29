@@ -1241,17 +1241,18 @@ test("a save of the icon writes the connectors moved there, their place on the i
   ]);
 });
 
-test("class defaults: a parameter's value, else its start; non-numeric ones dropped", async () => {
+test("class defaults: a parameter's value, else its start: a number or a String, others dropped", async () => {
   const { classDefaults } = await import("../src/store/read.ts");
   const answers: Record<string, string> = {
-    "getParameterNames(X.Cap)": '{"C", "T", "sel"}',
+    "getParameterNames(X.Cap)": '{"C", "T", "sel", "pin"}',
+    'getParameterValue(X.Cap, "pin")': '"\\"D2\\""',
     'getParameterValue(X.Cap, "C")': '""',
     "getComponentModifierValue(X.Cap, C.start)": '"1"',
     'getParameterValue(X.Cap, "T")': '"300.15"',
     'getParameterValue(X.Cap, "sel")': '"StateSelect.default"',
   };
   const omc = { call: async (e: string) => answers[e] ?? '""', op: async () => ({}) } as never;
-  assert.deepEqual(await classDefaults(omc, "X.Cap"), { C: "1", T: "300.15" });
+  assert.deepEqual(await classDefaults(omc, "X.Cap"), { C: "1", T: "300.15", pin: '"D2"' });
 });
 
 // omc's own answers (1.27.1, MSL 4.1.0) for three models, recorded both ways: getModelInstance's (documentation and

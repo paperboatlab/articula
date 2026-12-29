@@ -432,6 +432,7 @@ Rig rig_of(Omc& omc, const std::string& model) {
     port(pin, pin);
     rig.declarations += "  input Real " + pin + (unit.empty() ? "(" : "(unit = \"" + unit + "\", ") + "start = -1);\n";
     rig.open.insert(pin);
+    if (!unit.empty()) rig.units.emplace(pin, unit);
   };
   const auto output = [&](const std::string& variable, const std::string& pin, const std::string& unit,
                           const std::string& value) {

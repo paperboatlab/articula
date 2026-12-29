@@ -1,7 +1,8 @@
 // inputRows.test.ts's page: the Simulate pane of a model with inputs. window.held is what the server says a run holds
 // them at, window.off the inputs that are switched off, window.read() reads the model again (as after an edit),
 // window.runs are the inputs sent with each run, window.asked how often the server was asked, window.refuse has it
-// refuse, window.show(false) puts the pane out of view.
+// refuse, window.show(false) puts the pane out of view, window.board reads a model that is a board and nothing else,
+// whose pins the server names.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -15,6 +16,8 @@ const w = window as unknown as {
   held: Record<string, number[]>;
   off: string[];
   read: () => void;
+  board: () => void;
+  pins: string[];
   show: (on: boolean) => void;
   runs: unknown[];
   asked: number;
@@ -29,7 +32,7 @@ const actions = {
   heldInputs: async () => {
     w.asked++;
     if (w.refuse) throw new Error("not done");
-    return w.held;
+    return { inputs: w.held, pins: w.pins, units: { D2: "deg" } };
   },
   simulate: async (_stop: number, inputs: unknown) => {
     w.runs.push(inputs);
@@ -51,6 +54,13 @@ w.read = () => {
   const entries = names.map((name) => ({ name, kind: "input", target: "" }));
   const components = names.map((name) => ({ name, condition: { text: "useIt", on: !w.off.includes(name) } }));
   model = { name: "Motor", entries, params: [], components, connections: [] } as unknown as StudioModel;
+  draw();
+};
+w.board = () => {
+  w.held = { D2: [-1], D9: [-1] };
+  w.pins = ["D2", "D9"];
+  const uno = { name: "uno", class: "PaperboatBoards.rover.uno" };
+  model = { name: "Motor", entries: [], params: [], components: [uno], connections: [] } as unknown as StudioModel;
   draw();
 };
 w.read();

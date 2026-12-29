@@ -11,6 +11,7 @@ type Win = {
   held: Record<string, number[]>;
   off: string[];
   read: () => void;
+  board: () => void;
   show: (on: boolean) => void;
   runs: unknown[];
   asked: number;
@@ -166,6 +167,35 @@ test("the server is asked for the inputs' values only while their rows show, onc
     await page.evaluate(() => void ((window as unknown as Win).refuse = false));
     await page.getByRole("button", { name: "Simulate", exact: true }).click();
     await askedNow(5);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a board's wired pins have rows though the model has no such inputs, and what is set for one is sent", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-inputrows-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("inputRows", dir);
+    const page = await browser.newPage();
+    await page.goto(url);
+    await page.evaluate(() => (window as unknown as Win).board());
+    const rows = page.getByRole("group", { name: "Inputs" }).locator(".val-name");
+    await rows.getByText("D9").waitFor();
+    assert.deepEqual(await rows.allInnerTexts(), ["D2", "D9"]);
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="D9"]')?.value === "-1");
+    assert.match(await page.getByRole("group", { name: "Inputs" }).innerText(), /deg/);
+    await page.getByRole("textbox", { name: "D9", exact: true }).fill("0.5");
+    const before = await page.evaluate(() => (window as unknown as Win).runs.length);
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await page.waitForFunction((n) => (window as unknown as Win).runs.length > n, before);
+    assert.deepEqual(await page.evaluate(() => (window as unknown as Win).runs.at(-1)), {
+      D9: { kind: "constant", k: 0.5 },
+    });
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

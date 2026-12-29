@@ -292,8 +292,8 @@ export type Actions = {
   /** Whether Re-simulate can run `of`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(of: Of): Promise<boolean>;
   /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
-   *  of an array. */
-  heldInputs(of: Of): Promise<Record<string, number[]>>;
+   *  of an array; with a board, its wired pins too. */
+  heldInputs(of: Of): Promise<HeldInputs>;
   /** A model's own setup (articula#111): its experiment(…) and its __OpenModelica_simulationFlags(…), each when it has one. */
   readSetup(of: Of): Promise<ModelSetup>;
   /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
@@ -403,6 +403,10 @@ export type Actions = {
    *  again. */
   renewParts(): Promise<void>;
 };
+
+/** The server's `inputs`: with a board, `pins` are its wired pins (and a servo's), which a run can drive as inputs
+ *  although the model has none of them, held at -1 as open ones; `units`, those of them that have one. */
+export type HeldInputs = { inputs: Record<string, number[]>; pins?: string[]; units?: Record<string, string> };
 
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
 export type Trashed = { id: string; path: string; kind: "file" | "folder" };
@@ -2072,7 +2076,7 @@ export function useStudioStore(
         const as = current.current;
         await trackQueue.tail(); // an edit on its way goes first, and the model it leaves is asked about then
         if (current.current !== as) throw new Error("edited since");
-        return (await onFile(of, () => omc.op<{ inputs: Record<string, number[]> }>("inputs", of))).inputs;
+        return onFile(of, () => omc.op<HeldInputs>("inputs", of));
       },
       readSetup: (of) => onFile(of, () => readSetup((expr) => omc.call(expr, of), of.model)),
       keepSetup(annotations) {

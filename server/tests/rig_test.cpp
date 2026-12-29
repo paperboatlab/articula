@@ -213,3 +213,42 @@ end Bench;
   CHECK(at(omc, "sensor.distance", 4.0) == Catch::Approx(0.8));
   fs::remove_all(dir);
 }
+
+TEST_CASE("a run drives a board's wired pins as inputs, and none of them without a signal", "[rig]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  { mo::Omc(in_tmp()).call("getVersion()"); }
+  const Toolkit installed = installed_boards_of("rig-driven");
+  const SetEnv home("PAPERBOAT_HOME", installed.home.string());
+  std::ofstream(installed.home / "Driven.mo") << R"(model Driven
+  input Real u(start = 2);
+  PaperboatBoards.rover.mk2 board;
+  PaperboatBoards.Parts.Servo horn(pin = "D2");
+  Modelica.Electrical.Analog.Basic.Resistor load(R = 1000);
+  Modelica.Electrical.Analog.Basic.Ground ground;
+equation
+  connect(board.D1, load.p);
+  connect(load.n, board.GND);
+  connect(board.GND, ground.p);
+end Driven;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadFile(" + mo::quote((installed.home / "Driven.mo").string()) + ")") == "true");
+  const json asked = op(omc, {{"op", "inputs"}, {"model", "Driven"}});
+  INFO(asked.dump());
+  REQUIRE(asked["ok"] == true);
+  CHECK(asked["result"]["inputs"] == json{{"u", {2.0}}, {"D1", {-1.0}}, {"D2", {-1.0}}});
+  CHECK(asked["result"]["pins"] == json{"D1", "D2"});
+  CHECK(asked["result"]["units"] == json{{"D2", "deg"}});
+
+  // 3.3 V behind 0.1 x 3.3 V / 8 mA inside the pin that is on; an open one leaves the load without voltage
+  const auto run = [&](const json& given) {
+    const json ran = op(omc, {{"op", "simulate"}, {"model", "Driven"}, {"stop", 1.0}, {"inputs", given}});
+    INFO(ran.dump().substr(0, 2000));
+    REQUIRE(ran["ok"] == true);
+    return ran["result"]["series"]["load.v"].back().get<double>();
+  };
+  CHECK(run({{"D1", {{"kind", "constant"}, {"k", 1.0}}}}) == Catch::Approx(3.3 * 1000 / (1000 + 0.1 * 3.3 / 0.008)));
+  CHECK(op(omc, {{"op", "build_fresh"}, {"model", "Driven"}})["result"]["fresh"] == true);
+  CHECK(run(json::object()) == Catch::Approx(0.0).margin(1e-9));
+}

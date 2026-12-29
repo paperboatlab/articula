@@ -210,7 +210,8 @@ test("the right to run taken while her run goes: no failure is said, and the run
   const hub = await threeOnThePendulum(t);
   const [ada, ben] = hub.people;
   await simulate(ada.page);
-  await stopKey(ben.page).waitFor({ timeout: 30_000 });
+  // a run that still waits for its turn says "starting…": one whose right goes then doesn't start at all
+  await ben.page.locator(".run-list", { hasText: /compiling…/ }).waitFor({ timeout: 60_000 });
   hub.front.say("Ada", "edit", 3000);
   // her page's line is cut, which stops nothing at the server
   await stopKey(ada.page).waitFor({ state: "detached" });

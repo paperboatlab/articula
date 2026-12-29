@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import type { Page } from "playwright-core";
 import type { Someone } from "./people.ts";
 import { hostAndShare, isLive, needsShare, passesMoved } from "./share.ts";
 import { openText, textSeen, typeAfter, until } from "./text.ts";
@@ -24,6 +25,33 @@ async function showBalance(who: Someone) {
 /** `who` moves Pendulum.mo to the trash, from another model. */
 const bin = (who: Someone) => who.page.locator('.file-row[data-path$="/Pendulum.mo"]').press("Delete");
 
+/** What each watched page asked: its requests, and on its socket to Articula's server the operations. */
+const asked = new WeakMap<Page, string[]>();
+function watch(page: Page) {
+  const log: string[] = [];
+  asked.set(page, log);
+  page.on("request", (r) => r.method() === "GET" || log.push(`${r.method()} ${new URL(r.url()).pathname}`));
+  page.on("websocket", (ws) =>
+    ws.on("framesent", ({ payload }) => {
+      const op = /"op":"([^"]*)"/.exec(String(payload))?.[1];
+      if (op) log.push(op);
+    }),
+  );
+}
+
+/** A guest trashes Pendulum.mo, and its `file` goes. When it stays, the failure says what their page had. */
+async function trashed(who: Someone, file: string) {
+  await bin(who);
+  if (await until(() => !fs.existsSync(file))) return;
+  const focus = await who.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200));
+  const toasts = await who.page.locator(".toast").allInnerTexts();
+  await who.page.keyboard.press("Control+Backquote"); // the Console, where the app says why it wouldn't
+  const said = await who.page.locator(".console-window .logs li").allInnerTexts();
+  const last = asked.get(who.page)?.slice(-20);
+  const lines = said.slice(-5).join(" | ");
+  assert.fail(`the file stayed\nfocus: ${focus}\ntoasts: ${toasts}\nconsole: ${lines}\nasked: ${last}`);
+}
+
 /** The hub shared, the host's window live on Pendulum.mo with a line of its own in it, and Ada on Balance. */
 async function typedAndJoined() {
   const hub = await hostAndShare();
@@ -36,7 +64,7 @@ async function typedAndJoined() {
     const words = "// typed before it went";
     await typeAfter(host.page, "parameter Real l", words);
     assert.ok(await until(() => read(file).includes(words)));
-    const ada = await hub.join(running, "Ada");
+    const ada = await hub.join(running, "Ada", watch);
     await showBalance(ada);
     return { hub, file, running, host, ada, words };
   } catch (e) {
@@ -52,8 +80,7 @@ for (const ends of [false, true])
   }, async () => {
     const { hub, file, running, host, ada, words } = await typedAndJoined();
     try {
-      await bin(ada);
-      assert.ok(await until(() => !fs.existsSync(file)), "the file is in the trash");
+      await trashed(ada, file);
       const gone = banner(host, "Moved to the trash");
       await gone.waitFor();
       if (ends) await running.stop();
@@ -135,7 +162,7 @@ for (const by of ["host", "guest"])
   }, async () => {
     const { hub, file, host, ada, words } = await typedAndJoined();
     try {
-      await bin(ada);
+      await trashed(ada, file);
       const gone = banner(host, "Moved to the trash");
       await gone.waitFor();
       // another program puts a model where it was: what the window shows is still the trashed one
@@ -168,7 +195,7 @@ test("a trashed model deleted for good stays on the host's screen, with nothing 
 }, async () => {
   const { hub, file, host, ada, words } = await typedAndJoined();
   try {
-    await bin(ada);
+    await trashed(ada, file);
     await banner(host, "Moved to the trash").waitFor();
     await (await openTrash(ada)).getByRole("button", { name: "Delete forever" }).click();
     await ada.page.getByRole("button", { name: "Delete forever" }).last().click();

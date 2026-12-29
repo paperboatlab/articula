@@ -7,6 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
+import type { Page } from "playwright-core";
 import { launch, root as checkout, serverEnv, startServer, stop, tempDir } from "../browser.ts";
 import { freePort } from "../port.ts";
 import { furutaLab } from "./hub.ts";
@@ -139,7 +140,8 @@ export async function hostAndShare() {
       shares.push(one);
       return one;
     };
-    const join = (to: Share, name: string) => signIn(browser!, to as never, name, { patience: 30_000 });
+    const join = (to: Share, name: string, watch?: (page: Page) => void) =>
+      signIn(browser!, to as never, name, { patience: 30_000, watch });
     return { root, open, start, join, close };
   } catch (e) {
     await close();

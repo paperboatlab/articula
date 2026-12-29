@@ -21,7 +21,7 @@ import {
 import { createPortal } from "react-dom";
 import { EditorSelection, Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, copyText, DraftKeys, Key, LiveStatus, Segmented } from "@paperboatlab/ui";
+import { composing, commandKey, copyText, DraftKeys, Key, LiveStatus, Segmented } from "@paperboatlab/ui";
 import { merge3 } from "@paperboatlab/collab/merge";
 import {
   Editor as CodeEditor,
@@ -247,7 +247,7 @@ type Handed = {
 
 /** `kept` with what `e` types put in, and the key taken from the page; undefined: not a key of the text. */
 function withKey(kept: string, e: KeyboardEvent) {
-  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.defaultPrevented || composing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
   const target = e.target as HTMLElement | null;
   if (
     target &&

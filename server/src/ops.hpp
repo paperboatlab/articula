@@ -42,6 +42,7 @@ int free_port();
 std::string paperboat_bin();
 std::string paperboat_output(const std::string& args);
 std::string paperboat_version();
+bool paperboat_lists_in_hubs();  // `package install <name> --hub <hub>` lists the package in the hub: 0.19.1 and newer
 pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {});
 int run_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {},
                   std::chrono::milliseconds timeout = std::chrono::milliseconds(0));

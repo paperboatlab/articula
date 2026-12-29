@@ -3,6 +3,7 @@
 // is kept in window.calls; window.closeTab / window.openTab close and open PumpStation.mo again.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
+import "@paperboatlab/ui/window.css";
 import "../../src/styles.css";
 import type { NeedCheck } from "@paperboatlab/ui/packages";
 import { useState } from "react";

@@ -9,6 +9,7 @@
 
 import {
   Banner,
+  Dialog as KitDialog,
   DocsScope,
   HelpScope,
   hubsWindow,
@@ -24,6 +25,7 @@ import {
 import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import { GoneBanner } from "@paperboatlab/ui/files";
+import { HubGone } from "@paperboatlab/ui/hub";
 import {
   type LoadedSettings,
   loadSettings,
@@ -49,7 +51,7 @@ import { useClassIndex } from "./library/classIndex.ts";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
-import { ENDED, inHub, inSharedHub, useAccessEnded } from "./live/hub.ts";
+import { endedWords, inHub, inSharedHub, useAccessEnded, useTakenOutBy } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { type FilesNews, OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useFollowTree } from "./shell/followTree.ts";
@@ -243,6 +245,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     status,
   });
   const ended = useAccessEnded(actions.live, cut);
+  const takenBy = useTakenOutBy(ended);
+  const [readTakenOut, setReadTakenOut] = useState(false);
   // another server answers there: ServerGone says so, and nothing typed here goes on
   const [replaced, setReplaced] = useState(false);
   useEffect(() => onServerReplaced(() => setReplaced(true), SERVER), []);
@@ -543,6 +547,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     inSharedHub(location.pathname) ? "articula" : undefined,
     (place?.root && model?.file && inHub(place.root, model.file)) || null,
   );
+  // a hub that has gone silent closes nothing: the line is let go, and the page says that it has no connection
+  const silent = sharedHub?.answers === false;
+  useEffect(() => omc.hubSilent(silent), [omc, silent]);
   const openInHub = (path: string) =>
     /\.mo$/i.test(path) ? void openDocument(`${place!.root}/${path}`) : switchFile(path);
   // another window switched the server's folder or hub: with nothing unsaved this one is loaded again for what is open
@@ -813,7 +820,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
             {/* a shared hub's server is out of reach, or it lets this page in no more */}
             <NoConnection up={!cut || ended || replaced} onTry={() => omc.tryNow()} />
-            {ended && !replaced && <Banner float>{ENDED}</Banner>}
+            {ended && !replaced && <Banner float>{endedWords()}</Banner>}
+            {takenBy !== undefined && !readTakenOut && (
+              <KitDialog title="Taken out of this hub" onClose={() => setReadTakenOut(true)}>
+                <HubGone by={takenBy} />
+              </KitDialog>
+            )}
             {elsewhere && unsaved && (
               <OtherPlace
                 app="Articula"

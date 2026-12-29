@@ -1,6 +1,6 @@
 // Rename a class (#631): the new name, and under it the models that use the class, which are renamed along; those that
 // can't be changed stand apart, with why. It opens at once, and Rename waits for the list.
-import { Dialog, Key } from "@paperboatlab/ui";
+import { composing, Dialog, Key } from "@paperboatlab/ui";
 import { useEffect, useRef, useState } from "react";
 import { type ClassUse, type ClassUses, WHY_LEFT } from "../rename.ts";
 import type { RenameAsk } from "../state/workflow.ts";
@@ -74,7 +74,7 @@ export function RenameDialog({ ask, onClose }: { ask: RenameAsk; onClose: () => 
           spellCheck={false}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !composing(e)) {
               e.preventDefault();
               answer();
             }

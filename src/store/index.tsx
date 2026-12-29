@@ -917,8 +917,17 @@ export function useStudioStore(
     const text = liveNow.current;
     return typeof text === "object" && (inTrash(text.path) || text.status().trash !== undefined) ? text : undefined;
   }, []);
-  // back after a dropped connection: the live text returns by itself, maybe before the server can be asked
-  useEffect(() => omc.onLine?.((up) => void (up && reread())), [omc, reread]);
+  // back after a dropped connection: the live text returns by itself, maybe before the server can be asked. What became
+  // of the file meanwhile was said to nobody, so a guest's page asks that too, as this computer's own does in `reread`
+  useEffect(
+    () =>
+      omc.onLine?.((up) => {
+        if (!up) return;
+        reread();
+        if (guestPage) void followNow.current!().catch(() => {});
+      }),
+    [omc, reread, guestPage],
+  );
 
   const pointer = useRef<ReturnType<typeof pointerWatch>>(undefined);
   useEffect(() => {

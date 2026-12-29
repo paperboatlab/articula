@@ -154,6 +154,31 @@ test("signed out and in again in another tab: back in the page, the text goes on
   assert.deepEqual(errors, []);
 });
 
+// a person may be back in the tab before its text has heard that the sign-in it asks as is over
+test("signed out and in again before the text heard of it: it goes on", { skip, timeout: 120_000 }, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  const file = path.join(hub.root, "Pendulum.mo");
+  await openText(page, "Pendulum.mo");
+  // the text's stream tries again only once the person is signed in and back
+  let tries = 0,
+    release = () => {};
+  const back = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/live/events?*", async (route) => {
+    tries++;
+    await back;
+    await route.continue();
+  });
+  await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
+  assert.ok(await until(() => tries > 0));
+  await signInElsewhere(page, hub.front);
+  release();
+  await typeAfter(page, "// The rod", "// typed after signing in again");
+  assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));
+  assert.deepEqual(errors, []);
+});
+
 test("the hub is shared again: a page from before says that its access ended, then that it can't go on", {
   skip,
   timeout: 180_000,

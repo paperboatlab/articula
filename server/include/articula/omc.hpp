@@ -236,6 +236,9 @@ class Omc {
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc
   // holds unsaved (a shared hub, before each job: the live text writes files omc knows nothing of).
   void read_again();
+  // The files omc read that hold something else by now than it has of them, but for what it holds unsaved: after
+  // read_again(), those it couldn't read.
+  std::vector<std::filesystem::path> stale_files();
   // Reads the package whose outermost package.mo is `package` again, unless omc holds something of it unsaved.
   void read_package_again(const std::filesystem::path& package);
   // Asked before the window moves or deletes files, and told after: what it took away itself isn't kept unsaved.
@@ -353,6 +356,9 @@ void load_class_file(Omc& omc, const std::filesystem::path& file);
 // `also`: a name about to be written in the file `in`, which counts as one there.
 std::vector<std::filesystem::path> load_named(Omc& omc, const std::filesystem::path& in = {},
                                               const std::string& also = {});
+// Before a run of `model`, after read_again(): throws where a file of the folder that the run reads can't be read as it
+// is now, with what omc says of it. omc still holds what the file held before, which is not what anybody sees.
+void refuse_unread(Omc& omc, const std::string& model);
 // The class `file` defines among the loaded user classes (`Pkg.Sub.B` too), or "" when none does.
 std::string class_in_file(Omc& omc, const std::filesystem::path& file);
 

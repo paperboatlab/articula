@@ -990,6 +990,7 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
         omc.read_again();
         if (!from.empty() && !class_is_from(omc, model, from)) load_file(omc, from);
         load_named(omc);
+        refuse_unread(omc, model);
         omc.allow_code();
       } else if (!from.empty()) {
         refuse_other_file(omc, in);  // the page has it read again, with what isn't saved of it

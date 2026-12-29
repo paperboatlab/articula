@@ -15,6 +15,7 @@
 #include "articula/screen.hpp"
 #include "articula/write.hpp"
 #include "ops.hpp"
+#include "text.hpp"
 
 namespace articula {
 
@@ -77,6 +78,20 @@ fs::path file_of(const std::string& named, const fs::path& place, const std::vec
     if (f.stem() == named || (f.filename() == "package.mo" && f.parent_path().filename() == named)) return f;
   const auto& found = beside.empty() ? declaring : beside;
   return found.size() == 1 ? found.front() : fs::path();
+}
+
+// Refuses where omc can't read `file` as it is now: a guest of a share, or another program, is half way through it.
+void refuse_unreadable(Omc& omc, const fs::path& file) {
+  const std::string text = as_read(as_utf8(read_whole(file)));
+  omc.errors();  // what was said before is no answer to this
+  if (!parse_value(omc.call("parseString(" + quote(text) + ", " + quote(file.string()) + ")")).items.empty()) return;
+  std::string why;
+  for (const OmcMessage& m : omc.messages())
+    if (m.level == "error") {
+      why = m.line ? "line " + std::to_string(m.line) + ": " + m.text : m.text;
+      break;
+    }
+  throw say("articula.msg.run-unreadable", {{"file", file.filename().string()}, {"why", why}});
 }
 
 // Loads what came into the packages omc has read, since it read them: another program wrote it, or a guest of the hub.
@@ -148,6 +163,30 @@ std::vector<fs::path> load_named(Omc& omc, const fs::path& in, const std::string
     }
   }
   return made;
+}
+
+void refuse_unread(Omc& omc, const std::string& model) {
+  std::set<fs::path> stale;
+  for (const fs::path& file : omc.stale_files()) stale.insert(real_path(file));
+  if (stale.empty()) return;  // as it usually is: each file is as omc read it
+  const auto alone = omc.alone();
+  const fs::path root = real_path(omc.project());
+  std::set<std::string> held;
+  for (const auto& c : parse_value(omc.call("getClassNames()")).items) held.insert(c.atom);
+  // What the run reads: the model's own file or package, and each one whose class a file among those names. A file
+  // beside them that nothing names holds up no run.
+  std::set<std::string> asked{model.substr(0, model.find('.'))};
+  for (std::deque<std::string> left{*asked.begin()}; !left.empty(); left.pop_front()) {
+    if (!held.contains(left.front())) continue;
+    const fs::path source = text_of(omc.call("getSourceFile(" + left.front() + ")"));
+    if (source.empty() || !at_or_inside(real_path(source), root)) continue;  // a library's
+    for (const auto& [file, _] : allow::read_by(source)) {
+      if (file.extension() != ".mo") continue;
+      if (stale.contains(real_path(file))) refuse_unreadable(omc, file);
+      for (const std::string& named : tops_of(file)->named)
+        if (asked.insert(named).second) left.push_back(named);
+    }
+  }
 }
 
 }  // namespace articula

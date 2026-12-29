@@ -32,6 +32,7 @@ inline constexpr Message all[] = {
     {"articula.msg.outside-folder", "{path} is outside {root}"},
     {"articula.msg.other-hub", "another window opened another hub: nothing was read or written"},
     {"articula.msg.other-file", "{model} isn't the one this window read from {file} any more: nothing is written"},
+    {"articula.msg.run-unreadable", "Nothing ran: {file} can't be read as it is now: {why}"},
     {"articula.msg.read-in-workspace", "only a file in the workspace can be read"},
     {"articula.msg.no-folder", "no folder {path}"},
     {"articula.msg.no-file", "no file {path}"},

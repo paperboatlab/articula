@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Page } from "playwright-core";
 import { acrossIcon } from "../browser.ts";
-import { cards, ended } from "../run-cards.ts";
+import { ended } from "../run-cards.ts";
 import { bare, drag, graphic, move, node } from "./diagram.ts";
 import { hostAndShare, isLive, needsShare } from "./share.ts";
 import { lineAfter, openText, textSeen, type, typeAfter, until } from "./text.ts";
@@ -200,20 +200,24 @@ test("a share that starts while the host simulates lets the run end, and the nex
     // at once, before the host's window has had its moment to read the file
     assert.ok(await until(() => fs.readFileSync(file, "utf8").includes('"Ada was here");')));
     await simulate();
-    // the run fails with what she typed
-    await host.page.getByText("Ada was here").first().waitFor({ timeout: 120_000 });
+    // the run itself fails with what she typed: its card says so (the editor shows her words before any run does)
+    const failed = (words: string) => host.page.locator(".stop-card", { hasText: words });
+    await ended(host.page, 2, 120_000);
+    await failed("Ada was here").waitFor();
     // and what the host has typed this very moment
     await host.page.locator(".stage-text .cm-line", { hasText: "Ada was here" }).click();
     await host.page.keyboard.press("End");
     for (let n = 0; n < 3; n++) await host.page.keyboard.press("ArrowLeft");
     await host.page.keyboard.type(", so was the host");
+    assert.ok(await until(() => fs.readFileSync(file, "utf8").includes('so was the host");')));
     await simulate();
-    await host.page.getByText("Ada was here, so was the host").first().waitFor({ timeout: 120_000 });
-    assert.ok((await cards(host.page)).length >= 1);
+    await ended(host.page, 3, 120_000);
+    await failed("Ada was here, so was the host").waitFor();
     // and an export has what she types now
     await lineAfter(ada.page, "der(w)");
-    await type(ada.page, "  // Ada before the export");
-    assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("before the export")));
+    await type(ada.page, '  assert(time >= 0, "before the export")');
+    await ada.page.keyboard.type(";");
+    assert.ok(await until(() => fs.readFileSync(file, "utf8").includes('"before the export");')));
     await host.page.keyboard.press("ControlOrMeta+e");
     const dialog = host.page.getByRole("dialog", { name: "Export" });
     await dialog.getByRole("option", { name: /^Flat model/ }).click();
@@ -224,6 +228,7 @@ test("a share that starts while the host simulates lets the run end, and the nex
     const flat = path.join(hub.root, "out/Pendulum.flat.mo");
     assert.ok(await until(() => fs.existsSync(flat), 60_000), "no flat model was written");
     assert.match(fs.readFileSync(flat, "utf8"), /so was the host/);
+    assert.match(fs.readFileSync(flat, "utf8"), /before the export/);
     assert.deepEqual([...host.errors, ...ada.errors], []);
   } finally {
     await hub.close();

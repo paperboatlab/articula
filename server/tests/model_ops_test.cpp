@@ -1891,3 +1891,85 @@ TEST_CASE("what is no Modelica name is refused before omc sees it, by every op",
   REQUIRE(same_session());
   fs::remove_all(dir);
 }
+
+// What a share's guest types is written into the file, as another program's work is, and the window reads it in its own
+// time: a run or an export asked before it has must not give what was read earlier.
+TEST_CASE("the window's server runs, and writes out, the files as they are by then", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir =
+      fs::temp_directory_path() /
+      ("articula-since-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Ramp.mo", gain = dir / "Gain.mo", other = dir / "Other.mo";
+  const auto write = [](const fs::path& at, const std::string& text) { std::ofstream(at) << text; };
+  const auto ramp = [&](const std::string& more) {
+    write(file, "model Ramp\n  parameter Real k = 1;\n  Gain g;\n  Real x(start = 0, fixed = true);\n" + more +
+                    "equation\n  der(x) = k * g.y;\nend Ramp;\n");
+  };
+  ramp("");
+  write(gain, "model Gain\n  Real y = 1;\nend Gain;\n");
+  write(other, "model Other\n  Real z = 1;\nend Other;\n");
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", other.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 3}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const auto run = [&] {
+    json reply = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Ramp"}, {"from", file.string()}, {"stop", 1.0}});
+    INFO(reply.dump());
+    return reply;
+  };
+  const auto flat = [&] {
+    return op(omc, {{"id", 5},
+                    {"op", "transfer"},
+                    {"mode", "export"},
+                    {"kind", "flat"},
+                    {"model", "Ramp"},
+                    {"from", file.string()},
+                    {"out", "Ramp.flat.mo"},
+                    {"replace", true}});
+  };
+
+  // nobody asks to catch up: the file of the model, and one it names, are read all the same
+  ramp("  Real twice = 2 * x;\n");
+  json reply = run();
+  REQUIRE(reply["ok"] == true);
+  CHECK(reply["result"]["series"].contains("twice"));
+  write(gain, "model Gain\n  Real y = 3;\nend Gain;\n");
+  reply = run();
+  REQUIRE(reply["ok"] == true);
+  CHECK(reply["result"]["series"]["x"].back().get<double>() == Catch::Approx(3.0));
+  ramp("  Real thrice = 3 * x;\n");
+  reply = flat();
+  REQUIRE(reply["ok"] == true);
+  CHECK(read_text(dir / "Ramp.flat.mo").find("thrice") != std::string::npos);
+
+  // half typed: said, and nothing runs or is written with the text read before
+  ramp("  Real half = \n");
+  reply = run();
+  CHECK(reply["ok"] == false);
+  CHECK(reply.value("msg", "") == "articula.msg.run-unreadable");
+  CHECK(reply.value("error", "").find("Ramp.mo") != std::string::npos);
+  CHECK(flat().value("msg", "") == "articula.msg.run-unreadable");
+  ramp("");
+  CHECK(run()["ok"] == true);
+  write(gain, "model Gain\n  Real y = \nend Gain;\n");
+  reply = run();
+  CHECK(reply.value("msg", "") == "articula.msg.run-unreadable");
+  CHECK(reply.value("error", "").find("Gain.mo") != std::string::npos);
+  write(gain, "model Gain\n  Real y = 1;\nend Gain;\n");
+  // one that the run doesn't read holds up nothing
+  write(other, "model Other\n  Real z = \nend Other;\n");
+  CHECK(run()["ok"] == true);
+
+  // what the window holds unsaved is what runs, whatever the file says meanwhile
+  REQUIRE(op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "setParameterValue(Ramp, k, 5)"}})["ok"] == true);
+  ramp("  Real later = x;\n");
+  reply = run();
+  REQUIRE(reply["ok"] == true);
+  CHECK(reply["result"]["series"]["x"].back().get<double>() == Catch::Approx(5.0));
+  CHECK_FALSE(reply["result"]["series"].contains("later"));
+
+  op(omc, {{"id", 7}, {"op", "close_workspace"}});
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}

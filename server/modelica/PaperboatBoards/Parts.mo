@@ -7,7 +7,7 @@ package Parts "What a board's pins are wired to, and the pin itself"
     Modelica.Electrical.Analog.Interfaces.PositivePin p;
     Modelica.Electrical.Analog.Interfaces.NegativePin n "The board's ground";
     // no current limit and no readings here: each makes a step of a station several times as dear
-    Real drive = -1 "0 to 1: that share of volts (PWM by its mean); -1: open; -2: input with pull-up";
+    Real drive = -1 "0 to 1: that share of volts (PWM by its mean); below 0: open, but -2: input with its pull-up";
   protected
     parameter Modelica.Units.SI.Resistance R = 0.1*volts/amps "Inside a driven pin";
     parameter Modelica.Units.SI.Resistance Ropen = 1e7 "From an open pin to ground";
@@ -21,8 +21,8 @@ package Parts "What a board's pins are wired to, and the pin itself"
     v = p.v - n.v;
     i = -p.i;
     p.i + n.i = 0;
-    g = noEvent(if drive > -0.5 then 1.0 elseif drive > -1.5 then R/Ropen else R/Rpull);
-    E = volts*noEvent(if drive > -0.5 then max(0.0, min(1.0, drive)) elseif drive > -1.5 then 0.0 else 1.0);
+    g = noEvent(if drive >= 0 then 1.0 elseif drive > -1.5 then R/Ropen else R/Rpull);
+    E = volts*noEvent(if drive >= 0 then min(1.0, drive) elseif drive > -1.5 then 0.0 else 1.0);
     g*(v - E) + R*i = 0;
   end Pin;
 
@@ -73,15 +73,15 @@ package Parts "What a board's pins are wired to, and the pin itself"
     parameter Modelica.Units.SI.AngularVelocity fastest = 10.5 "0.1 s for 60 degrees";
     Modelica.Mechanics.Rotational.Interfaces.Flange_b flange "The horn"
       annotation(Placement(transformation(extent = {{90, -10}, {110, 10}})));
-    Real angle(unit = "deg") = -1 "Asked for, 0 to 180; -1: stay";
+    Real angle(unit = "deg") = -1 "Asked for, 0 to 180; below 0: stay";
   protected
     parameter Real wn(unit = "1/s") = 40 "How fast the horn follows";
     Modelica.Units.SI.Angle asked(start = Modelica.Constants.pi/2, fixed = true) "Moves no faster than the servo";
     Modelica.Units.SI.Angle phi(start = Modelica.Constants.pi/2, fixed = true);
     Modelica.Units.SI.AngularVelocity w(start = 0, fixed = true);
   equation
-    der(asked) = noEvent(if angle < -0.5 then 0.0 else
-      max(-fastest, min(fastest, (max(0.0, min(180.0, angle))*Modelica.Constants.pi/180 - asked)/0.02)));
+    der(asked) = noEvent(if angle < 0 then 0.0 else
+      max(-fastest, min(fastest, (min(180.0, angle)*Modelica.Constants.pi/180 - asked)/0.02)));
     // the horn goes where the servo says, whatever hangs on it
     der(phi) = w;
     der(w) = wn^2*(asked - phi) - 2*wn*w;

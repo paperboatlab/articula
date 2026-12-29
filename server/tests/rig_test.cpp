@@ -98,6 +98,10 @@ TEST_CASE("a board's pin, and what is wired to pins", "[rig]") {
   fs::copy(fs::path(ARTICULA_MODELICA) / "PaperboatBoards", dir / "PaperboatBoards", fs::copy_options::recursive);
   std::ofstream(dir / "Bench.mo") << R"(model Bench
   PaperboatBoards.Parts.Pin driven(drive = 1), pulled(drive = -2), open_, one(drive = 0.6), back(drive = 0.6);
+  PaperboatBoards.Parts.Pin below(drive = -0.2), button(drive = -2);
+  // a button from a pin to ground, pressed from 1 s to 2 s
+  Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
+  Modelica.Blocks.Sources.BooleanPulse finger(width = 25, period = 4, startTime = 1);
   PaperboatBoards.Parts.Pin switched(drive = if time < 1 then 0.5 elseif time < 2 then -1 else 1);
   Modelica.Electrical.Analog.Basic.Resistor load(R = 100), loadSwitched(R = 100), likePullUp(R = 35000);
   PaperboatBoards.Parts.Driver forth, reverse;  // each with one input that nothing is wired to
@@ -111,6 +115,11 @@ TEST_CASE("a board's pin, and what is wired to pins", "[rig]") {
   Modelica.Electrical.Analog.Basic.Ground ground;
 equation
   connect(driven.p, load.p);
+  connect(below.n, ground.p);
+  connect(button.n, ground.p);
+  connect(button.p, press.p);
+  connect(press.n, ground.p);
+  connect(finger.y, press.control);
   connect(switched.p, loadSwitched.p);
   connect(pulled.p, likePullUp.p);
   connect(load.n, ground.p);
@@ -143,6 +152,10 @@ end Bench;
   CHECK(at(omc, "driven.p.v", 0.5) == Catch::Approx(4.0));
   CHECK(at(omc, "pulled.p.v", 0.5) == Catch::Approx(2.5));
   CHECK(at(omc, "open_.p.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
+  CHECK(at(omc, "below.p.v", 0.5) == Catch::Approx(0.0).margin(1e-9));  // any drive below 0 but -2 is open
+  CHECK(at(omc, "button.p.v", 0.5) == Catch::Approx(5.0).epsilon(0.001));
+  CHECK(at(omc, "button.p.v", 1.5) == Catch::Approx(0.0).margin(0.01));
+  CHECK(at(omc, "button.p.v", 2.5) == Catch::Approx(5.0).epsilon(0.001));
   CHECK(at(omc, "switched.p.v", 0.5) == Catch::Approx(2.0));
   CHECK(at(omc, "switched.p.v", 1.5) == Catch::Approx(0.0).margin(1e-9));
   CHECK(at(omc, "switched.p.v", 2.5) == Catch::Approx(4.0));

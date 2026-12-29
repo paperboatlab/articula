@@ -723,11 +723,15 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       // a shared hub's export takes omc before it asks, and keeps it until its last call of it (done_with_omc): a right
       // taken away while it waited counts, as for a run, and nothing else is read into omc meanwhile
       if (runs && !waits && shared) its_turn = omc.alone();
+      // What the window's own server runs, or writes out, is what the files say by now, also where its page hasn't read
+      // them yet: a share writes there what its guests type. Read before it is judged and allowed (allow_code, below).
+      if (runs && !shared) omc.read_again();
       // a class the model names may be in a file that came into the folder since the model was opened
       if ((runs && !waits) || op == "check_model" || op == "instantiate_model" || op == "generate") load_named(omc);
       if (runs && !waits) {
         // an export that waited for omc while its person's right was taken away doesn't start
         if (shared && !still_may_run(*shared, session.person.id)) throw say("articula.msg.needs-run");
+        refuse_unread(omc, in.value("model", ""));
         omc.allow_code();  // whoever asks to run it has allowed it
       }
       // a guest who may not run code is given nothing

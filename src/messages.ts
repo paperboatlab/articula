@@ -662,6 +662,16 @@ export const MESSAGES = msg([
     fix: "Save again: the window reads its own file again first.",
   },
   {
+    id: "articula.msg.run-unreadable",
+    level: "error",
+    from: "server",
+    title: "Nothing ran: {file} can't be read as it is now: {why}",
+    params: { file: "the file", why: "what omc says of it, with the line" },
+    meaning:
+      "The file changed, and OpenModelica can't read what it holds now: somebody is half way through a line, or another program wrote it. A run would be of the text read before, which nobody sees any more.",
+    fix: "Correct the file, or wait until whoever is typing in it is done, and run again.",
+  },
+  {
     id: "articula.msg.read-in-workspace",
     level: "error",
     from: "server",

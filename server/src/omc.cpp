@@ -1251,6 +1251,15 @@ void Omc::read_package_again(const fs::path& package) {
   call("getErrorString()");
 }
 
+std::vector<fs::path> Omc::stale_files() {
+  const std::lock_guard lock(impl_->mutex);
+  std::vector<fs::path> out;
+  for (const auto& [file, read] : impl_->read_as)
+    if (std::error_code ec; fs::exists(file, ec) && !Impl::current(file, read) && !impl_->holds_unsaved(file))
+      out.push_back(file);
+  return out;
+}
+
 std::vector<fs::path> Omc::read_files() {
   const std::lock_guard lock(impl_->mutex);
   std::vector<fs::path> out;

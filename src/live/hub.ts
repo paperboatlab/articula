@@ -49,10 +49,32 @@ async function askWho() {
   ({ actor } = (await response.json()) as { actor: string });
 }
 
+/** A text was refused as `was`. Somebody may have signed in again since, in another tab, and this one come back before
+ *  the text heard of it: then the texts go on at once. The same sign-in refused stays refused. */
+async function signedInAnew(was: string) {
+  try {
+    await askWho();
+  } catch {
+    return; // signed out still
+  }
+  if (actor !== was) resumeLive(actor);
+}
+
 /** A guest's page's live text of `path`, as the person signed in. */
 function guestLink(path: string) {
   let revoked = () => {};
-  const c = connect({ path, base: "live/", actor, revoked: () => revoked(), event: heardMoved });
+  /** Who this text asks the hub as. */
+  let as = actor;
+  const c = connect({
+    path,
+    base: "live/",
+    actor,
+    revoked: () => {
+      revoked();
+      void signedInAnew(as);
+    },
+    event: heardMoved,
+  });
   return {
     session: c.session,
     socket: c.socket,
@@ -62,7 +84,10 @@ function guestLink(path: string) {
     onRevoked: (fn: () => void) => {
       revoked = fn;
     },
-    resume: c.resume,
+    resume: (next: string) => {
+      as = next;
+      c.resume(next);
+    },
   };
 }
 

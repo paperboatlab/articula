@@ -6,6 +6,7 @@
 #include "articula/splice.hpp"
 #include "articula/posix.hpp"
 #include "articula/write.hpp"
+#include "rig.hpp"
 #include "shared.hpp"
 #include "text.hpp"
 
@@ -609,9 +610,34 @@ struct Omc::Impl {
     started_once = true;
     exchange("cd(" + quote(workdir.string()) + ")",
              options.timeout);  // builds and results land in the lease's work folder
+    load_boards();
     std::lock_guard lock(cancel_mutex);
     cancel_lease = backend != "native" ? lease.value("id", "") : "";
     cancel_unsure = false;
+  }
+
+  // The boards of the installed toolkits as a Modelica library (rig.cpp), read as the session starts, so that a model
+  // that names one loads. It goes into the session's own folder, on omc's Modelica path: it is a library like the
+  // others there, read-only and not the folder's code.
+  void load_boards() {
+    const BoardLibrary boards = installed_boards();
+    if (boards.files.empty()) return;
+    const fs::path path = workdir / "modelica", library = path / "PaperboatBoards";
+    std::error_code ec;
+    fs::remove_all(library, ec);
+    fs::create_directories(library, ec);
+    for (const auto& [name, text] : boards.files) std::ofstream(library / name, std::ios::binary) << text;
+    const auto said = exchange("getModelicaPath()", options.timeout);
+    if (!said) return;
+    char separator = ':';
+#ifdef _WIN32
+    if (backend == "native") separator = ';';
+#endif
+    exchange("setModelicaPath(" + quote(parse_value(*said).atom + separator + path.string()) + ")", options.timeout);
+    // the standard library first, the newest as the window reads it: the boards' own uses() names the oldest they take
+    if (exchange("loadModel(Modelica)", options.timeout) == "true")
+      exchange("loadModel(PaperboatBoards)", options.timeout);
+    exchange("getErrorString()", options.timeout);  // what omc said of it is nobody's to read
   }
 
   // Why the lease's runtime ended before it served its socket (paperboatd's error and the runtime's last

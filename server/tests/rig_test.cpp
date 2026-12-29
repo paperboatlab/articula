@@ -1,4 +1,6 @@
-// A rig: a board's pins wired to a model. The parts Articula brings for one (server/modelica/PaperboatBoards).
+// A rig: a board's pins wired to a model. The parts Articula brings for one (server/modelica/PaperboatBoards), and the
+// part it makes of an installed board's file (rig.cpp).
+#include "../src/rig.hpp"
 #include "support.hpp"
 
 namespace {
@@ -8,7 +10,93 @@ double at(mo::Omc& omc, const std::string& variable, double time) {
   return std::stod(omc.call("val(" + variable + ", " + std::to_string(time) + ")"));
 }
 
+// A board's file as a toolkit brings it, with what Articula reads of it
+constexpr std::string_view kBoard = R"(name = "Rover Mk2"
+short = "Mk2"
+volts = 3.3
+bits = 12
+amps = 0.008
+
+[pins]
+digital = ["D1", "D2"]
+analog = ["IN1"]
+pwm = ["D2"]
+
+[picture]
+size = [300, 200]
+pins = [{ pin = "D1", at = [40, 8] }, { pin = "D2", text = "2", at = [60, 8] }, { pin = "IN1", at = [8, 60] },
+        { pin = "GND", at = [200, 192] }, { pin = "3V3", at = [220, 192] }]
+)";
+
+// A Paperboat folder with a toolkit of two boards, the second without volts, bits and amps
+struct Toolkits {
+  fs::path home = fs::temp_directory_path() / "articula-rig-board-test";
+  Toolkits() {
+    fs::remove_all(home);
+    const fs::path rover = home / "toolkits" / "rover";
+    fs::create_directories(rover / "targets");
+    std::ofstream(rover / "toolkit.toml") << "name = \"rover\"\n";
+    std::ofstream(rover / "targets" / "mk2.toml") << kBoard;
+    std::ofstream(rover / "targets" / "old-one.toml") << "name = \"Rover\"\n[pins]\ndigital = [\"D1\"]\n";
+  }
+  ~Toolkits() { fs::remove_all(home); }
+};
+
 }  // namespace
+
+TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
+  const Toolkits installed;
+  const mo::BoardLibrary boards = mo::board_library(installed.home / "toolkits");
+  CHECK(boards.notes ==
+        std::vector<std::string>{"No part for Rover (rover/old-one): its board file gives no volts, bits and amps"});
+  std::map<std::string, std::string> files(boards.files.begin(), boards.files.end());
+  REQUIRE(files.contains("rover.mo"));
+  CHECK(files.contains("package.mo"));
+  CHECK(files.contains("Parts.mo"));
+  const std::string& rover = files.at("rover.mo");
+  CHECK(rover.find("model mk2 \"Rover Mk2\"") != std::string::npos);
+  CHECK(rover.find("old_one") == std::string::npos);
+  // D1 at (40, 8) of 300x200, the longer side made 200: (-73, 61)
+  CHECK(rover.find("PositivePin D1 annotation(Placement(transformation(extent = {{-76, 58}, {-70, 64}})))") !=
+        std::string::npos);
+  // the supply, where the picture prints 3V3
+  CHECK(rover.find("PositivePin V3_3 \"The board's supply\" annotation(Placement(transformation(extent = "
+                   "{{44, -64}, {50, -58}})))") != std::string::npos);
+
+  // a toolkit still being installed, and one without boards: nothing
+  std::ofstream(installed.home / "toolkits" / "rover" / ".installing") << "";
+  CHECK(mo::board_library(installed.home / "toolkits").files.empty());
+  CHECK(mo::board_library(installed.home / "none").files.empty());
+}
+
+TEST_CASE("a model that names an installed board loads as omc starts, with its pins", "[rig]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
+  const Toolkits installed;
+  const SetEnv home("PAPERBOAT_HOME", installed.home.string());
+  std::ofstream(installed.home / "Wired.mo") << R"(model Wired
+  PaperboatBoards.rover.mk2 board(pinD1(drive = 1));
+  Modelica.Electrical.Analog.Basic.Resistor load(R = 100), sensor(R = 1000);
+  Modelica.Electrical.Analog.Basic.Ground ground;
+equation
+  connect(board.D1, load.p);
+  connect(load.n, board.GND);
+  connect(board.V3_3, sensor.p);
+  connect(sensor.n, board.GND);
+  connect(board.GND, ground.p);
+end Wired;
+)";
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadFile(" + mo::quote((installed.home / "Wired.mo").string()) + ")") == "true");
+  const std::string run = omc.call("simulate(Wired, stopTime = 1)");
+  INFO(run << omc.call("getErrorString()"));
+  REQUIRE(run.find("The simulation finished successfully") != std::string::npos);
+  // 3.3 V behind 0.1 x 3.3 V / 8 mA inside the pin
+  CHECK(at(omc, "board.D1.v", 0.5) == Catch::Approx(3.3 * 100 / (100 + 0.1 * 3.3 / 0.008)));
+  CHECK(at(omc, "board.V3_3.v", 0.5) == Catch::Approx(3.3));
+  CHECK(at(omc, "board.D2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
+}
 
 TEST_CASE("a board's pin, and what is wired to pins", "[rig]") {
   if (!have_omc()) SKIP("omc not installed");

@@ -29,6 +29,7 @@ import {
   loadSettings,
   Morph,
   onServerReplaced,
+  OtherPlace,
   parseRecent,
   type RecentEntry,
   ServerGone,
@@ -63,7 +64,6 @@ import { GuestContext, guestRecent, useGuest } from "./shell/guest.ts";
 import { useHubs } from "./shell/hubs.ts";
 import { useLayout } from "./shell/layout.ts";
 import type { NewClassSpec } from "./shell/newClass.ts";
-import { Elsewhere } from "./shell/Elsewhere.tsx";
 import { OpenDialogs } from "./shell/OpenDialogs.tsx";
 import { Opening } from "./shell/Opening.tsx";
 import { opened, type PlaceExample, usePlace } from "./shell/place.tsx";
@@ -548,7 +548,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const openInHub = (path: string) =>
     /\.mo$/i.test(path) ? void openDocument(`${place!.root}/${path}`) : switchFile(path);
   // another window switched the server's folder or hub: with nothing unsaved this one is loaded again for what is open
-  // now; with something, it keeps it and says so (Elsewhere), and once its own is open again its changes are made anew
+  // now; with something, it keeps it and says so (the kit's OtherPlace), and once its own is open again its changes are made anew
   const [elsewhere, setElsewhere] = useState<OpenPlace | null>(null);
   useEffect(() => omc.onElsewhere(setElsewhere), [omc]);
   const loadOpen = () => {
@@ -817,19 +817,19 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             <NoConnection up={!cut || ended || replaced} onTry={() => omc.tryNow()} />
             {ended && !replaced && <Banner float>{ENDED}</Banner>}
             {elsewhere && unsaved && (
-              <Elsewhere
+              <OtherPlace
+                app="Articula"
+                own={{ kind: place?.kind, name: place?.name ?? "this window's folder" }}
                 open={elsewhere}
-                own={place}
-                file={fileDirty ? (workingFile ?? "the model") : (boards.shown?.board.name ?? "a Board")}
-                back={() => omc.op("open_folder", { path: place?.root })}
-                discard={() => {
+                files={[fileDirty ? (workingFile ?? "the model") : (boards.shown?.board.name ?? "a Board")]}
+                onBack={() => omc.op("open_folder", { path: place?.root })}
+                onDiscard={() => {
                   flushSync(() => setLeaving(true)); // given up: the page doesn't ask about it
                   loadOpen();
                 }}
                 text={() =>
                   (!fileDirty ? null : textDirty ? editorHandle.current?.text() : actions.changedText()) ?? null
                 }
-                copy={(text) => void notes.copy(text, "Text")}
               />
             )}
           </HelpScope>

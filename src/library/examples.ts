@@ -4,29 +4,14 @@
 // ExampleOffer: what the package adds, from its install's dry run), and Install and open installs it as every
 // install does (package_install), then opens it.
 import { useCallback, useEffect, useState } from "react";
-import {
-  installOffer,
-  offeredAddons,
-  offeredVersion,
-  type Example,
-  type ExampleOfferAdapter,
-  type OfferedAddon,
-  type useToasts,
-} from "@paperboatlab/ui";
+import { offeredVersion, useExampleOffer, type Example, type OfferedExample, type useToasts } from "@paperboatlab/ui";
 import type { MessageId } from "../messages.ts";
 import type { OmcClient } from "../omc/omc.ts";
 import { failed, toast } from "../shell/docs.ts";
 import { waitJob } from "./make.ts";
 
-/** The offer to install the package of an example you don't have: which, and what the package adds. */
-export type Offer = {
-  id: string;
-  name: string;
-  pkg: string;
-  version?: string;
-  index?: string;
-  adds?: OfferedAddon[];
-};
+/** An example to offer with the package to install for it. */
+export type Offer = Omit<OfferedExample, "key" | "adds">;
 
 /** Installs a package as every install does, to its end; without a version, the one the dry run gives. */
 export async function installPackage(
@@ -62,78 +47,34 @@ export function useExamples(
   );
   useEffect(() => void readExamples(), [readExamples]);
   useEffect(() => void (searching && readExamples()), [searching, readExamples]);
-  const [offer, setOffer] = useState<Offer | null>(null);
-  const offerExample = (o: Offer) => {
-    setOffer(o);
-    const said = (adds: OfferedAddon[]) => setOffer((x) => (x && x.id === o.id ? { ...x, adds } : x));
-    omc.op("package_plan", { package: o.pkg }).then(
-      (plan) => said(offeredAddons(plan)),
-      () => said([]),
-    );
-  };
-  const exampleOpen = (id: string) => omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id });
-  const offerFromOpen = (id: string, result: unknown) => {
-    const i = installOffer(result);
-    if (i)
-      offerExample({
-        id,
-        name: examples.find((x) => x.id === id)?.name ?? id.split("/").pop()!,
-        pkg: i.package,
-        version: i.version || undefined,
-      });
-  };
-  const openExample = (id: string) =>
-    exampleOpen(id).then(
-      (r) => offerFromOpen(id, r),
-      (e) => fail(e, "articula.msg.example-not-opened"),
-    );
-  const offerAdapter = (o: Offer): ExampleOfferAdapter => {
-    const version = o.version ?? examples.find((x) => x.id === o.id)?.version ?? "";
-    return {
-      install: async () => {
-        const t = show({
-          ...toast("articula.msg.library-installing", { package: o.pkg, line: `for the example ${o.name}` }),
-          state: "working",
-        });
-        try {
-          await installPackage(omc, o.pkg, version, (line) =>
-            show({ id: t, ...toast("articula.msg.library-installing", { package: o.pkg, line }), state: "working" }),
-          );
-          await readExamples();
-          show({
-            id: t,
-            ...toast("articula.msg.library-installed", {
-              package: o.pkg,
-              version: version ? ` ${version}` : "",
-              example: o.name,
-            }),
-          });
-        } catch (e) {
-          show({ id: t, ...failed("articula.msg.library-not-installed", e, { package: o.pkg }) });
-          throw e;
-        }
-      },
-      open: async () => {
-        try {
-          const result = await exampleOpen(o.id);
-          const i = installOffer(result);
-          if (i) {
-            offerExample({
-              id: o.id,
-              name: examples.find((x) => x.id === o.id)?.name ?? o.name,
-              pkg: i.package,
-              version: i.version || undefined,
-            });
-            throw new Error(`${o.name} still needs ${i.package} to open`);
-          }
-        } catch (e) {
-          const error = e instanceof Error ? e : new Error(String(e));
-          fail(error, "articula.msg.example-not-opened");
-          throw error;
-        }
-      },
-      error: (cause) => (cause instanceof Error ? cause.message : String(cause)),
-    };
-  };
-  return { examples, offer, offerExample, closeOffer: () => setOffer(null), openExample, offerAdapter };
+  // one of a package you don't have is offered first, then installed and opened (the kit's useExampleOffer)
+  const {
+    offer,
+    offerExample,
+    closeOffer,
+    openExample,
+    adapter: offerAdapter,
+  } = useExampleOffer({
+    examples,
+    open: (id) => omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id }),
+    plan: (pkg) => omc.op("package_plan", { package: pkg }),
+    install: async (o, line) => {
+      await installPackage(omc, o.pkg, o.version, line);
+      await readExamples();
+    },
+    show,
+    said: {
+      installing: (o, line) =>
+        toast("articula.msg.library-installing", { package: o.pkg, line: line ?? `for the example ${o.name}` }),
+      installed: (o) =>
+        toast("articula.msg.library-installed", {
+          package: o.pkg,
+          version: o.version ? ` ${o.version}` : "",
+          example: o.name,
+        }),
+      notInstalled: (o, e) => failed("articula.msg.library-not-installed", e, { package: o.pkg }),
+    },
+    failed: (e) => fail(e instanceof Error ? e : new Error(String(e)), "articula.msg.example-not-opened"),
+  });
+  return { examples, offer, offerExample, closeOffer, openExample, offerAdapter };
 }

@@ -90,7 +90,7 @@ function Page() {
       </button>
       {offer && (
         <ExampleOffer
-          key={`${offer.id}:${offer.pkg}:${offer.version ?? ""}`}
+          key={offer.key}
           name={offer.name}
           pkg={offer.pkg}
           version={offer.version}

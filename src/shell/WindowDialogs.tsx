@@ -4,6 +4,7 @@ import {
   type Command,
   ExampleOffer,
   type ExampleOfferAdapter,
+  type OfferedExample,
   type HelpProvider,
   HelpScope,
   HelpWindow,
@@ -28,7 +29,6 @@ import {
 } from "@paperboatlab/ui/workspace";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { type ClassIndex, indexRow } from "../library/classIndex.ts";
-import type { Offer } from "../library/examples.ts";
 import { MslOffer } from "../library/MslOffer.tsx";
 import { Packages } from "../library/Packages.tsx";
 import { PartSays } from "../library/PartSays.tsx";
@@ -65,11 +65,11 @@ export type WindowDialogsProps = {
   fromPaperboat: ReturnType<typeof usePaperboatRows>;
   helpProvider: HelpProvider;
   hub: AppHub | undefined;
-  offerAdapter: (o: Offer) => ExampleOfferAdapter;
+  offerAdapter: (o: OfferedExample) => ExampleOfferAdapter;
   messages: Message[];
   model: StudioModel | undefined;
   notes: ReturnType<typeof useToasts>;
-  offer: Offer | null;
+  offer: OfferedExample | null;
   omc: OmcClient;
   openMessage: (message: Message) => void;
   openStop: (f: RunFailure) => void;
@@ -263,7 +263,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
       {offer && (
         <HelpScope id={HELP["example-offer"]}>
           <ExampleOffer
-            key={`${offer.id}:${offer.pkg}:${offer.version ?? ""}`}
+            key={offer.key}
             name={offer.name}
             pkg={offer.pkg}
             version={offer.version}

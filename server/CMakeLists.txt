@@ -184,6 +184,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/packages_test.cpp
     tests/posix_test.cpp
     tests/results_test.cpp
+    tests/rig_test.cpp
     tests/run_file_test.cpp
     tests/run_log_test.cpp
     tests/station_test.cpp
@@ -198,6 +199,7 @@ if(ARTICULA_BUILD_TESTS)
   )
   target_compile_definitions(articula_tests PRIVATE
     ARTICULA_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+    ARTICULA_MODELICA="${CMAKE_CURRENT_SOURCE_DIR}/modelica"
     PAPERBOAT_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
     ARTICULA_SANDBOX="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/sandbox.sh"
     ARTICULA_SERVER_BIN="$<TARGET_FILE:articula-server>")

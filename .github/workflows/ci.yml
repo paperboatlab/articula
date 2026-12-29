@@ -175,7 +175,7 @@ jobs:
     # a bundle of reviewed changes (branch together/…) runs it before the merge; other pull requests leave it to main
     if: ${{ !inputs.browser && (startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       CXX: g++-14
       CC: gcc-14

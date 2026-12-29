@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { buildPage, launch, skipPage } from "./browser.ts";
+import { buildPage, editorText, launch, skipPage } from "./browser.ts";
 
 test("the Text view keeps each file's undo across files and a rename; trashed and back, it starts afresh", {
   skip: skipPage,
@@ -21,7 +21,7 @@ test("the Text view keeps each file's undo across files and a rename; trashed an
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(url);
     const code = page.locator(".cm-content");
-    const text = () => code.innerText();
+    const text = () => editorText(code);
     const until = async (f: () => Promise<boolean>, what: string) => {
       for (let i = 0; i < 100 && !(await f()); i++) await page.waitForTimeout(50);
       assert.ok(
@@ -93,8 +93,8 @@ test("what somebody else wrote into the file is no step of Ctrl Z, with words of
     await page.goto(url);
     const code = page.locator(".cm-content");
     const reads = async (has: string, what: string) => {
-      for (let i = 0; i < 100 && !(await code.innerText()).includes(has); i++) await page.waitForTimeout(50);
-      assert.ok((await code.innerText()).includes(has), what);
+      for (let i = 0; i < 100 && !(await editorText(code)).includes(has); i++) await page.waitForTimeout(50);
+      assert.ok((await editorText(code)).includes(has), what);
     };
     // the guest's line comes into the file: seen at the next look, which the window's return asks for
     const guest = (line: string, file = "/w/A.mo") =>
@@ -109,7 +109,7 @@ test("what somebody else wrote into the file is no step of Ctrl Z, with words of
       await code.click();
       await page.keyboard.press("ControlOrMeta+z");
       await page.waitForTimeout(300);
-      return code.innerText();
+      return editorText(code);
     };
 
     await reads("model A", "shown");
@@ -152,8 +152,8 @@ test("Ctrl Z never changes a line that somebody else has changed since: that ste
     await page.goto(url);
     const code = page.locator(".cm-content");
     const reads = async (has: string) => {
-      for (let i = 0; i < 100 && !(await code.innerText()).includes(has); i++) await page.waitForTimeout(50);
-      assert.ok((await code.innerText()).includes(has), `the text reads ${has}: ${await code.innerText()}`);
+      for (let i = 0; i < 100 && !(await editorText(code)).includes(has); i++) await page.waitForTimeout(50);
+      assert.ok((await editorText(code)).includes(has), `the text reads ${has}: ${await editorText(code)}`);
     };
     // words at the end of a line, as one step of their own
     const type = async (line: number, words: string) => {
@@ -183,7 +183,7 @@ test("Ctrl Z never changes a line that somebody else has changed since: that ste
       await code.click();
       for (let i = 0; i < times; i++) await page.keyboard.press("ControlOrMeta+z");
       await page.waitForTimeout(300);
-      return code.innerText();
+      return editorText(code);
     };
     const fresh = async () => {
       await page.goto(url);
@@ -198,7 +198,7 @@ test("Ctrl Z never changes a line that somebody else has changed since: that ste
     assert.match(await undo(), /model A \/\/ gain is 25\n/);
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await page.waitForTimeout(300);
-    assert.match(await code.innerText(), /model A \/\/ gain is 25\n/, "nor does Ctrl Shift Z");
+    assert.match(await editorText(code), /model A \/\/ gain is 25\n/, "nor does Ctrl Shift Z");
 
     // a newer step in another line stays, and the one before it on their line goes
     await fresh();
@@ -228,7 +228,7 @@ test("Ctrl Z never changes a line that somebody else has changed since: that ste
     assert.match(after, /theirs/);
 
     // a whole line of theirs that came in within what a step would take stays a line of its own
-    const lines = async () => (await code.innerText()).split("\n").map((l) => l.trim());
+    const lines = async () => (await editorText(code)).split("\n").map((l) => l.trim());
     for (const [above, their] of [
       ["Real x;", "// note by them"],
       ["Real x; // the state", "Real theirs;"],
@@ -290,14 +290,14 @@ test("what the window itself wrote from another view is a step of Ctrl Z, and wh
     await page.goto(url);
     const code = page.locator(".cm-content");
     const reads = async (has: string) => {
-      for (let i = 0; i < 100 && !(await code.innerText()).includes(has); i++) await page.waitForTimeout(50);
-      assert.ok((await code.innerText()).includes(has), `the text reads ${has}: ${await code.innerText()}`);
+      for (let i = 0; i < 100 && !(await editorText(code)).includes(has); i++) await page.waitForTimeout(50);
+      assert.ok((await editorText(code)).includes(has), `the text reads ${has}: ${await editorText(code)}`);
     };
     const undo = async () => {
       await code.click();
       await page.keyboard.press("ControlOrMeta+z");
       await page.waitForTimeout(300);
-      return code.innerText();
+      return editorText(code);
     };
     await reads("model A");
     await code.click();

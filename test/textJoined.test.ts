@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { buildPage, launch, skipPage } from "./browser.ts";
+import { buildPage, editorText, launch, skipPage } from "./browser.ts";
 
 const options = { skip: skipPage, timeout: 60_000 };
 let dir: string, url: string, browser: Browser;
@@ -39,7 +39,7 @@ async function typed(hash = "", also = "") {
 /** Somebody else writes the file. */
 const writes = (page: Page, from: string, to: string) =>
   page.evaluate(([a, b]) => void (window.state.disk = window.state.disk.replace(a, b)), [from, to]);
-const text = async (page: Page) => (await page.locator(".cm-line").allInnerTexts()).map((l) => l.trimEnd());
+const text = async (page: Page) => (await editorText(page.locator(".cm-content"))).split("\n").map((l) => l.trimEnd());
 const says = (page: Page, line: string) => page.locator(".cm-line", { hasText: line }).waitFor({ timeout: 8000 });
 const asks = (page: Page) => page.getByRole("dialog", { name: "A.mo changed on disk" });
 const save = async (page: Page) => {

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { CTRL, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, editorText, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("textWhileBusy.test.ts", { omc: true });
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
@@ -256,7 +256,7 @@ test("on the way to a model opened before, the text takes no letters that would 
     await page.mouse.click(line.x + line.width - 2, line.y + line.height / 2);
     await page.keyboard.press("End");
     await page.keyboard.type(" two");
-    assert.doesNotMatch(await editor.innerText(), /two/, "no letters are taken into the text that is leaving");
+    assert.doesNotMatch(await editorText(editor), /two/, "no letters are taken into the text that is leaving");
     release();
     await page.getByRole("main", { name: "Tank" }).waitFor({ timeout: 60_000 });
     await tab("Pipe").click();

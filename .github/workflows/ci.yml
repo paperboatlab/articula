@@ -55,7 +55,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.19.0 # what the release asks for: its stations draw a 3D view's mesh files
+      PAPERBOAT_VERSION: v0.19.0 # the release asks for 0.17.0 or newer: older stations send no 3D view's mesh files
       MALACHITE_VERSION: v0.15.5 # the two apps a share opens a hub with, beside this checkout
       SIMPLICIAL_VERSION: v0.14.1
       GH_TOKEN: ${{ github.token }}
@@ -180,7 +180,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.19.0 # what the release asks for: its stations draw a 3D view's mesh files
+      PAPERBOAT_VERSION: v0.19.0 # the release asks for 0.17.0 or newer: older stations send no 3D view's mesh files
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -229,7 +229,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.19.0 # what the release asks for; the tests make hubs with `paperboat hub`, new in 0.12
+      PAPERBOAT_VERSION: v0.19.0 # the release asks for 0.17.0 or newer; the tests make hubs with `paperboat hub`, new in 0.12
       GH_TOKEN: ${{ github.token }}
       ARTICULA_SERVER_STRICT: 1 # a missing tool fails a file here, never skips it
     steps:

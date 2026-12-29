@@ -2017,7 +2017,8 @@ export function useStudioStore(
         jobs.current.add(job);
         const run = onFile(of, async () => {
           if (stops.current !== before) throw new Error("cancelled"); // while its file was loaded
-          return omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
+          const asked = !omc.down;
+          const answer = omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
             "simulate",
             {
               ...of,
@@ -2031,6 +2032,11 @@ export function useStudioStore(
             },
             onStage && ((stage, _, said, time) => onStage(stage, said, time)),
           );
+          return answer.catch((e: Error) => {
+            // a shared hub's page lost its line with the run under way (its right was changed, the network went): the
+            // run goes on at the server, which says how once the line is back
+            throw asked && omc.down ? Object.assign(e, { goesOn: true }) : e;
+          });
         }).finally(() => jobs.current.delete(job));
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);

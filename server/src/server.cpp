@@ -1126,6 +1126,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   // a Modelica library installed or removed anywhere (paperboat#258): every page hears it, loads it and refreshes its
   // Library; gone before the server stops, so nothing is sent after
+  std::atomic<bool> parts_due{false};  // a toolkit may have brought or changed boards: looked at between omc's calls
   std::optional<PackageWatch> packages;
   packages.emplace(
       [&](const json& change) {
@@ -1150,7 +1151,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       [&] {  // paperboatd went: what it said may no longer hold
         std::lock_guard lock(mutex);
         engine_now = nullptr;
-      });
+      },
+      [&] { parts_due = true; });
   // paperboatd says the engine's start once, to who has subscribed: the watch is, before omc asks for its runtime
   omc.on_daemon(packages->subscriber(std::chrono::seconds(2)));
   server.start();
@@ -1182,6 +1184,24 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
         }
       }
       if (turn++ % 4 == 0) server_state().boards.look();
+      // a toolkit with boards installed, updated or removed: omc's library of them is made anew and the pages read what
+      // they show of it again. While a call holds omc, after it.
+      bool parts = false;
+      if (parts_due.load()) {
+        if (const auto held = omc.if_free(); held) {
+          parts_due = false;
+          try {
+            parts = omc.renew_boards();
+          } catch (const std::exception& e) {
+            std::cerr << "articula: the boards' library: " << e.what() << '\n';
+          }
+        }
+      }
+      if (parts) {
+        for (const std::string& note : installed_boards().notes)  // why a board has no part, as a page hears it first
+          push(wire({{"op", "log"}, {"level", "info"}, {"text", note}}));
+        push(wire({{"op", "parts"}}));
+      }
       std::error_code ec;
       const fs::path f = paperboat_home() / "settings.json";
       const auto t = fs::last_write_time(f, ec);

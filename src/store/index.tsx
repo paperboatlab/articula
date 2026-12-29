@@ -399,6 +399,9 @@ export type Actions = {
    *  model's own left as it is; refused while another view has unsaved edits. */
   saveText(text: string, base: string | null, as?: string): Promise<void>;
   loadLibrary(lib: string, version?: string): Promise<void>;
+  /** The installed boards' parts are other ones (a toolkit installed, updated or removed): what shows of them is read
+   *  again. */
+  renewParts(): Promise<void>;
 };
 
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
@@ -2347,6 +2350,12 @@ export function useStudioStore(
           }
           say(`Loaded library ${raw}`);
           // parts of it that showed without a picture are read again
+          forgetOwn();
+          await refresh().catch(() => undefined);
+        });
+      },
+      async renewParts() {
+        await enqueue(async () => {
           forgetOwn();
           await refresh().catch(() => undefined);
         });

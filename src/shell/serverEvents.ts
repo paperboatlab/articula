@@ -74,6 +74,20 @@ export function useServerEvents(o: ServerEventsOf) {
       }),
     [omc, show],
   );
+  // A toolkit with boards installed, updated or removed anywhere: omc has its parts by now. The model and the Library
+  // read them again; nothing is said, as whatever installed it has.
+  const renewParts = useRef(actions.renewParts);
+  renewParts.current = actions.renewParts;
+  useEffect(
+    () =>
+      omc.onParts(() => {
+        void renewParts.current().finally(() => {
+          setLibraries((n) => n + 1);
+          recheckNeeds.current();
+        });
+      }),
+    [omc],
+  );
   // The engine's news (paperboat#663): Podman starting or failed, its machine missing (made only by the key, through the
   // server), a failed pull, a runtime run natively or emulated. The kit says each once; the splash says "Starting Podman".
   const listen = useCallback(

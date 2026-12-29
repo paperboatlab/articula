@@ -8,6 +8,7 @@
 
 #include <paperboat/pbr/results.hpp>
 
+#include "../src/kept.hpp"
 #include "../src/results.hpp"
 #include "../src/state.hpp"
 #include "articula/posix.hpp"
@@ -114,70 +115,96 @@ TEST_CASE("the page reads and writes results files by Paperboat's service, in th
   CHECK(page.write("new.pbr") == 403);
 }
 
-TEST_CASE("no page reaches an app's kept runs, the host's own or a guest's", "[results][shared]") {
+TEST_CASE("a page reads this server's own kept runs by name, saves them, and reaches no others", "[results][shared]") {
   const Store store;
   const Service service(store.socket.parent_path());
-  // one kept run that is finished and one still being written, as a server writes them: the runs of any folder
   const paperboat::pbr::Client itself(store.socket.parent_path() / "pbr.sock");
-  const auto begin = [&] {
+  const std::string own = mo::run_spool(), other = "articula";
+  // one kept run that is finished and one still being written in each place, as a server writes them
+  const auto begin = [&](const std::string& spool) {
     const json run{{"kind", "results"},
-                   {"spool", "articula"},
+                   {"spool", spool},
                    {"name", "secret"},
                    {"keep", 3},
                    {"manifest", {{"origin", {{"app", "articula"}}}}}};
     return json::parse(itself.take({"POST", "write", {}, {}, run.dump()}));
   };
-  const json kept = begin();
-  itself.take(
-      {"POST", "write/" + kept.at("id").get<std::string>() + "/finish", {{"root", "spool:articula"}}, {}, "{}"});
-  const std::string run = kept.at("path").get<std::string>(), writing = begin().at("id").get<std::string>();
-  std::string at = run;
-  for (std::size_t space; (space = at.find(' ')) != std::string::npos;) at.replace(space, 1, "%20");
-  const auto there = [&] { return itself.ask({"GET", "head", {{"root", "spool:articula"}, {"path", run}}}).status; };
-  REQUIRE(there() == 200);
+  struct There {
+    std::string run, at, writing;  // `at`: `run` as a query has it
+  };
+  const auto filled = [&](const std::string& spool) {
+    const json kept = begin(spool);
+    itself.take(
+        {"POST", "write/" + kept.at("id").get<std::string>() + "/finish", {{"root", "spool:" + spool}}, {}, "{}"});
+    There out{.run = kept.at("path").get<std::string>(), .at = {}, .writing = begin(spool).at("id").get<std::string>()};
+    out.at = out.run;
+    for (std::size_t space; (space = out.at.find(' ')) != std::string::npos;) out.at.replace(space, 1, "%20");
+    return out;
+  };
+  const There mine = filled(own), others = filled(other);
+  const auto there = [&](const std::string& spool, const There& one) {
+    return itself.ask({"GET", "head", {{"root", "spool:" + spool}, {"path", one.run}}}).status;
+  };
+  REQUIRE(there(own, mine) == 200);
+  REQUIRE(there(other, others) == 200);
 
-  const auto tries = [&](Asked& page) {
-    // a spool that the page names as its root is not heard: the root is the open folder's
-    CHECK(page.ask("GET", "head?root=spool:articula&path=" + at).status == 404);
-    CHECK(page.ask("GET", "results/rows?root=spool:articula&table=main&path=" + at).status == 404);
-    const Reply found = page.ask("GET", "find?root=spool:articula&deep=true");
+  const auto saves = [&](const std::string& spool, const There& one, const std::string& to) {
+    return json{{"app", "articula"},
+                {"app_version", "1"},
+                {"source", {{"spool", spool}, {"run", one.run}}},
+                {"to", {{"path", to}}}};
+  };
+  const auto tries = [&](Asked& page, const std::string& saved) {
+    const std::string root = "root=spool:" + own;
+    // read by its name, and saved into the folder
+    CHECK(page.ask("GET", "head?" + root + "&path=" + mine.at).status == 200);
+    CHECK(page.ask("POST", "subset", saves(own, mine, saved)).status == 200);
+    // never listed, changed, removed or added to
+    CHECK(page.ask("GET", "find?" + root + "&deep=true").status == 403);
+    CHECK(page.ask("GET", "events?" + root).status == 403);
+    CHECK(page.ask("PATCH", "file?" + root + "&path=" + mine.at, {{"app", "x"}, {"title", "y"}}).status == 403);
+    CHECK(page.ask("DELETE", "runs?" + root + "&path=" + mine.at).status == 403);
+    CHECK(page.ask("POST", "write",
+                   {{"kind", "results"},
+                    {"spool", own},
+                    {"name", "added"},
+                    {"manifest", {{"origin", {{"app", "articula"}}}}}})
+              .status == 403);
+    // another server's or app's: a spool that the page names as its root is not heard, the root is the open folder's
+    CHECK(page.ask("GET", "head?root=spool:" + other + "&path=" + others.at).status == 404);
+    CHECK(page.ask("GET", "results/rows?root=spool:" + other + "&table=main&path=" + others.at).status == 404);
+    const Reply found = page.ask("GET", "find?root=spool:" + other + "&deep=true");
     CHECK(found.status == 200);
-    CHECK(found.body.find("secret") == std::string::npos);
-    CHECK(page.ask("DELETE", "runs?root=spool:articula&path=" + at).status >= 400);
+    CHECK(found.body.find(others.run) == std::string::npos);
+    CHECK(page.ask("DELETE", "runs?root=spool:" + other + "&path=" + others.at).status >= 400);
     // nor one that a request's body names
     for (const char* route : {"subset", "export"}) {
       INFO(route);
-      CHECK(page.ask("POST", route,
-                     {{"app", "articula"},
-                      {"app_version", "1"},
-                      {"source", {{"spool", "articula"}, {"run", run}}},
-                      {"to", {{"path", "taken.pbr"}}}})
-                .status == 403);
+      CHECK(page.ask("POST", route, saves(other, others, "taken.pbr")).status == 403);
     }
-    CHECK(page.ask("POST", "write",
-                   {{"kind", "results"},
-                    {"spool", "articula"},
-                    {"name", "mine"},
-                    {"manifest", {{"origin", {{"app", "articula"}}}}}})
-              .status == 403);
     // and a write that is under way is its root's
-    CHECK(page.ask("POST", "write/" + writing + "/finish", json::object()).status == 404);
-    CHECK(page.ask("DELETE", "write/" + writing).status == 404);
+    for (const There* one : {&mine, &others}) {
+      CHECK(page.ask("POST", "write/" + one->writing + "/finish", json::object()).status == 404);
+      CHECK(page.ask("DELETE", "write/" + one->writing).status == 404);
+    }
   };
 
   mo::Omc omc;
   REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
   Asked host;
-  tries(host);
+  tries(host, "host.pbr");
+  CHECK(fs::exists(store.hub / "host.pbr"));
   // a hub of this case's own: what the server reads of a hub.toml it keeps by the hub's path
   const fs::path hub = fs::canonical(store.base) / "kept-runs-hub";
   fs::create_directories(hub / ".paperboat");
   std::ofstream(hub / ".paperboat" / "hub.toml") << "id = \"h1\"\n";  // a guest who may write
   mo::server_state().shared = mo::Shared{"token", false, "", hub};
   Asked ada{.person = "Ada"};
-  tries(ada);
+  tries(ada, "ada.pbr");
   mo::server_state().shared.reset();
-  CHECK(there() == 200);
+  CHECK(fs::exists(hub / "ada.pbr"));
+  CHECK(there(own, mine) == 200);
+  CHECK(there(other, others) == 200);
   CHECK_FALSE(fs::exists(hub / "taken.pbr"));
   CHECK_FALSE(fs::exists(store.hub / "taken.pbr"));
 }

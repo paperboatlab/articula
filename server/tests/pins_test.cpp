@@ -238,13 +238,13 @@ TEST_CASE("a pin never takes the name or the number of another", "[kept][pins]")
 TEST_CASE("a run of more variables than a results file holds is refused with that as the reason", "[kept][pins]") {
   const Lab lab;
   json names = json::array();
-  for (int i = 0; i < 30000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
+  for (int i = 0; i < 300000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
   const mo::Values values{2, [](std::size_t, std::size_t from, std::size_t count, double* to) {
                             for (std::size_t i = 0; i < count; ++i) to[i] = static_cast<double>(from + i);
                           }};
   CHECK_THROWS_WITH(lab.pins().put({{"model", "Wide"}, {"run", 1}, {"at", kNoon}, {"rows", 2}}, {{"names", names}},
                                    values, lab.at / "scratch"),
-                    "the run can't be pinned: 30000 variables are more than a results file holds");
+                    "the run can't be pinned: 300000 variables are more than a results file holds");
   CHECK(lab.files(lab.folder).empty());
 }
 
@@ -332,6 +332,32 @@ TEST_CASE("looking at a pinned run costs no run that isn't pinned, and its copy 
   now.pin("Rig", 2, true);
   now.add(now.began(), {.model = "Rig", .at = kNoon}, a_run(3, rows));
   CHECK(numbers(now, "Rig") == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE("the page reads a pinned run of another day from among the app's kept runs", "[kept][pins]") {
+  const Lab lab;
+  mo::Kept kept;
+  kept.open(lab.pins(), lab.folder);
+  json run = a_run(1);
+  run["names"].push_back("$cse1"), run["series"]["$cse1"] = {1.0, 1.0, 1.0};  // omc's own: no file holds it
+  kept.add(kept.began(), {.model = "Drive", .at = kNoon}, run);
+  kept.pin("Drive", 1, true);
+  kept.open(lab.pins(), lab.folder);
+  std::vector<std::string> told;
+  kept.changed = [&](const std::string& of) { told.push_back(of); };
+  CHECK_FALSE(kept.list("Drive", {})["runs"][0].contains("results"));  // its file's name is hidden from the service
+
+  CHECK_FALSE(kept.result("Drive", 1, {})["series"].contains("$cse1"));
+  CHECK(told == std::vector<std::string>{"Drive"});
+  const json results = kept.list("Drive", {})["runs"][0]["results"];
+  CHECK(results["root"] == "spool:" + mo::run_spool());
+  const fs::path file =
+      lab.at / "home" / "cache" / "pbr" / "spool" / mo::run_spool() / results["path"].get<std::string>();
+  const auto read = pbr::Results::open(file);
+  REQUIRE(read.signals.size() == 1);
+  CHECK(read.signal("w"));
+  kept.clear();
+  CHECK_FALSE(fs::exists(file));
 }
 
 TEST_CASE("a pinned run keeps what was said and what the 3D view draws", "[kept][pins]") {
@@ -852,8 +878,19 @@ TEST_CASE("pinned runs of the form before are made one file each as the folder o
   const Lab lab;
   const fs::path file = old_pin(lab.dir / "Drive", "run-1", kOldCsv, kOldToml);
   mo::Kept kept;
+  // every opening makes the page a copy of its own of the results file, under a name of its own
+  const auto result = [&] {
+    json out = kept.result("Drive", 1, {});
+    CHECK(out["kept"].erase("results") == 1);
+    return out;
+  };
+  const auto list = [&] {
+    json out = kept.list("Drive", {});
+    for (json& run : out["runs"]) CHECK(run.erase("results") == 1);
+    return out;
+  };
   kept.open(lab.pins(), lab.folder, false);  // a folder that may not be written: as it was
-  const json was = kept.result("Drive", 1, {}), listed = kept.list("Drive", {});
+  const json was = result(), listed = list();
   CHECK(was["names"] == json{"time", "load.w", "R.T[1,2]"});
   CHECK(was["units"] == json{{"load.w", "rad/s"}});
   CHECK(lab.files(lab.dir).size() == 2);
@@ -861,8 +898,8 @@ TEST_CASE("pinned runs of the form before are made one file each as the folder o
     kept.open(lab.pins(), lab.folder);
     kept.written();
     CHECK(lab.files(lab.dir) == std::set<std::string>{"Drive/run-1.pbr"});
-    CHECK(kept.result("Drive", 1, {}) == was);
-    CHECK(kept.list("Drive", {}) == listed);
+    CHECK(result() == was);
+    CHECK(list() == listed);
   }
   // now with the parameters that the .toml alone had
   const auto results = pbr::Results::open(file);

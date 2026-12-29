@@ -61,6 +61,9 @@ std::string plain(std::string name) {
 // What this computer's spools are named by, but for the server's number.
 std::string spool_of_computer() { return "articula-" + plain(computer()).substr(0, 40) + "-"; }
 
+// Where every app's kept runs are.
+fs::path spools() { return paperboat_home() / "cache" / "pbr" / "spool"; }
+
 std::uintmax_t folder_bytes(const fs::path& folder) {
   std::error_code ec;
   std::uintmax_t out = 0;
@@ -343,6 +346,40 @@ void for_the_folder(json& shape) {
   shape["box"] = "it was a file of the computer that pinned the run";
 }
 
+// Takes out of a run's `names` and `units` what OpenModelica made for itself (omc_own), and answers its values without
+// those: a results file holds no more than a page is told of.
+Values without_own(json& head, Values values) {
+  const json all = head.value("names", json::array());
+  json names = json::array();
+  std::vector<std::size_t> which{0};
+  for (std::size_t i = 0; i < all.size(); ++i)
+    if (const std::string name = all[i].get<std::string>(); !omc_own(name))
+      names.push_back(name), which.push_back(i + 1);
+    else if (head.contains("units")) head["units"].erase(name);
+  head["names"] = std::move(names);
+  return only_columns(std::move(values), std::move(which));
+}
+
+// The results file of a pinned run, copied among the app's kept runs, where the page's results service reaches it: the
+// folder has it under a hidden name, which the service opens none of. `held`: the file of one that was taken out of the
+// folder, instead. Empty when it can't be copied, and the run is read all the same.
+fs::path copied(const Pins& pins, const fs::path& pin, const fs::path& held, std::uint64_t order) {
+  const fs::path to = spools() / run_spool() / "pinned" / std::to_string(order);
+  const fs::path pbr = fs::path(to).replace_extension(".pbr");
+  std::error_code ec;
+  try {
+    fs::create_directories(to.parent_path(), ec);
+    if (!held.empty()) fs::copy_file(held, pbr, fs::copy_options::overwrite_existing);
+    else if (!pins.take(pin, to)) return {};
+    fs::remove(fs::path(to).replace_extension(".toml"), ec);  // of the form before: the page's service reads the .pbr
+    return pbr;
+  } catch (const std::exception& e) {
+    std::cerr << "articula: the page can't read a pinned run's results file: " << e.what() << '\n';
+    fs::remove(pbr, ec);
+    return {};
+  }
+}
+
 // Whose run it is.
 const std::string& of(const Kept::About& about) { return about.file.empty() ? about.model : about.file; }
 
@@ -414,9 +451,8 @@ fs::path Kept::place() {
   const fs::path runs = paperboat_home() / "cache" / "articula" / "runs";
   fs::create_directories(runs, ec);
   clear_left(runs, computer() + "-");
-  const fs::path spools = paperboat_home() / "cache" / "pbr" / "spool";
-  clear_left(spools, spool_of_computer());
-  if (server_state().shared) fs::remove_all(spools / run_spool(), ec);  // a killed server of this share's
+  clear_left(spools(), spool_of_computer());
+  if (server_state().shared) fs::remove_all(spools() / run_spool(), ec);  // a killed server of this share's
   // a number too: a test has several
   static std::atomic<int> made{0};
   const int n = made++;
@@ -602,11 +638,14 @@ void Kept::write_behind(const std::stop_token& stop) {
     };
     std::optional<fs::path> made;
     try {
-      if (in->is_open() && how)
-        made = how(job.group, job.run, open_run(in).second, [&] {
+      if (in->is_open() && how) {
+        RunFile run = job.run;
+        const Values values = without_own(run.head, open_run(in).second);
+        made = how(job.group, run, values, [&] {
           std::lock_guard lock(mutex_);
           return stop.stop_requested() || !wanted();
         });
+      }
     } catch (const std::exception& e) {  // the run is as it was, without one
       // once for a model and a reason: one that is too large would be said at every run of it
       if (unwritten_.insert(job.run.model + ": " + e.what()).second)
@@ -623,6 +662,7 @@ void Kept::write_behind(const std::stop_token& stop) {
         run.results_bytes = bytes;
         if (made) run.results = *made;
         told = make_room(run.order);
+        if (made) told.insert(of(run.about));  // its row says where the file is
       } else if (made) {
         forget_results(*made);
       }
@@ -758,6 +798,10 @@ json Kept::row(const Run& run, const Person& person) {
   if (!run.pin.empty()) out["pinned"] = true;
   if (!run.version.empty()) out["version"] = run.version;
   if (!run.failure.is_null()) out["failure"] = run.failure;
+  // where the page's results service has it (results.cpp): the app's kept runs, and in them
+  if (const fs::path in = run.results.lexically_relative(spools()); !in.empty() && *in.begin() != "..")
+    out["results"] = {{"root", "spool:" + in.begin()->generic_string()},
+                      {"path", in.lexically_relative(*in.begin()).generic_string()}};
   if (!a.who.name.empty()) {  // a pinned one of another day has the name alone
     out["who"] = {{"name", a.who.name}, {"color", a.who.color}};
     out["mine"] = !a.who.id.empty() && a.who.id == person.id;
@@ -947,7 +991,7 @@ void Kept::set_pin(const std::string& of, int n, bool on) {
     aside = taken(*run), facts = place() / (std::to_string(run->order) + ".facts");
     file = in_folder(run->about.file), model = run->about.model;
     about = row(*run, run->about.who);
-    for (const char* key : {"mine", "pinned", "failure", "values"}) about.erase(key);
+    for (const char* key : {"mine", "pinned", "failure", "values", "results"}) about.erase(key);
     about["model"] = model;
     if (!file.empty()) about["file"] = file;
   }
@@ -959,6 +1003,7 @@ void Kept::set_pin(const std::string& of, int n, bool on) {
     const auto in = open_file_of(of, n, {}, &kept);  // one of another day is read before the folder has it no more
     if (on) {
       auto [head, values] = open_run(in);
+      values = without_own(head, std::move(values));
       for (const char* key : kBeside)
         if (head.contains(key)) about[key] = head[key];
       keep_last(about);
@@ -1006,6 +1051,7 @@ bool Kept::bring(const std::string& of, int n) {
   json more;
   std::uint64_t order = 0;
   int folder = 0;
+  bool unreached = false;  // by the page's results service
   {
     std::lock_guard lock(mutex_);
     const Run* run = find(of, n);
@@ -1016,35 +1062,45 @@ bool Kept::bring(const std::string& of, int n) {
     pins = pins_, from = run->pin, more = run->more, order = run->order, folder = folder_;
     if (run->held) copy = taken(*run).replace_extension(".pbr");
     file = here / (std::to_string(order) + ".run");
+    unreached = run->results.empty();
   }
   const fs::path scratch = fs::path(file).replace_extension(".read");
   auto [result, values] = copy.empty() ? pins->read(from, scratch) : Pins::read_held(copy, scratch);
   if (const auto names = more.find("names"); names != more.end()) give_names(result, *names), more.erase(names);
   result.update(more);
   const Written written = write_run(file, result, values);
+  const fs::path results = unreached ? copied(*pins, from, copy, order) : fs::path{};
+  std::error_code ec;
   std::lock_guard lock(mutex_);
   Run* run = folder == folder_ ? find(of, n) : nullptr;
   if (!run) {
-    std::error_code ec;
     fs::remove(file, ec);
+    forget_results(results);
     return false;
   }
   if (run->held) run->held = false, forget_copies(*run);
   run->file = file;
-  run->bytes = written.bytes;
-  bytes_ += written.bytes;
+  if (!results.empty()) {
+    run->results = results;
+    run->results_bytes = fs::file_size(results, ec);
+    if (ec) run->results_bytes = 0;
+  }
+  run->bytes = written.bytes + run->results_bytes;
+  bytes_ += run->bytes;
   make_room(order, true);  // looking at one costs no run that isn't pinned
   return true;
 }
 
 std::shared_ptr<std::ifstream> Kept::open_file_of(const std::string& of, int n, const Person& person, json* kept) {
   const auto in = std::make_shared<std::ifstream>();
+  bool brought = false;
   for (int turn = 0; !in->is_open(); ++turn) {
     if (turn && (turn > 2 || !bring(of, n))) throw say("articula.msg.run-gone");
     std::lock_guard lock(mutex_);
     if (const Run* run = find(of, n); run && !run->gone && !run->file.empty())
-      in->open(run->file, std::ios::binary), *kept = row(*run, person);
+      in->open(run->file, std::ios::binary), *kept = row(*run, person), brought = turn > 0;
   }
+  if (brought && changed) changed(of);  // its row says where the file is now
   return in;
 }
 

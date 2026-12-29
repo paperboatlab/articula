@@ -105,17 +105,21 @@ TEST_CASE("a kept run has a results file with what made it and what it gave", "[
   mo::Kept kept(mo::Kept::kBytes, milliseconds(0));
   kept.write = to_service(home.at / "run");
 
-  const json run{
-      {"t", {0.0, 0.5, 2.0}},
-      {"series", {{"w", {0.0, nullptr, 4.0}}, {"x[1]", {1.0, 2.0, 3.0}}, {"t", {5.0, 5.0, 5.0}}, {"gear", {1, 1, 2}}}},
-      {"names", {"w", "x[1]", "t", "gear"}},
-      {"units", {{"w", "rad/s"}}},
-      {"parameters", {{"J", {{"value", 0.3}, {"unit", "kg.m2"}}}}},
-      {"over", {{"J", 0.3}}},
-      {"rebuilt", true},
-      {"version", "7"},
-      {"messages", {{{"level", "warning"}, {"text", "careful"}}}},
-      {"said", {{{"text", "stored 500 rows"}}}}};
+  const json run{{"t", {0.0, 0.5, 2.0}},
+                 {"series",
+                  {{"w", {0.0, nullptr, 4.0}},
+                   {"x[1]", {1.0, 2.0, 3.0}},
+                   {"$DER.w", {7.0, 7.5, 8.0}},  // omc's own: no page is told of it, and no file holds it
+                   {"t", {5.0, 5.0, 5.0}},
+                   {"gear", {1, 1, 2}}}},
+                 {"names", {"w", "x[1]", "$DER.w", "t", "gear"}},
+                 {"units", {{"w", "rad/s"}, {"$DER.w", "rad/s2"}}},
+                 {"parameters", {{"J", {{"value", 0.3}, {"unit", "kg.m2"}}}}},
+                 {"over", {{"J", 0.3}}},
+                 {"rebuilt", true},
+                 {"version", "7"},
+                 {"messages", {{{"level", "warning"}, {"text", "careful"}}}},
+                 {"said", {{{"text", "stored 500 rows"}}}}};
   mo::RunFacts facts;
   facts.descriptions = {{"w", "speed"}, {"J", "inertia"}};
   facts.discrete = {"gear"};
@@ -187,8 +191,11 @@ TEST_CASE("a kept run has a results file with what made it and what it gave", "[
   CHECK(head.at("version") == "7");
   CHECK_FALSE(head.contains("series"));
 
-  // the card says what it said without one, and a deleted run keeps its file while Undo can bring it back
-  CHECK(row.size() == kept.list("Drive", {})["runs"][0].size());
+  // the card says what it said without one, and where the file is; a deleted run keeps its file while Undo can bring
+  // it back
+  json listed = kept.list("Drive", {})["runs"][0];
+  CHECK(listed.erase("results") == 1);
+  CHECK(row.size() == listed.size());
   mo::Kept slow;  // the minute of Undo, as the server's
   slow.write = to_service(home.at / "run");
   add(slow, a_run());
@@ -215,7 +222,7 @@ TEST_CASE("a model of very many variables gets its file, without their descripti
   json names = json::array();
   for (int i = 0; i < 6000; ++i) {
     names.push_back("plant.stage_" + std::to_string(i) + ".T");
-    run.facts.descriptions[names.back().get<std::string>()] = std::string(100, 'd');
+    run.facts.descriptions[names.back().get<std::string>()] = std::string(3000, 'd');
   }
   run.head = {{"names", names}};
   const mo::Values values{2, [](std::size_t, std::size_t from, std::size_t count, double* to) {
@@ -226,8 +233,8 @@ TEST_CASE("a model of very many variables gets its file, without their descripti
   const pbr::Results read = pbr::Results::open(*made);
   CHECK(read.signals.size() == 6000);
   CHECK_FALSE(read.signals.front()->contains("description"));
-  // more than a manifest lists (1 MiB): no file, and nothing left of the try
-  for (int i = 6000; i < 30000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
+  // more than a manifest lists (16 MiB): no file, and nothing left of the try
+  for (int i = 6000; i < 300000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
   run.head = {{"names", names}};
   CHECK_THROWS(mo::write_run_file(client, kSpool, "Wider", run, values, [] { return false; }));
   CHECK(home.results().size() == 1);
@@ -247,6 +254,22 @@ TEST_CASE("a results file that is given up leaves nothing", "[run-file]") {
   CHECK_FALSE(mo::write_run_file(client, kSpool, "Drive", run, values, [] { return true; }));
   CHECK(home.results().empty());
   CHECK(home.results(true).empty());
+}
+
+TEST_CASE("a kept run's row says where the page reads its results file, once it is written", "[run-file]") {
+  const Home home("articula-run-file-row");
+  const Service service(home.at / "run");
+  mo::Kept kept;
+  kept.write = to_service(home.at / "run");
+  std::vector<std::string> told;  // by one thread after the other: `written` is after the last
+  kept.changed = [&](const std::string& of) { told.push_back(of); };
+  CHECK_FALSE(add(kept, a_run()).contains("results"));
+  kept.written();
+  CHECK(told == std::vector<std::string>{"Drive", "Drive"});  // the run, and then its file
+  const json row = kept.list("Drive", {})["runs"][0];
+  REQUIRE(row.contains("results"));
+  CHECK(row["results"]["root"] == std::string("spool:") + kSpool);
+  CHECK(fs::exists(home.spool() / row["results"]["path"].get<std::string>() / "manifest.toml"));
 }
 
 TEST_CASE("a run is read as any other while its results file is written, and closing does not wait for it",

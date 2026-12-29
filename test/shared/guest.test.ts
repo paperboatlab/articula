@@ -89,10 +89,15 @@ for (const execute of [false, true])
       await page.locator('[data-menu="model"]').click();
       await page.locator(".menu-item", { hasText: "Libraries…" }).click();
       await page.getByText("Only the host can install or upgrade libraries.").waitFor();
-      await page.locator(".host-only").getByRole("button", { name: "Upgrade all" }).waitFor();
+      await page.locator(".pb-host-only").getByRole("button", { name: "Upgrade all" }).waitFor();
       assert.equal(await page.getByRole("button", { name: "Upgrade all" }).isDisabled(), true);
       await page.getByText("on the host's computer").waitFor();
       assert.equal(await page.getByText("yours, in every workspace").count(), 0);
+      await page.keyboard.press("Escape");
+
+      // File › Sign out of shared hub, as in the other apps
+      await page.locator('[data-menu="file"]').click();
+      await page.getByRole("menuitem", { name: "Sign out of shared hub" }).waitFor();
       await page.keyboard.press("Escape");
 
       // the run key, and Ctrl R

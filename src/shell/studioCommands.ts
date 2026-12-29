@@ -6,6 +6,7 @@ import {
   type Command,
   type Example,
   isEnabled,
+  keyWords,
   type MenuEntry,
   type Message,
   type NotchHandle,
@@ -25,6 +26,7 @@ import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo,
 import type { Boards } from "../boards/useBoards.ts";
 import type { ClassIndex } from "../library/classIndex.ts";
 import type { Offer } from "../library/examples.ts";
+import { sharedPage } from "../live/hub.ts";
 import { MAKE_WHY } from "../library/make.ts";
 import { partItems } from "../library/partItems.ts";
 import type { MessageId, Values } from "../messages.ts";
@@ -36,7 +38,7 @@ import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { articulaCommands, type Stage, type TextView } from "./commands.ts";
-import { f1Key, HELP, keyWords, openDocs } from "./docs.ts";
+import { f1Key, HELP, openDocs } from "./docs.ts";
 import { classAt } from "./f1.ts";
 import { type Guest, guestCommands, guestWhy } from "./guest.ts";
 import { omHelp } from "./help.ts";
@@ -355,7 +357,10 @@ export function useStudioCommands(o: StudioCommandsOf) {
       make: () => setMaking(chosenFiles),
     },
   });
-  const commands: Command[] = [...guestCommands(own, guest), ...shot.commands].map((c) => {
+  // a shared hub's page: File › Sign out of shared hub
+  const signOut = sharedPage(globalThis.location?.pathname ?? "")?.signOutCommand;
+  const listed = [...guestCommands(own, guest), ...(signOut ? [signOut] : []), ...shot.commands];
+  const commands: Command[] = listed.map((c) => {
     // on the Board, Undo brings back the card that was removed last, and the model under it stays as it is
     if (boards.on && c.id === "undo")
       return {

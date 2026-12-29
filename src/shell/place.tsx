@@ -3,6 +3,7 @@
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
 import {
+  download,
   ExampleBanner,
   exampleFooter,
   exampleFromUrl,
@@ -497,14 +498,8 @@ export function usePlace(o: PlaceOf) {
   /** What is kept of a model whose file is gone: the text as typed, else as it was last read. */
   const kept = () => (editorHandle.current?.dirty ? editorHandle.current.text() : actions.lastText());
   const fileName = () => (model?.file ? baseName(model.file) : `${model?.name}.mo`);
-  const download = (text: string) => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = fileName();
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  const downloadCopy = () => download(kept());
+  const downloadText = (text: string) => download(fileName(), new Blob([text], { type: "text/plain" }));
+  const downloadCopy = () => downloadText(kept());
   const saveAs = () => {
     if (!model) return;
     const name = fileName();
@@ -517,7 +512,7 @@ export function usePlace(o: PlaceOf) {
     if (actions.gone) return downloadCopy();
     const editor = editorHandle.current;
     void (editor?.dirty ? Promise.resolve(editor.text()) : actions.source().then((text) => `${text}\n`)).then(
-      download,
+      downloadText,
       (e: Error) => fail(e, "articula.msg.not-saved"),
     );
   };

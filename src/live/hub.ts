@@ -2,7 +2,7 @@
 // routes; this computer's own window, while `paperboat share` shares the open hub, over that share (host.ts). Else the
 // window does none of this and asks nothing.
 import { connect } from "@paperboatlab/collab/client";
-import type { HubData } from "@paperboatlab/ui/hub";
+import { sharedHubPage } from "@paperboatlab/ui/workspace";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { OmcCalls, OmcClient } from "../omc/omc.ts";
 import { endLive, endShare, hostLink } from "./host.ts";
@@ -13,25 +13,11 @@ import type { LiveFile } from "./types.ts";
 const hubAddress = (pathname: string) => /^\/h\/[\w-]+\//.exec(pathname)?.[0];
 export const inSharedHub = (pathname: string) => hubAddress(pathname) !== undefined;
 
-/** What a shared page's own hub window has, from the Paperboat that shares it: what the hub holds, and Sign out (the
- *  browser asks first while something typed isn't written). Undefined on the desktop. */
+/** What a shared page has from the Paperboat that shares it: what the hub holds, and Sign out, also as the File menu's
+ *  command (the browser asks first while something typed isn't written). Undefined on the desktop. */
 export function sharedPage(pathname: string) {
   const hub = hubAddress(pathname);
-  if (!hub) return;
-  return {
-    hubData: async (): Promise<HubData> => {
-      const r = await fetch(`${hub}api/launcher/overview`);
-      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-      return r.json();
-    },
-    signOut: () => {
-      const form = document.createElement("form");
-      form.method = "post";
-      form.action = `${hub}auth/sign-out`;
-      document.body.append(form);
-      form.submit();
-    },
-  };
+  return hub ? sharedHubPage(hub) : undefined;
 }
 
 /** `file`, as the server names it, relative to the hub at `root`; undefined: it has no live text. */

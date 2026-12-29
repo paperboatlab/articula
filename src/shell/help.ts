@@ -1,12 +1,12 @@
 // OM's side of the shared Help window: the pages of the guides (Articula's open in the docs window; the other apps'
 // come from paperboatlab.org when somebody types), the canvas gestures, and every Modelica class omc has loaded, with
 // its documentation annotation (Documentation(info=…)).
-import { combineHelp, matches, type HelpItem, type HelpPage, type HelpProvider } from "@paperboatlab/ui";
+import { combineHelp, keyWords, matches, type HelpItem, type HelpPage, type HelpProvider } from "@paperboatlab/ui";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { flat, search } from "../library/classes.ts";
 import { GESTURES } from "../canvas/gestures.ts";
-import { guideHelp, keyWords } from "./docs.ts";
+import { guideHelp } from "./docs.ts";
 
 const GUIDES: (HelpItem & { text: string })[] = [
   {

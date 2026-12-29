@@ -1324,7 +1324,8 @@ TEST_CASE("a save that lost its hold in the middle changes nothing", "[articula]
   const Store store;
   const fs::path ws = store.base / "ws";
   fs::create_directories(ws);
-  const fs::path tank = fs::canonical(ws) / "Tank.mo", mark = tank.parent_path() / ".Tank.mo.writing";
+  // spelled as the folder is opened below, through a link or not: the rename writes it by that path
+  const fs::path tank = ws / "Tank.mo", mark = tank.parent_path() / ".Tank.mo.writing";
   const std::string was = "model Tank\nend Tank;\n", typed = "model Tank\n  Real typed;\nend Tank;\n";
   put(tank, was);
   // it was so slow that a guest's line took its hold for a crashed one's

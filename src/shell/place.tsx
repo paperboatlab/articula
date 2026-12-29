@@ -3,6 +3,7 @@
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
 import {
+  copyExampleTo,
   download,
   ExampleBanner,
   exampleFooter,
@@ -335,15 +336,9 @@ export function usePlace(o: PlaceOf) {
     if (!sh) return setAsk("folder");
     void sh.pickFolder("Open folder").then((p) => p && openFolder(p));
   };
-  /** The banner's Copy: into the folder the example was opened from, else one picked like Open folder's;
-   *  the CLI opens the copy in a new window. */
-  const copyExample = (to?: string) => {
+  /** The example copied into `to`; the CLI opens the copy in a new window. */
+  const copyExample = (to: string) => {
     if (!example) return;
-    if (!to) {
-      const sh = shell();
-      if (!sh) return setAsk("copyTo");
-      return void sh.pickFolder("Copy the example to").then((p) => p && copyExample(p));
-    }
     void omc.op<{ path: string }>("example_copy", { example: example.id, to }).then(
       (r) => show(toast("articula.msg.example-copied", { name: example.name, path: tilde(r.path, home) })),
       (e) => fail(e, "articula.msg.example-not-copied"),
@@ -398,7 +393,15 @@ export function usePlace(o: PlaceOf) {
           examples.find((x) => x.id === example.id && x.source !== "index") ?? { package: null, version: null },
         )}
         folder={exampleTo && tilde(exampleTo, home)}
-        onCopy={() => copyExample(exampleTo)}
+        onCopy={() =>
+          // into the folder the example was opened from, else one picked like Open folder's, else one typed
+          copyExampleTo({
+            from: exampleTo,
+            copy: copyExample,
+            ask: () => setAsk("copyTo"),
+            failed: (e) => fail(e as Error, "articula.msg.example-not-copied"),
+          })
+        }
       />
     </div>
   );

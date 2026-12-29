@@ -34,7 +34,7 @@ export type OpenDialogsProps = {
   actions: Actions;
   api: StudioApi | null;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
-  copyExample: (to?: string) => void;
+  copyExample: (to: string) => void;
   dialogs: DialogsView;
   example: PlaceExample | null;
   canExport: boolean;

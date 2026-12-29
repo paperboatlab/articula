@@ -1,5 +1,5 @@
 // The card a wire asks as it is let go on a bus: the signal's name there, connect(k.y, bus.speed).
-import { Key, Popover, type ActionPoint } from "@paperboatlab/ui";
+import { composing, Key, Popover, type ActionPoint } from "@paperboatlab/ui";
 import { Fragment, useMemo, useRef, useState } from "react";
 import type { StudioModel } from "../model/types.ts";
 import { nameIn, signalsIn } from "../store/bus.ts";
@@ -52,7 +52,7 @@ export function BusName({ model, signal, bus, name, at, onName, onClose }: Props
             onFocus={(e) => e.target.select()}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              if (e.key !== "Enter" || composing(e)) return;
               e.preventDefault();
               connect();
             }}

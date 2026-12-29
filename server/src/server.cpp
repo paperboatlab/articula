@@ -1020,10 +1020,10 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     const paperboat::pbr::Client service(paperboat_runtime_dir() / "pbr.sock", start_paperboatd);
     return write_run_file(service, run_spool(), group, run, values, cancelled);
   };
-  server_state().kept.read = [](const fs::path& file, const std::vector<std::string>& ids, std::size_t rows,
-                                const fs::path& scratch) {
+  server_state().kept.read = [](const fs::path& file, const std::vector<std::string>& ids,
+                                const std::stop_token& stop) {
     const paperboat::pbr::Client service(paperboat_runtime_dir() / "pbr.sock", start_paperboatd);
-    return read_run_file(service, file, ids, rows, scratch);
+    return read_run_blocks(service, file, ids, stop);
   };
   server_state().boards.changed = [&] { push(wire({{"op", "boards"}})); };
   server_state().boards.wrote = [&](const std::string& board, const std::string& name, const std::string& why) {

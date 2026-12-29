@@ -626,9 +626,12 @@ struct BlockDef { std::string type = {}, label = {}; Kind kind = Kind::Source; s
 struct PropDef { std::string id = {}; double default_value = 0; std::string unit = {}; };
 struct ObjectDef { std::string type = {}, label = {}, role = {}; std::vector<PropDef> props = {}; std::vector<int> links = {}; BlockDef block = {}; std::string description = {}; };
 using Make = std::function<std::unique_ptr<Model>(const Values&)>;
+// As Simplicial makes a station object (ObjectEntry::make): each prop of its def, the value given or else its default.
 template <class T>
 Make define_object(std::string, ObjectDef def) {
-  return [def](const Values& p) {
+  return [def](const Values& given) {
+    Values p;
+    for (const auto& prop : def.props) p[prop.id] = get_or(given, prop.id, prop.default_value);
     auto model = std::make_unique<T>(p);
     std::vector<std::string> inputs, outputs;
     for (const auto& port : def.block.inputs) inputs.push_back(port.id);
@@ -1959,6 +1962,103 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
   return signal_of(out, node);
 }
 
+// The parameters of a model's parts that the model itself sets are props, named `first.k` (#513); one left at its
+// class's default, a computed one, a `final` one and one that omc puts into the equations are none, nor is a number of
+// a part's matrix: each such matrix is said once. The model's own matrix is a prop for each number. The station then
+// runs with what a page gives for the props, and with the parts' matrices as the model writes them.
+TEST_CASE("what a model sets on its parts is a prop, as first.k", "[articula][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-part-values-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Parts.mo") << R"(package P
+  model Base
+    Modelica.Blocks.Continuous.FirstOrder first(k = 3, T = 0.1);
+  end Base;
+  model Parts
+    extends Base(first(k = 4));
+    parameter Real load = 50;
+    parameter Real gains[1, 2] = [2, 3];
+    Modelica.Blocks.Math.MatrixGain mix(K = gains);
+    Modelica.Blocks.Continuous.StateSpace space(A = [-10, 0; 0, -20], B = [10; 20], C = [1, 1], D = [0]);
+    Modelica.Blocks.Sources.Constant source(k = 1);
+    Modelica.Blocks.Math.Sum sum(k = {1, 2}, nin = 2);
+    Modelica.Blocks.Math.Gain twice(k = 2 * load);
+    Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = 10);
+    Modelica.Electrical.Analog.Basic.Resistor r(R = 100, final T_ref = 300, useHeatPort = false);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+    Modelica.Blocks.Interfaces.RealOutput y, z, w, v, s;
+  equation
+    connect(source.y, mix.u[1]);
+    connect(source.y, mix.u[2]);
+    connect(mix.y[1], v);
+    connect(source.y, space.u[1]);
+    connect(space.y[1], s);
+    connect(source.y, first.u);
+    connect(source.y, sum.u[1]);
+    connect(source.y, sum.u[2]);
+    connect(source.y, twice.u);
+    connect(first.y, y);
+    connect(sum.y, z);
+    connect(twice.y, w);
+    connect(supply.p, r.p);
+    connect(r.n, supply.n);
+    connect(supply.n, ground.p);
+  end Parts;
+end P;
+)";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Parts.mo", .model = "P.Parts", .out = dir / "ode"});
+  REQUIRE(r.path == "ode");
+  std::string code;
+  for (const auto& file : r.written) code += read_text(dir / "ode" / file);
+  const auto prop = [&](const std::string& id) { return code.find(".id = \"" + id + "\"") != std::string::npos; };
+  for (const char* id : {"load", "gains[1,1]", "gains[1,2]", "first.k", "first.T", "source.k", "sum.k[1]", "sum.k[2]",
+                         "supply.V", "r.R"}) {
+    INFO(id);
+    CHECK(prop(id));
+  }
+  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin", "mix.K[1,1]",
+                         "space.A[1,1]", "space.B[2,1]", "space.D[1,1]"}) {
+    INFO(id);
+    CHECK_FALSE(prop(id));
+  }
+  // one line for the parts' matrices; `mix.K` follows `gains`, and has no word of its own
+  const auto said = std::ranges::find_if(
+      r.left_out, [](const std::string& line) { return line.find("they are matrices") != std::string::npos; });
+  REQUIRE(said != r.left_out.end());
+  INFO(*said);
+  for (const char* name : {"space.A", "space.B", "space.C", "space.D"}) CHECK(said->find(name) != std::string::npos);
+  CHECK(said->find('[') == std::string::npos);
+  CHECK(said->find("gains") == std::string::npos);
+  CHECK(said->find("mix.K") == std::string::npos);
+  CHECK_THAT(Catch::Detail::stringify(r.notices),
+             Catch::Matchers::ContainsSubstring("parameter r.useHeatPort = false is fixed in the station"));
+
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    // as the Station page keeps what was changed: on the Station's object
+    std::ofstream(dir / "set.psf") << R"({"paperboat": 1,
+  "overrides": {"objects": {"parts-1": {"props": {"first.k": 5, "sum.k[2]": 3, "gains[1,2]": 7}}}},
+  "flow": {"flow": "signal", "nodes": [
+    {"id": "parts-1", "type": "parts", "pos": [0, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}},
+    {"id": "graph-z", "type": "graph", "pos": [260, 200], "params": {}},
+    {"id": "graph-v", "type": "graph", "pos": [260, 400], "params": {}},
+    {"id": "graph-s", "type": "graph", "pos": [260, 600], "params": {}}],
+  "edges": [{"from": ["parts-1", "y"], "to": ["graph-y", "in"]}, {"from": ["parts-1", "z"], "to": ["graph-z", "in"]},
+    {"from": ["parts-1", "v"], "to": ["graph-v", "in"]}, {"from": ["parts-1", "s"], "to": ["graph-s", "in"]}]},
+  "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
+    const auto y = run_station(dir / "ode", "parts", dir / "set.psf", "graph-y");
+    REQUIRE_FALSE(y.empty());
+    CHECK(y.rbegin()->second == Catch::Approx(5));  // first.k, 20 of its time constants in
+    CHECK(signal_of(dir / "ode", "graph-z").rbegin()->second == Catch::Approx(4));  // 1 + sum.k[2]
+    CHECK(signal_of(dir / "ode", "graph-v").rbegin()->second == Catch::Approx(9));  // gains, 2 + the changed 7
+    CHECK(signal_of(dir / "ode", "graph-s").rbegin()->second == Catch::Approx(2));  // both states of space at 1
+  }
+  fs::remove_all(dir);
+}
+
 // MotorMSD built and run on the ODE path matches QA's hand-derived ODE (reference.py: the rotor lumped into the mass,
 // m + J/r², the same model), RK4 at 0.1 ms; and a torn set that turns singular mid-run ends the run with its reason.
 TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one stops the run (#181)",
@@ -3245,14 +3345,17 @@ end Profile;
   REQUIRE(at != std::string::npos);
   const std::size_t from = code.rfind("double ", at) + 7;
   const std::string next = code.substr(from, at - from);
-  // its registration as the stub SDK takes it: the Model alone (no connectors, no view)
+  // its registration as the stub SDK takes it, without the connectors and the icon: its props with their defaults stay,
+  // and the stub makes the station with them, as Simplicial does
   std::string model = code;
-  const std::size_t reg = model.find("void register_model(paperboat::Registry& registry, const About& about) {");
-  REQUIRE(reg != std::string::npos);
-  model = model.substr(0, reg) +
-          "void register_model(paperboat::Registry& registry, const About& about) {\n  model_numbers = about.numbers;\n"
-          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Station>(p); });\n}\n\n"
-          "}  // namespace model\n";
+  for (const std::string part :
+       {"  for (const auto& [connector, definition] : about.connectors)\n"
+        "    registry.add_connector(about.name, connector, nlohmann::json::parse(definition));\n",
+        ",\n                                    .view = {.icon = nlohmann::json::parse(about.icon)}"}) {
+    const std::size_t here = model.find(part);
+    REQUIRE(here != std::string::npos);
+    model.erase(here, part.size());
+  }
   std::ofstream(dir / "model.cpp") << model;
   const std::string numbers = numbers_of(with_numbers(
       "",

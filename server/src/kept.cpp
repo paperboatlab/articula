@@ -306,6 +306,21 @@ void follow_now(const Pins& pins, const fs::path& pin, const std::string& file, 
   }
 }
 
+// The ids to ask a run's results file for, of its names that `wanted` says, and where among the columns answered each of
+// its names then is, after the time's own: the time's for one that isn't asked for, and for one whose id is the time's.
+std::pair<std::vector<std::string>, std::vector<std::size_t>> to_ask(
+    const Stored& stored, const std::function<bool(const std::string&)>& wanted) {
+  const json names = stored.head.value("names", json::array());
+  std::vector<std::string> ids;
+  std::vector<std::size_t> which{0};
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    const std::string& id = stored.ids.at(i);
+    if (id == "t" || !wanted(names[i].get<std::string>())) which.push_back(0);
+    else ids.push_back(id), which.push_back(ids.size());
+  }
+  return {std::move(ids), std::move(which)};
+}
+
 }  // namespace
 
 std::string run_spool() {
@@ -981,16 +996,10 @@ fs::path Kept::scratch() {
 }
 
 Values Kept::curves(const Opened& run, const std::function<bool(const std::string&)>& wanted) {
-  const json names = run.stored.head.value("names", json::array());
-  std::vector<std::string> ids;
-  std::vector<std::size_t> which{0};  // where each name's column is among those read; the time for one that isn't
-  for (std::size_t i = 0; i < names.size(); ++i) {
-    const std::string& id = run.stored.ids.at(i);
-    if (id == "t" || !wanted(names[i].get<std::string>())) which.push_back(0);
-    else ids.push_back(id), which.push_back(ids.size());
-  }
+  auto [ids, which] = to_ask(run.stored, wanted);
   if (!run.stored.rows || !read) return {};  // no row: its file may have no table
-  return only_columns(read(run.file, ids, run.stored.rows, scratch()), std::move(which));
+  return only_columns(values_by_blocks(run.stored.rows, ids.size() + 1, scratch(), read(run.file, ids, {})),
+                      std::move(which));
 }
 
 json Kept::result(const std::string& of, int n, const Person& person, const json& vars, int points, bool about,
@@ -1012,28 +1021,20 @@ json Kept::result(const std::string& of, int n, const Person& person, const json
   return out;
 }
 
-std::pair<std::vector<std::string>, Values> Kept::values(const std::string& of, int n, const json& vars) {
+Kept::Table Kept::table(const std::string& of, int n, const std::function<bool(const std::string&)>& wanted,
+                        const std::stop_token& stop) {
   const Opened run = opened(of, n, {}, true);
-  const json all = run.stored.head.value("names", json::array());
-  std::unordered_map<std::string, std::size_t> column;  // each variable's
-  for (std::size_t i = 0; i < all.size(); ++i) column.emplace(all[i].get<std::string>(), i + 1);
-  std::vector<std::string> names{"time"};
-  std::vector<std::size_t> which{0};
-  if (vars.is_array()) {
-    for (const json& name : vars)
-      if (const auto it = name.is_string() && name.get_ref<const std::string&>() != "time"
-                              ? column.find(name.get<std::string>())
-                              : column.end();
-          it != column.end())
-        names.push_back(it->first), which.push_back(it->second);
-  } else {
-    for (std::size_t i = 0; i < all.size(); ++i)
-      if (const auto& name = all[i].get_ref<const std::string&>(); name != "time")
-        names.push_back(name), which.push_back(i + 1);
-  }
-  const std::set<std::string> wanted(names.begin(), names.end());
-  Values values = curves(run, [&](const std::string& name) { return wanted.contains(name); });
-  return {std::move(names), only_columns(std::move(values), std::move(which))};
+  const json names = run.stored.head.value("names", json::array());
+  const auto curve = [&](const std::string& name) { return name != "time" && wanted(name); };
+  auto [ids, which] = to_ask(run.stored, curve);
+  Table out{.names = {"time"}, .rows = run.stored.rows, .next = {}};
+  std::vector<std::size_t> columns{0};
+  for (std::size_t i = 0; i < names.size(); ++i)
+    if (const auto& name = names[i].get_ref<const std::string&>(); curve(name))
+      out.names.push_back(name), columns.push_back(which[i + 1]);
+  if (!out.rows || !read) out.next = [](std::vector<std::vector<double>>&) -> std::size_t { return 0; };
+  else out.next = only_columns(read(run.file, ids, stop), ids.size() + 1, std::move(columns));
+  return out;
 }
 
 // `file` from the folder on, as every system writes it; "" for one that isn't in it.

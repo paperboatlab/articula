@@ -244,6 +244,42 @@ TEST_CASE("package_check, package_install and open_packages: the CLI asked, its 
   CHECK(op(omc, {{"op", "open_packages"}})["ok"] == false);
 }
 
+// With a hub open the package is listed in it too (`package install --hub`), from Paperboat 0.19.1: before, that command
+// refused the install.
+TEST_CASE("package_install with a hub open passes the hub, from Paperboat 0.19.1", "[articula]") {
+  const Store store;
+  mo::Omc omc;  // never started
+  setenv("PAPERBOAT_BIN", (store.home.parent_path() / "paperboat").c_str(), 1);
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", store.hub.string()}})["result"]["kind"] == "hub");
+  const fs::path dir = store.home.parent_path(), cli = dir / "hub-paperboat", said = dir / "hub-said",
+                 version = dir / "hub-version";
+  std::ofstream(cli) << "#!/bin/sh\n[ \"$1\" = --version ] && exec cat " << version.string()
+                     << "\n[ \"$1\" = package ] && printf '%s\\n' \"$*\" >> " << said.string() << "\n";
+  fs::permissions(cli, fs::perms::owner_all);
+  setenv("PAPERBOAT_BIN", cli.c_str(), 1);
+
+  const auto install = [&](const char* is, json more) {
+    std::ofstream(version) << "paperboat " << is << "\n";
+    fs::remove(said);
+    more.update({{"op", "package_install"}, {"package", "tanks"}, {"version", "1.0.0"}});
+    const json started = op(omc, more);
+    REQUIRE(started["ok"] == true);
+    for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
+      if (op(omc, {{"op", "package_install_state"}, {"job", started["result"]["job"]}})["result"].value("state", "") !=
+          "working")
+        break;
+    std::ifstream in(said);
+    std::string line;
+    std::getline(in, line);
+    return line;
+  };
+  const std::string plain = "package install tanks@1.0.0", hub = " --hub " + store.hub.string();
+  CHECK(install("0.19.1", json::object()) == plain + hub);
+  CHECK(install("0.20.0-dev", {{"replace", true}}) == plain + " --replace" + hub);
+  CHECK(install("0.19.0", json::object()) == plain);
+  CHECK(install("0.19.1", {{"hub", false}}) == plain);  // the first run's offer: for every workspace
+}
+
 // Make a package from these… (paperboat#259, P7, articula#204): the page names files of its folder or hub and the server
 // runs `paperboat package make` on them, a dry run for what the dialog shows, then the make itself (into the hub's
 // packages/ when it works in a hub, else a folder the user gave). Install it for me now is `package install --from` the

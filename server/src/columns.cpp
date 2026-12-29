@@ -45,8 +45,7 @@ std::vector<double> Values::column(std::size_t i) const {
   return out;
 }
 
-Values values_by_blocks(std::size_t rows, std::size_t width, const std::filesystem::path& file,
-                        const std::function<std::size_t(std::vector<std::vector<double>>&)>& next) {
+Values values_by_blocks(std::size_t rows, std::size_t width, const std::filesystem::path& file, const Blocks& next) {
   const auto scratch = std::make_shared<Scratch>(file);
   std::ofstream out(file, std::ios::binary | std::ios::trunc);
   std::vector<std::vector<double>> block(width);
@@ -119,6 +118,16 @@ Values only_columns(Values values, std::vector<std::size_t> which) {
           }};
 }
 
+Blocks only_columns(Blocks next, std::size_t width, std::vector<std::size_t> which) {
+  return [next = std::move(next), which = std::move(which),
+          got = std::vector<std::vector<double>>(width)](std::vector<std::vector<double>>& block) mutable {
+    const std::size_t count = next(got);
+    if (count)
+      for (std::size_t c = 0; c < which.size(); ++c) block[c] = got[which[c]];
+    return count;
+  };
+}
+
 std::vector<std::size_t> page_rows(std::size_t rows) {
   std::vector<std::size_t> out;
   if (rows <= kMostRows) return out;
@@ -138,18 +147,19 @@ json picked(const Values& values, std::size_t column, const std::vector<std::siz
   return out;
 }
 
-void write_csv(std::ostream& out, const std::vector<std::string>& head, const Values& values) {
+std::size_t write_csv(std::ostream& out, const std::vector<std::string>& head, const Blocks& next,
+                      const std::stop_token& stop) {
   for (std::size_t c = 0; c < head.size(); ++c) out << (c ? "," : "") << cell(head[c]);
   out << '\n';
-  const std::size_t width = head.size(), block = std::max<std::size_t>(1, kBlock / std::max<std::size_t>(1, width));
-  std::vector<double> held(block * width);
-  for (std::size_t from = 0; from < values.rows && out; from += block) {
-    const std::size_t count = std::min(block, values.rows - from);
-    for (std::size_t c = 0; c < width; ++c) values.read(c, from, count, held.data() + c * block);
+  std::vector<std::vector<double>> block(head.size());
+  std::size_t written = 0;
+  while (out && !stop.stop_requested()) {
+    const std::size_t count = next(block);
+    if (!count) break;
     for (std::size_t row = 0; row < count; ++row) {
-      for (std::size_t c = 0; c < width; ++c) {
+      for (std::size_t c = 0; c < block.size(); ++c) {
         if (c) out << ',';
-        const double v = held[c * block + row];
+        const double v = block[c][row];
         if (!std::isfinite(v)) continue;
         std::string digits = json(v).dump();
         if (digits.ends_with(".0")) digits.resize(digits.size() - 2);
@@ -157,7 +167,9 @@ void write_csv(std::ostream& out, const std::vector<std::string>& head, const Va
       }
       out << '\n';
     }
+    written += count;
   }
+  return written;
 }
 
 }  // namespace articula

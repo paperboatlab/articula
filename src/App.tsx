@@ -547,6 +547,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     inSharedHub(location.pathname) ? "articula" : undefined,
     (place?.root && model?.file && inHub(place.root, model.file)) || null,
   );
+  // a hub that has gone silent closes nothing: the line is let go, and the page says that it has no connection
+  const silent = sharedHub?.answers === false;
+  useEffect(() => omc.hubSilent(silent), [omc, silent]);
   const openInHub = (path: string) =>
     /\.mo$/i.test(path) ? void openDocument(`${place!.root}/${path}`) : switchFile(path);
   // another window switched the server's folder or hub: with nothing unsaved this one is loaded again for what is open

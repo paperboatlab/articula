@@ -24,6 +24,7 @@ pwm = ["D2"]
 
 [picture]
 size = [300, 200]
+shapes = [{ rect = [0, 0, 300, 200], look = "board" }]
 pins = [{ pin = "D1", at = [40, 8] }, { pin = "D2", text = "2", at = [60, 8] }, { pin = "IN1", at = [8, 60] },
         { pin = "GND", at = [200, 192] }, { pin = "3V3", at = [220, 192] }]
 )";
@@ -62,6 +63,11 @@ TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
   // the supply, where the picture prints 3V3
   CHECK(rover.find("PositivePin V3_3 \"The board's supply\" annotation(Placement(transformation(extent = "
                    "{{44, -64}, {50, -58}})))") != std::string::npos);
+  // its picture for the diagram, with the supply's pin under the connector's name
+  REQUIRE(boards.pictures.size() == 1);
+  const nlohmann::json& picture = boards.pictures.at("PaperboatBoards.rover.mk2");
+  CHECK(picture.at("shapes").size() == 1);
+  CHECK(picture.at("pins").back() == nlohmann::json{{"pin", "V3_3"}, {"text", "3V3"}, {"at", {220, 192}}});
 
   // a toolkit still being installed, and one without boards: nothing
   std::ofstream(installed.home / "toolkits" / "rover" / ".installing") << "";

@@ -2,6 +2,7 @@
 // the MSL icon cache.
 
 #include "ops.hpp"
+#include "rig.hpp"
 #include "state.hpp"
 
 #include <array>
@@ -165,6 +166,9 @@ json op_icon(Omc& omc, const json& in) {
   const ImportedModel imp = import_class(omc, cls);
   json out = imp.to_json();
   out["art"] = imp.art;
+  if (cls.starts_with("PaperboatBoards."))  // a board's part is drawn from its picture
+    if (const BoardLibrary boards = installed_boards(); boards.pictures.contains(cls))
+      out["picture"] = boards.pictures.at(cls);
   if (!imp.bases.empty() && !is_msl(cls)) out["bases"] = imp.bases;
   // a part that others look for by a name, as those of MultiBody look for a `world`: that name (#643)
   if (text_of(omc.call("getDefaultComponentPrefixes(" + cls + ")")).find("inner") != std::string::npos)

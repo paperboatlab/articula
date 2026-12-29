@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 namespace articula {
 
 // The Modelica library PaperboatBoards: the parts Articula brings (server/modelica), and a part for each installed
@@ -14,6 +16,7 @@ namespace articula {
 struct BoardLibrary {
   std::vector<std::pair<std::string, std::string>> files;  // of the folder PaperboatBoards; none without a board
   std::vector<std::string> notes;                          // why a board has no part
+  std::map<std::string, nlohmann::json> pictures;          // by a part's class, for those the diagram draws
 };
 
 // Of the toolkits under `toolkits`, as Paperboat installs them ($PAPERBOAT_HOME/toolkits).

@@ -130,7 +130,9 @@ TEST_CASE("a MultiBody model's shape from a file of its package comes with its r
 end Lab;
 )");
   mo::Omc omc({.project = lab.dir});
-  REQUIRE(op(omc, {{"op", "open"}, {"file", (lab.dir / "package.mo").string()}})["ok"] == true);
+  const json opened = op(omc, {{"op", "open"}, {"file", (lab.dir / "package.mo").string()}});
+  INFO(opened.dump());
+  REQUIRE(opened["ok"] == true);
   const json sim = op(omc, {{"op", "simulate"}, {"model", "Lab.Rig"}, {"stop", 0.1}});
   INFO(sim.dump());
   REQUIRE(sim["ok"] == true);

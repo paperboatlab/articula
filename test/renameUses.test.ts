@@ -110,6 +110,8 @@ test("a class renamed in Files is renamed in the models that use it, and Ctrl Z 
     await row("Impeller.mo").focus();
     await page.keyboard.press("ControlOrMeta+z");
     await is(page, before);
+    // the files are back before the window has followed them; till it says so, there is no step to redo
+    await page.locator(".toast", { hasText: "Undone: rename of Pump" }).waitFor({ timeout: 60_000 });
     await row("Pump.mo").focus();
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await is(page, after);

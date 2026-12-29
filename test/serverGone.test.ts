@@ -18,7 +18,7 @@ test("a window whose server stopped says so once another holds its port, and ask
 }, async () => {
   const tmp = tempDir("articula-gone-");
   const port = 30780 + Math.floor(Math.random() * 9);
-  // a home: its settings.json, and a stand-in CLI that keeps every write it is asked for
+  // a home: its settings.json, and a stand-in CLI that keeps every write it is asked for, the file whole each time
   const home = (name: string) => {
     const dir = path.join(tmp, name),
       file = path.join(dir, "settings.json"),
@@ -32,7 +32,7 @@ const fs = require("node:fs"), f = ${JSON.stringify(file)};
 if (process.argv[2] !== "settings") { console.log("[]"); process.exit(0); }
 if (process.argv[3] !== "set") { console.log(fs.readFileSync(f, "utf8")); process.exit(0); }
 const s = JSON.parse(fs.readFileSync(f, "utf8")); Object.assign(s, JSON.parse(fs.readFileSync(0, "utf8"))); s.rev++;
-fs.writeFileSync(f, JSON.stringify(s)); console.log(JSON.stringify(s));
+fs.writeFileSync(f + ".t", JSON.stringify(s)); fs.renameSync(f + ".t", f); console.log(JSON.stringify(s));
 `,
       { mode: 0o755 },
     );

@@ -400,6 +400,7 @@ export function Simulate({
   onExportRun,
   onSaid,
   onToast,
+  onDismiss,
   onChanged,
   onKeep,
   onDragOut,
@@ -458,6 +459,8 @@ export function Simulate({
   keyOf?: (model: Open) => string;
   /** A run is background work: it toasts its start and its end (the kit's useToasts().show). */
   onToast?: (t: Omit<Toast, "id"> & { id?: number }) => number;
+  /** Takes a toast back (the kit's useToasts().dismiss). */
+  onDismiss?: (id: number) => void;
   onRunningChange?: (running: boolean) => void;
   /** Whose run of a shared hub this window watches, while it does: the notch shows their disc. */
   onWatch?: (owner: NotchOwner | null) => void;
@@ -1084,6 +1087,8 @@ export function Simulate({
       }
     } catch (e) {
       if (mine !== ticket.current) return;
+      // the line was lost, not the run: no failure is said
+      if ((e as { goesOn?: boolean }).goesOn) return void (id !== undefined && onDismiss?.(id));
       if (stoppedBy.current) {
         return void onToast?.({ id, ...stopped() });
       }

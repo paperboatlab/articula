@@ -104,6 +104,39 @@ for (const ends of [false, true])
     }
   });
 
+test("a guest trashes the only model, which the host has open: the host keeps it, the guest's Undo brings it back", {
+  skip: needsShare(...parts),
+  timeout: 240_000,
+}, async () => {
+  const hub = await hostAndShare();
+  try {
+    const file = path.join(hub.root, "Pendulum.mo"); // Control/Balance.mo is in no package: no class to show instead
+    const running = await hub.start();
+    const host = await hub.open("Pendulum.mo");
+    await host.page.locator(".file-row", { hasText: "Control" }).click();
+    assert.ok(await until(() => isLive(host)), "the host's window didn't join");
+    const ada = await hub.join(running, "Ada", watch);
+    await openText(ada.page, "Pendulum.mo");
+
+    await trashed(ada, file);
+    await ada.page.getByRole("main", { name: "No model open" }).waitFor();
+    const gone = banner(host, "Moved to the trash");
+    await gone.waitFor();
+    assert.ok((await textSeen(host.page)).includes("model Pendulum"), "the text left the host's screen");
+
+    await ada.page.locator(".toast", { hasText: "Pendulum" }).getByRole("button", { name: "Undo" }).click();
+    assert.ok(await until(() => fs.existsSync(file)), "it didn't come back");
+    await ada.page.getByRole("main", { name: "Pendulum" }).waitFor();
+    await gone.waitFor({ state: "detached" });
+    const after = "// typed after it came back";
+    await typeAfter(host.page, "parameter Real l", after);
+    assert.ok(await until(() => read(file).includes(after)), read(file));
+    assert.deepEqual([...host.errors, ...ada.errors], []);
+  } finally {
+    await hub.close();
+  }
+});
+
 test("a model the host trashes while a guest types in it is locked for the guest until it is restored", {
   skip: needsShare(...parts) || (!passesMoved() && "this Paperboat's share doesn't pass on what the host trashed"),
   timeout: 240_000,
@@ -152,6 +185,50 @@ async function openTrash(who: Someone) {
   await who.page.getByRole("menuitem", { name: /Trash \(1\)/ }).click();
   return who.page.locator(".trash-row");
 }
+
+test("words on their way as a guest trashes the model stay when the share then ends, and are saved after Restore", {
+  skip: needsShare(...parts),
+  timeout: 240_000,
+}, async () => {
+  const { hub, file, running, host, ada, words } = await typedAndJoined();
+  try {
+    // what the window sends while `holding` never arrives: its words are on their way for as long as it takes
+    let holding = false;
+    let held = 0;
+    await host.page.routeWebSocket(/\/live\/[^/]+\/socket/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => (holding ? held++ : server.send(message)));
+    });
+    await host.page.route(/\/live\/[^/]+\/steps$/, (route) => (holding ? void held++ : void route.continue()));
+    // the socket it has opened before it could be watched
+    await host.page.reload();
+    await openText(host.page, "Pendulum.mo");
+    assert.ok(await until(() => isLive(host)), "the host's window didn't join");
+
+    holding = true;
+    const late = "// typed as it went";
+    await typeAfter(host.page, "parameter Real g", late);
+    assert.ok(await until(() => held > 0));
+    await trashed(ada, file);
+    const gone = banner(host, "Moved to the trash");
+    await gone.waitFor();
+    await running.stop();
+    await delay(3000);
+    assert.ok((await textSeen(host.page)).includes(late), "the words left the screen");
+    assert.ok(!fs.existsSync(file), "the file was written back");
+
+    await gone.getByRole("button", { name: "Restore" }).click();
+    await gone.waitFor({ state: "detached" });
+    await delay(1000);
+    await host.page.keyboard.press("ControlOrMeta+s");
+    assert.ok(await until(() => fs.existsSync(file) && read(file).includes(late)), "the words were not saved");
+    assert.equal(times(read(file), words), 1);
+    assert.equal(times(read(file), late), 1);
+    assert.deepEqual([...host.errors, ...ada.errors], []);
+  } finally {
+    await hub.close();
+  }
+});
 
 for (const by of ["host", "guest"])
   test(`a trashed model the ${by} restores beside another of its name goes on under the new name in the host's window`, {

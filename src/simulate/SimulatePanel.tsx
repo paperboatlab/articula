@@ -50,6 +50,7 @@ export type SimulatePanelProps = {
   setLastRun: Dispatch<SetStateAction<TransferRun | null>>;
   setShapeRun: Dispatch<SetStateAction<ShapeRun | null>>;
   show: ReturnType<typeof useToasts>["show"];
+  dismiss: ReturnType<typeof useToasts>["dismiss"];
   shownDocs: Doc[];
   simSlot: HTMLElement | null;
   simWidth: number;
@@ -83,6 +84,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
     setLastRun,
     setShapeRun,
     show,
+    dismiss,
     shownDocs,
     simSlot,
     simWidth,
@@ -153,6 +155,7 @@ export function SimulatePanel(o: SimulatePanelProps) {
                   // its file, once it is known whether that is in a hub
                   keyOf={({ file, name }) => (file && place !== undefined ? keptAs(place, file) : name)}
                   onToast={show}
+                  onDismiss={dismiss}
                   onDragOut={onDragOut}
                   onRunningChange={onRunning}
                   onWatch={onWatch}

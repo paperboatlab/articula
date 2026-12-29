@@ -1039,6 +1039,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   shapeRun,
                   shared,
                   show,
+                  dismiss: notes.dismiss,
                   shown,
                   shownDocs,
                   panelSide,

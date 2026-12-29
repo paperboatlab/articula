@@ -170,6 +170,7 @@ export type WorkbenchProps = {
   panelSide: PanelSide;
   onPanelSide: (side: PanelSide) => void;
   show: ReturnType<typeof useToasts>["show"];
+  dismiss: ReturnType<typeof useToasts>["dismiss"];
   shown: "light" | "dark";
   shownDocs: Doc[];
   simSlot: HTMLElement | null;
@@ -298,6 +299,7 @@ export function Workbench(o: WorkbenchProps) {
     panelSide,
     onPanelSide,
     show,
+    dismiss,
     shown,
     shownDocs,
     simSlot,
@@ -521,6 +523,7 @@ export function Workbench(o: WorkbenchProps) {
                   setLastRun,
                   setShapeRun,
                   show,
+                  dismiss,
                   shownDocs,
                   simSlot,
                   simWidth,

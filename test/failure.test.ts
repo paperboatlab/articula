@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { openNotch } from "./notch-open.ts";
 import { cards, ended } from "./run-cards.ts";
 import type { Page } from "playwright-core";
-import { CTRL, shot, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, editorText, shot, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("failure.test.ts", { omc: true });
 
@@ -210,12 +210,12 @@ test("A run that stops in a library's file (Open line): the file opens read-only
     // read-only: the editor takes the cursor (selecting, copying, Vim's and Helix's keys work there, julix#234), and
     // what is typed changes nothing
     const code = page.locator(".lib-class .cm-content");
-    const shown = await code.innerText();
+    const shown = await editorText(code);
     await page.locator(".lib-class .cm-activeLine").click();
     await page.keyboard.type("zzz");
     await page.keyboard.press("Enter");
     await page.keyboard.press("Delete");
-    assert.equal(await code.innerText(), shown, "typing changed the library's text");
+    assert.equal(await editorText(code), shown, "typing changed the library's text");
     await page.locator(".lib-class .pb-readonly-hint.on").waitFor(); // the keys did reach the editor
     assert.equal(await page.locator(".editor-tab-dirty").count(), 0, "no tab is unsaved");
     // Ctrl S there: nothing of the user's to save, and the clean model isn't written again (it lost its final newline)

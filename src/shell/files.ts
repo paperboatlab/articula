@@ -2,7 +2,7 @@
 // each an undoable step (articula#213), and the trash they go to.
 import type { Log, useToasts } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
-import { editUndoLabels, type FileOps, type FileStep, useFileHistory } from "@paperboatlab/ui/files";
+import { editUndoLabels, type FileOps, type FileStep, type TreeDrops, useFileHistory } from "@paperboatlab/ui/files";
 import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef } from "react";
 import { inHub } from "../live/hub.ts";
@@ -15,6 +15,7 @@ import { type PageAction, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP } from "./docs.ts";
+import { dropWrite } from "./drop.ts";
 import { packageName } from "./newClass.ts";
 import { useTrash } from "./trash.ts";
 import { classIn, type Doc, type Workspace, type WorkspaceEntry } from "./workspace.ts";
@@ -26,6 +27,8 @@ export type FilesOf = {
   docs: Doc[];
   editorHandle: RefObject<TextEditorHandle | null>;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
+  /** What a request over HTTP says of this window (OmcClient.headers). */
+  headers: () => Record<string, string>;
   model: StudioModel | undefined;
   modelCache: RefObject<Map<string, StudioModel>>;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
@@ -46,6 +49,7 @@ export function useFiles(o: FilesOf) {
     docs,
     editorHandle,
     fail,
+    headers,
     model,
     modelCache,
     openDocument,
@@ -173,7 +177,8 @@ export function useFiles(o: FilesOf) {
   // and an Undo or a Redo comes long after the page that made the step
   const openNow = useRef(openDocument);
   openNow.current = openDocument;
-  const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
+  // the trash names a path from the root; a drop's step holds the tree's, a whole one
+  const abs = (p: string) => (p.startsWith("/") ? p : `${workspace?.root ?? ""}/${p}`);
   const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
   const wasOpen = useRef(new Set<string>());
   // the trash, for Files › ⋯ › Trash (n)… and its dialog
@@ -340,14 +345,14 @@ export function useFiles(o: FilesOf) {
   };
   const fileOps: FileOps = {
     move: () => Promise.reject(new Error("Articula moves a class as a step of its own")),
-    // a redo of Move to trash: a class file or a package folder, by its path in the folder or hub
+    // a redo of Move to trash, and the Undo of a drop: a class file, or any other file or folder
     trash: async (rel) => {
       const p = abs(rel);
       own.current.add(p); // until what showed it is closed (follow.trashed)
       try {
         const r = p.endsWith(".mo")
           ? await actions.deleteClass({ file: p, name: baseName(p).replace(/\.mo$/, "") })
-          : await actions.deletePackage({ dir: p, root: workspace?.root ?? "" });
+          : await actions.deleteFile(p);
         return { id: r.id, path: r.path };
       } catch (e) {
         own.current.delete(p);
@@ -483,7 +488,20 @@ export function useFiles(o: FilesOf) {
       step,
     );
   };
+  // files and folders dropped on Files from outside: written by the server, one step of Files' history
+  const drops: TreeDrops | undefined =
+    workspace && !readOnly
+      ? {
+          history: fileSteps,
+          write: dropWrite(workspace.root, headers),
+          added: () => {
+            refreshWorkspace();
+            void actions.added().catch(fail);
+          },
+        }
+      : undefined;
   return {
+    drops,
     duplicate,
     fileSteps,
     followMoved,

@@ -179,6 +179,18 @@ trash::Folder trash_here();
 json op_screenshots();
 std::string workspace_file(const std::string& path, std::size_t most);
 json op_save_screenshot(const std::string& name, const std::string& bytes);
+// A drop from outside into Files (paperboat-ui's drop.ts), by POST /api/add?path=<in the folder or hub>: a new folder
+// (`folder`), a new file a part at a time (the kit's sendInParts: `id`, `at`, `size` and the part as `bytes`), or the
+// half of one taken away (`stop`). {path} once it is there, {} for a part before the last; articula.msg.drop-exists
+// where something has the name already, and the page takes the next free one.
+struct Drop {
+  std::string path = {};
+  bool folder = false, stop = false;
+  std::string id = {}, at = {}, size = {};
+};
+json op_drop(const Drop& drop, const std::string& bytes);
+json op_added();                      // a page's drop is done: the other pages' Files are told
+json op_delete_file(const json& in);  // a file or folder to the trash: the Undo of a drop
 json op_read_data(const json& in);
 
 // ── model.cpp: Ops on the open model: load it, check it, its messages, its icon and diagram, a graphic added, generate a station; the MSL icon cache.

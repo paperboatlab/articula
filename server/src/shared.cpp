@@ -351,6 +351,13 @@ bool delete_package_rule(const Shared& shared, const json& in) {
   return true;
 }
 
+// The Undo of a drop: nothing of the host's in what goes.
+bool delete_file_rule(const Shared& shared, const json& in) {
+  const fs::path at = hub_path(shared, in.value("file", ""));
+  refuse_holding_hosts_place(shared, at, at);
+  return true;
+}
+
 // Of the examples a guest is told of; another is answered as one there isn't.
 bool example_copy_rule(const Shared& shared, const json& in) {
   written(shared, in.value("to", ""));
@@ -394,6 +401,7 @@ const std::map<std::string, Rule>& rules() {
     // the ops that name files, or are more than one thing
     std::map<std::string, Rule> rows = {{"create_class", class_rule},
                                         {"delete_class", class_rule},
+                                        {"delete_file", delete_file_rule},
                                         {"delete_package", delete_package_rule},
                                         {"draw", draw_rule},
                                         {"duplicate_class", class_rule},
@@ -412,9 +420,9 @@ const std::map<std::string, Rule>& rules() {
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
     for (const char* op :
-         {"about",        "build_fresh", "cancel",     "catch_up", "code",   "components", "config",    "diagram",
-          "examples",     "icon",        "parse_text", "parts",    "recent", "run_result", "runs",      "settings",
-          "trash_delete", "trash_empty", "trash_list", "tree",     "uses",   "workspace",  "class_uses"})
+         {"about",    "added",        "build_fresh", "cancel",     "catch_up", "code",   "components", "config",
+          "diagram",  "examples",     "icon",        "parse_text", "parts",    "recent", "run_result", "runs",
+          "settings", "trash_delete", "trash_empty", "trash_list", "tree",     "uses",   "workspace",  "class_uses"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
@@ -706,6 +714,8 @@ void guest_http(const Shared& shared, std::string_view method, std::string_view 
   if (path == "/api/screenshot" && method == "GET") return;
   if (path == "/api/screenshot" && method == "POST") return refuse_hosts_place(shared, shared.root / "screenshots");
   if (path == "/api/file" && method == "GET") return void(hub_path(shared, name, true));
+  // a drop from outside: a place a guest writes, as for a new model
+  if (path == "/api/add" && method == "POST") return void(written(shared, name, true));
   if (path == "/api/shape-file" && method == "GET") return;       // a run's own, which shape_file gave a guest
   if (path == "/api/library-picture" && method == "GET") return;  // library_picture keeps the host's to the host
   if (Results::serves(path)) return;                              // the hub's results files, with a guest's rights

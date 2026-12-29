@@ -3,6 +3,8 @@
 
 #include <paperboat/files/files.hpp>
 
+#include "../src/ops.hpp"
+
 TEST_CASE("an import reads a data file whole, or says that it is too large", "[server]") {
   mo::Omc omc;  // never started: read_data only reads the disk
   const auto dir = fs::temp_directory_path() / "articula_read_data_test";
@@ -244,6 +246,9 @@ TEST_CASE("the other pages hear which files came, went or got another name, and 
   CHECK(news({{"op", "delete_package"}, {"dir", (dir / "Pkg").string()}}) ==
         gone({{{"file", (dir / "Pkg").string()}}}));
   CHECK(news({{"op", "trash_empty"}}) == came);
+  // a drop is told once, as it ends; its Undo takes what it brought away
+  CHECK(news({{"op", "added"}}) == came);
+  CHECK(news({{"op", "delete_file"}, {"file", at("More")}}) == gone({{{"file", at("More")}}}));
 
   // a class that somebody removed isn't made anew by a page that still lists it (New model alone makes one)
   const json reply = op(omc, {{"op", "open"}, {"file", at("Amp.mo")}}, ada);
@@ -1150,3 +1155,78 @@ TEST_CASE("a folder with only .malachite/ keeps it as it was: read by nothing, c
   op(omc, {{"op", "close_workspace"}});
 }
 #endif
+
+// A drop from outside into Files (POST /api/add, op_drop): a file comes a part at a time, is under its name only once
+// whole, never over another, and never out of the folder or into Git's or Paperboat's own.
+TEST_CASE("a dropped file is whole or not there, and never over another", "[server]") {
+#ifndef _WIN32
+  const Store store;
+#endif
+  mo::Omc omc;  // never started: a drop only writes the disk
+  const fs::path base = fs::temp_directory_path() / ("articula-drop-" + std::to_string(getpid()));
+  const fs::path dir = base / "furuta-lab";
+  fs::remove_all(base);
+  fs::create_directories(dir / "meshes");
+  fs::create_directories(base / "outside");
+  std::ofstream(dir / "meshes" / "motor.stl") << "old";
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  const std::string id = "0123456789abcdef";
+  const auto part = [&](const std::string& path, std::size_t at, std::size_t size, const std::string& bytes) {
+    return mo::op_drop({.path = path, .id = id, .at = std::to_string(at), .size = std::to_string(size)}, bytes);
+  };
+  const auto refused = [](const auto& run) -> std::string {
+    try {
+      run();
+    } catch (const mo::Said& e) {
+      return e.id.substr(std::string("articula.msg.").size());
+    }
+    return "";
+  };
+
+  CHECK(mo::op_drop({.path = "meshes/more", .folder = true}, "") == json{{"path", "meshes/more"}});
+  CHECK(part("meshes/more/a.stl", 0, 6, "abc") == json::object());
+  CHECK_FALSE(fs::exists(dir / "meshes/more/a.stl"));
+  CHECK(part("meshes/more/a.stl", 3, 6, "def") == json{{"path", "meshes/more/a.stl"}});
+  CHECK(read_text(dir / "meshes/more/a.stl") == "abcdef");
+
+  CHECK(refused([&] { part("meshes/motor.stl", 0, 3, "new"); }) == "drop-exists");
+  CHECK(refused([&] { mo::op_drop({.path = "meshes", .folder = true}, ""); }) == "drop-exists");
+  CHECK(read_text(dir / "meshes/motor.stl") == "old");
+  // a name that is taken while the parts come
+  CHECK(part("meshes/late.stl", 0, 6, "abc") == json::object());
+  std::ofstream(dir / "meshes/late.stl") << "theirs";
+  CHECK(refused([&] { part("meshes/late.stl", 3, 6, "def"); }) == "drop-exists");
+  CHECK(read_text(dir / "meshes/late.stl") == "theirs");
+
+  // a part that is missing, more than was said, too large, stopped
+  CHECK(part("b.bin", 0, 9, "abc") == json::object());
+  CHECK(refused([&] { part("b.bin", 6, 9, "ghi"); }) == "drop-broken");
+  CHECK(refused([&] { part("b.bin", 0, 2, "abc"); }) == "bad-request");
+  CHECK(refused([&] { part("b.bin", 0, (std::size_t{2} << 30) + 1, "abc"); }) == "drop-too-large");
+  CHECK(part("b.bin", 0, 9, "abc") == json::object());
+  CHECK(mo::op_drop({.path = "b.bin", .stop = true, .id = id}, "") == json::object());
+
+  for (const std::string name :
+       {"../x", "/etc/x", "meshes/../../x", ".git/config", "meshes/.PaperBoat/x", "a\\b", "a\nb", "meshes//x", ""}) {
+    INFO(name);
+    CHECK(refused([&] { part(name, 0, 1, "x"); }) == "drop-name");
+  }
+#ifndef _WIN32
+  fs::create_directory_symlink(base / "outside", dir / "away");
+  CHECK(refused([&] { part("away/x", 0, 1, "x"); }) == "outside-workspace");
+  CHECK(fs::is_empty(base / "outside"));
+#endif
+  CHECK_FALSE(fs::exists(dir / "b.bin"));
+  for (const auto& entry : fs::recursive_directory_iterator(dir))
+    CHECK_FALSE(entry.path().filename().string().starts_with(".pb-drop-"));
+
+  // the Undo: to the trash, with what a folder holds; never the folder that is open, nor Git's
+  CHECK(op(omc, {{"op", "delete_file"}, {"file", (dir / "meshes/more").string()}})["ok"] == true);
+  CHECK_FALSE(fs::exists(dir / "meshes/more"));
+  CHECK(op(omc, {{"op", "delete_file"}, {"file", dir.string()}})["ok"] == false);
+  fs::create_directories(dir / ".git");
+  CHECK(op(omc, {{"op", "delete_file"}, {"file", (dir / ".git").string()}})["ok"] == false);
+  CHECK(fs::exists(dir / ".git"));
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(base);
+}

@@ -852,6 +852,47 @@
       "fix": "Choose another name, or move the one in the way."
     },
     {
+      "id": "articula.msg.drop-exists",
+      "level": "error",
+      "from": "server",
+      "title": "{name} already exists",
+      "params": {
+        "name": "the file or folder"
+      },
+      "meaning": "A file dropped on Files never takes the place of one that is there.",
+      "fix": "Drop it again: it then gets the next free name."
+    },
+    {
+      "id": "articula.msg.drop-name",
+      "level": "error",
+      "from": "server",
+      "title": "{name}: a name Articula doesn't take",
+      "params": {
+        "name": "the file or folder"
+      },
+      "meaning": "A file or folder dropped on Files can't be Git's own folder (.git) or what Paperboat keeps (.paperboat, .articula), nor have a line break or another control character in its name.",
+      "fix": "Rename it, then drop it again."
+    },
+    {
+      "id": "articula.msg.drop-too-large",
+      "level": "error",
+      "from": "server",
+      "title": "too large: 2 GiB at most",
+      "meaning": "Articula takes dropped files of up to 2 GiB.",
+      "fix": "Copy a larger file into the folder yourself."
+    },
+    {
+      "id": "articula.msg.drop-broken",
+      "level": "error",
+      "from": "server",
+      "title": "{name} didn't come whole",
+      "params": {
+        "name": "the file"
+      },
+      "meaning": "A part of a dropped file was missing when the next came, so nothing of it was kept.",
+      "fix": "Drop it again."
+    },
+    {
       "id": "articula.msg.already-in",
       "level": "error",
       "from": "server",
@@ -2298,6 +2339,70 @@
       },
       "meaning": "The new file or folder is there.",
       "fix": "Undo on the toast or Ctrl Z in Files moves it to the trash."
+    },
+    {
+      "id": "kit.msg.adding",
+      "level": "info",
+      "from": "kit",
+      "title": "Adding {what} to {where}",
+      "detail": "{progress}",
+      "params": {
+        "what": "a file or folder, or how many",
+        "where": "the folder they go into",
+        "progress": "how much has gone (none for empty folders)"
+      },
+      "meaning": "Files dropped on the file tree are being copied into the folder. The originals stay where they are.",
+      "fix": "Stop on the toast ends it: what was already added stays, and what was half written goes."
+    },
+    {
+      "id": "kit.msg.added",
+      "level": "done",
+      "from": "kit",
+      "title": "{what} added to {where}",
+      "params": {
+        "what": "a file or folder, or how many",
+        "where": "the folder they are in"
+      },
+      "meaning": "Copies of the dropped files are in the folder. A name that was there already is kept, and the new file got the next free one.",
+      "fix": "Undo on the toast or Ctrl Z in Files moves them to the trash."
+    },
+    {
+      "id": "kit.msg.added-stopped",
+      "level": "done",
+      "from": "kit",
+      "title": "{what} added to {where}",
+      "detail": "stopped: the rest was not added",
+      "params": {
+        "what": "a file or folder, or how many",
+        "where": "the folder they are in"
+      },
+      "meaning": "The copy was stopped, by Stop or by opening another folder or hub. What had been added before stays; drop the others again to add them.",
+      "fix": "Undo on the toast or Ctrl Z in Files moves what was added to the trash."
+    },
+    {
+      "id": "kit.msg.add-stopped",
+      "level": "info",
+      "from": "kit",
+      "title": "Stopped adding {what}",
+      "detail": "nothing was added",
+      "params": {
+        "what": "a file or folder, or how many"
+      },
+      "meaning": "The copy was stopped, by Stop or by opening another folder or hub, before the first file was whole. Nothing is left of it.",
+      "fix": "Drop the files again when you want them."
+    },
+    {
+      "id": "kit.msg.not-added",
+      "level": "error",
+      "from": "kit",
+      "title": "Couldn't add {what}",
+      "detail": "{why}",
+      "params": {
+        "what": "the file or folder, or how many",
+        "why": "why, as the app's server said"
+      },
+      "meaning": "These didn't come: the disk is full, a file couldn't be read, it is larger than the server takes, or you may not write there. The others were added.",
+      "fix": "Details on the toast has each file and why. Put that right and drop them again."
     },
     {
       "id": "kit.msg.restored",

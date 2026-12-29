@@ -372,6 +372,10 @@ export type Actions = {
   /** Delete…: to the trash (it can come back); `path` is the trash's, in the folder or hub. */
   deleteClass(spec: { file: string; name: string }): Promise<Trashed>;
   deletePackage(spec: { dir: string; root: string }): Promise<Trashed>;
+  /** A file or folder to the trash, with all it holds: the Undo of a drop. A class's file goes by deleteClass. */
+  deleteFile(file: string): Promise<Trashed>;
+  /** A drop into Files is done: the other pages' Files hear of it, once. */
+  added(): Promise<void>;
   /** The trash, newest first, and how long it keeps things (ms; null: until emptied). */
   trashList(): Promise<{ list: TrashItem[]; keep: number | null }>;
   /** Back where it was (beside a newcomer as "name (restored)"); `file`: where it is now. */
@@ -2203,6 +2207,12 @@ export function useStudioStore(
       },
       deletePackage(spec) {
         return writable().then(() => enqueue(() => omc.op<Trashed>("delete_package", spec)));
+      },
+      deleteFile(file) {
+        return writable().then(() => enqueue(() => omc.op<Trashed>("delete_file", { file })));
+      },
+      added() {
+        return omc.op<void>("added");
       },
       trashList() {
         return omc.op<{ list: TrashItem[]; keep: number | null }>("trash_list");

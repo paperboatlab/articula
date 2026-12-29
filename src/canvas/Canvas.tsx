@@ -126,7 +126,7 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
   const art = part.picture ? (
     <BoardArt part={part} picture={part.picture} connectors={connectors} />
   ) : (
-    part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={params} />
+    part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={{ ...part.words, ...params }} />
   );
   const { dims, condition } = part;
   return (

@@ -342,8 +342,7 @@ TEST_CASE("a run whose results file is being written is waited for, or said to b
   REQUIRE(rows.size() == 2);
   CHECK(rows[0]["writing"] == true);
   CHECK(rows[1]["writing"] == true);
-  CHECK_THROWS_WITH(kept.result("Drive", 1, {}, nullptr, 0, false, false, false),
-                    ContainsSubstring("still being read"));
+  CHECK_THROWS_WITH(kept.result("Drive", 1, {}, nullptr, 0, false, false), ContainsSubstring("still being read"));
   const auto read = [&kept](int n) {
     return std::async(std::launch::async, [&kept, n] { return kept.result("Drive", n, {}, {"w"}); });
   };

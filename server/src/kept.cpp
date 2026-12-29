@@ -239,7 +239,7 @@ Stored stored_in(const fs::path& file, std::size_t rows, json more) {
 
 // `rows`: those of the run; `whole`: its head too. `wanted`: the curves to answer, which `values` has.
 json answer_of(const json& head, const Values& values, const std::set<std::string>& wanted, bool whole,
-               std::size_t points, bool about, bool all) {
+               std::size_t points, bool about) {
   const std::size_t rows = values.rows;
   const json names = head.value("names", json::array());
   const auto asked = [&](std::size_t i) { return wanted.contains(names[i].get<std::string>()); };
@@ -249,7 +249,7 @@ json answer_of(const json& head, const Values& values, const std::set<std::strin
     for (std::size_t i = 0; i < names.size(); ++i)
       if (asked(i)) add_turns(turns, values.column(i + 1), points);
     some.assign(turns.begin(), turns.end());
-  } else if (!points && !all) some = page_rows(rows);
+  } else if (!points) some = page_rows(rows);
   json series = json::object();
   for (std::size_t i = 0; i < names.size(); ++i)
     if (asked(i)) series[names[i].get<std::string>()] = picked(values, i + 1, some);
@@ -992,9 +992,7 @@ Values Kept::curves(const Opened& run, const std::function<bool(const std::strin
 }
 
 json Kept::result(const std::string& of, int n, const Person& person, const json& vars, int points, bool about,
-                  bool all, bool wait) {
-  if (all && (!vars.is_array() || std::ranges::none_of(vars, &json::is_string)))
-    throw say("articula.msg.bad-request", {{"why", "run_result with all needs vars"}});
+                  bool wait) {
   Opened run = opened(of, n, person, wait);
   const json& head = run.stored.head;
   const json names = head.value("names", json::array());
@@ -1006,8 +1004,8 @@ json Kept::result(const std::string& of, int n, const Person& person, const json
     named_in(*shapes, names.get<std::set<std::string>>(), wanted);
   }
   const Values values = curves(run, [&](const std::string& name) { return wanted.contains(name); });
-  json out = answer_of(head, values, wanted, !vars.is_array(), static_cast<std::size_t>(std::clamp(points, 0, 10000)),
-                       about, all);
+  json out =
+      answer_of(head, values, wanted, !vars.is_array(), static_cast<std::size_t>(std::clamp(points, 0, 10000)), about);
   if (!vars.is_array()) out["kept"] = std::move(run.row);
   return out;
 }

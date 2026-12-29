@@ -474,7 +474,7 @@ TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and str
     out << "time,w,k\n";
     for (std::size_t i = 0; i < kRows; ++i) {
       out << i << ',';
-      if (i == 5) out << "nan";
+      if (i == 2) out << "nan";
       else out << (static_cast<double>(i) * 0.5);
       out << ",7\n";
     }
@@ -498,14 +498,9 @@ TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and str
   CHECK(capped["t"][5000] == 12499.0);
   CHECK(capped["t"].back() == static_cast<double>(kRows - 1));
   CHECK(capped["series"]["w"].size() == 10001);
+  CHECK(capped["series"]["w"][1].is_null());  // a number the file lacks
   CHECK(capped["series"]["k"].size() == 10001);
   CHECK(capped["series"]["k"].front() == 7.0);
-
-  const json full = kept.result("Conveyor", 1, {}, {"w"}, 0, false, true);
-  CHECK_FALSE(full.contains("rows"));
-  CHECK(full["t"].size() == kRows);
-  CHECK(full["series"]["w"][5].is_null());
-  CHECK(full["series"]["w"][6] == 3.0);
 
   const auto [all_names, all_values] = kept.values("Conveyor", 1, nullptr);
   CHECK(all_names == std::vector<std::string>{"time", "w", "k"});
@@ -514,17 +509,12 @@ TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and str
   const std::string text = dumped.str();
   CHECK(static_cast<std::size_t>(std::ranges::count(text, '\n')) == kRows + 1);
   CHECK(text.starts_with("time,w,k\n0,0,7\n"));
-  CHECK(text.find("\n5,,7\n") != std::string::npos);
+  CHECK(text.find("\n2,,7\n") != std::string::npos);
   CHECK(text.ends_with(std::to_string(kRows - 1) + "," + std::to_string((kRows - 1) / 2) + ".5,7\n"));
 
   const auto [one_name, one_value] = kept.values("Conveyor", 1, {"time", "w"});
   CHECK(one_name == std::vector<std::string>{"time", "w"});
   CHECK(one_value.rows == kRows);
-
-  CHECK(refused([&] { kept.result("Conveyor", 1, {}, nullptr, 0, false, true); }) == "articula.msg.bad-request");
-  CHECK(refused([&] { kept.result("Conveyor", 1, {}, json::array(), 0, false, true); }) == "articula.msg.bad-request");
-  CHECK(refused([&] { kept.result("Conveyor", 1, {}, json::array({123}), 0, false, true); }) ==
-        "articula.msg.bad-request");
 }
 
 TEST_CASE("a page gets 10,001 rows of a longer run, also of one just past it", "[kept]") {

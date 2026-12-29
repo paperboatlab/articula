@@ -108,11 +108,11 @@ class Kept {
   // What `simulate` answered of a run, with its row as `kept`, and of its curves those alone that its 3D view draws
   // from. With `vars`: only `t` and the `series` of those, and of their rows only what a small picture shows, `points`
   // across. A name the run lacks is left out. `about`: all of its `names`, its `parameters` and the `units` with those.
-  // Without `points`, a long run has 10,001 rows and says its `rows`; `all`: every one (requires non-empty `vars`).
+  // Without `points`, a long run has 10,001 rows and says its `rows`.
   // `wait`: for one whose results file is being written, else it throws run-writing. Throws run-gone, and run-unwritten
   // of one that has no file.
   nlohmann::json result(const std::string& of, int run, const Person& person, const nlohmann::json& vars = nullptr,
-                        int points = 0, bool about = false, bool all = false, bool wait = true);
+                        int points = 0, bool about = false, bool wait = true);
   // Every row of a run's time and of the curves of `vars` that it has (or every variable when `vars` is not an array),
   // and their names, as a CSV heads them. Waits as `result` does with `wait`.
   std::pair<std::vector<std::string>, Values> values(const std::string& of, int run, const nlohmann::json& vars);

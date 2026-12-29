@@ -24,7 +24,8 @@ const INSTANCE = {
   connections: [{ lhs: cref("uno", "GND"), rhs: cref("load", "p") }],
 };
 
-const port = (id: string, side: string, place: number) => ({ id, class: "PositivePin", side, at: place });
+const PIN = "Modelica.Electrical.Analog.Interfaces.PositivePin";
+const port = (id: string, side: string, place: number) => ({ id, class: PIN, side, at: place });
 const PICTURE = {
   size: [300, 200],
   shapes: [{ rect: [0, 0, 300, 200], look: "board" }],
@@ -35,12 +36,14 @@ const PICTURE = {
     { pin: "GND", at: [292, 100] },
   ],
 };
+const connectors = { [PIN]: { kind: "acausal", handle: "square", alt: "filled", size: 8 } };
 const ICONS: Record<string, unknown> = {
   "PaperboatBoards.rover.uno": {
     icon: { g: [], ports: [port("D1", "top", 30), port("GND", "left", 50)] },
     picture: PICTURE,
+    connectors,
   },
-  "Tank.Load": { icon: { g: [], ports: [port("p", "left", 50), port("n", "right", 50)] } },
+  "Tank.Load": { icon: { g: [], ports: [port("p", "left", 50), port("n", "right", 50)] }, connectors },
 };
 
 test("a board's part has a port on each pin's pad, wires go to the nearest GND, and it isn't turned", {
@@ -83,7 +86,11 @@ test("a board's part has a port on each pin's pad, wires go to the nearest GND, 
           far: Math.hypot(start.x - middle(h)[0]!, start.y - middle(h)[1]!),
         }))
         .sort((a, b) => a.far - b.far)[0]!;
-      return { handles, wire: nearest.id };
+      const inks = [
+        getComputedStyle(node.querySelector(".react-flow__handle.source")!).getPropertyValue("--ip-color"),
+        getComputedStyle(path).stroke,
+      ];
+      return { handles, wire: nearest.id, inks };
     });
     assert.deepEqual(
       seen.handles.map((h) => h.id),
@@ -94,6 +101,16 @@ test("a board's part has a port on each pin's pad, wires go to the nearest GND, 
       JSON.stringify(seen.handles),
     );
     assert.equal(seen.wire, "GND~1", "the GND on the load's side");
+    // neither part has a domain: the pin and its wire are in the electrical one all the same
+    const electrical = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--dom-electrical)";
+      const rgb = getComputedStyle(probe).color;
+      probe.remove();
+      return rgb;
+    });
+    assert.ok(seen.inks[0], "the pin has an ink of its own");
+    assert.equal(seen.inks[1], electrical);
 
     // R and F leave the board as it is: its drawing doesn't turn
     await board.locator(".pb-pinout").click({ position: { x: 150, y: 120 } });

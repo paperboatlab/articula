@@ -502,19 +502,37 @@ TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and str
   CHECK(capped["series"]["k"].size() == 10001);
   CHECK(capped["series"]["k"].front() == 7.0);
 
-  const auto [all_names, all_values] = kept.values("Conveyor", 1, nullptr);
-  CHECK(all_names == std::vector<std::string>{"time", "w", "k"});
+  const mo::Kept::Table all = kept.table("Conveyor", 1, [](const std::string&) { return true; });
+  CHECK(all.names == std::vector<std::string>{"time", "w", "k"});
+  CHECK(all.rows == kRows);
   std::ostringstream dumped;
-  mo::write_csv(dumped, all_names, all_values);
+  CHECK(mo::write_csv(dumped, all.names, all.next) == kRows);
   const std::string text = dumped.str();
   CHECK(static_cast<std::size_t>(std::ranges::count(text, '\n')) == kRows + 1);
   CHECK(text.starts_with("time,w,k\n0,0,7\n"));
   CHECK(text.find("\n2,,7\n") != std::string::npos);
   CHECK(text.ends_with(std::to_string(kRows - 1) + "," + std::to_string((kRows - 1) / 2) + ".5,7\n"));
 
-  const auto [one_name, one_value] = kept.values("Conveyor", 1, {"time", "w"});
-  CHECK(one_name == std::vector<std::string>{"time", "w"});
-  CHECK(one_value.rows == kRows);
+  const mo::Kept::Table one = kept.table("Conveyor", 1, [](const std::string& name) { return name == "k"; });
+  CHECK(one.names == std::vector<std::string>{"time", "k"});
+  std::ostringstream alone;
+  CHECK(mo::write_csv(alone, one.names, one.next) == kRows);
+  CHECK(alone.str().starts_with("time,k\n0,7\n1,7\n"));
+}
+
+TEST_CASE("a CSV that is stopped ends between two blocks of its rows", "[kept]") {
+  std::stop_source stop;
+  std::size_t blocks = 0;
+  const mo::Blocks four = [&](std::vector<std::vector<double>>& block) -> std::size_t {
+    if (blocks == 4) return 0;
+    block[0] = {1, 2, 3};
+    if (++blocks == 2) stop.request_stop();
+    return 3;
+  };
+  std::ostringstream dumped;
+  CHECK(mo::write_csv(dumped, {"w"}, four, stop.get_token()) == 6);
+  CHECK(blocks == 2);
+  CHECK(dumped.str() == "w\n1\n2\n3\n1\n2\n3\n");
 }
 
 TEST_CASE("a page gets 10,001 rows of a longer run, also of one just past it", "[kept]") {

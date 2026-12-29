@@ -2,6 +2,7 @@
 
 #include "ops.hpp"
 #include "live_share.hpp"
+#include "rig.hpp"
 #include "shape_files.hpp"
 #include "outbox.hpp"
 #include "state.hpp"
@@ -1048,6 +1049,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             return;
           }
           if (shared) page.person = person_of(msg->openInfo.headers);
+          const std::vector<std::string> no_part = installed_boards().notes;  // read before the lock is taken
           std::lock_guard lock(mutex);
           page.out->say(wire({{"type", "server"}, {"id", server_id()}}));  // who it is, first (ServerHello)
           page.out->say(status(omc.state(), omc.version(), omc.mode(), omc.error()));
@@ -1056,6 +1058,9 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             page.out->say(wire(json{{"op", "runtime"}, {"event", engine_now}}));
           if (shared && server_state().runs.going()) say_run(page);
           if (!share_said["hub"].is_null()) page.out->say(wire(share_said));
+          // why an installed board has no part in models: in the Console, where omc's own words are too
+          for (const std::string& note : no_part)
+            page.out->say(wire(json{{"op", "log"}, {"level", "info"}, {"text", note}}));
           clients.emplace(&ws, std::move(page));
         } else if (msg->type == ix::WebSocketMessageType::Close) {
           std::lock_guard lock(mutex);

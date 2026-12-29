@@ -6,7 +6,7 @@ import type { HubData } from "@paperboatlab/ui/hub";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { OmcCalls, OmcClient } from "../omc/omc.ts";
 import { endLive, endShare, hostLink } from "./host.ts";
-import { connectWith, heardMoved, leaveLive, refused, resumeLive, showLive, unwritten } from "./open.ts";
+import { closeLive, connectWith, heardMoved, leaveLive, refused, resumeLive, showLive, unwritten } from "./open.ts";
 import type { LiveFile } from "./types.ts";
 
 /** The shared hub's own address (`/h/<id>/`) on a page of it; undefined on the desktop. */
@@ -92,11 +92,11 @@ function guestLink(path: string) {
 }
 
 /** Connects the window's live texts and says where the hub is. `share`: the hub this computer shares, for its own
- *  window; null: a guest's page. */
-async function reach(omc: OmcCalls, share: string | null) {
+ *  window; null: a guest's page. `opened`: see `hostLink`. */
+async function reach(omc: OmcCalls, share: string | null, opened: () => void) {
   if (share === null) await askWho();
   const { root } = await omc.op<{ root?: string }>("workspace");
-  connectWith(share === null ? guestLink : hostLink(share));
+  connectWith(share === null ? guestLink : hostLink(share, opened));
   return root ?? "";
 }
 
@@ -147,12 +147,13 @@ export function useAccessEnded(live: LiveFile | "wait" | "outside" | undefined, 
 /** The live text of the shown model's `file`. A guest's page: "wait" until the hub answers, "outside" for a file that
  *  has none. This computer's own window: undefined, but while the hub is shared and the file's live text has taken
  *  over, which it does once `settled` says that nothing here is left unsaved; it never waits. `saved` is called a moment
- *  after a change is written. */
+ *  after a change is written. `gone`: the file isn't in its place. */
 export function useLiveFile(
   omc: OmcCalls & Partial<Pick<OmcClient, "share" | "onShare">>,
   file: string | undefined,
   saved: () => void,
   settled: (live: LiveFile) => Promise<boolean>,
+  gone: boolean,
 ): LiveFile | "wait" | "outside" | undefined {
   const shared = inSharedHub(globalThis.location?.pathname ?? "");
   const hear = useCallback((fn: () => void) => omc.onShare?.(fn) ?? (() => {}), [omc]);
@@ -168,7 +169,7 @@ export function useLiveFile(
     let done = false,
       again: number | undefined;
     const ask = () =>
-      void reach(omc, share).then(
+      void reach(omc, share, () => savedNow.current()).then(
         (found) => {
           if (!done) setAt({ root: found, share });
         },
@@ -217,6 +218,15 @@ export function useLiveFile(
     setLive(showLive(path));
     return () => void leaveLive(path);
   }, [path]);
+  // a text that gave up while its file was gone, before it had joined, asks no more: the file back, it is opened anew
+  const wasGone = useRef(false);
+  useEffect(() => {
+    const back = wasGone.current && !gone;
+    wasGone.current = gone;
+    if (!back || share === null || path === undefined || !live?.is(path) || !live.status().off) return;
+    closeLive(path);
+    setLive(showLive(path));
+  }, [gone, share, path, live]);
   const settling = useRef(settled);
   settling.current = settled;
   useEffect(() => {

@@ -3718,6 +3718,18 @@ constexpr std::string_view kRigs = R"(package Rigs
     connect(board.D10, driver.in1);
   end Moved;
 
+  model Button "from D9 to ground, pressed from 1 s on"
+    PaperboatBoards.rover.uno board;
+    Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
+    Modelica.Blocks.Sources.BooleanStep finger(startTime = 1);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(board.D9, press.p);
+    connect(press.n, board.GND);
+    connect(finger.y, press.control);
+    connect(board.GND, ground.p);
+  end Button;
+
   model Ideal
     Modelica.Blocks.Interfaces.RealInput D9;
     Modelica.Blocks.Interfaces.RealOutput D2;
@@ -3755,8 +3767,8 @@ constexpr std::string_view kRigs = R"(package Rigs
 end Rigs;
 )";
 
-// What a station's own code gives at t = 2 s with these inputs, by port, run with the tests' stand-in for the SDK.
-static std::map<std::string, double> port_values(const fs::path& out, const std::string& inputs) {
+// What a station's own code gives at `at` seconds with these inputs, by port, run with the tests' stand-in for the SDK.
+static std::map<std::string, double> port_values(const fs::path& out, const std::string& inputs, double at = 2.0) {
   std::string code = read_text(out / "domain" / "model.cpp");
   for (const char* line :
        {"  for (const auto& [connector, definition] : about.connectors)", "  registry.add_connector("})
@@ -3765,9 +3777,9 @@ static std::map<std::string, double> port_values(const fs::path& out, const std:
     code.erase(at, code.find("},\n       .description", at) - at);
   const auto numbers = nlohmann::json::parse(read_text(out / "model.json")).at("numbers");
   const auto run = run_events(out.filename().string(), with_numbers(code, numbers.get<std::map<std::string, double>>()),
-                              "", {2.0}, 1e-3, inputs);
+                              "", {at}, 1e-3, inputs);
   if (!run) SKIP("no c++ on PATH");
-  return run->y.at(2.0);
+  return run->y.at(at);
 }
 
 TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as an ideal source does",
@@ -3789,6 +3801,7 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   exported("Bench", "bench");
   exported("Moved", "moved");
   exported("Ideal", "ideal");
+  exported("Button", "button");
 
   const std::string bench = read_text(dir / "bench" / "descriptor.toml");
   CHECK(bench.find(R"(import = ["signal", "math", "board", "pins"])") != std::string::npos);
@@ -3825,6 +3838,10 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   const auto open = port_values(dir / "bench", R"({"D9", -1.0}, {"A0", -1.0})");
   CHECK(open.at("D2") == 0.0);
   CHECK(open.at("D9") == 0.0);
+  // -2 is the pull-up: the reading is the level on the pin, high until the button is pressed
+  CHECK(port_values(dir / "button", R"({"D9", -2.0})", 0.5).at("D9") == 1.0);
+  CHECK(port_values(dir / "button", R"({"D9", -2.0})", 2.0).at("D9") == 0.0);
+  CHECK(port_values(dir / "button", R"({"D9", -1.0})", 0.5).at("D9") == 0.0);
   fs::remove_all(dir);
 }
 #endif

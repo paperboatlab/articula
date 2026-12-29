@@ -231,6 +231,8 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
 
   // one that is stopped while she is away says nothing and stops turning. It takes long: a run of a second or two can
   // end on its own before Stop is pressed
+  await ben.page.keyboard.press("Escape"); // the run notch closed, whether or not the last run left it open
+  await ben.page.keyboard.press("Control+."); // and open, with the focus in it: its stop time takes typing
   await ben.page.getByRole("textbox", { name: "Stop time" }).fill("1000000");
   await simulate(ben.page);
   await stopKey(ada.page).waitFor({ timeout: 30_000 });

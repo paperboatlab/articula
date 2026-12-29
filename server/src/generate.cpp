@@ -1941,6 +1941,11 @@ std::string without_subscripts(std::string_view name) {
   return out;
 }
 
+// Whether `name` is a number of a matrix, as `tab.table[2,1]`: its own subscripts are two or more.
+bool of_matrix(std::string_view name) {
+  return name.ends_with(']') && name.find(',', name.rfind('[')) != std::string_view::npos;
+}
+
 // The parameters of parts that a flat model has `final`, as `resistor.useHeatPort`: omc has put their values in.
 std::set<std::string> final_part_parameters(std::string_view flat) {
   std::set<std::string> out;
@@ -2610,10 +2615,12 @@ class SpecBuilder {
   }
 
   // Props: the top-level parameters with a value, and those of the model's parts that the model itself sets, as
-  // `motor.R` (the fixed states' starts come with the states).
+  // `motor.R` (the fixed states' starts come with the states). A part's matrix is none, as a measured table has
+  // thousands of numbers.
   void props() {
     const std::set<std::string> priv = private_parameters(flat), finals = final_part_parameters(flat);
     std::vector<const Var*> computed;
+    std::vector<std::string> matrices;  // those of parts, with numbers of their own
     for (const auto& v : d.known) {
       const bool inside = !top_level(v);
       const std::string plain = inside ? without_subscripts(v.name) : v.name;
@@ -2621,6 +2628,10 @@ class SpecBuilder {
       if (v.variability != "parameter" || v.direction == "input" || priv.contains(v.name)) continue;
       if (v.type != "Real" && v.type != "Integer" && v.type != "Boolean") continue;
       const auto value = number(v.bind.empty() ? v.start : v.bind);
+      if (inside && of_matrix(v.name)) {  // said once, not for each number
+        if (value && std::ranges::find(matrices, plain) == matrices.end()) matrices.push_back(plain);
+        continue;
+      }
       if (inside ? finals.contains(plain) : fixed.contains(v.name)) {
         s.no_props.push_back(
             "parameter " + v.name + " = " + (v.bind.empty() ? v.start : v.bind) +
@@ -2642,6 +2653,17 @@ class SpecBuilder {
       std::string names;
       for (const Var* v : computed) names += (names.empty() ? "" : ", ") + v->name;
       s.no_props.push_back("parameters " + names + " are computed, not props");
+    }
+    if (matrices.size() == 1)
+      s.no_props.push_back("parameter " + matrices[0] +
+                           " is fixed in the station, not a prop: it is a matrix (change it in the model and export "
+                           "again)");
+    if (matrices.size() > 1) {
+      std::string names;
+      for (const auto& name : matrices) names += (names.empty() ? "" : ", ") + name;
+      s.no_props.push_back("parameters " + names +
+                           " are fixed in the station, not props: they are matrices (change them in the model and "
+                           "export again)");
     }
 
     std::stable_sort(s.props.begin(), s.props.end(), [&](const Prop& a, const Prop& b) {

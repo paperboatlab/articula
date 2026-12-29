@@ -65,10 +65,10 @@ std::optional<std::filesystem::path> write_run_file(const paperboat::pbr::Client
                                                     const std::string& group, const RunFile& run, const Values& values,
                                                     const std::function<bool()>& cancelled);
 
-// The time and the columns `ids` of a results file among the apps' kept runs, as the results service reads it: column 0
-// the time and column i that of ids[i - 1], `rows` of each, kept in `scratch` for as long as the values live. Throws
-// paperboat::pbr::Error.
-Values read_run_file(const paperboat::pbr::Client& service, const std::filesystem::path& file,
-                     const std::vector<std::string>& ids, std::size_t rows, const std::filesystem::path& scratch);
+// The time and the columns `ids` of a results file among the apps' kept runs, as the results service answers it, a block
+// at a time: column 0 the time and column i that of ids[i - 1]. A `stop` that is asked for ends the answer, also while a
+// block is waited for, and the blocks throw. Throws paperboat::pbr::Error.
+Blocks read_run_blocks(const paperboat::pbr::Client& service, const std::filesystem::path& file,
+                       const std::vector<std::string>& ids, const std::stop_token& stop = {});
 
 }  // namespace articula

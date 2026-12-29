@@ -61,13 +61,14 @@ class Kept {
   std::function<void(const std::string& of)> changed;
   // `write` makes a run's results file (run_file.hpp) and returns its folder, or none when `cancelled`, which it asks on
   // the way. It is called behind the run's answer, for one run at a time. `read` answers the time and the columns `ids`
-  // of such a file: column 0 the time and column i that of ids[i - 1], `rows` of each, kept in `scratch` for as long as
-  // the values live. Both are set before a page is there, as `changed` is; a run has no file without `write`.
+  // of such a file, a block of rows at a time: column 0 the time and column i that of ids[i - 1]. Once `stop` is asked
+  // for, the blocks throw, also where one is waited for. Both are set before a page is there, as `changed` is; a run has
+  // no file without `write`.
   using Write = std::function<std::optional<std::filesystem::path>(
       const std::string& group, const RunFile& run, const Values& values, const std::function<bool()>& cancelled)>;
   Write write;
-  using Read = std::function<Values(const std::filesystem::path& file, const std::vector<std::string>& ids,
-                                    std::size_t rows, const std::filesystem::path& scratch)>;
+  using Read = std::function<Blocks(const std::filesystem::path& file, const std::vector<std::string>& ids,
+                                    const std::stop_token& stop)>;
   Read read;
   // Waits until no run is waiting for its results file, and no pinned one for its file to be changed, as a test does.
   void written();
@@ -113,9 +114,15 @@ class Kept {
   // of one that has no file.
   nlohmann::json result(const std::string& of, int run, const Person& person, const nlohmann::json& vars = nullptr,
                         int points = 0, bool about = false, bool wait = true);
-  // Every row of a run's time and of the curves of `vars` that it has (or every variable when `vars` is not an array),
-  // and their names, as a CSV heads them. Waits as `result` does with `wait`.
-  std::pair<std::vector<std::string>, Values> values(const std::string& of, int run, const nlohmann::json& vars);
+  // A run's time and the curves of those of its names that `wanted` says, as they come from its results file: nothing of
+  // them is kept on the way. Waits as `result` does with `wait`; a `stop` that is asked for ends the reading, which throws.
+  struct Table {
+    std::vector<std::string> names;  // "time" first, then as the blocks have their columns
+    std::size_t rows = 0;
+    Blocks next;
+  };
+  Table table(const std::string& of, int run, const std::function<bool(const std::string&)>& wanted,
+              const std::stop_token& stop = {});
   // Deletes some of a model's runs, or brings those back that were; a deleted one doesn't count among the newest
   // `kRuns`, and once its minute is over it goes with the next that is kept or deleted. A pinned one leaves the folder
   // as the two files it is, and comes back as those; when they can't go back it isn't pinned: not-pinned. Returns the

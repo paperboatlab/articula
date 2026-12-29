@@ -503,11 +503,9 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     if (!in.contains("run") || !in["run"].is_number_integer()) throw say("articula.msg.no-results");
     if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
     const std::string of = in.value("source", "").empty() ? model : in["source"].get<std::string>();
-    auto [names, values] = server_state().kept.values(of, in["run"].get<int>(), nullptr);
-    std::vector<std::string> heads;
-    std::vector<std::size_t> which;
-    for (std::size_t i = 0; i < names.size(); ++i)
-      if (!omc_own(names[i])) heads.push_back(std::move(names[i])), which.push_back(i);
+    // a block at a time from the run's results file; the person's Stop, and the server's end, stop it on either side
+    const Kept::Table table = server_state().kept.table(
+        of, in["run"].get<int>(), [](const std::string& name) { return !omc_own(name); }, session.stop);
     // beside the file under a name of its own, written as it is made (it may be large), then over the file
     static std::atomic<std::uint64_t> parts{0};
     const std::string name = out.filename().string() + ".part-" + std::to_string(parts++);
@@ -529,10 +527,11 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     } catch (const std::runtime_error&) {
       refuse_write(out);
     }
-    write_csv(file, heads, only_columns(std::move(values), std::move(which)));
+    const std::size_t written = write_csv(file, table.names, table.next, session.stop);
     file.close();
     if (!file) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", "the disk is full"}});
     if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");
+    if (written != table.rows) throw say("articula.msg.run-gone");  // its file has fewer
     if (part.beneath) {
       try {
         part.beneath->rename(*beneath);

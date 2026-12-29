@@ -1,5 +1,6 @@
 // Simulate with a place for the figure of its open run beside it, as the window has (shell/Workbench.tsx). window.fold()
 // folds the figure to its slim bar, as a narrow window does.
+import "@paperboatlab/ui/window.css";
 import { type ComponentProps, useState } from "react";
 import { Simulate } from "../../src/simulate/Simulate.tsx";
 

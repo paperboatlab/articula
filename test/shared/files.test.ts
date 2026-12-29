@@ -13,6 +13,29 @@ import { furutaLab, onDisk } from "./hub.ts";
 import { needs } from "./needs.ts";
 import { signIn } from "./people.ts";
 
+/** What the server says to a page, held back from `hold` until `release`, which passes it on in the order it came. */
+function holding() {
+  let kept: (() => void)[] | undefined;
+  return {
+    hold() {
+      kept = [];
+    },
+    release() {
+      for (const pass of kept ?? []) pass();
+      kept = undefined;
+    },
+    watch(page: Page) {
+      void page.routeWebSocket(/\/articula\/$/, (socket) => {
+        const server = socket.connectToServer();
+        server.onMessage((said) => {
+          if (kept) kept.push(() => socket.send(said));
+          else socket.send(said);
+        });
+      });
+    },
+  };
+}
+
 test("a class that one person makes, renames or removes does so in the other's Files, and isn't saved back", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
   timeout: 240_000,
@@ -23,12 +46,13 @@ test("a class that one person makes, renames or removes does so in the other's F
   fs.writeFileSync(spare, "model Spare\nend Spare;\n");
   let front: Awaited<ReturnType<typeof startFront>> | undefined;
   let browser: Awaited<ReturnType<typeof launch>> | undefined;
+  const bens = holding();
   try {
     front = await startFront(root);
     browser = await launch();
     const people = [
       await signIn(browser, front, "Ada", { patience: 30_000 }),
-      await signIn(browser, front, "Ben", { patience: 30_000 }),
+      await signIn(browser, front, "Ben", { patience: 30_000, watch: bens.watch }),
     ];
     const [ada, ben] = people.map((p) => p.page) as [Page, Page];
     const row = (page: Page, name: string) => page.locator(`.file-row[data-path$="/${name}.mo"]`);
@@ -85,8 +109,12 @@ test("a class that one person makes, renames or removes does so in the other's F
     // and one that another program removed: the row of it opens nothing, makes nothing, and goes
     await row(ben, "Pendulum").click();
     await shows(ben, "Pendulum.mo");
+    // his page asks for the folder every few seconds: it hears nothing from here until he has clicked the row, which
+    // therefore still stands
+    bens.hold();
     fs.rmSync(spare);
     await row(ben, "Spare").click();
+    bens.release();
     await ben.locator(".toast", { hasText: "Spare.mo isn't there now" }).waitFor();
     await row(ben, "Spare").waitFor({ state: "detached" });
     assert.ok(!fs.existsSync(spare));

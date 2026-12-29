@@ -9,9 +9,9 @@ set(PIN_TOML_SHA256 8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d2
 set(PIN_IXWEBSOCKET_URL https://github.com/machinezone/IXWebSocket/archive/refs/tags/v12.1.0.tar.gz)
 set(PIN_IXWEBSOCKET_SHA256 55f3a5d3a1a2c5f19d737c24e6aced28d1200f8f5deb45ecd8e5d46f765b5288)
 # paperboat at the commit the server builds paperboat::files, ::local, ::trash, ::shares and ::pbr from
-set(PAPERBOAT_COMMIT 6d4b242d5d5606f1ab070c06c28ce62161dc44ae)
+set(PAPERBOAT_COMMIT 8e8c6094eee0098def3236d26f5da7008ae04c35)
 set(PIN_PAPERBOAT_URL https://github.com/paperboatlab/paperboat/archive/${PAPERBOAT_COMMIT}.tar.gz)
-set(PIN_PAPERBOAT_SHA256 3d30ad78de13b3de6c814be46463b5c847a3bf8ce7a9a7f282859a0787a8334d)
+set(PIN_PAPERBOAT_SHA256 1ed7376031c08f8f7f75e10c940abb1e9cc381c90c43bbc47ade5223a8911c9f)
 # cpp-httplib, as that commit's src/shares pins it
 set(PIN_HTTPLIB_URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.67.0.tar.gz)
 set(PIN_HTTPLIB_SHA256 be711ddaf7a3655d8f23aa5655709250b24d247aedd4b2629989d18b6164e5be)

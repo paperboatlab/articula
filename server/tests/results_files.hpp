@@ -43,23 +43,30 @@ inline void by_library(mo::Kept& kept) {
   kept.write = [](const std::string&, const mo::RunFile& run, const mo::Values& values, const std::function<bool()>&) {
     return std::optional(results_of(run, values));
   };
-  kept.read = [](const fs::path& file, const std::vector<std::string>& ids, std::size_t rows, const fs::path& scratch) {
-    const paperboat::pbr::Results results = paperboat::pbr::Results::open(file);
-    auto table = results.rows("main");
-    std::vector<std::size_t> at{0};  // the time first
+  kept.read = [](const fs::path& file, const std::vector<std::string>& ids, const std::stop_token&) {
+    // held by the blocks, which are read after this has returned
+    struct From {
+      explicit From(const fs::path& file) : results(paperboat::pbr::Results::open(file)), table(results.rows("main")) {}
+      const paperboat::pbr::Results results;
+      decltype(results.rows("main")) table;
+      std::vector<std::size_t> at{0};  // the time first
+      std::vector<paperboat::pbr::Datum> row;
+    };
+    const auto from = std::make_shared<From>(file);
     for (const std::string& id : ids) {
-      const auto it = std::ranges::find(table.ids(), id);
-      REQUIRE(it != table.ids().end());
-      at.push_back(static_cast<std::size_t>(it - table.ids().begin()));
+      const auto it = std::ranges::find(from->table.ids(), id);
+      REQUIRE(it != from->table.ids().end());
+      from->at.push_back(static_cast<std::size_t>(it - from->table.ids().begin()));
     }
-    std::vector<paperboat::pbr::Datum> row;
-    return mo::values_by_rows(rows, at.size(), scratch, [&](double* out) {
-      if (!table.next(row)) return false;
-      for (std::size_t c = 0; c < at.size(); ++c) {
-        const auto* v = std::get_if<double>(&row[at[c]]);
-        out[c] = v ? *v : std::nan("");
-      }
-      return true;
+    return mo::Blocks([from](std::vector<std::vector<double>>& block) {
+      for (auto& column : block) column.clear();
+      std::size_t n = 0;
+      for (; n < 4096 && from->table.next(from->row); ++n)
+        for (std::size_t c = 0; c < block.size(); ++c) {
+          const auto* v = std::get_if<double>(&from->row[from->at[c]]);
+          block[c].push_back(v ? *v : std::nan(""));
+        }
+      return n;
     });
   };
 }

@@ -28,6 +28,7 @@ import {
   type Ask,
   type NotchOwner,
   type usePanelFit,
+  composing,
 } from "@paperboatlab/ui";
 import type { Dragged } from "../boards/cards.ts";
 import { FigurePanel } from "./FigurePanel.tsx";
@@ -1340,7 +1341,7 @@ export function Simulate({
           inputMode="decimal"
           aria-label="Stop time"
           onChange={(e) => setStop(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && void go()}
+          onKeyDown={(e) => e.key === "Enter" && !composing(e) && void go()}
         />
         <span>s</span>
       </label>

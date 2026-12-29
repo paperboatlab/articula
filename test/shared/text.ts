@@ -9,6 +9,10 @@ import type { Someone } from "./people.ts";
 export async function openText(page: Page, file: string) {
   // the rail names a row by its class and keys it by its path, which a guest sees from the hub's folder down
   await page.locator(`.file-row[data-path$="/${file}"]`).click();
+  // the window's title names the file once it shows; until then the last one's text is still there, and a key pressed
+  // meets that one: Delete on its row is refused, as the last one open
+  const name = file.slice(file.lastIndexOf("/") + 1);
+  await page.waitForFunction((name) => document.title.replace("● ", "") === `${name} · Articula`, name);
   await page.getByRole("radio", { name: "Text" }).click();
   // an editor still waiting for its text has an empty line already
   await page.locator(".stage-text .cm-line", { hasText: /\S/ }).first().waitFor();

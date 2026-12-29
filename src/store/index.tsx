@@ -374,6 +374,9 @@ export type Actions = {
   trashDelete(id: string): Promise<void>;
   trashEmpty(): Promise<void>;
   moveClass(spec: { file: string; targetDir: string; within: string }): Promise<{ file: string; model: string }>;
+  /** Runs `step`, which moves or renames `file` or rewrites it, and is done once the window shows what became of the
+   *  shown model: a change asked for meanwhile waits for that, and is made there. `step` answers where `file` is now. */
+  holding<T extends { file: string }>(file: string, step: () => Promise<T>): Promise<T>;
   /** The .mo file itself, for the text editor (list() is the class body only). */
   fileText(): Promise<string>;
   /** That file changed, or is gone: the model is read from it again, unless something of it is unsaved here (#615). What
@@ -717,6 +720,41 @@ export function useStudioStore(
     },
     [trackQueue],
   );
+  /** A step that moves or renames the shown model's file, or rewrites it, while it runs: what it resolves to is where a
+   *  file is after it. Until then the window shows the model as it was, whose file may be gone. */
+  const onTheWay = useRef<Promise<(file?: string) => string | undefined>>(undefined);
+  const [waiting, setWaiting] = useState(0);
+  /** `then`, in the model the window shows: at once, but during such a step once it has ended, in the file's new place,
+   *  so that nothing typed meanwhile is lost. With another model shown by then it is said, and not done. */
+  const inPlace = useCallback(<T,>(then: () => Promise<T>): Promise<T> => {
+    const step = onTheWay.current;
+    if (!step) return then();
+    const asked = current.current;
+    setWaiting((n) => n + 1);
+    return step
+      .then((now) => {
+        const file = current.current?.file;
+        if (file === asked?.file || file === now(asked?.file)) return inPlace(then);
+        const text = `Not changed: ${asked?.name ?? "the model"} doesn't show any more`;
+        setNotice({ text, failed: true });
+        throw new Error(text);
+      })
+      .finally(() => setWaiting((n) => n - 1));
+  }, []);
+  const holding = useCallback(async <T extends { file: string }>(file: string, step: () => Promise<T>) => {
+    let done!: (now: (f?: string) => string | undefined) => void;
+    const mine = new Promise<(f?: string) => string | undefined>((ok) => (done = ok));
+    onTheWay.current = mine;
+    let to = file;
+    try {
+      const made = await step();
+      to = made.file;
+      return made;
+    } finally {
+      if (onTheWay.current === mine) onTheWay.current = undefined;
+      done((f) => (f === file ? to : f));
+    }
+  }, []);
   /** Whether the model of `of` still shows: a change that was asked for in it counts in no other one. */
   const shows = useCallback((of?: Of) => current.current?.name === of?.model && current.current?.file === of?.from, []);
   /** The shown model, with its file. */
@@ -1245,11 +1283,24 @@ export function useStudioStore(
     },
     [ask, refresh],
   );
+  /** `edit` and `save` as they are by now: what waited for a move goes through them (the file's live text is another). */
+  const editNow =
+    useRef<
+      (
+        exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>),
+        again?: () => Promise<boolean>,
+      ) => Promise<void>
+    >(undefined);
   /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it.
    *  `again`: given for a part added, asked once it is in: true when it was taken back and is to be added anew, from the
    *  model as it is then. */
   const edit = useCallback(
-    (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>), again?: () => Promise<boolean>) => {
+    (
+      exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>),
+      again?: () => Promise<boolean>,
+    ): Promise<void> => {
+      // worked out once the model is in its file's new place, where this waited for one
+      if (onTheWay.current) return inPlace(() => editNow.current!(exprs, again));
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
@@ -1281,8 +1332,9 @@ export function useStudioStore(
             },
           );
     },
-    [change, failed, own, refresh, run, say, shows, writable],
+    [change, failed, inPlace, own, refresh, run, say, shows, writable],
   );
+  editNow.current = edit;
 
   /** The drawn icon `d` into the class, in omc or in the shared hub's live text: what was changed in it and nothing
    *  else. */
@@ -1552,6 +1604,12 @@ export function useStudioStore(
   const api = useMemo<StudioApi | null>(() => {
     if (!model) return null;
     const name = model.name;
+    // a change is worked out of the model as it is when it is made, never of the one React drew last: that one may go by
+    // another name by now (a move). What it refuses is the caller's to say, at once
+    const made = (make: (now: StudioModel) => string[]) => {
+      make(current.current ?? model);
+      return edit(make);
+    };
     return {
       model,
       selection,
@@ -1564,49 +1622,53 @@ export function useStudioStore(
       },
       select: (names) => setSelection((prev) => (prev.join() === names.join() ? prev : names)),
       async setParam(path, value) {
-        return edit(setParamExprs(model, path, value));
+        return made((m) => setParamExprs(m, path, value));
       },
       async setParams(values) {
-        return edit(values.flatMap(([path, value]) => setParamExprs(model, path, value)));
+        return made((m) => values.flatMap(([path, value]) => setParamExprs(m, path, value)));
       },
       async addComponent(cls, partName, at, wires = [], mods = {}) {
-        await edit([
-          x.addComponent(name, cls, partName, at, { mods }),
-          ...wires.map(([a, b]) => x.addConnection(name, a, b)),
+        await edit((m) => [
+          x.addComponent(m.name, cls, partName, at, { mods }),
+          ...wires.map(([a, b]) => x.addConnection(m.name, a, b)),
         ]);
       },
       async addVariable(id, value, isPrivate) {
-        await edit(addVariableExprs(model, id, value, isPrivate));
+        await made((m) => addVariableExprs(m, id, value, isPrivate));
       },
       async setPrivate(id, isPrivate) {
-        await edit([x.setVariable(name, id, isPrivate)]);
+        await edit((m) => [x.setVariable(m.name, id, isPrivate)]);
       },
       async renameVariable(from, to) {
-        await edit(renameVariableExprs(model, from, to));
+        await made((m) => renameVariableExprs(m, from, to));
       },
       async removeVariable(id) {
-        await edit(removeVariableExprs(model, id));
+        await made((m) => removeVariableExprs(m, id));
       },
       async connect(a, b) {
-        const plan = connectExprs(model, a, b);
-        if ("error" in plan) return plan.error;
+        const planned = (m: StudioModel) => {
+          const plan = connectExprs(m, a, b);
+          if ("error" in plan) throw new Error(plan.error);
+          return plan.exprs;
+        };
         try {
-          await edit(plan.exprs);
+          await made(planned);
           return null;
         } catch (e) {
           return (e as Error).message;
         }
       },
       async addEntry(kind, target) {
-        await edit(entryExprs(model, kind, target));
+        await made((m) => entryExprs(m, kind, target));
       },
       async removeEntry(entry) {
-        await edit(removeEntryExprs(model, entry));
+        await made((m) => removeEntryExprs(m, entry));
       },
       iconDraft: icon?.model === name ? icon.icon : null,
       drawIcon(change) {
         // not one that comes just as another model does
-        if (!locked.current && historyOf(current.current) === historyOf(model)) draw(change);
+        if (!locked.current && historyOf(current.current) === historyOf(model))
+          void inPlace(async () => draw(change)).catch(() => {});
       },
       async setIcon(next: IconDef) {
         await writable();
@@ -1643,6 +1705,7 @@ export function useStudioStore(
     shownOf,
     own,
     edit,
+    inPlace,
     enqueue,
     writable,
     icon,
@@ -1652,7 +1715,7 @@ export function useStudioStore(
   ]);
 
   const touched = dirty || (!!icon && icon.model === model?.name);
-  const unsaved = touched || changing > 0;
+  const unsaved = touched || changing > 0 || waiting > 0;
   useEffect(() => {
     if (!unsaved && behind.current) void follow();
   }, [unsaved, follow]);
@@ -1708,6 +1771,8 @@ export function useStudioStore(
     },
     [enqueue, say, trackQueue, writable, write, writeAhead],
   );
+  const saveNow = useRef(save);
+  saveNow.current = save;
 
   settledNow.current = async (text) => {
     if (dirtyNow.current || drawn.current?.model === current.current?.name || changingNow.current) {
@@ -1738,15 +1803,20 @@ export function useStudioStore(
         const m = current.current;
         const part = m?.components.find((c) => c.name === partName);
         if (!m || !part) return;
-        const exprs = modifierExprs(m.name, partName, part.params, edits, each, items, !!part.dims, arraysOf(m));
-        if (exprs.length) await edit(exprs);
+        await edit((now) =>
+          modifierExprs(now.name, partName, part.params, edits, each, items, !!part.dims, arraysOf(now)),
+        );
       },
       async wire(a, b, grow, instead) {
         const m = current.current;
         if (!m) return;
-        const plan = connectExprs(m, a, b, grow, instead);
-        if ("error" in plan) return say(plan.error, true);
-        await edit(plan.exprs).catch(() => undefined);
+        const planned = connectExprs(m, a, b, grow, instead);
+        if ("error" in planned) return say(planned.error, true);
+        await edit((now) => {
+          const plan = connectExprs(now, a, b, grow, instead);
+          if ("error" in plan) throw new Error(plan.error);
+          return plan.exprs;
+        }).catch(() => undefined);
       },
       async wireAs(name, joins, a, b, grow, instead) {
         let again = false;
@@ -1796,10 +1866,10 @@ export function useStudioStore(
         const m = current.current;
         if (!m) return;
         if (!x.isNamed(wire)) return setNotice({ text: unnamedWords(wire, "change"), failed: true });
-        await edit([
-          x.deleteConnection(m.name, wire.a, wire.b),
+        await edit((now) => [
+          x.deleteConnection(now.name, wire.a, wire.b),
           x.addConnection(
-            m.name,
+            now.name,
             wire.a,
             wire.b,
             points.map(([px, py]) => [x.snap(px), x.snap(py)]),
@@ -1812,8 +1882,8 @@ export function useStudioStore(
         // the last one first: the places of the others stay
         const gone = [...drawings].sort((a, b) => b - a).map((at): [number, GraphicChange] => [at, { now: null }]);
         try {
-          const exprs = removeExprs(m, names, wires);
-          await edit((now) => [...exprs, ...graphicEdits(m, now, gone)]);
+          removeExprs(m, names, wires); // what it refuses, it says before anything goes
+          await edit((now) => [...removeExprs(now, names, wires), ...graphicEdits(m, now, gone)]);
         } catch (e) {
           setNotice({ text: (e as Error).message, failed: true });
         }
@@ -1874,8 +1944,8 @@ export function useStudioStore(
           cls,
           m.components.map((c) => c.name),
         );
-        const plan = splicePlan(m.name, wire, cls, partName, through, mid, reversed);
-        return { line: plan.line, apply: () => edit(plan.exprs).catch(() => undefined) };
+        const plan = (name: string) => splicePlan(name, wire, cls, partName, through, mid, reversed);
+        return { line: plan(m.name).line, apply: () => edit((now) => plan(now.name).exprs).catch(() => undefined) };
       },
       undo,
       redo,
@@ -1982,9 +2052,11 @@ export function useStudioStore(
       },
       readSetup: (of) => onFile(of, () => readSetup((expr) => omc.call(expr, of), of.model)),
       keepSetup(annotations) {
-        const m = current.current;
-        if (!m) return Promise.reject(new Error("no model"));
-        return edit([x.classAnnotation(m.name, annotations.experiment), x.classAnnotation(m.name, annotations.flags)]);
+        if (!current.current) return Promise.reject(new Error("no model"));
+        return edit((m) => [
+          x.classAnnotation(m.name, annotations.experiment),
+          x.classAnnotation(m.name, annotations.flags),
+        ]);
       },
       async source() {
         const of = shownOf();
@@ -1994,7 +2066,7 @@ export function useStudioStore(
       dirty: touched,
       unsaved,
       live,
-      save,
+      save: (file, asked, base) => inPlace(() => saveNow.current(file, asked, base)),
       async settle() {
         // this computer's window on a live file: what it typed is in the file before a rename, a move or leaving
         if (!guestPage && typeof live === "object") await saveUnwritten();
@@ -2127,6 +2199,7 @@ export function useStudioStore(
       trashEmpty() {
         return writable().then(() => enqueue(() => omc.op<void>("trash_empty")));
       },
+      holding,
       moveClass(spec) {
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("move_class", spec)));
       },
@@ -2270,6 +2343,8 @@ export function useStudioStore(
       touched,
       unsaved,
       save,
+      inPlace,
+      holding,
       ready,
       enqueue,
       change,

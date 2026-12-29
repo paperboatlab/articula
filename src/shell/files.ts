@@ -297,34 +297,43 @@ export function useFiles(o: FilesOf) {
       for (const path of paths) own.current.delete(path);
     }
   };
-  /** A class renamed: its documents, cache and kept text states follow. */
+  /** A class renamed: its documents, cache and kept text states follow. What is typed meanwhile, while the window has
+   *  the shown model as it was, waits for it and is made in the model as it is after. */
   const renameTo = async (file: string, name: string, newName: string, within: string, leave: string[]) => {
     await saveFirst();
-    const made = await moving(file, () => actions.renameClass({ file, name, newName, within, leave }));
-    modelCache.current.delete(file);
-    modelCache.current.delete(made.file);
-    for (const other of made.changed) modelCache.current.delete(other);
-    docStates.rename(file, made.file); // its text keeps its undo under the new name
-    moved(place ?? null, file, made.file); // and its runs, plots, setup and signals
-    setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    if (file === shownFile.current) await openNow.current(made.file);
-    // the shown model uses the class: it is read again from its file
-    else if (shownFile.current && made.changed.includes(shownFile.current)) await actions.follow();
-    refreshWorkspace();
-    return made;
+    // the shown model may be the one renamed, or use it
+    return actions.holding(file, async () => {
+      const made = await moving(file, () => actions.renameClass({ file, name, newName, within, leave }));
+      modelCache.current.delete(file);
+      modelCache.current.delete(made.file);
+      for (const other of made.changed) modelCache.current.delete(other);
+      docStates.rename(file, made.file); // its text keeps its undo under the new name
+      moved(place ?? null, file, made.file); // and its runs, plots, setup and signals
+      setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
+      if (file === shownFile.current) await openNow.current(made.file);
+      // the shown model uses the class: it is read again from its file
+      else if (shownFile.current && made.changed.includes(shownFile.current)) await actions.follow();
+      refreshWorkspace();
+      return made;
+    });
   };
   /** A class moved into another package: the same. */
   const moveTo = async (file: string, targetDir: string, within: string) => {
     await saveFirst();
-    const made = await moving(file, () => actions.moveClass({ file, targetDir, within }));
-    modelCache.current.delete(file);
-    modelCache.current.delete(made.file);
-    docStates.rename(file, made.file);
-    moved(place ?? null, file, made.file);
-    setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    await openNow.current(made.file);
-    refreshWorkspace();
-    return made;
+    const move = async () => {
+      const made = await moving(file, () => actions.moveClass({ file, targetDir, within }));
+      modelCache.current.delete(file);
+      modelCache.current.delete(made.file);
+      docStates.rename(file, made.file);
+      moved(place ?? null, file, made.file);
+      setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
+      await openNow.current(made.file);
+      refreshWorkspace();
+      return made;
+    };
+    // of another class it is no matter: the window has the shown one till it opens the moved one, saved first
+    const dir = file.replace(/\/package\.mo$/, "");
+    return shownFile.current && within_(shownFile.current, dir) ? actions.holding(file, move) : move();
   };
   const fileOps: FileOps = {
     move: () => Promise.reject(new Error("Articula moves a class as a step of its own")),

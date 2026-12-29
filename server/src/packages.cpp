@@ -454,8 +454,10 @@ json op_package_make(const json& in) {
         f.is_string() ? real_path(fs::path(given).is_absolute() ? fs::path(given) : now.root / given) : fs::path();
     if (at.empty() || !inside(at, root) || !fs::is_regular_file(at, ec))
       throw say("articula.msg.not-in-folder", {{"path", given}});
-    args.push_back(at.string());
-    models.push_back(at);
+    // as the page names it (a folder reached through a link): so Paperboat says it back, and `needs` does
+    const fs::path named = now.root / at.lexically_relative(root);
+    args.push_back(named.string());
+    models.push_back(named);
   }
   if (dry) args.push_back("--dry-run");
   if (!to.empty()) {
@@ -485,7 +487,7 @@ json op_package_make(const json& in) {
     out = json_at_end(lines);
     return code;
   };
-  json needs = needs_of(models, root);
+  json needs = needs_of(models, now.root);
   std::vector<std::string> told = args;
   if (!needs.empty()) {
     json asked = needs;

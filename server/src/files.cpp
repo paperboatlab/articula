@@ -188,19 +188,27 @@ bool qualified_name(std::string_view text) {
 // Write a new class beside its package and keep package.order in step. Nothing is loaded here;
 // the client opens the file next, so the same path as File > Open reads it back.
 
+// `real`, a path of the workspace with its symlinks resolved, under the folder as it was opened. The tree, the tabs and
+// Git's marks name every file that way, so a folder reached through a link is never answered with where it leads.
+fs::path as_opened(const fs::path& real) {
+  const fs::path root = workspace_root(), rel = real.lexically_relative(real_path(root));
+  return rel == "." ? root : root / rel;
+}
+
 // The one check every op that writes, moves or deletes a file goes through: the path, its symlinks resolved, is in the
 // workspace (not out of it by `..`, an absolute path or a symlinked folder), it isn't a symlink itself (a write would go
-// through it), and it holds no NUL. Returns the resolved path, the one to use. `root_ok`: the workspace root itself
-// (a parent folder) passes; a file or a package never is the root.
+// through it; the folder that was opened may be one), and it holds no NUL. Returns the resolved path under the folder as
+// it was opened (as_opened), the one to use. `root_ok`: the workspace root itself (a parent folder) passes; a file or a
+// package never is the root.
 fs::path refuse_outside_workspace(const fs::path& path, bool root_ok = false) {
   const fs::path root = workspace_root();
   if (root.empty()) throw say("articula.msg.into-workspace");
   if (path.empty() || path.native().find('\0') != fs::path::string_type::npos) throw say("articula.msg.bad-path");
   std::error_code ec;
   const fs::path real = real_path(path), base = real_path(root);
-  if (fs::is_symlink(path, ec) || !at_or_inside(real, base) || (!root_ok && real == base))
+  if ((fs::is_symlink(path, ec) && real != base) || !at_or_inside(real, base) || (!root_ok && real == base))
     throw say("articula.msg.outside-workspace", {{"path", fs::absolute(path).string()}, {"root", root.string()}});
-  return real;
+  return as_opened(real);
 }
 
 // A file or a folder of the workspace, by the path refuse_outside_workspace gave, to make, move or remove: beneath its
@@ -211,7 +219,7 @@ files::Beneath at(const fs::path& path) { return files::Beneath::to_write(path);
 // Files). In a hub the hub's `.paperboat/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
 /** A path in the workspace as the trash names it: relative to the root, with `/`. */
 std::string in_root(const fs::path& abs) {
-  return abs.lexically_relative(real_path(workspace_root())).generic_string();
+  return real_path(abs).lexically_relative(real_path(workspace_root())).generic_string();
 }
 
 /** A package's package.order, checked as any file is. */
@@ -503,8 +511,7 @@ std::vector<uses::Source> model_sources() {
   std::vector<uses::Source> out;
   std::error_code ec;
   std::size_t seen = 0;
-  for (auto it = fs::recursive_directory_iterator(real_path(workspace_root()),
-                                                  fs::directory_options::skip_permission_denied, ec);
+  for (auto it = fs::recursive_directory_iterator(workspace_root(), fs::directory_options::skip_permission_denied, ec);
        !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
     const fs::path& path = it->path();
     std::error_code none;
@@ -747,16 +754,14 @@ json op_delete_package(const json& in) {
   const std::string dir_name = in.value("dir", "");
   if (dir_name.empty()) throw say("articula.msg.bad-request", {{"why", "delete_package needs a folder"}});
   // the workspace the server has open, not one the page names (`root` is no longer read)
-  const fs::path root = real_path(workspace_root());
-  if (real_path(fs::absolute(dir_name)) == root) throw say("articula.msg.delete-root");
+  const fs::path root = workspace_root();
+  if (real_path(fs::absolute(dir_name)) == real_path(root)) throw say("articula.msg.delete-root");
   const fs::path dir = refuse_outside_workspace(fs::absolute(dir_name));
   refuse_in_example(dir);
   if (!fs::is_directory(dir) || !fs::is_regular_file(dir / "package.mo"))
     throw say("articula.msg.not-modelica-package", {{"path", dir.string()}});
-  auto a = dir.begin(), b = root.begin();
-  for (; b != root.end(); ++a, ++b)
-    if (a == dir.end() || *a != *b)
-      throw say("articula.msg.outside-folder", {{"path", dir.string()}, {"root", root.string()}});
+  if (!at_or_inside(dir, root))
+    throw say("articula.msg.outside-folder", {{"path", dir.string()}, {"root", root.string()}});
   json out = to_trash(dir);  // with everything in it: it can come back
   out["dir"] = dir.string();
   return out;
@@ -783,7 +788,7 @@ json op_trash_restore(const json& in) {
     out = bin.restore(id);
   }
   out.erase("expect");  // as `changed` in to_trash; and a guest learns nothing of where a link leads
-  const fs::path abs = real_path(bin.root() / fs::path(out["path"].get<std::string>()));
+  const fs::path abs = as_opened(real_path(bin.root() / fs::path(out["path"].get<std::string>())));
   const fs::path dir = abs.parent_path();
   const bool mo_file = abs.extension() == ".mo" && abs.stem() != "package";
   const bool package = fs::is_regular_file(abs / "package.mo");
@@ -796,7 +801,7 @@ json op_trash_restore(const json& in) {
     undo.keep();
   }
   out["file"] = abs.string();
-  out["from"] = from.string();
+  out["from"] = as_opened(from).string();
   return out;
 }
 

@@ -19,7 +19,6 @@ using json = nlohmann::json;
 using V = pbr::Value;
 
 constexpr std::size_t kBlock = std::size_t{1} << 19;  // numbers held at a time
-constexpr const char* kHead = "extensions/articula/run.json";
 
 std::string utc(std::int64_t ms) {
   const std::time_t seconds = static_cast<std::time_t>(ms / 1000);
@@ -158,29 +157,15 @@ std::vector<pbr::LogLine> log_of(const json& head) {
 
 }  // namespace
 
-std::uintmax_t run_file_estimate(std::size_t rows, std::size_t columns) {
-  return std::uintmax_t{18} * rows * (columns + 1);  // a number's digits and its comma
+pbr::Value results_manifest(const RunFile& run) {
+  return manifest_of(run, ids_of(run.head.value("names", json::array())));
 }
 
-std::optional<fs::path> write_run_file(const pbr::Client& service, const std::string& spool, const std::string& group,
-                                       const RunFile& run, const Values& values,
-                                       const std::function<bool()>& cancelled) {
+bool fill_results(pbr::RunWriter& w, const RunFile& run, const std::string& own, const Values& values,
+                  const std::function<bool()>& cancelled) {
   const json names = run.head.value("names", json::array());
   const std::vector<std::string> ids = ids_of(names);
-  // the server keeps the number of its runs itself (kept.hpp): the service's own is as high as it goes
-  pbr::ServiceWriter w(service, {.spool = spool, .name = run.model, .keep = 1000, .group = group},
-                       manifest_of(run, ids));
-  // given up, or failed on the way: nothing of it stays, which would be read as a run that stopped
-  struct Unless {
-    pbr::ServiceWriter* made;
-    ~Unless() {
-      if (made) try {
-          made->abort();
-        } catch (const std::exception&) {  // the service is gone, and tells of it on the next write
-        }
-    }
-  } unfinished{&w};
-  w.add(kHead, run.head.dump(-1, ' ', false, json::error_handler_t::replace), "application/json", "extension");
+  w.add(kRunPart, own, "application/json", "extension");
   for (const auto& [path, text] : run.facts.sources) w.source(path, text, {}, "model");
   const json parameters = run.head.value("parameters", json::object()), units = run.head.value("units", json::object());
   std::vector<pbr::Parameter> rows;
@@ -213,7 +198,31 @@ std::optional<fs::path> write_run_file(const pbr::Client& service, const std::st
       }
     }
   }
-  if (cancelled()) return std::nullopt;
+  return !cancelled();
+}
+
+std::uintmax_t run_file_estimate(std::size_t rows, std::size_t columns) {
+  return std::uintmax_t{18} * rows * (columns + 1);  // a number's digits and its comma
+}
+
+std::optional<fs::path> write_run_file(const pbr::Client& service, const std::string& spool, const std::string& group,
+                                       const RunFile& run, const Values& values,
+                                       const std::function<bool()>& cancelled) {
+  // the server keeps the number of its runs itself (kept.hpp): the service's own is as high as it goes
+  pbr::ServiceWriter w(service, {.spool = spool, .name = run.model, .keep = 1000, .group = group},
+                       results_manifest(run));
+  // given up, or failed on the way: nothing of it stays, which would be read as a run that stopped
+  struct Unless {
+    pbr::ServiceWriter* made;
+    ~Unless() {
+      if (made) try {
+          made->abort();
+        } catch (const std::exception&) {  // the service is gone, and tells of it on the next write
+        }
+    }
+  } unfinished{&w};
+  if (!fill_results(w, run, run.head.dump(-1, ' ', false, json::error_handler_t::replace), values, cancelled))
+    return std::nullopt;
   w.close(pbr::Form::folder);
   unfinished.made = nullptr;
   return paperboat_home() / "cache" / "pbr" / "spool" / spool / w.path();

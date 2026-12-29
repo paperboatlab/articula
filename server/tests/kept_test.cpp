@@ -28,7 +28,7 @@ struct Home {
     std::pair<std::size_t, std::uintmax_t> out{0, 0};
     if (fs::exists(runs()))
       for (const auto& e : fs::recursive_directory_iterator(runs()))
-        if (e.is_regular_file()) ++out.first, out.second += e.file_size();
+        if (e.is_regular_file()) out.first += e.path().extension() != ".facts", out.second += e.file_size();
     return out;
   }
 };

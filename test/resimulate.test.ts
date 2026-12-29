@@ -62,10 +62,10 @@ test("Re-simulate (#109): a parameter changed after a run, the notch's key, the 
     await pin(page, 1);
     const kept = path.join(work, ".articula", "runs", "Decay");
     const files = () => (fs.existsSync(kept) ? fs.readdirSync(kept).sort() : []);
-    for (let i = 0; i < 300 && !files().some((f) => f.endsWith(".toml")); i++) await page.waitForTimeout(100);
+    for (let i = 0; i < 300 && !files().some((f) => f.endsWith(".pbr")); i++) await page.waitForTimeout(100);
     assert.deepEqual(
       files().map((f) => f.replace(/-\d{4}-\d\d-\d\d-\d{6}/, "-DATE")),
-      ["run-1-DATE.pbr", "run-1-DATE.toml"],
+      ["run-1-DATE.pbr"],
     );
 
     // Re-simulate: no rebuild, the model's k stays 2, the pinned run beside it in the plot

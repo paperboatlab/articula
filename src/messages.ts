@@ -1709,16 +1709,7 @@ export const MESSAGES = msg([
     params: { why: "the reason, in plain words" },
     meaning:
       "A pinned run is written into the folder as a results file. That failed: the run is as it was, and none of it is in the folder.",
-    fix: "Check the free space and the permissions of the folder. Paperboat has to be 0.17.0 or newer.",
-  },
-  {
-    id: "articula.msg.results-too-large",
-    level: "error",
-    from: "server",
-    title: "its results are {size} GB, and Paperboat takes at most 1 GB",
-    params: { size: "the results' size in GB, written as CSV" },
-    meaning: "A run is pinned by way of Paperboat, which makes a results file of at most 1 GB of CSV.",
-    fix: "Simulate with fewer output intervals, then pin that run. Export results has every value of this one.",
+    fix: "Check the free space and the permissions of the folder.",
   },
   {
     id: "articula.msg.pin-unread",

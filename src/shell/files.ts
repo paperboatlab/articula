@@ -17,7 +17,7 @@ import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP } from "./docs.ts";
 import { packageName } from "./newClass.ts";
 import { useTrash } from "./trash.ts";
-import { classIn, type Doc, neighbour, type Workspace, type WorkspaceEntry } from "./workspace.ts";
+import { classIn, type Doc, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type FilesOf = {
   actions: Actions;
@@ -195,9 +195,12 @@ export function useFiles(o: FilesOf) {
     for (const p of paths) docStates.drop(p);
     const survivors = docsRef.current.filter((d) => !went(d.file));
     setDocs((list) => list.filter((d) => !went(d.file))); // one path at a time too (a redo), before the next render
-    // the shown model went: the next open one shows, else another class of the folder
+    // the shown model went: the next open one shows, else another class of the folder, else the empty start
     const next = survivors[0]?.file ?? workspace?.entries.find((one) => one.kind === "class" && !went(one.path))?.path;
-    if (shownFile.current && went(shownFile.current) && next) await openNow.current(next);
+    if (shownFile.current && went(shownFile.current)) {
+      if (next) await openNow.current(next);
+      else actions.close();
+    }
     trashChanged();
     refreshWorkspace();
   };
@@ -417,13 +420,6 @@ export function useFiles(o: FilesOf) {
 
   const removeClass = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") return;
-    const next =
-      neighbour(docs, entry.path)?.file ??
-      workspace?.entries.find((one) => one.kind === "class" && one.path !== entry.path)?.path;
-    if (entry.path === model?.file && !next) {
-      say("create another class first; the last document stays open", "error");
-      return;
-    }
     // Move to trash: no question, it comes back (Ctrl Z in Files, the toast's Undo, Files › ⋯ › Trash)
     void (async () => {
       try {
@@ -440,14 +436,6 @@ export function useFiles(o: FilesOf) {
 
   const removePackage = (entry: WorkspaceEntry) => {
     if (entry.kind !== "package" || !workspace) return;
-    const inside = (file: string) => file === entry.path || file.startsWith(`${entry.path}/`);
-    const survivors = docs.filter((doc) => !inside(doc.file));
-    const outside =
-      survivors[0]?.file ?? workspace.entries.find((one) => one.kind === "class" && !inside(one.path))?.path;
-    if (docs.length > 0 && !outside) {
-      say("create a class outside this package first; the last document stays open", "error");
-      return;
-    }
     void (async () => {
       try {
         await saveFirst();
@@ -460,17 +448,9 @@ export function useFiles(o: FilesOf) {
       }
     })();
   };
-  /** Delete on several chosen rows: one step, one toast, one Undo. Nothing goes when what is chosen holds the shown
-   *  model and every class that could take its place. */
+  /** Delete on several chosen rows: one step, one toast, one Undo. */
   const removeMany = (chosen: WorkspaceEntry[]) => {
     if (!workspace || !chosen.length) return;
-    const goes = (file: string) => chosen.some((e) => within_(file, e.path));
-    const stays =
-      docs.find((doc) => !goes(doc.file)) ?? workspace.entries.find((one) => one.kind === "class" && !goes(one.path));
-    if (model?.file && goes(model.file) && !stays) {
-      say("leave one class unchosen; the last document stays open", "error");
-      return;
-    }
     const step = async () => {
       const gone: { path: string; id: string }[] = [];
       try {

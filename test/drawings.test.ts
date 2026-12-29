@@ -115,6 +115,10 @@ test(
       await field.waitFor();
       await shot(page, "drawing-reworded");
       await field.fill("The tank");
+      // the Enter that takes an input method's spelling is the word's
+      await field.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+      await page.waitForTimeout(300);
+      assert.equal(await field.count(), 1);
       await field.press("Enter");
       await field.waitFor({ state: "detached" });
       assert.equal((await graphics(page)).g[2]!.text, "The tank");

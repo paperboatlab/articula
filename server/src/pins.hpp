@@ -30,6 +30,14 @@ class FileHold;
 // What a pinned run keeps of `simulate`'s answer beside its curves and what its row of the list says.
 inline constexpr const char* kBeside[] = {"over", "parameters", "failure", "messages", "said", "shapes"};
 
+// What a results file holds, but for the curves: a run's head, as `simulate` answered it, the column of each of its
+// `names`, and its rows.
+struct Stored {
+  nlohmann::json head;
+  std::vector<std::string> ids;
+  std::size_t rows = 0;
+};
+
 class Pins {
  public:
   // `root`: the open folder or hub; `dir`: where in it the pinned runs are.
@@ -42,17 +50,15 @@ class Pins {
   };
   // Those there, the oldest first; one that can't be read is left out.
   std::vector<Pin> list() const;
-  // Writes a run (`run`: `simulate`'s `names` and `units`, with its `values`) and what is known `about` it, with `facts`
-  // and `setup` as a results file holds them. `scratch`: a path outside the folder that nothing has, with whatever
-  // ending, for what is on its way; so it is for all that takes one here.
-  Pin put(const nlohmann::json& about, const nlohmann::json& run, const Values& values,
-          const std::filesystem::path& scratch, const RunFacts& facts = {},
-          const nlohmann::json& setup = nlohmann::json::object()) const;
-  // The `names`, `units` and values of one, as its file has them.
-  using Read = std::pair<nlohmann::json, Values>;
-  Read read(const std::filesystem::path& file, const std::filesystem::path& scratch) const;
-  // The same of the .pbr of one that was taken out of the folder.
-  static Read read_held(const std::filesystem::path& pbr, const std::filesystem::path& scratch);
+  // Writes a run into the folder: its `results` file with what is known `about` it. `scratch`: a path outside the folder
+  // that nothing has, with whatever ending, for what is on its way; so it is for all that takes one here.
+  Pin put(const nlohmann::json& about, const std::filesystem::path& results,
+          const std::filesystem::path& scratch) const;
+  // Copies the results file of one to `to`.pbr, outside the folder, and says what it holds: its `names` and `units`,
+  // their columns and its rows.
+  Stored read(const std::filesystem::path& file, const std::filesystem::path& to) const;
+  // The same of such a copy.
+  static Stored read_copy(const std::filesystem::path& pbr);
   void remove(const std::filesystem::path& file) const;
   // The file of one as it is, byte for byte, into `to`.pbr, outside the folder, and its .toml, if it has one, into
   // `to`.toml. False: its .pbr is gone, and there is nothing to take.

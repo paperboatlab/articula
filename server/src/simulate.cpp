@@ -946,9 +946,10 @@ struct Writing {
 json op_runs(const json&, const Session& session) { return server_state().kept.lists(session.person); }
 
 json op_run_result(Omc& omc, const json& in, const Session& session) {
-  json out =
-      server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person, in.value("vars", json()),
-                                 in.value("points", 0), in.value("about", false), in.value("all", false));
+  // `wait`: for a run whose results file is still being written, as a Board's card that is kept does
+  json out = server_state().kept.result(in.value("file", ""), in.value("run", 0), session.person,
+                                        in.value("vars", json()), in.value("points", 0), in.value("about", false),
+                                        in.value("all", false), in.value("wait", false));
   // a run that is read waits for no other that is simulated
   if (out.contains("shapes")) give_shape_files(omc, out["shapes"], false);
   for_the_page(out);

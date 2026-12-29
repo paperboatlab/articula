@@ -1013,11 +1013,16 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       page.out->say(wire(said));
     }
   };
-  // a kept run is a results file too, in the service's kept runs
+  // a kept run is a results file in the service's kept runs, written and read through it
   server_state().kept.write = [](const std::string& group, const RunFile& run, const Values& values,
                                  const std::function<bool()>& cancelled) {
     const paperboat::pbr::Client service(paperboat_runtime_dir() / "pbr.sock", start_paperboatd);
     return write_run_file(service, run_spool(), group, run, values, cancelled);
+  };
+  server_state().kept.read = [](const fs::path& file, const std::vector<std::string>& ids, std::size_t rows,
+                                const fs::path& scratch) {
+    const paperboat::pbr::Client service(paperboat_runtime_dir() / "pbr.sock", start_paperboatd);
+    return read_run_file(service, file, ids, rows, scratch);
   };
   server_state().boards.changed = [&] { push(wire({{"op", "boards"}})); };
   server_state().boards.wrote = [&](const std::string& board, const std::string& name, const std::string& why) {
@@ -1225,6 +1230,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   server_state().kept.written();  // what was being written is given up, and tells nothing any more
   server_state().kept.changed = nullptr;
   server_state().kept.write = nullptr;
+  server_state().kept.read = nullptr;
   server_state().boards.changed = nullptr;
   server_state().boards.wrote = nullptr;
   leave_stations();

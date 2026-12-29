@@ -45,26 +45,21 @@ std::vector<double> Values::column(std::size_t i) const {
   return out;
 }
 
-Values values_by_rows(std::size_t rows, std::size_t width, const std::filesystem::path& file,
-                      const std::function<bool(double* row)>& next) {
+Values values_by_blocks(std::size_t rows, std::size_t width, const std::filesystem::path& file,
+                        const std::function<std::size_t(std::vector<std::vector<double>>&)>& next) {
   const auto scratch = std::make_shared<Scratch>(file);
   std::ofstream out(file, std::ios::binary | std::ios::trunc);
-  const std::size_t block = std::max<std::size_t>(1, kBlock / std::max<std::size_t>(1, width));
-  std::vector<double> held(block * width), row(width);
-  std::size_t done = 0, now = 0;
-  const auto flush = [&] {
+  std::vector<std::vector<double>> block(width);
+  std::size_t done = 0;
+  while (done < rows) {
+    const std::size_t count = std::min(next(block), rows - done);
+    if (!count) break;
     for (std::size_t c = 0; c < width; ++c) {
       out.seekp(static_cast<std::streamoff>((c * rows + done) * sizeof(double)));
-      out.write(reinterpret_cast<const char*>(held.data() + c * block),
-                static_cast<std::streamsize>(now * sizeof(double)));
+      out.write(reinterpret_cast<const char*>(block[c].data()), static_cast<std::streamsize>(count * sizeof(double)));
     }
-    done += now, now = 0;
-  };
-  while (done + now < rows && next(row.data())) {
-    for (std::size_t c = 0; c < width; ++c) held[c * block + now] = row[c];
-    if (++now == block) flush();
+    done += count;
   }
-  flush();
   out.close();
   if (!out) throw say("articula.msg.run-not-kept", {{"folder", file.parent_path().string()}});
   scratch->in.open(file, std::ios::binary);
@@ -74,6 +69,20 @@ Values values_by_rows(std::size_t rows, std::size_t width, const std::filesystem
             scratch->in.read(reinterpret_cast<char*>(to), static_cast<std::streamsize>(count * sizeof(double)));
             if (!scratch->in) throw say("articula.msg.run-gone");
           }};
+}
+
+Values values_by_rows(std::size_t rows, std::size_t width, const std::filesystem::path& file,
+                      const std::function<bool(double* row)>& next) {
+  const std::size_t most = std::max<std::size_t>(1, kBlock / std::max<std::size_t>(1, width));
+  std::vector<double> row(width);
+  std::size_t left = rows;
+  return values_by_blocks(rows, width, file, [&](std::vector<std::vector<double>>& block) {
+    for (auto& column : block) column.resize(most);
+    std::size_t n = 0;
+    for (; n < most && left && next(row.data()); ++n, --left)
+      for (std::size_t c = 0; c < width; ++c) block[c][n] = row[c];
+    return n;
+  });
 }
 
 Values read_values(std::istream& csv, std::size_t width, const std::filesystem::path& file) {

@@ -42,6 +42,9 @@ struct RunFile {
 // Articula's own part of a results file: what it knows of the run beside what the format says.
 inline constexpr const char* kRunPart = "extensions/articula/run.json";
 
+// The column of each of `names` in a results file's table: `t` for the time, which is the table's own.
+std::vector<std::string> column_ids(const nlohmann::json& names);
+
 // The manifest a results file of `run` begins with, which a writer of it is made with. Throws paperboat::pbr::Error for
 // a run of more variables than one holds.
 paperboat::pbr::Value results_manifest(const RunFile& run);
@@ -61,5 +64,11 @@ std::uintmax_t run_file_estimate(std::size_t rows, std::size_t columns);
 std::optional<std::filesystem::path> write_run_file(const paperboat::pbr::Client& service, const std::string& spool,
                                                     const std::string& group, const RunFile& run, const Values& values,
                                                     const std::function<bool()>& cancelled);
+
+// The time and the columns `ids` of a results file among the apps' kept runs, as the results service reads it: column 0
+// the time and column i that of ids[i - 1], `rows` of each, kept in `scratch` for as long as the values live. Throws
+// paperboat::pbr::Error.
+Values read_run_file(const paperboat::pbr::Client& service, const std::filesystem::path& file,
+                     const std::vector<std::string>& ids, std::size_t rows, const std::filesystem::path& scratch);
 
 }  // namespace articula

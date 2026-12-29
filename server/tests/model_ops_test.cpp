@@ -1,4 +1,5 @@
 // A model's ops over handle: icon, generate, simulate, check, the flat model, shapes, graphics.
+#include "results_files.hpp"
 #include "support.hpp"
 
 #include <regex>
@@ -1075,13 +1076,19 @@ end Opposite;
   CHECK(values(kept["result"], "on") == std::set<json>{1.0});
   CHECK(values(kept["result"], "late") == std::set<json>{0.0, 1.0});
   // what a guest's window reads of a run it watched
+  const ServerKeeps keeps;
   mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(fs::temp_directory_path())};
   const json own = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"intervals", 10}});
-  const json watched =
-      op(omc, {{"op", "run_result"}, {"file", "Opposite.Negated"}, {"run", own["result"]["kept"]["run"]}});
+  const json watched = op(omc, {{"op", "run_result"},
+                                {"file", "Opposite.Negated"},
+                                {"run", own["result"]["kept"]["run"]},
+                                {"wait", true},
+                                {"about", true},
+                                {"vars", own["result"]["names"]}});
   mo::server_state().shared.reset();
   CHECK(own["ok"] == true);
-  CHECK(watched["result"] == own["result"]);
+  CHECK(watched["result"]["t"] == own["result"]["t"]);
+  CHECK(watched["result"]["series"] == own["result"]["series"]);
   runs(watched["result"], 1);
 }
 

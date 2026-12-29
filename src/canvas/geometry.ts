@@ -1,14 +1,20 @@
 // Where a part and its ports sit on the canvas, in px. A placement is the centre of the plate;
 // a port sits on the plate's edge, `at` percent along it.
 
-import { plateSize } from "@paperboatlab/ui/canvas";
+import { iconCells, plateSize } from "@paperboatlab/ui/canvas";
+import { pinoutSize } from "@paperboatlab/ui/pinout";
 import type { ComponentInst } from "../model/types.ts";
 import { rotateIcon } from "./rotate.ts";
 
 const PLAIN = { g: [] };
 
-/** The part's icon as placed (turned and mirrored). */
-export const placedIcon = (part: ComponentInst) => rotateIcon(part.icon ?? PLAIN, part.placement);
+/** The part's icon as placed (turned and mirrored). A board drawn from its picture takes the cells that holds it, and
+ *  is never turned: the drawing doesn't. */
+export const placedIcon = (part: ComponentInst) => {
+  if (!part.picture) return rotateIcon(part.icon ?? PLAIN, part.placement);
+  const { width, height } = pinoutSize(part.picture);
+  return { ...iconCells(width, height), g: [] };
+};
 
 export const plateOf = (part: ComponentInst) => plateSize(placedIcon(part));
 

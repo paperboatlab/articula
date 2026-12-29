@@ -57,6 +57,7 @@ import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import { intoBus } from "../store/bus.ts";
 import type { Actions } from "../store/index.tsx";
 import { endOf, hasWire, isConnector, pathOf, portOf, split, wireError, without } from "../store/wires.ts";
+import { BoardArt, nearestPlace, portAt } from "./board.tsx";
 import { domainColor, domainOf } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
 import { DiagramPeers } from "./DiagramPeers.tsx";
@@ -88,7 +89,8 @@ type Wire = Edge<WireData, "wire">;
 /** The path in the model of the whole port a handle stands for. */
 const handlePath = (model: StudioModel, nodeId: string, handle: string | null | undefined) => {
   const part = model.components.find((c) => c.name === nodeId);
-  return part ? pathOf(part, handle ?? "") : `${nodeId}.${handle ?? ""}`;
+  const port = portAt(handle ?? "");
+  return part ? pathOf(part, port) : `${nodeId}.${port}`;
 };
 
 /** The connectors as the plates draw them: a bus takes a wire at either end, as an acausal port does (the kit draws no
@@ -121,7 +123,11 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
     [part.class, part.name, icon],
   );
   const params = { ...part.defaults, ...part.params };
-  const art = part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={params} />;
+  const art = part.picture ? (
+    <BoardArt part={part} picture={part.picture} connectors={connectors} />
+  ) : (
+    part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={params} />
+  );
   const { dims, condition } = part;
   return (
     <>
@@ -357,8 +363,16 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       const off = (part: string) => model.components.find((p) => p.name === part)?.condition?.on === false;
       const { kind, color } = wireLook(model, plates, a, b);
       // u[2] of an array port (a loop's u[i]) is drawn to the port u, and a bus's signal to the bus
-      const sourceHandle = portOf(model, a)?.port.id ?? pa.port.replace(/\[[^\]]*\]$/, "");
-      const targetHandle = portOf(model, b)?.port.id ?? pb.port.replace(/\[[^\]]*\]$/, "");
+      const points = c.points && (flipped ? [...c.points].reverse() : c.points);
+      // of a pin that a board has twice, the one nearest to where the wire comes from
+      const handle = (path: string, own: string, other: string, next?: WirePoint) => {
+        const port = portOf(model, path)?.port.id ?? split(path).port.replace(/\[[^\]]*\]$/, "");
+        const part = model.components.find((p) => p.name === own);
+        const from = model.components.find((p) => p.name === other)?.placement;
+        return part ? nearestPlace(part, port, next ?? [from?.x ?? 0, from?.y ?? 0]) : port;
+      };
+      const sourceHandle = handle(a, pa.part, pb.part, points?.[0]);
+      const targetHandle = handle(b, pb.part, pa.part, points?.at(-1));
       // wires share a line out of a port only where they are of the same element, or the same signal
       const named = (path: string, part: string, handle: string) =>
         path === handlePath(model, part, handle) ? undefined : path;
@@ -372,7 +386,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
         targetHandle,
         selected: wire?.a === c.a && wire.b === c.b,
         data: {
-          ...(c.points ? { points: flipped ? [...c.points].reverse() : c.points } : {}),
+          ...(points ? { points } : {}),
           wire: c,
           flipped,
           kind,
@@ -434,7 +448,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   const wireOf = (id?: string) => edges.find((e) => e.id === id);
   const check = (c: NamedConnection, origin?: WireOrigin) => {
     // let go on the port it was pulled from: the pull is given up, with no words
-    if (c.source === c.target && c.sourceHandle === c.targetHandle) return "";
+    if (c.source === c.target && portAt(c.sourceHandle ?? "") === portAt(c.targetHandle ?? "")) return "";
     const moved = wireOf(origin?.moved);
     const [a, b] = moved ? movedEnds(moved, c) : ends(c);
     // the wire whose end is moved is not in the way of where it goes
@@ -489,7 +503,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     (to: (now: Placement) => Partial<Placement>) =>
       actions.move(
         model.components
-          .filter((c) => selection.includes(c.name))
+          .filter((c) => selection.includes(c.name) && !c.picture) // a board's drawing doesn't turn
           .map((part) => [part.name, { ...part.placement, ...to(part.placement) }]),
       ),
     [selection, model.components, actions],

@@ -369,6 +369,7 @@ export async function readByCalls(
       placement,
       ...(look.icon ? { icon: look.icon } : {}),
       ...(look.art?.length ? { art: look.art } : {}),
+      ...(look.picture ? { picture: look.picture } : {}),
       ports: look.icon?.ports ?? [],
     });
 
@@ -795,6 +796,7 @@ async function fromInstance(
       placement,
       ...(look.icon ? { icon: look.icon } : {}),
       ...(look.art?.length ? { art: look.art } : {}),
+      ...(look.picture ? { picture: look.picture } : {}),
       ports: look.icon?.ports ?? [],
     });
     const causal = CAUSAL.exec(shortName(cls));

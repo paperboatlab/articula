@@ -913,6 +913,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     backTo={model?.name ?? "the model"}
                     sides={boardSides}
                     onPlot={changePlot}
+                    open={actions.openRun}
+                    onNotice={(title, failed) => void show({ title, state: failed ? "failed" : "done" })}
                   />
                 )
               }

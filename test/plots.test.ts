@@ -3,13 +3,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { shownCsv } from "@paperboatlab/ui/plot";
 import {
   allNames,
   choose,
-  COLOURS,
   differing,
-  drawn,
   fewerTimes,
+  type FigurePlot,
+  figurePlots,
   isPlots,
   lacking,
   likely,
@@ -23,14 +24,13 @@ import {
   putFor,
   setAxis,
   setKind,
-  plotCsv,
   runLabel,
-  timeOf,
   unitOf,
-  type Drawn,
+  type InFigure,
   type Kept,
   type Plot,
 } from "../src/simulate/plots.ts";
+import { inMemory } from "../src/simulate/runFiles.ts";
 
 const run = (id: number, over: Kept["over"] = {}, k = 1): Kept => ({
   id,
@@ -38,7 +38,10 @@ const run = (id: number, over: Kept["over"] = {}, k = 1): Kept => ({
   t: [0, 1],
   series: { x: [1, k], v: [0, -k] },
 });
-const color = (k: number) => `c${k}`;
+/** A figure's plots of runs that are held in memory, and their CSV. */
+const plotsOf = (plot: Plot, runs: Kept[], figure: InFigure, label?: (r: Kept) => string) =>
+  figurePlots(plot, runs, figure, new Map(runs.map((r) => [r.id, inMemory(r)])), label);
+const csv = (plot: Plot, runs: Kept[], figure: InFigure) => shownCsv(plotsOf(plot, runs, figure, runLabel));
 
 test("a check: a time plot toggles it; x–y keeps two, x then y, a third replaces y", () => {
   const time: Plot = { name: "Plot 1", kind: "time", picks: ["x"] };
@@ -50,49 +53,45 @@ test("a check: a time plot toggles it; x–y keeps two, x then y, a third replac
 });
 
 const alone = (run: number) => choose(NO_FIGURE, [run]);
-const looks = (all: Drawn[]) =>
-  all.map((d) => [d.name, ...d.series.map((s) => `${s.label} ${s.color} ${s.lineStyle ?? "solid"}`)]);
+/** Of each plot its variable, and of each curve its run, the signal of the run's file and its line. */
+const looks = (all: FigurePlot[]) =>
+  all.map(({ name, results, shown }) => [
+    name,
+    ...results.flatMap((file, i) =>
+      (shown.mode === "xy" ? shown.signals.slice(1) : shown.signals).map((signal) => {
+        const { colour, dashed } = shown.line!(signal, i);
+        return `${file.label} ${file.names![signal]} c${colour}${dashed ? " dashed" : ""}`;
+      }),
+    ),
+  ]);
 
 test("a run in a legend and a CSV: its number, and what it had otherwise", () => {
   assert.equal(runLabel(run(2, { k: 1, mp: 0.3 })), "run 2 · k=1 · mp=0.3");
 });
 
-test("what the figure of one run draws: a colour per variable; x–y needs two of them", () => {
+test("what the figure of one run draws: a colour per variable; x–y needs two of them", async () => {
   const runs = [run(1), run(2, { k: 1 }, 2), run(3, { k: 3 }, 3)];
   const time: Plot = { name: "Plot 1", kind: "time", picks: ["x", "v", "nope"] };
-  assert.deepEqual(looks(drawn(time, runs, alone(1), color)), [[undefined, "x c0 solid", "v c1 solid"]]);
+  assert.deepEqual(looks(plotsOf(time, runs, alone(1))), [[undefined, "Run 1 x c0", "Run 1 v c1"]]);
   const xy: Plot = { name: "Plot 2", kind: "xy", picks: ["x", "v"] };
-  const [{ series }] = drawn(xy, runs, alone(3), color);
-  assert.deepEqual(looks([{ series }]), [[undefined, "run 3 · k=3 c0 solid"]]);
-  assert.deepEqual(
-    series.map((s) => [s.x, s.y]),
-    [
-      [
-        [1, 3],
-        [0, -3],
-      ],
-    ],
-  );
-  assert.deepEqual(drawn({ ...xy, picks: ["x"] }, runs, alone(3), color), [{ series: [] }], "x–y needs two");
+  assert.deepEqual(looks(plotsOf(xy, runs, alone(3))), [[undefined, "Run 3 v c0"]]);
+  assert.equal(await csv(xy, runs, alone(3)), "x (run 3 · k=3),v (run 3 · k=3)\n1,0\n3,-3\n");
+  assert.deepEqual(plotsOf({ ...xy, picks: ["x"] }, runs, alone(3)), [], "x–y needs two");
 });
 
 test("several runs: a plot for each variable, and one colour for each run in all of them", () => {
   const runs = [run(1), { ...run(2, { k: 1 }, 2), series: { x: [1, 2] } }, run(3, { k: 3 }, 3)];
   const figure = choose(choose(NO_FIGURE, [2]), [1, 2, 3]);
   const time: Plot = { name: "Plot 1", kind: "time", picks: ["x", "v"] };
-  assert.deepEqual(looks(drawn(time, runs, figure, color)), [
-    ["x", "Run 1 c1 solid", "Run 2 c0 solid", "Run 3 c2 solid"],
-    ["v", "Run 1 c1 solid", "Run 3 c2 solid"],
+  assert.deepEqual(looks(plotsOf(time, runs, figure)), [
+    ["x", "Run 1 x c1", "Run 2 x c0", "Run 3 x c2"],
+    ["v", "Run 1 v c1", "Run 3 v c2"],
   ]);
   const xy: Plot = { name: "Plot 2", kind: "xy", picks: ["x", "v"] };
-  assert.deepEqual(looks(drawn(xy, runs, figure, color)), [[undefined, "Run 1 c1 solid", "Run 3 c2 solid"]]);
-  // all show the same time, also the one that only a shorter run has a curve in
-  const longer = [runs[0], { ...run(2), t: [0.5, 5], series: { x: [1, 2] } }];
-  assert.deepEqual(timeOf(drawn(time, longer, choose(NO_FIGURE, [1, 2]), color)), [0, 5]);
-  assert.equal(timeOf([{ name: "x", series: [] }]), undefined);
+  assert.deepEqual(looks(plotsOf(xy, runs, figure)), [[undefined, "Run 1 v c1", "Run 3 v c2"]]);
 });
 
-test("a run that has a variable in another unit stays out of its plot, and is said", () => {
+test("a run that has a variable in another unit stays out of its plot, and is said", async () => {
   const having = (id: number, x: string, J: string): Kept => ({
     ...run(id, {}, id),
     units: { x },
@@ -105,7 +104,7 @@ test("a run that has a variable in another unit stays out of its plot, and is sa
   assert.equal(unitOf(time, runs, figure, "x"), "rad/s");
   assert.equal(unitOf(time, runs, figure, "v"), "", "none");
   assert.deepEqual(
-    drawn(time, runs, figure, color).map((d) => [d.name, ...d.series.map((c) => c.label)]),
+    plotsOf(time, runs, figure).map((p) => [p.name, ...p.results.map((f) => f.label)]),
     [
       ["x", "Run 2", "Run 3"],
       ["v", "Run 1", "Run 2", "Run 3"],
@@ -118,13 +117,17 @@ test("a run that has a variable in another unit stays out of its plot, and is sa
     { name: "x", called: "y", unit: "rpm", runs: [1] },
   ]);
   assert.deepEqual(
-    drawn({ ...time, kind: "xy", picks: ["x", "v"] }, runs, figure, color)[0].series.map((c) => c.label),
+    plotsOf({ ...time, kind: "xy", picks: ["x", "v"] }, runs, figure)[0].results.map((f) => f.label),
     ["Run 2", "Run 3"],
   );
-  assert.match(plotCsv(time, runs, figure), /^time \(run 1\),v \(run 1\),time \(run 2\),x \(run 2\),v \(run 2\),/);
+  // the CSV has the runs in the order the plots name them
+  assert.match(
+    await csv(time, runs, figure),
+    /^time \(run 2\),x \(run 2\),v \(run 2\),time \(run 3\),.*,v \(run 1\)\n/,
+  );
   // one run alone is all in its own units
   assert.deepEqual(otherUnits(time, runs, choose(NO_FIGURE, [1])), []);
-  assert.equal(drawn(time, runs, choose(NO_FIGURE, [1]), color)[0].series.length, 2);
+  assert.equal(plotsOf(time, runs, choose(NO_FIGURE, [1]))[0].shown.signals.length, 2);
   // the same number in another unit is another value
   assert.deepEqual(differing(runs.slice(0, 2)), [
     {
@@ -151,10 +154,8 @@ test("a run keeps its colour while it is chosen, and a new one gets the first th
     NO_FIGURE,
     runs.map((r) => r.id),
   );
-  const [{ series }] = drawn({ name: "P", kind: "time", picks: ["x"] }, runs, all, (k) => `c${k % COLOURS}`);
-  assert.deepEqual(looks([{ series: series.slice(5) }]), [
-    [undefined, "Run 6 c5 solid", "Run 7 c0 dashed", "Run 8 c1 dashed"],
-  ]);
+  const [curves] = looks(plotsOf({ name: "P", kind: "time", picks: ["x"] }, runs, all));
+  assert.deepEqual(curves.slice(6), ["Run 6 x c5", "Run 7 x c0 dashed", "Run 8 x c1 dashed"]);
 });
 
 test("the table over several runs: the parameters that they had different values of", () => {
@@ -229,7 +230,7 @@ test("a chosen variable that a run lacks: which, in which runs, and what it like
   assert.deepEqual(ofOtherVersions([old, two, three, has(5, "a", []), has(6, "b", [])], [6]), [5, 3]);
 });
 
-test("another in the place of a variable: the runs that lack it have that one in the same plot, as the same curve", () => {
+test("another in the place of a variable: the runs that lack it have that one in the same plot, as the same curve", async () => {
   const runs = [has(1, "a", ["load.w", "i"]), has(2, "b", ["rotor.w", "i"], 2), has(3, "c", ["load.w", "rotor.w"], 3)];
   const plot = putFor(W, "load.w", "rotor.w");
   assert.deepEqual(plot, { ...W, also: { "load.w": ["rotor.w"] } });
@@ -239,11 +240,11 @@ test("another in the place of a variable: the runs that lack it have that one in
     "a model that has it again has its curve again",
   );
   assert.deepEqual(missing(plot, runs.slice(0, 2)), []);
-  assert.deepEqual(looks(drawn(plot, runs, alone(2), color)), [[undefined, "rotor.w c0 solid", "i c1 solid"]]);
-  const both = drawn(plot, runs, choose(NO_FIGURE, [1, 2]), color);
+  assert.deepEqual(looks(plotsOf(plot, runs, alone(2))), [[undefined, "Run 2 rotor.w c0", "Run 2 i c1"]]);
+  const both = plotsOf(plot, runs, choose(NO_FIGURE, [1, 2]));
   assert.deepEqual(looks(both), [
-    ["load.w", "Run 1 c0 solid", "Run 2 c1 solid"],
-    ["i", "Run 1 c0 solid", "Run 2 c1 solid"],
+    ["load.w", "Run 1 load.w c0", "Run 2 rotor.w c1"],
+    ["i", "Run 1 i c0", "Run 2 i c1"],
   ]);
   assert.deepEqual(both[0].also, [{ name: "rotor.w", runs: [2] }]);
   assert.deepEqual(
@@ -252,7 +253,7 @@ test("another in the place of a variable: the runs that lack it have that one in
     "it is asked for under the name it has there",
   );
   assert.equal(
-    plotCsv(plot, runs, choose(NO_FIGURE, [1, 2])).split("\n")[0],
+    (await csv(plot, runs, choose(NO_FIGURE, [1, 2]))).split("\n")[0],
     "time (run 1),load.w (run 1),i (run 1),time (run 2),rotor.w (run 2),i (run 2)",
   );
   // one that was plotted by itself is no longer; another in its place is asked first; it goes with the variable
@@ -268,20 +269,20 @@ test("a variable ticked in its own place stays in the plot", () => {
   assert.deepEqual(putFor(plot, "x", "x"), plot);
 });
 
-test("a figure's CSV: per run its time and variables, side by side", () => {
+test("a figure's CSV: per run its time and variables, side by side", async () => {
   const runs = [run(1), { ...run(2, { k: 1 }, 2), t: [0, 0.5, 1], series: { x: [1, 1.5, 2], v: [0, null, -2] } }];
   assert.equal(
-    plotCsv({ name: "Plot 1", kind: "time", picks: ["x"] }, runs, choose(NO_FIGURE, [1, 2])),
+    await csv({ name: "Plot 1", kind: "time", picks: ["x"] }, runs, choose(NO_FIGURE, [1, 2])),
     "time (run 1),x (run 1),time (run 2 · k=1),x (run 2 · k=1)\n0,1,0,1\n1,1,0.5,1.5\n,,1,2\n",
   );
   assert.equal(
-    plotCsv({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, alone(2)),
+    await csv({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, alone(2)),
     "x (run 2 · k=1),v (run 2 · k=1)\n1,0\n1.5,\n2,-2\n",
   );
   // a name with a comma or a quote is quoted
   const odd = [{ ...run(1), series: { "x[1,2]": [1, 2], 'a"b': [3, null] } }];
   assert.equal(
-    plotCsv({ name: "Plot 3", kind: "time", picks: ["x[1,2]", 'a"b'] }, odd, alone(1)),
+    await csv({ name: "Plot 3", kind: "time", picks: ["x[1,2]", 'a"b'] }, odd, alone(1)),
     'time (run 1),"x[1,2] (run 1)","a""b (run 1)"\n0,1,3\n1,2,\n',
   );
 });
@@ -292,6 +293,8 @@ test("a plot that shows fewer times than its runs have says how many, and of sev
   const both = choose(NO_FIGURE, [1, 2]);
   assert.equal(fewerTimes(x, [long(1, 2)], alone(1)), "", "all of them");
   assert.equal(fewerTimes(x, [long(1)], alone(1)), "", "a copy that doesn't say");
+  const file = { root: "spool:articula", path: "a.pbr" };
+  assert.equal(fewerTimes(x, [{ ...long(1, 200_001), results: file }], alone(1)), "", "its file has them all");
   assert.equal(fewerTimes(x, [long(1, 200_001)], alone(1)), "2 of 200,001 times shown");
   assert.equal(fewerTimes(x, [long(1, 200_001), long(2, 2)], both), "2 of 200,001 times shown in Run 1");
   assert.equal(

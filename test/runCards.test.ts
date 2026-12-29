@@ -548,7 +548,7 @@ test("runs are compared: each has its colour, the table says what differs, every
       const over = plots.nth(k).locator(".u-over");
       const { width, height } = (await over.boundingBox())!;
       await over.hover({ position: { x: width - 2, y: height / 2 } });
-      assert.match(await plots.nth(k).locator(".pb-plot2d-readout").innerText(), /x=(2|1\.9)/);
+      assert.match(await plots.nth(k).locator(".pb-results-box.hover").innerText(), /t (2|1\.9)/);
     }
     await face("Run 2").click({ modifiers: ["ControlOrMeta"] });
     assert.deepEqual(await on(), ["Run 3", "Run 2", "Run 1"]);

@@ -136,6 +136,8 @@ const actions = {
   }),
   runCurves: async (_: string, n: number, names: string[]) => ({ ...curves(n, names), names: NAMES }),
   runPicture: async (_: string, n: number, name: string) => curves(n, [name]),
+  // no run here has a results file: each is drawn from what was read of it
+  openRun: () => Promise.reject(new Error("no results file here")),
   pinRun: async () => undefined,
   removeRuns: async () => undefined,
 } as unknown as Actions;
@@ -172,6 +174,7 @@ function Window() {
               { id: "r", name: "Simulate", onOpen: boards.close },
             ]}
             onPlot={changePlot}
+            open={actions.openRun}
           />
         }
       >

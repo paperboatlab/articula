@@ -109,6 +109,8 @@ export type KeptRun = {
   /** Which version of the model it ran: another one after an edit, but not after a block was only moved. */
   version?: string;
   failure?: { kind: string; time?: number };
+  /** Its results file, where the results service has it: absent until the server has written it. */
+  results?: { root: string; path: string };
   /** Who ran it, in a shared hub, and whether that is this page's person. */
   who?: { name: string; color: number };
   mine?: boolean;

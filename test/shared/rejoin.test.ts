@@ -229,7 +229,9 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
     "Ada asked for one run",
   );
 
-  // one that is stopped while she is away says nothing and stops turning
+  // one that is stopped while she is away says nothing and stops turning. It takes long: a run of a second or two can
+  // end on its own before Stop is pressed
+  await ben.page.getByRole("textbox", { name: "Stop time" }).fill("1000000");
   await simulate(ben.page);
   await stopKey(ada.page).waitFor({ timeout: 30_000 });
   await offline(ada.page, true);

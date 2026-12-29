@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { domainColor, domainOf } from "../src/canvas/domain.ts";
+import { domainColor, domainOf, inked } from "../src/canvas/domain.ts";
 
 test("domain: a class takes its domain from its path; a user's class has none", () => {
   assert.equal(domainOf("Modelica.Blocks.Math.Gain"), "signal");
@@ -11,6 +11,16 @@ test("domain: a class takes its domain from its path; a user's class has none", 
   assert.equal(domainOf("MyPackage.Thing"), undefined);
   assert.equal(domainColor(undefined), undefined);
   assert.equal(domainColor("thermal"), "var(--dom-thermal)");
+});
+
+test("domain: a part with no domain has each port in its connector's, so a net is of one ink", () => {
+  const pin = "Modelica.Electrical.Analog.Interfaces.PositivePin";
+  const def = { kind: "acausal", handle: "square", size: 8, weight: 1.2 } as const;
+  const connectors = { [pin]: def, "My.Plug": { ...def, color: "#c04020" } };
+  const board = inked("PaperboatBoards.rover.uno", connectors);
+  assert.equal(board[pin]!.color, "var(--dom-electrical)");
+  assert.equal(board["My.Plug"]!.color, "#c04020", "a connector's own colour stays");
+  assert.equal(inked("Modelica.Electrical.Analog.Basic.Ground", connectors), connectors);
 });
 
 test("domain colours are the kit's tokens (paperboat-ui#165), never articula's own copy", async () => {

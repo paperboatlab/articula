@@ -58,7 +58,7 @@ import { intoBus } from "../store/bus.ts";
 import type { Actions } from "../store/index.tsx";
 import { endOf, hasWire, isConnector, pathOf, portOf, split, wireError, without } from "../store/wires.ts";
 import { BoardArt, nearestPlace, portAt } from "./board.tsx";
-import { domainColor, domainOf } from "./domain.ts";
+import { domainColor, domainOf, inked } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
 import { DiagramPeers } from "./DiagramPeers.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
@@ -335,7 +335,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
           data: {
             part,
             icon: placedIcon(part),
-            connectors: isConnector(part) ? inside(plates, part) : plates,
+            connectors: inked(part.class, isConnector(part) ? inside(plates, part) : plates),
           },
         };
       }),

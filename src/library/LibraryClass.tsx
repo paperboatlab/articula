@@ -6,7 +6,7 @@ import { Canvas } from "../canvas/Canvas.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { Actions } from "../store/index.tsx";
 import { readModel } from "../store/read.ts";
-import { Dialog, Icon, Key, Segmented, Select } from "@paperboatlab/ui";
+import { composing, Dialog, Icon, Key, Segmented, Select } from "@paperboatlab/ui";
 import type { EditorSettings } from "@paperboatlab/ui/editor";
 import type { Workspace } from "../shell/workspace.ts";
 import type { OmcCalls } from "../omc/omc.ts";
@@ -315,7 +315,7 @@ export function ExtendDialog({
             spellCheck={false}
             autoFocus
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && void go()}
+            onKeyDown={(e) => e.key === "Enter" && !composing(e) && void go()}
           />
         </span>
       </div>

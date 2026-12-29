@@ -1,7 +1,7 @@
 // The component browser: a package tree, and the cards of the chosen package (or of a search)
 // in a column beside it: vector thumbnails, docstrings, connector summaries, drag-and-drop.
 
-import { ActionMenu, type ActionPoint, copyText, Icon, Key, RemoveKey } from "@paperboatlab/ui";
+import { composing, ActionMenu, type ActionPoint, copyText, Icon, Key, RemoveKey } from "@paperboatlab/ui";
 import { BlockIcon } from "@paperboatlab/ui/canvas";
 import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
@@ -481,7 +481,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
               placeholder="Search components, ports, domains…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && (setQuery(""), setChosen(null))}
+              onKeyDown={(e) => e.key === "Escape" && !composing(e) && (setQuery(""), setChosen(null))}
               aria-label="Search components"
             />
             {query && <RemoveKey label="Clear search" onClick={() => setQuery("")} />}

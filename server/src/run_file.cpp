@@ -129,7 +129,7 @@ V manifest_of(const RunFile& f, const std::vector<std::string>& ids) {
     components.push_back(table_of(
         {{"kind", V(name == "OpenModelica" ? "runtime" : "library")}, {"name", V(name)}, {"version", V(version)}}));
   if (!components.empty()) manifest.set("component", V::array(std::move(components)));
-  // A manifest is 1 MiB at most (container.md), and the writer adds its parts and the sources: of a model with very many
+  // A manifest is 16 MiB at most (container.md), and the writer adds its parts and the sources: of a model with very many
   // variables the descriptions give way.
   const std::size_t room = pbr::kManifestLimit - (std::size_t{64} << 10) - f.facts.sources.size() * 512;
   if (!names.empty() && pbr::dump_manifest(manifest).size() > room)

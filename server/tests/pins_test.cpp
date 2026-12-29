@@ -238,13 +238,13 @@ TEST_CASE("a pin never takes the name or the number of another", "[kept][pins]")
 TEST_CASE("a run of more variables than a results file holds is refused with that as the reason", "[kept][pins]") {
   const Lab lab;
   json names = json::array();
-  for (int i = 0; i < 30000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
+  for (int i = 0; i < 300000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
   const mo::Values values{2, [](std::size_t, std::size_t from, std::size_t count, double* to) {
                             for (std::size_t i = 0; i < count; ++i) to[i] = static_cast<double>(from + i);
                           }};
   CHECK_THROWS_WITH(lab.pins().put({{"model", "Wide"}, {"run", 1}, {"at", kNoon}, {"rows", 2}}, {{"names", names}},
                                    values, lab.at / "scratch"),
-                    "the run can't be pinned: 30000 variables are more than a results file holds");
+                    "the run can't be pinned: 300000 variables are more than a results file holds");
   CHECK(lab.files(lab.folder).empty());
 }
 

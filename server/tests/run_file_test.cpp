@@ -222,7 +222,7 @@ TEST_CASE("a model of very many variables gets its file, without their descripti
   json names = json::array();
   for (int i = 0; i < 6000; ++i) {
     names.push_back("plant.stage_" + std::to_string(i) + ".T");
-    run.facts.descriptions[names.back().get<std::string>()] = std::string(100, 'd');
+    run.facts.descriptions[names.back().get<std::string>()] = std::string(3000, 'd');
   }
   run.head = {{"names", names}};
   const mo::Values values{2, [](std::size_t, std::size_t from, std::size_t count, double* to) {
@@ -233,8 +233,8 @@ TEST_CASE("a model of very many variables gets its file, without their descripti
   const pbr::Results read = pbr::Results::open(*made);
   CHECK(read.signals.size() == 6000);
   CHECK_FALSE(read.signals.front()->contains("description"));
-  // more than a manifest lists (1 MiB): no file, and nothing left of the try
-  for (int i = 6000; i < 30000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
+  // more than a manifest lists (16 MiB): no file, and nothing left of the try
+  for (int i = 6000; i < 300000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
   run.head = {{"names", names}};
   CHECK_THROWS(mo::write_run_file(client, kSpool, "Wider", run, values, [] { return false; }));
   CHECK(home.results().size() == 1);

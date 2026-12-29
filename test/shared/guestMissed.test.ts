@@ -1,16 +1,19 @@
 // What was said while a guest's connection was down (#615): none of it is said again, so their page asks what became of
 // the shown file when the connection is back.
-// Needs: what hostWindow.test.ts needs.
+// The stand-in front ends the connections for real: the browser's offline mode leaves an open event stream and socket, which
+// then deliver some of what was said "while away", now and then.
+// Needs: what rejoin.test.ts needs.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { needs } from "./needs.ts";
 import type { Someone } from "./people.ts";
-import { hostAndShare, needsShare } from "./share.ts";
+import { threeInAHub } from "./room.ts";
 import { openText, textSeen, typeAfter, until } from "./text.ts";
 
-const parts = ["share", "guestRules", "liveRoutes", "liveText"] as const;
+const skip = needs("share", "guestRules", "liveRoutes", "liveText");
 const banner = (who: Someone, words: string) => who.page.locator(".pb-banner", { hasText: words });
 const row = (who: Someone, name: string) => who.page.locator(`.file-row[data-path$="/${name}"]`);
 const bin = (who: Someone) => row(who, "Pendulum.mo").press("Delete");
@@ -22,20 +25,19 @@ async function openTrash(who: Someone) {
 }
 
 /** The hub shared, Ada on Pendulum.mo and Ben on Balance, in its folder. `away` is what Ben does while Ada's
- *  connection is down. */
+ *  connection is down. It ends once Ben's window shows it done: the server says it as the step ends, later than the
+ *  disk has it, and Ada back before that would still be told. */
 async function guests(away: (ben: Someone, root: string) => Promise<void>) {
-  const hub = await hostAndShare();
+  const hub = await threeInAHub();
   try {
-    const running = await hub.start();
-    const ada = await hub.join(running, "Ada");
-    const ben = await hub.join(running, "Ben");
+    const [ada, ben] = hub.people;
     await ben.page.locator(".file-row", { hasText: "Control" }).click();
     await openText(ben.page, "Balance.mo");
     await openText(ada.page, "Pendulum.mo");
-    await ada.page.context().setOffline(true);
+    hub.front.say("Ada", "edit", 600_000); // her connections end, and none is taken until she is let back
     await banner(ada, "No connection").waitFor();
     await away(ben, hub.root);
-    await ada.page.context().setOffline(false);
+    hub.front.say("Ada", "edit", 0);
     return { hub, file: path.join(hub.root, "Pendulum.mo"), ada, ben };
   } catch (e) {
     await hub.close();
@@ -53,12 +55,13 @@ async function said(ada: Someone, words: string, file: string) {
 }
 
 test("a model trashed while a guest's connection is down is said to be in the trash, and can be restored", {
-  skip: needsShare(...parts),
+  skip,
   timeout: 240_000,
 }, async () => {
   const { hub, file, ada, ben } = await guests(async (ben, root) => {
     await bin(ben);
-    assert.ok(await until(() => !fs.existsSync(path.join(root, "Pendulum.mo"))), "the file is in the trash");
+    await row(ben, "Pendulum.mo").waitFor({ state: "detached" });
+    assert.ok(!fs.existsSync(path.join(root, "Pendulum.mo")), "the file isn't in the trash");
   });
   try {
     await said(ada, "Moved to the trash", file);
@@ -75,7 +78,7 @@ test("a model trashed while a guest's connection is down is said to be in the tr
 });
 
 test("a model renamed while a guest's connection is down is said to be gone", {
-  skip: needsShare(...parts),
+  skip,
   timeout: 240_000,
 }, async () => {
   const { hub, file, ada, ben } = await guests(async (ben, root) => {
@@ -84,7 +87,8 @@ test("a model renamed while a guest's connection is down is said to be gone", {
     const dialog = ben.page.getByRole("dialog", { name: "Rename Pendulum" });
     await dialog.getByLabel("New class name").fill("Rod");
     await dialog.getByRole("button", { name: "Rename", exact: true }).click();
-    assert.ok(await until(() => fs.existsSync(path.join(root, "Rod.mo"))), "it wasn't renamed");
+    await row(ben, "Rod.mo").waitFor();
+    assert.ok(fs.existsSync(path.join(root, "Rod.mo")), "it wasn't renamed");
   });
   try {
     // the page can't know the new name, and says what it knows; Files has it
@@ -97,16 +101,16 @@ test("a model renamed while a guest's connection is down is said to be gone", {
 });
 
 test("a model deleted for good while a guest's connection is down is said to be gone", {
-  skip: needsShare(...parts),
+  skip,
   timeout: 240_000,
 }, async () => {
   const { hub, file, ada, ben } = await guests(async (ben, root) => {
     await bin(ben);
-    assert.ok(await until(() => !fs.existsSync(path.join(root, "Pendulum.mo"))), "the file is in the trash");
+    await row(ben, "Pendulum.mo").waitFor({ state: "detached" });
     await (await openTrash(ben)).getByRole("button", { name: "Delete forever" }).click();
     await ben.page.getByRole("button", { name: "Delete forever" }).last().click();
-    const trash = path.join(root, ".paperboat/trash");
-    assert.ok(await until(() => fs.readdirSync(trash).length === 0), "still in the trash");
+    await ben.page.locator(".trash-row").waitFor({ state: "detached" });
+    assert.equal(fs.readdirSync(path.join(root, ".paperboat/trash")).length, 0, "still in the trash");
   });
   try {
     await said(ada, "This file is no longer there", file);

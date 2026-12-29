@@ -1,7 +1,6 @@
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
-import { ExampleOffer } from "@paperboatlab/ui";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useExamples, type Offer } from "../../src/library/examples.ts";
@@ -29,7 +28,7 @@ window.jobPolls = {};
 const offered: Offer = {
   id: "modelica/01-decay",
   name: "01 First-order decay",
-  pkg: "ExampleLibrary",
+  package: "ExampleLibrary",
   version: "1.2.3",
 };
 
@@ -74,32 +73,16 @@ function Page() {
     setToasts((old) => [...old.filter((x) => x.id !== id), { ...next, id }]);
     return id;
   };
-  const { offer, offerAdapter, offerExample, closeOffer } = useExamples(
-    omc as never,
-    "/workspace",
-    show as never,
-    (e, id) => {
-      window.exampleFailures.push({ id, message: e.message });
-    },
-  );
+  const { offer, offerExample } = useExamples(omc as never, "/workspace", show as never, (e, id) => {
+    window.exampleFailures.push({ id, message: e.message });
+  });
   window.offerCurrent = () => offerExample(offered);
   return (
     <main>
       <button type="button" onClick={() => offerExample(offered)}>
         Offer example
       </button>
-      {offer && (
-        <ExampleOffer
-          key={offer.key}
-          name={offer.name}
-          pkg={offer.pkg}
-          version={offer.version}
-          index={offer.index}
-          adds={offer.adds}
-          adapter={offerAdapter(offer)}
-          onClose={closeOffer}
-        />
-      )}
+      {offer}
       <ul aria-label="Test toasts">
         {toasts.map((toast) => (
           <li key={toast.id}>

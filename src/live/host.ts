@@ -108,10 +108,21 @@ export function hostLink(hub: string) {
 export type Carried = { sent: string[]; typed: string };
 const carried = new Map<string, Carried>(); // by the file's full path
 
+/** What each live text had as it closed: all there is to show of a file that is gone by then, renamed or trashed before
+ *  this window heard of it, or while something unsaved here kept the window from following. */
+let closed: { root: string; is: LiveFile["is"]; text: string }[] = [];
+/** Whether `file`, a full path, is a name of the live text that closed: its last, or the one before it was moved. */
+const named = ({ root, is }: (typeof closed)[number], file: string) =>
+  file.startsWith(`${root}/`) && is(file.slice(root.length + 1));
+export const closedWith = (file: string) => [...closed].reverse().find((one) => named(one, file))?.text;
+/** `file` is there to read: its text is the one that counts. */
+export const forgetClosed = (file: string) => void (closed = closed.filter((one) => !named(one, file)));
+
 /** The live text of `path` in the hub at `root` closes. What was typed and may not be in its file stays for the view
  *  that reads that file next. */
 export function endLive(root: string, path: string) {
   const live = openLives().find((one) => one.path === path);
+  if (live?.status().joined) closed.push({ root, is: live.is, text: live.text() });
   if (live?.unsaved()) carried.set(`${root}/${path}`, { sent: live.sent(), typed: live.text() });
   closeLive(path);
 }

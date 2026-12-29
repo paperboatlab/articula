@@ -40,7 +40,7 @@ import { goneRefused } from "../store/gone.ts";
 import { type Actions, notWritten, written } from "../store/index.tsx";
 import { ENDED } from "../live/hub.ts";
 import { between } from "../live/draw.ts";
-import { carriedOf, inFile, textHeld, tookCarried } from "../live/host.ts";
+import { carriedOf, closedWith, inFile, textHeld, tookCarried } from "../live/host.ts";
 import { minimal } from "../live/liveText.ts";
 import type { LiveFile } from "../live/types.ts";
 import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
@@ -698,7 +698,8 @@ function FileStage({
       // the text it was typed over, so that what came into the file since joins it as any change from outside does
       .then(
         (disk) => (over ? inFile(over.sent, disk) : disk),
-        (e: Error) => (over ? over.sent[0]! : last.current ? last.current() : Promise.reject(e)),
+        // gone or unreadable: what was typed over it, what showed as it closed as live text, or what was last read
+        (e: Error) => over?.sent[0] ?? (model.file && closedWith(model.file)) ?? last.current?.() ?? Promise.reject(e),
       )
       .then(
         (value) => {

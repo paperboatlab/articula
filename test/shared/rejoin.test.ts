@@ -221,6 +221,37 @@ test("the right to run taken while her run goes: no failure is said, and the run
   assert.deepEqual(ada.errors, []);
 });
 
+test("a connection lost while the equations are counted says nothing of the count", {
+  skip,
+  timeout: 240_000,
+}, async (t) => {
+  const hub = await threeOnThePendulum(t);
+  const [ada, ben] = hub.people;
+  const count = ada.page.getByLabel("Equation and unknown balance");
+  await count.filter({ hasText: "2 / 2" }).waitFor();
+  // the next count Ada's page asks for stays on its way, until the line goes
+  await ada.page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    const page = window as unknown as { counting?: boolean; send: typeof send };
+    page.send = send;
+    WebSocket.prototype.send = function (data) {
+      if (String(data).includes('"op":"check_model"')) page.counting = true;
+      else send.call(this, data);
+    };
+  });
+  await typeAfter(ben.page, "end Pendulum;", "// seen");
+  await ada.page.waitForFunction(() => (window as unknown as { counting?: boolean }).counting);
+  await offline(ada.page, true);
+  await banner(ada.page).waitFor();
+  assert.equal(await ada.page.getByText(/went away/).count(), 0, "the lost line reads as a failed count");
+  await ada.page.evaluate(() => {
+    WebSocket.prototype.send = (window as unknown as { send: WebSocket["send"] }).send;
+  });
+  await offline(ada.page, false);
+  await count.filter({ hasText: "2 / 2" }).waitFor();
+  assert.deepEqual(ada.errors, []);
+});
+
 test("a run that ends while a window is away", { skip, timeout: 240_000 }, async (t) => {
   const hub = await threeOnThePendulum(t);
   const [ada, ben] = hub.people;

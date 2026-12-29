@@ -26,8 +26,6 @@ export const BoardPane = memo(function BoardPane({
   backTo,
   sides,
   onPlot,
-  pinTick = 0,
-  retryPin,
 }: {
   boards: Boards;
   runs: RunLists | undefined;
@@ -44,8 +42,6 @@ export const BoardPane = memo(function BoardPane({
   /** Called when a card's plotted variables, kind, or replacements change. */
   onPlot?: (card: BoardCard, plot: Plot) => void;
   /** Bumped on server Board pushes so a card that saw null before op_board_keep_pin finished can retry. */
-  pinTick?: number;
-  retryPin?: (file: string, card: BoardCard) => Promise<void>;
 }) {
   const keptIn = hub ? ".paperboat/articula/boards" : ".articula/boards";
   const file = boards.shown?.file ?? "";
@@ -77,8 +73,6 @@ export const BoardPane = memo(function BoardPane({
               copyAt={`${keptIn}/${file}/${card.id}.json`}
               person={mine?.who?.name}
               onPlot={onPlot ? (plot) => onPlot(card, plot) : undefined}
-              pinTick={pinTick}
-              retryPin={retryPin ? () => void retryPin(file, card) : undefined}
             />
           )}
           canPin={(c) => !!runs && !!newest(c)}

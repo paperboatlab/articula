@@ -21,7 +21,7 @@ import {
 import { createPortal } from "react-dom";
 import { EditorSelection, Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, DraftKeys, Key, Segmented } from "@paperboatlab/ui";
+import { commandKey, copyText, DraftKeys, Key, LiveStatus, Segmented } from "@paperboatlab/ui";
 import { merge3 } from "@paperboatlab/collab/merge";
 import {
   Editor as CodeEditor,
@@ -342,14 +342,12 @@ export function TextStage({ coming: next, ...props }: Props) {
   return <LiveStage key={live.id} {...shown} live={live} />;
 }
 
-/** Where the live text stands, in Julix's words. `answered`: why the hub didn't save when asked just now. */
-function standing(live: LiveFile, answered?: string) {
+/** What Articula says of a live text in place of how it stands (the kit's LiveStatus), when it has something to. */
+function ownWords(live: LiveFile) {
   const s = live.status();
   if (live.revoked()) return ENDED;
   if (s.off) return "Copy what you need, then reload Articula.";
   if (s.gone) return "This file is gone. Copy what you need.";
-  if (s.away) return "Disconnected";
-  return answered ?? s.why ?? s.head;
 }
 
 function LiveStage({
@@ -440,7 +438,7 @@ function LiveStage({
   // being renamed does, keeps taking what is typed
   const binned = s.trash !== undefined || !!actions.gone?.entry;
   const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked() || binned;
-  const said = s.joined || live.revoked() || s.off || s.away ? standing(live, answered) : "";
+  const said = ownWords(live);
   const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, nth]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl S and `:w` have nothing to save: they write what was just typed without waiting
   const editorKeys = useMemo<KeyBinding[]>(
@@ -457,17 +455,17 @@ function LiveStage({
         view={shown}
         onView={onView}
         status={
-          !made && (
-            <span className={said.endsWith(".") ? "lbl sentence" : "lbl"} role="status">
+          !made &&
+          said && (
+            <span className="lbl sentence" role="status">
               {said}
             </span>
           )
         }
       >
-        {s.joined && !s.off && s.trash === undefined && s.head === "not saved" && (
-          <Key size="sm" disabled={s.away} onClick={save}>
-            Retry save
-          </Key>
+        {/* the kit's line, beside the keys that keep the text; nothing is written to a file in the trash: no Retry save */}
+        {!said && (s.joined || s.away) && (
+          <LiveStatus status={{ ...s, joined: s.joined && s.trash === undefined }} answered={answered} onSave={save} />
         )}
         <DraftKeys
           size="sm"
@@ -481,7 +479,7 @@ function LiveStage({
           }}
           recovery={live.recovery}
         />
-        <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(live.text())}>
+        <Key size="sm" kind="quiet" icon="copy" onClick={() => void copyText(live.text())}>
           Copy
         </Key>
       </Head>

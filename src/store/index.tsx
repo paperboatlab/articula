@@ -4,7 +4,7 @@
 
 import type { ClassUses, Renamed } from "../rename.ts";
 import type { Shape } from "../viewport3d/shapes.ts";
-import type { TrashItem } from "@paperboatlab/ui/files";
+import { tookFile, type TrashItem } from "@paperboatlab/ui/files";
 import { forOmc, type ModelSetup, readSetup, type SolverChoice } from "../simulate/solver.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import type { Message } from "@paperboatlab/ui";
@@ -46,7 +46,7 @@ import { busesAt, intoBus, namedEnds, nameIn } from "./bus.ts";
 import * as x from "./exprs.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { goneWords, paced, pointerWatch } from "./follow.ts";
-import { type Gone, goneRefused, trashedAs } from "./gone.ts";
+import { type Gone, goneRefused } from "./gone.ts";
 import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
 import { inSharedHub, saveUnwritten, useLiveFile } from "../live/hub.ts";
 import { inTrash, rejoinLive } from "../live/open.ts";
@@ -675,12 +675,14 @@ export function useStudioStore(
   const why = sealed ?? (model?.unread ? UNREAD : undefined);
   const locked = useRef(why);
   locked.current = why;
-  /** The shown model's file as it was last read or written here: what is kept of it once it is gone. */
-  const onDisk = useRef({ file: "", text: "" });
+  /** The shown model's file as it was last read or written here, and when: what is kept of it once it is gone, and
+   *  what tells a trash entry that took it from an older one of its name. */
+  const onDisk = useRef({ file: "", text: "", at: 0 });
   const keep = useCallback(
     (file: string) =>
       void (async () => {
-        onDisk.current = { file, text: await omc.readFile(file) };
+        const at = Date.now();
+        onDisk.current = { file, text: await omc.readFile(file), at };
         forgetClosed(file); // read since: what showed as its live text closed is old now
       })().catch(() => {}),
     [omc],
@@ -948,7 +950,9 @@ export function useStudioStore(
         omc.op<{ root?: string }>("workspace"),
         omc.op<{ list: TrashItem[] }>("trash_list"),
       ]);
-      const entry = trashedAs(list, place.root ?? "", file);
+      const root = `${(place.root ?? "").replace(/[\\/]+$/, "")}/`;
+      const since = onDisk.current.file === file ? onDisk.current.at : performance.timeOrigin;
+      const entry = file.startsWith(root) ? tookFile(list, file.slice(root.length), since)?.id : undefined;
       if (entry && goneRef.current?.file === file) setGone({ file, entry });
     },
     [omc, setGone],

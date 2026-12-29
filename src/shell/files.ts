@@ -2,9 +2,9 @@
 // each an undoable step (articula#213), and the trash they go to.
 import type { Log, useToasts } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
-import { editUndoLabels, type FileOps, type FileStep, undoFocus, useFileHistory } from "@paperboatlab/ui/files";
+import { editUndoLabels, type FileOps, type FileStep, useFileHistory } from "@paperboatlab/ui/files";
 import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef } from "react";
 import { inHub } from "../live/hub.ts";
 import { type Binned, moveLive, watchBinned, watchMoved } from "../live/open.ts";
 import { renamedWords } from "../rename.ts";
@@ -371,14 +371,7 @@ export function useFiles(o: FilesOf) {
     fileSteps.clear();
     wasOpen.current.clear();
   }, [workspace?.root]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Edit › Undo follows the focus: Files' step while the tree had it last, else the model's
-  const [, setFocusIn] = useState(undoFocus());
-  useEffect(() => {
-    const f = () => queueMicrotask(() => setFocusIn(undoFocus()));
-    addEventListener("focusin", f);
-    return () => removeEventListener("focusin", f);
-  }, []);
-  const undoWords = editUndoLabels(fileSteps);
+  const undoWords = editUndoLabels(fileSteps); // Files' step while the tree had the focus last, else the model's
 
   const rename = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") {

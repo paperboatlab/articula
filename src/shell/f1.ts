@@ -2,23 +2,14 @@
 // a name in the Text view), else the docs window's page about where one is (shell/docs.ts). A Library card or row and a
 // diagram with a part selected name their class with `data-f1-class`; the text is read from the editor.
 import { EditorView } from "@codemirror/view";
+import { RESERVED_WORDS } from "@paperboatlab/ui/modelica";
 
 /** A Modelica name, dotted or not. */
 const NAMES = /[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g;
-/** Modelica's reserved words: none names a class. */
-const KEYWORDS = new Set(
-  (
-    "algorithm and annotation block break class connect connector constant constrainedby der discrete each else " +
-    "elseif elsewhen encapsulated end enumeration equation expandable extends external false final flow for function " +
-    "if import impure in initial inner input loop model not operator or outer output package parameter partial " +
-    "protected public pure record redeclare replaceable return stream then true type when while within"
-  ).split(" "),
-);
-
 /** The name at `column` of `line`: the one the column is in or just after. */
 export function nameAt(line: string, column: number): string | undefined {
   for (const m of line.matchAll(NAMES))
-    if (m.index <= column && column <= m.index + m[0].length) return KEYWORDS.has(m[0]) ? undefined : m[0];
+    if (m.index <= column && column <= m.index + m[0].length) return RESERVED_WORDS.has(m[0]) ? undefined : m[0];
 }
 
 /** The selected text's first line, else the name at the caret. A selection of one character is a caret (Helix). */

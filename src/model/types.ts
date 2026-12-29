@@ -52,6 +52,7 @@ export type ComponentInst = {
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }
   worth?: Record<string, number>; // what the formulas among them come to, as OpenModelica says: { R: 141.421 }
   defaults?: Record<string, string>; // the class's numeric parameters when unset: { C: "1" }
+  words?: Record<string, string>; // its String ones when unset, as written, for the texts of its icon: { a: '"D2"' }
   placement: Placement;
   icon?: IconDef; // from the server's icon importer
   art?: ArtLayer[]; // the class's own Icon graphics, drawn by IconArt over the plate

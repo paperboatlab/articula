@@ -52,7 +52,8 @@ import { FIGURE_MIN, GUTTER, SIMULATE_W, STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
-import { StageView, type StageViewProps } from "./StageView.tsx";
+import { OpenTabs, StageView, type StageViewProps } from "./StageView.tsx";
+import { isLib } from "./strip.ts";
 import type { LibTab } from "./strip.ts";
 import type { TrashList } from "./trash.ts";
 import type { Doc, GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
@@ -375,17 +376,46 @@ export function Workbench(o: WorkbenchProps) {
         <div className="mid bay empty-bay">
           {banner}
           <main className="panel stage" aria-label="No model open" data-focus data-help={HELP.stage}>
-            <p className="stage-empty" role="status">
-              {fileWords ? (
-                <span className="stage-opening">
-                  <Spinner size={16} />
-                  {fileWords.say}
-                  <span className="mono">{fileWords.detail}</span>
-                </span>
-              ) : (
-                <span>No model open: pick one in Files, or New model ({describe("Ctrl N")}).</span>
-              )}
-            </p>
+            {strip.some(isLib) && (
+              <OpenTabs
+                {...{
+                  actions,
+                  closeDocuments,
+                  current,
+                  docMenu,
+                  docs,
+                  editor,
+                  keep,
+                  libClass,
+                  markOf,
+                  model,
+                  omc,
+                  openDocument,
+                  openFile,
+                  pinned,
+                  preview,
+                  setExtending,
+                  setShownLib,
+                  shown,
+                  shownDocs,
+                  strip,
+                  textDirty,
+                }}
+              />
+            )}
+            {!libClass && (
+              <p className="stage-empty" role="status">
+                {fileWords ? (
+                  <span className="stage-opening">
+                    <Spinner size={16} />
+                    {fileWords.say}
+                    <span className="mono">{fileWords.detail}</span>
+                  </span>
+                ) : (
+                  <span>No model open: pick one in Files, or New model ({describe("Ctrl N")}).</span>
+                )}
+              </p>
+            )}
           </main>
         </div>
       ) : (

@@ -124,6 +124,7 @@ add_library(articula_lib
   src/partial.cpp
   src/run_log.cpp
   src/results.cpp
+  src/run_file.cpp
   src/stops.cpp
   src/boards.cpp
 )
@@ -146,6 +147,7 @@ if(WIN32)
 endif()
 
 add_executable(articula-server src/main.cpp)
+target_compile_definitions(articula_lib PRIVATE ARTICULA_VERSION="${PROJECT_VERSION}") # a results file says who wrote it
 target_compile_definitions(articula-server PRIVATE ARTICULA_VERSION="${PROJECT_VERSION}")
 target_link_libraries(articula-server PRIVATE articula_lib articula_warnings)
 
@@ -182,6 +184,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/packages_test.cpp
     tests/posix_test.cpp
     tests/results_test.cpp
+    tests/run_file_test.cpp
     tests/run_log_test.cpp
     tests/station_test.cpp
     tests/streamed_answer_test.cpp

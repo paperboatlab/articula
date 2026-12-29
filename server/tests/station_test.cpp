@@ -3651,3 +3651,180 @@ end Light;
   CHECK(said.find("\"view\":") == std::string::npos);
   fs::remove_all(dir);
 }
+
+#ifndef _WIN32
+// A board with 5 V, 10-bit pins, and a rig on it: D9 through the driver to a motor with an encoder on D2 and D3, and A0
+// between two equal resistors from the board's supply.
+constexpr std::string_view kRigBoard = R"(name = "Uno"
+volts = 5
+bits = 10
+amps = 0.02
+
+[pins]
+digital = ["D2", "D3", "D9", "D10"]
+analog = ["A0"]
+)";
+
+// `Ideal` is the same motor on an ideal source: the pin's 25 Ω into the driver's 100 kΩ leave its input that much short.
+constexpr std::string_view kRigs = R"(package Rigs
+  model Motor
+    Modelica.Electrical.Analog.Interfaces.PositivePin p;
+    Modelica.Electrical.Analog.Interfaces.NegativePin n;
+    Modelica.Mechanics.Rotational.Interfaces.Flange_b flange;
+    Modelica.Electrical.Analog.Basic.Resistor winding(R = 13.33);
+    Modelica.Electrical.Analog.Basic.RotationalEMF emf(k = 0.629);
+    Modelica.Mechanics.Rotational.Components.Inertia rotor(J = 0.0011, phi(start = 0, fixed = true),
+                                                          w(start = 0, fixed = true));
+    Modelica.Mechanics.Rotational.Components.Damper friction(d = 0.0021);
+    Modelica.Mechanics.Rotational.Components.Fixed housing;
+  equation
+    connect(p, winding.p);
+    connect(winding.n, emf.p);
+    connect(emf.n, n);
+    connect(emf.flange, rotor.flange_a);
+    connect(rotor.flange_b, flange);
+    connect(friction.flange_a, rotor.flange_b);
+    connect(friction.flange_b, housing.flange);
+  end Motor;
+
+  model Wiring
+    PaperboatBoards.rover.uno board;
+    PaperboatBoards.Parts.Driver driver;
+    Motor motor;
+    PaperboatBoards.Parts.Encoder encoder;
+    Modelica.Electrical.Analog.Basic.Resistor upper(R = 1000), lower(R = 1000);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(driver.out1, motor.p);
+    connect(motor.n, ground.p);
+    connect(driver.GND, ground.p);
+    connect(board.GND, ground.p);
+    connect(motor.flange, encoder.flange);
+    connect(board.V5, upper.p);
+    connect(upper.n, board.A0);
+    connect(board.A0, lower.p);
+    connect(lower.n, board.GND);
+  end Wiring;
+
+  model Bench
+    extends Wiring;
+  equation
+    connect(board.D9, driver.in1);
+  end Bench;
+
+  model Moved "the wire on another pin"
+    extends Wiring;
+  equation
+    connect(board.D10, driver.in1);
+  end Moved;
+
+  model Ideal
+    Modelica.Blocks.Interfaces.RealInput D9;
+    Modelica.Blocks.Interfaces.RealOutput D2;
+    Modelica.Electrical.Analog.Sources.SignalVoltage source;
+    Motor motor;
+    PaperboatBoards.Parts.Encoder encoder;
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    source.v = 12*noEvent(max(0.0, min(1.0, D9)))*1e5/(1e5 + 25);
+    connect(source.p, motor.p);
+    connect(motor.n, source.n);
+    connect(source.n, ground.p);
+    connect(motor.flange, encoder.flange);
+    D2 = encoder.speed;
+  end Ideal;
+
+  model Two
+    extends Bench;
+    PaperboatBoards.rover.uno second;
+  end Two;
+
+  model Both "D2 is the encoder's, and wired"
+    extends Bench;
+  equation
+    connect(board.D2, lower.p);
+  end Both;
+
+  model Twice
+    extends Bench(encoder(b = "D2"));
+  end Twice;
+
+  model Missing
+    extends Bench(encoder(a = "D7"));
+  end Missing;
+end Rigs;
+)";
+
+// What a station's own code gives at t = 2 s with these inputs, by port, run with the tests' stand-in for the SDK.
+static std::map<std::string, double> port_values(const fs::path& out, const std::string& inputs) {
+  std::string code = read_text(out / "domain" / "model.cpp");
+  for (const char* line :
+       {"  for (const auto& [connector, definition] : about.connectors)", "  registry.add_connector("})
+    for (std::size_t at; (at = code.find(line)) != std::string::npos;) code.erase(at, code.find('\n', at) + 1 - at);
+  if (const auto at = code.find(",\n                                    .view = "); at != std::string::npos)
+    code.erase(at, code.find("},\n       .description", at) - at);
+  const auto numbers = nlohmann::json::parse(read_text(out / "model.json")).at("numbers");
+  const auto run = run_events(out.filename().string(), with_numbers(code, numbers.get<std::map<std::string, double>>()),
+                              "", {2.0}, 1e-3, inputs);
+  if (!run) SKIP("no c++ on PATH");
+  return run->y.at(2.0);
+}
+
+TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as an ideal source does",
+          "[modelica][omc][station][rig]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
+  const Toolkit rover("rig-station", {{"uno", std::string(kRigBoard)}});
+  const SetEnv home("PAPERBOAT_HOME", rover.home.string());
+  const fs::path dir = fs::temp_directory_path() / "articula-rig-station-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Rigs.mo") << kRigs;
+  std::ofstream(dir / "Lost.mo") << "model Lost\n  PaperboatBoards.mega.big board;\nend Lost;\n";
+  mo::Omc omc(in_tmp());
+  const auto exported = [&](const std::string& model, const std::string& out) {
+    return mo::generate(omc, {.source = dir / "Rigs.mo", .model = "Rigs." + model, .out = dir / out});
+  };
+  exported("Bench", "bench");
+  exported("Moved", "moved");
+  exported("Ideal", "ideal");
+
+  const std::string bench = read_text(dir / "bench" / "descriptor.toml");
+  CHECK(bench.find(R"(import = ["signal", "math", "board", "pins"])") != std::string::npos);
+  // each wired pin is an input, held at -1, and an output; the encoder's speed is named after its pin a
+  CHECK(bench.find(R"({ id = "constant-D9", type = "constant", params = { value = -1 })") != std::string::npos);
+  CHECK(bench.find(R"({ id = "constant-A0", type = "constant")") != std::string::npos);
+  CHECK(bench.find("type = \"step\"") == std::string::npos);
+  for (const char* edge : {R"(to = ["bench-1", "D9"])", R"(from = ["bench-1", "D9"])", R"(from = ["bench-1", "D2"])",
+                           R"(from = ["bench-1", "A0"])"})
+    CHECK(bench.find(edge) != std::string::npos);
+  for (const char* none : {R"("D3")", R"("D10")", R"("V5")"}) CHECK(bench.find(none) == std::string::npos);
+  const std::string moved = read_text(dir / "moved" / "descriptor.toml");
+  CHECK(moved.find(R"(to = ["moved-1", "D10"])") != std::string::npos);
+  CHECK(moved.find(R"("D9")") == std::string::npos);
+  const std::string ideal = read_text(dir / "ideal" / "descriptor.toml");
+  CHECK(ideal.find("\"pins\"") == std::string::npos);
+  CHECK(ideal.find("constant") == std::string::npos);
+
+  CHECK_THROWS_WITH(exported("Two", "two"), Catch::Matchers::ContainsSubstring("two boards, board and second"));
+  CHECK_THROWS_WITH(exported("Both", "both"),
+                    Catch::Matchers::ContainsSubstring("pin D2 is wired and also set in encoder"));
+  CHECK_THROWS_WITH(exported("Twice", "twice"), Catch::Matchers::ContainsSubstring("pin D2 is set in encoder twice"));
+  CHECK_THROWS_WITH(exported("Missing", "missing"),
+                    Catch::Matchers::ContainsSubstring("encoder names the pin \"D7\", which board doesn't have"));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Lost.mo", .model = "Lost", .out = dir / "lost"}),
+                    Catch::Matchers::ContainsSubstring("A board comes with its toolkit"));
+
+  const auto on = port_values(dir / "bench", R"({"D9", 0.6}, {"A0", -1.0})");
+  const auto source = port_values(dir / "ideal", R"({"D9", 0.6})");
+  CHECK(on.at("D2") == Catch::Approx(source.at("D2")).epsilon(1e-12));
+  CHECK(on.at("D2") > 10);
+  CHECK(on.at("D9") == 1.0);  // what the board reads at the pin it drives
+  CHECK(on.at("A0") == Catch::Approx(511.0 / 1023));
+  const auto open = port_values(dir / "bench", R"({"D9", -1.0}, {"A0", -1.0})");
+  CHECK(open.at("D2") == 0.0);
+  CHECK(open.at("D9") == 0.0);
+  fs::remove_all(dir);
+}
+#endif

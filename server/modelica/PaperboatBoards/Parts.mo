@@ -3,6 +3,7 @@ package Parts "What a board's pins are wired to, and the pin itself"
   model Pin "One pin of a board"
     parameter Modelica.Units.SI.Voltage volts = 5 "Of the board";
     parameter Modelica.Units.SI.Current amps = 0.02 "That a pin can give";
+    parameter Boolean analog = false "A station reads it as analogRead does, not as digitalRead";
     Modelica.Electrical.Analog.Interfaces.PositivePin p;
     Modelica.Electrical.Analog.Interfaces.NegativePin n "The board's ground";
     // no current limit and no readings here: each makes a step of a station several times as dear

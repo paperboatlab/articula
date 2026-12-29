@@ -295,7 +295,9 @@ function handed(view: EditorView, file: string | undefined): Handed {
 function typeIn(view: EditorView, base: string, typed: string, at: { anchor: number; head: number }) {
   const { doc } = view.state;
   const merged = Text.of(merge3(lines(base), lines(typed), doc.toString()).text.split("\n"));
-  view.dispatch({ changes: minimal(between(doc, merged), doc) });
+  // a read-only view (its file is in the trash) lets in only what is marked as the file read again
+  const userEvent = view.state.readOnly ? "reload" : undefined;
+  view.dispatch({ changes: minimal(between(doc, merged), doc), ...(userEvent && { userEvent }) });
   const moved = between(Text.of(lines(typed).split("\n")), merged);
   return { anchor: moved.mapPos(at.anchor), head: moved.mapPos(at.head) };
 }

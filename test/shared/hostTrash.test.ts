@@ -153,6 +153,50 @@ async function openTrash(who: Someone) {
   return who.page.locator(".trash-row");
 }
 
+test("words on their way as a guest trashes the model stay when the share then ends, and are saved after Restore", {
+  skip: needsShare(...parts),
+  timeout: 240_000,
+}, async () => {
+  const { hub, file, running, host, ada, words } = await typedAndJoined();
+  try {
+    // what the window sends while `holding` never arrives: its words are on their way for as long as it takes
+    let holding = false;
+    let held = 0;
+    await host.page.routeWebSocket(/\/live\/[^/]+\/socket/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => (holding ? held++ : server.send(message)));
+    });
+    await host.page.route(/\/live\/[^/]+\/steps$/, (route) => (holding ? void held++ : void route.continue()));
+    // the socket it has opened before it could be watched
+    await host.page.reload();
+    await openText(host.page, "Pendulum.mo");
+    assert.ok(await until(() => isLive(host)), "the host's window didn't join");
+
+    holding = true;
+    const late = "// typed as it went";
+    await typeAfter(host.page, "parameter Real g", late);
+    assert.ok(await until(() => held > 0));
+    await trashed(ada, file);
+    const gone = banner(host, "Moved to the trash");
+    await gone.waitFor();
+    await running.stop();
+    await delay(3000);
+    assert.ok((await textSeen(host.page)).includes(late), "the words left the screen");
+    assert.ok(!fs.existsSync(file), "the file was written back");
+
+    await gone.getByRole("button", { name: "Restore" }).click();
+    await gone.waitFor({ state: "detached" });
+    await delay(1000);
+    await host.page.keyboard.press("ControlOrMeta+s");
+    assert.ok(await until(() => fs.existsSync(file) && read(file).includes(late)), "the words were not saved");
+    assert.equal(times(read(file), words), 1);
+    assert.equal(times(read(file), late), 1);
+    assert.deepEqual([...host.errors, ...ada.errors], []);
+  } finally {
+    await hub.close();
+  }
+});
+
 for (const by of ["host", "guest"])
   test(`a trashed model the ${by} restores beside another of its name goes on under the new name in the host's window`, {
     skip:

@@ -39,7 +39,12 @@ export const pinned = (page: Page) => page.locator(`${CARD}.pinned .pb-picture-c
 export async function openPlotVars(page: Page) {
   const picker = page.getByRole("dialog", { name: "Variables of the plot" });
   if (await picker.isVisible()) return picker;
-  await page.locator(".run-plot [data-add]").click();
+  const add = page.locator(".run-plot [data-add]");
+  await add.waitFor();
+  // The figure's pane slides in, and its + moves with it until it is there: a press on a moving key does nothing. A slow
+  // computer draws the first frames of the slide in one place, which Playwright takes for standing still.
+  await page.waitForFunction(() => !document.querySelector(".figure")?.getAnimations().length);
+  await add.click();
   await picker.waitFor();
   return picker;
 }

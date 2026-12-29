@@ -95,6 +95,40 @@ end Wired;
   CHECK(at(omc, "board.D2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
 }
 
+TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' library follows", "[rig]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  { mo::Omc(in_tmp()).call("getVersion()"); }
+  const Toolkit installed = installed_boards_of("rig-follows");
+  const fs::path toolkits = installed.home / "toolkits", aside = installed.home / "aside",
+                 mk2 = toolkits / "rover" / "targets" / "mk2.toml";
+  fs::rename(toolkits, aside);
+  const SetEnv home("PAPERBOAT_HOME", installed.home.string());
+  std::ofstream(installed.home / "Wired.mo") << "model Wired\n  PaperboatBoards.rover.mk2 board;\nend Wired;\n";
+  mo::Omc omc(in_tmp());
+  REQUIRE(omc.call("loadFile(" + mo::quote((installed.home / "Wired.mo").string()) + ")") == "true");
+  const auto flat = [&] { return omc.call("instantiateModel(Wired)", std::chrono::minutes(2)); };
+  CHECK_FALSE(omc.renew_boards());  // nothing new
+
+  fs::rename(aside, toolkits);  // installed: a model that was open gets its part
+  CHECK(omc.renew_boards());
+  CHECK(flat().find("board.D2.v") != std::string::npos);
+  CHECK_FALSE(omc.renew_boards());
+
+  std::string newer(kBoard);  // a newer toolkit: a pin more
+  newer.replace(newer.find("\"D2\"]"), 5, "\"D2\", \"D9\"]");
+  newer.insert(newer.find("{ pin = \"GND\""), "{ pin = \"D9\", at = [80, 8] }, ");
+  std::ofstream(mk2) << newer;
+  CHECK(omc.renew_boards());
+  CHECK(flat().find("board.D9.v") != std::string::npos);
+  CHECK(flat().find("board.D2.v") != std::string::npos);
+
+  fs::remove_all(toolkits / "rover");  // removed
+  CHECK(omc.renew_boards());
+  CHECK(omc.call("getClassNames()").find("PaperboatBoards") == std::string::npos);
+  CHECK(omc.call("getClassNames()").find("Wired") != std::string::npos);  // the model stays as it was
+}
+
 TEST_CASE("a board's pin, and what is wired to pins", "[rig]") {
   if (!have_omc()) SKIP("omc not installed");
   add_msl();

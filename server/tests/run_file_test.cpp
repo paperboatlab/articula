@@ -4,17 +4,21 @@
 
 #ifndef _WIN32
 
+#include <array>
+#include <future>
 #include <iostream>
 
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <paperboat/pbr/results.hpp>
 
-#include "../src/kept.hpp"
 #include "../src/state.hpp"
 #include "articula/posix.hpp"
+#include "results_files.hpp"
 
 namespace {
 
 namespace pbr = paperboat::pbr;
+using Catch::Matchers::ContainsSubstring;
 using std::chrono::milliseconds;
 
 constexpr const char* kSpool = "articula-test";
@@ -49,6 +53,15 @@ mo::Kept::Write to_service(const fs::path& runtime) {
     const pbr::Client service(runtime / "pbr.sock");
     return mo::write_run_file(service, kSpool, group, run, values, cancelled);
   };
+}
+
+// And how it reads them.
+mo::Kept::Read from_service(const fs::path& runtime) {
+  return
+      [runtime](const fs::path& file, const std::vector<std::string>& ids, std::size_t rows, const fs::path& scratch) {
+        const pbr::Client service(runtime / "pbr.sock");
+        return mo::read_run_file(service, file, ids, rows, scratch);
+      };
 }
 
 json a_run(std::size_t rows = 3, double k = 2) {
@@ -195,7 +208,9 @@ TEST_CASE("a kept run has a results file with what made it and what it gave", "[
   // it back
   json listed = kept.list("Drive", {})["runs"][0];
   CHECK(listed.erase("results") == 1);
-  CHECK(row.size() == listed.size());
+  json before = row;
+  CHECK(before.erase("writing") == 1);
+  CHECK(before == listed);
   mo::Kept slow;  // the minute of Undo, as the server's
   slow.write = to_service(home.at / "run");
   add(slow, a_run());
@@ -236,7 +251,8 @@ TEST_CASE("a model of very many variables gets its file, without their descripti
   // more than a manifest lists (16 MiB): no file, and nothing left of the try
   for (int i = 6000; i < 300000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
   run.head = {{"names", names}};
-  CHECK_THROWS(mo::write_run_file(client, kSpool, "Wider", run, values, [] { return false; }));
+  CHECK_THROWS_WITH(mo::write_run_file(client, kSpool, "Wider", run, values, [] { return false; }),
+                    ContainsSubstring("more than a results file holds"));
   CHECK(home.results().size() == 1);
   CHECK(home.results(true).empty());
 }
@@ -272,23 +288,115 @@ TEST_CASE("a kept run's row says where the page reads its results file, once it 
   CHECK(fs::exists(home.spool() / row["results"]["path"].get<std::string>() / "manifest.toml"));
 }
 
-TEST_CASE("a run is read as any other while its results file is written, and closing does not wait for it",
+TEST_CASE("the server reads a run's file through the service: the time and the columns it asks for", "[run-file]") {
+  const Home home("articula-run-file-read");
+  const Service service(home.at / "run");
+  mo::Kept kept;
+  kept.write = to_service(home.at / "run");
+  kept.read = from_service(home.at / "run");
+  // a matrix's element has a comma in its id, and a quoted name can have what a query is written with
+  const json run{{"t", {0.0, 0.5, 2.0}},
+                 {"series",
+                  {{"w", {0.0, nullptr, 4.0}},
+                   {"R.T[1,2]", {1.0, 2.0, 3.0}},
+                   {"'50%2C, a&b=c'", {7.0, 8.0, 9.0}},
+                   {"t", {5.0, 5.0, 6.0}}}},
+                 {"names", {"w", "R.T[1,2]", "'50%2C, a&b=c'", "t"}},
+                 {"rebuilt", true},
+                 {"over", json::object()}};
+  add(kept, run);
+  kept.written();
+  const json all = kept.result("Drive", 1, {}, run["names"]);
+  CHECK(all["t"] == run["t"]);
+  CHECK(all["series"] == run["series"]);
+  const json one = kept.result("Drive", 1, {}, {"R.T[1,2]"});
+  CHECK(one["series"] == json{{"R.T[1,2]", run["series"]["R.T[1,2]"]}});
+  const json none = kept.result("Drive", 1, {});  // no 3D view draws from it
+  CHECK(none["t"] == run["t"]);
+  CHECK(none["series"] == json::object());
+  const auto [names, values] = kept.values("Drive", 1, nullptr);
+  CHECK(names == std::vector<std::string>{"time", "w", "R.T[1,2]", "'50%2C, a&b=c'", "t"});
+  CHECK(values.column(2) == std::vector<double>{1, 2, 3});
+  CHECK(values.column(4) == std::vector<double>{5, 5, 6});
+}
+
+TEST_CASE("a run whose results file is being written is waited for, or said to be, and closing does not wait",
           "[run-file]") {
   const Home home("articula-run-file-meanwhile");
-  Held held{.at = home.at / "made"};
   mo::Kept kept;
-  kept.write = held.write();
+  by_library(kept);
+  std::atomic<bool> open = false;
+  std::atomic<int> began = 0, gave_up = 0;
+  kept.write = [&, write = kept.write](const std::string& group, const mo::RunFile& run, const mo::Values& values,
+                                       const std::function<bool()>& cancelled) -> std::optional<fs::path> {
+    ++began;
+    while (!open) {
+      if (cancelled()) return ++gave_up, std::nullopt;
+      std::this_thread::sleep_for(milliseconds(5));
+    }
+    return write(group, run, values, cancelled);
+  };
   add(kept, a_run(5, 1));
   add(kept, a_run(5, 2));
-  until([&] { return held.began == 1; });
-  CHECK(numbers(kept, "Drive") == std::vector<int>{1, 2});
-  CHECK(kept.result("Drive", 1, {})["series"]["w"] == a_run(5, 1)["series"]["w"]);
-  CHECK(kept.values("Drive", 2, nullptr).second.rows == 5);
-  kept.clear();
+  until([&] { return began == 1; });
+  const json rows = kept.list("Drive", {})["runs"];
+  REQUIRE(rows.size() == 2);
+  CHECK(rows[0]["writing"] == true);
+  CHECK(rows[1]["writing"] == true);
+  CHECK_THROWS_WITH(kept.result("Drive", 1, {}, nullptr, 0, false, false), ContainsSubstring("still being read"));
+  const auto read = [&kept](int n) {
+    return std::async(std::launch::async, [&kept, n] { return kept.result("Drive", n, {}, {"w"}); });
+  };
+  auto second = read(2);
+  CHECK(second.wait_for(milliseconds(50)) == std::future_status::timeout);
+  open = true;
+  CHECK(second.get()["series"]["w"] == a_run(5, 2)["series"]["w"]);
   kept.written();
-  CHECK(held.gave_up == 1);
-  CHECK(held.began == 1);  // the one that waited is not begun
-  CHECK_FALSE(fs::exists(held.at));
+  CHECK_FALSE(kept.list("Drive", {})["runs"][0].contains("writing"));
+
+  open = false;
+  add(kept, a_run(5, 3));
+  add(kept, a_run(5, 4));
+  until([&] { return began == 3; });
+  auto third = read(3);
+  CHECK(third.wait_for(milliseconds(50)) == std::future_status::timeout);
+  kept.clear();
+  CHECK_THROWS_WITH(third.get(), ContainsSubstring("results are gone"));
+  kept.written();
+  CHECK(gave_up == 1);
+  CHECK(began == 3);  // the one that waited is not begun
+}
+
+TEST_CASE("the server ends while requests wait for a results file: they are let go, and no more is written",
+          "[run-file]") {
+  const Home home("articula-run-file-ends");
+  mo::Kept kept;
+  by_library(kept);
+  std::atomic<int> began = 0;
+  kept.write = [&](const std::string&, const mo::RunFile&, const mo::Values&,
+                   const std::function<bool()>& cancelled) -> std::optional<fs::path> {
+    ++began;
+    while (!cancelled()) std::this_thread::sleep_for(milliseconds(5));
+    return std::nullopt;
+  };
+  add(kept, a_run(5, 1));
+  add(kept, a_run(5, 2));
+  until([&] { return began == 1; });
+  // a card that is kept, an export and a pin, all of the run behind the one being written
+  auto card = std::async(std::launch::async, [&kept] { kept.result("Drive", 2, {}, {"w"}); });
+  auto exported = std::async(std::launch::async, [&kept] { kept.values("Drive", 2, nullptr); });
+  auto pinned = std::async(std::launch::async, [&kept] { kept.pin("Drive", 2, true); });
+  const std::array waiting{&card, &exported, &pinned};
+  for (auto* one : waiting) CHECK(one->wait_for(milliseconds(50)) == std::future_status::timeout);
+  kept.end();
+  for (auto* one : waiting) {
+    const bool let_go = one->wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+    CHECK(let_go);
+    if (!let_go) kept.clear();  // a failure, not a hang
+    CHECK_THROWS_WITH(one->get(), ContainsSubstring("results are gone"));
+  }
+  kept.written();
+  CHECK(began == 1);  // the one behind is not begun
 }
 
 TEST_CASE("a run that goes while its results file is written has none", "[run-file]") {
@@ -310,7 +418,7 @@ TEST_CASE("the limit of the kept runs counts their results files too", "[run-fil
   const Home home("articula-run-file-limit");
   Held held{.at = home.at / "made", .bytes = 40000};
   held.open = true;
-  mo::Kept kept(130000);  // a run of 1,000 rows is 16 kB, with its results file 56: two of them
+  mo::Kept kept(100000);  // a results file of 40 kB: two of them
   kept.write = held.write();
   for (int k = 1; k <= 3; ++k) add(kept, a_run(1000, k)), kept.written();
   CHECK(numbers(kept, "Drive") == std::vector<int>{2, 3});
@@ -318,9 +426,9 @@ TEST_CASE("the limit of the kept runs counts their results files too", "[run-fil
   CHECK(fs::exists(held.at / "group" / "model" / "3" / "data"));
 }
 
-TEST_CASE("a results file that can't be written leaves the run as it was, and counts nothing", "[run-file]") {
+TEST_CASE("a run whose results file can't be written keeps its card with why, and counts nothing", "[run-file]") {
   const Home home("articula-run-file-failed");
-  mo::Kept kept(100000);  // three runs of 16 kB with one file on its way, not with all three still counted
+  mo::Kept kept(100000);  // three runs of 36 kB with one file on its way, not with all three still counted
   kept.write = [](const std::string&, const mo::RunFile&, const mo::Values&,
                   const std::function<bool()>&) -> std::optional<fs::path> { throw std::runtime_error("no service"); };
   std::ostringstream log;
@@ -329,7 +437,10 @@ TEST_CASE("a results file that can't be written leaves the run as it was, and co
   std::cerr.rdbuf(was);
   CHECK(log.str() == "articula: no results file for a run of Drive: no service\n");  // once, not at every run
   CHECK(numbers(kept, "Drive") == std::vector<int>{1, 2, 3});
-  CHECK(kept.result("Drive", 1, {})["series"]["w"] == a_run(1000, 1)["series"]["w"]);
+  const json row = kept.list("Drive", {})["runs"][0];
+  CHECK(row["unwritten"] == "no service");
+  CHECK_FALSE(row.contains("writing"));
+  CHECK_THROWS_WITH(kept.result("Drive", 1, {}), ContainsSubstring("no service"));
 }
 
 TEST_CASE("what a killed server left in the service's kept runs goes with the next one", "[run-file]") {
@@ -371,6 +482,7 @@ TEST_CASE("the results file of a run of a million rows and a hundred variables",
                           }};
   mo::Kept kept;
   kept.write = to_service(home.at / "run");
+  kept.read = from_service(home.at / "run");
   const json result{{"names", names}, {"rebuilt", true}, {"over", json::object()}};
   const auto took = [](auto since) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
@@ -383,17 +495,21 @@ TEST_CASE("the results file of a run of a million rows and a hundred variables",
   const double written = took(since);
   const auto made = home.results();
   REQUIRE(made.size() == 1);
-  std::uintmax_t file = 0, run = 0;
+  std::uintmax_t file = 0;
   for (const auto& e : fs::recursive_directory_iterator(made[0]))
     if (e.is_regular_file()) file += e.file_size();
-  for (const auto& e : fs::recursive_directory_iterator(home.at / "cache" / "articula"))
-    if (e.is_regular_file()) run += e.file_size();
+  since = std::chrono::steady_clock::now();
+  CHECK(kept.result("Large", 1, {}, {"v1"}, 54)["series"].contains("v1"));
+  const double picture = took(since);
+  since = std::chrono::steady_clock::now();
+  CHECK(kept.result("Large", 1, {}, {"v1", "v2", "v3"})["series"].size() == 3);
+  const double three = took(since);
   std::ifstream status("/proc/self/status");
   std::string peak, line;
   while (std::getline(status, line))
     if (line.starts_with("VmHWM:")) peak = line;
-  WARN("answered " << answered << " s, results file " << written << " s after, " << file / 1000000 << " MB beside "
-                   << run / 1000000 << " MB; " << peak);
+  WARN("answered " << answered << " s, results file " << written << " s after, " << file / 1000000 << " MB; a card "
+                   << picture << " s, three curves " << three << " s; " << peak);
   CHECK(pbr::Results::open(made[0]).signals.size() == kVariables);
 
   // closing while the next one is written

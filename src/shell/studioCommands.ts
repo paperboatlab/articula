@@ -344,14 +344,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       about: () => openDialog("about"),
       keep,
       openExample: (id) => void openExample(id),
-      offerExample: (e) =>
-        offerExample({
-          id: e.id,
-          name: e.name,
-          pkg: e.package!,
-          version: e.version ?? undefined,
-          index: e.index ?? undefined,
-        }),
+      offerExample,
       files: () => work(showFiles),
       switchApp: openSwitcher,
       make: () => setMaking(chosenFiles),

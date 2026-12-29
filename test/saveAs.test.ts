@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { CTRL, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, editorText, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("saveAs.test.ts", { omc: true });
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
@@ -138,7 +138,7 @@ test("Save as keeps typed text and reports a written copy for invalid text (#446
     await page.locator(".side-files").getByText("Tank", { exact: true }).click();
     await titled("Tank.mo");
     await editor.getByText("end Tank;").waitFor({ timeout: 60_000 });
-    assert.ok(!(await editor.innerText()).includes("// typed"));
+    assert.ok(!(await editorText(editor)).includes("// typed"));
     assert.equal(await unsaved(), 0);
 
     // out of the workspace, which moves there

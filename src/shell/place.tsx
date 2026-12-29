@@ -349,13 +349,7 @@ export function usePlace(o: PlaceOf) {
   // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
   const copyTo = example ? exampleTo : place?.root;
   // the examples for Ctrl K, Open example, and the offer to install the package of one you don't have
-  const { examples, offer, offerExample, closeOffer, openExample, offerAdapter } = useExamples(
-    omc,
-    copyTo,
-    show,
-    fail,
-    state.dialogs.search,
-  );
+  const { examples, offer, offerExample, openExample } = useExamples(omc, copyTo, show, fail, state.dialogs.search);
   /** A guest's example: a copy in a new folder of the hub, then its model; nothing opens on the host's computer. */
   const copyIntoHub = async (id: string) => {
     const root = place!.root;
@@ -384,7 +378,7 @@ export function usePlace(o: PlaceOf) {
       fail(e as Error);
     }
   };
-  const needsHost = (o: Offer) => show(toast("articula.msg.example-needs", { name: o.name, package: o.pkg }));
+  const needsHost = (o: Offer) => show(toast("articula.msg.example-needs", { name: o.name, package: o.package! }));
   const banner = example && (
     <div data-help={HELP["example-banner"]} style={{ display: "contents" }}>
       <ExampleBanner
@@ -524,7 +518,6 @@ export function usePlace(o: PlaceOf) {
     banner,
     downloadCopy,
     closeDocuments,
-    closeOffer,
     closePlace,
     copyExample,
     exampleSays: (sel: SearchItem | undefined) => {
@@ -533,7 +526,6 @@ export function usePlace(o: PlaceOf) {
     },
     examples,
     guard,
-    offerAdapter,
     leave,
     offer,
     offerExample: guest ? needsHost : offerExample,

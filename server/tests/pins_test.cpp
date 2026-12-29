@@ -1,6 +1,6 @@
 // The pinned runs (pins.hpp): each a results file in the folder, there again as the folder opens another day, never
 // written over, and never through a link; and those of the form before, a .toml beside the .pbr, made one file.
-#include "support.hpp"
+#include "results_files.hpp"
 
 #include <paperboat/pbr/convert.hpp>
 
@@ -65,6 +65,13 @@ json a_run(double k, std::size_t rows = 3) {
   return {{"t", t}, {"series", {{"time", t}, {"w", w}}}, {"names", {"time", "w"}}, {"over", {{"k", k}}}};
 }
 
+// A run as a page reads one that names every variable it has.
+json read_all(mo::Kept& kept, const std::string& of, int run, const mo::Person& person = {}) {
+  json out = kept.result(of, run, person);
+  out["series"] = kept.result(of, run, person, out["names"])["series"];
+  return out;
+}
+
 std::vector<int> numbers(const mo::Kept& kept, const std::string& model) {
   std::vector<int> out;
   const json listed = kept.list(model, {});
@@ -82,6 +89,12 @@ std::string refused(const std::function<void()>& run) {
 }
 
 constexpr std::int64_t kNoon = 1798203600123;  // 2026-12-25 13:00:00.123 UTC
+
+// A pin of `run` as a kept run's results file is pinned.
+mo::Pins::Pin put(const mo::Pins& pins, const json& about, const json& run, const mo::Values& values,
+                  const fs::path& scratch) {
+  return pins.put(about, results_of({.head = run, .model = about.at("model").get<std::string>()}, values), scratch);
+}
 
 // What a results file says of the run it pins: the part that Articula put in it.
 json run_part(const fs::path& file) {
@@ -139,11 +152,13 @@ TEST_CASE("a pinned run stays with the folder, and is there as it was when that 
   json row;
   {
     mo::Kept kept;
+    by_library(kept);
     CHECK(refused([&] { kept.pin("Drive", 1, true); }) == "articula.msg.run-gone");
     kept.open(lab.pins(), lab.folder);
     std::vector<std::string> told;
     kept.add(kept.began(), {.model = "Drive", .who = ada, .start = 1, .stop = 2, .at = kNoon, .ms = 20, .hand = {"J"}},
              run);
+    kept.written();
     kept.changed = [&](const std::string& model) { told.push_back(model); };
     kept.pin("Drive", 1, true);
     kept.pin("Drive", 1, true);  // it is already
@@ -163,27 +178,29 @@ TEST_CASE("a pinned run stays with the folder, and is there as it was when that 
     CHECK(file.log().front().text == "two\nlines");
   }
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
-  // whose it was is a name alone; the person's id stays here
-  row["mine"] = false;
+  // whose it was is a name alone; the person's id stays here. Its copy among the kept runs is made as it is read
+  row["mine"] = false, row.erase("results");
   CHECK(kept.list("Drive", ada) == json{{"file", "Drive"}, {"model", "Drive"}, {"runs", {row}}, {"next", 2}});
   CHECK(run_part(lab.dir / "Drive" / "run-1-2026-12-25-130000.pbr").dump().find("a1") == std::string::npos);
-  json whole = kept.result("Drive", 1, ada);
+  json whole = read_all(kept, "Drive", 1, ada);
   whole.erase("kept");
   CHECK(whole.dump() == run.dump());  // to the last digit and the sign of 0
   CHECK(kept.result("Drive", 1, ada, {"load.w"})["series"] == json{{"load.w", run["series"]["load.w"]}});
   CHECK(kept.add(kept.began(), {.model = "Drive"}, a_run(1))["run"] == 2);
+  kept.written();
 
   // somebody empties Paperboat's cache: the pinned run is read from the folder again, the other one is not listed
   fs::remove_all(lab.at / "home" / "cache");
-  CHECK(kept.result("Drive", 1, ada)["series"] == run["series"]);
+  CHECK(read_all(kept, "Drive", 1, ada)["series"] == run["series"]);
   CHECK(numbers(kept, "Drive") == std::vector<int>{1});
 
   // unpinned, the folder has nothing of it, and it is here until that closes, also when it is read only then
   kept.pin("Drive", 1, false);
   CHECK(lab.files(lab.folder).empty());
   CHECK_FALSE(kept.list("Drive", ada)["runs"][0].contains("pinned"));
-  CHECK(kept.result("Drive", 1, ada)["series"] == run["series"]);
+  CHECK(read_all(kept, "Drive", 1, ada)["series"] == run["series"]);
   kept.open(lab.pins(), lab.folder);
   CHECK(kept.lists(ada).empty());
 }
@@ -192,6 +209,7 @@ TEST_CASE("pinned runs never make room, and don't count among the newest 20", "[
   const Lab lab;
   constexpr std::size_t rows = 1000;  // 16 kB a run, or 24 with a curve more
   mo::Kept kept(100000);
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(1, rows));
   kept.pin("Drive", 1, true);
@@ -203,7 +221,7 @@ TEST_CASE("pinned runs never make room, and don't count among the newest 20", "[
   // where runs are large its file here goes too, and the folder's is read when it is asked for
   for (int i = 0; i < 8; ++i) kept.add(kept.began(), {.model = "Tank", .at = kNoon}, a_run(i, rows));
   CHECK(numbers(kept, "Drive").front() == 1);
-  const json back = kept.result("Drive", 1, {});
+  const json back = read_all(kept, "Drive", 1);
   CHECK(back["series"]["w"][0] == 1.0);
   CHECK(back["over"] == json{{"k", 1.0}});
   // read once: here again from its file here
@@ -215,6 +233,7 @@ TEST_CASE("a pin never takes the name or the number of another", "[kept][pins]")
   const Lab lab;
   for (int day = 0; day < 3; ++day) {
     mo::Kept kept;
+    by_library(kept);
     kept.open(lab.pins(), lab.folder);
     const int own = kept.add(kept.began(), {.model = "Drive", .at = kNoon + day}, a_run(day + 1))["run"];
     CHECK(own == day + 1);  // after those pinned
@@ -224,33 +243,22 @@ TEST_CASE("a pin never takes the name or the number of another", "[kept][pins]")
   // as two computers can: the same number and the same second
   const json about{{"model", "Drive"}, {"run", 2}, {"at", kNoon + 1}, {"rows", 3}};
   const json run = a_run(9);
-  const auto pin = lab.pins().put(about, run, values_in(run), lab.at / "scratch.csv");
+  const auto pin = put(lab.pins(), about, run, values_in(run), lab.at / "scratch.csv");
   CHECK(pin.file.filename() == "run-2-2026-12-25-130000-2.pbr");
   CHECK_FALSE(fs::exists(lab.at / "scratch.csv"));
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   CHECK(numbers(kept, "Drive") == std::vector<int>{1, 2, 3, 4});
-  CHECK(kept.result("Drive", 2, {})["series"]["w"][0] == 2.0);
-  CHECK(kept.result("Drive", 3, {})["series"]["w"][0] == 9.0);
+  CHECK(kept.result("Drive", 2, {}, {"w"})["series"]["w"][0] == 2.0);
+  CHECK(kept.result("Drive", 3, {}, {"w"})["series"]["w"][0] == 9.0);
   CHECK(kept.list("Drive", {})["next"] == 5);
-}
-
-TEST_CASE("a run of more variables than a results file holds is refused with that as the reason", "[kept][pins]") {
-  const Lab lab;
-  json names = json::array();
-  for (int i = 0; i < 300000; ++i) names.push_back("plant.stage_" + std::to_string(i) + ".T");
-  const mo::Values values{2, [](std::size_t, std::size_t from, std::size_t count, double* to) {
-                            for (std::size_t i = 0; i < count; ++i) to[i] = static_cast<double>(from + i);
-                          }};
-  CHECK_THROWS_WITH(lab.pins().put({{"model", "Wide"}, {"run", 1}, {"at", kNoon}, {"rows", 2}}, {{"names", names}},
-                                   values, lab.at / "scratch"),
-                    "the run can't be pinned: 300000 variables are more than a results file holds");
-  CHECK(lab.files(lab.folder).empty());
 }
 
 TEST_CASE("a pinned run that is deleted leaves the folder, and Undo brings it back there", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   for (int i = 1; i <= 2; ++i) kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(i));
   kept.pin("Drive", 1, true);
@@ -261,7 +269,7 @@ TEST_CASE("a pinned run that is deleted leaves the folder, and Undo brings it ba
   kept.remove("Drive", {1}, true);
   CHECK(kept.list("Drive", {})["runs"][0]["pinned"] == true);
   CHECK(lab.files(lab.dir).size() == 1);
-  CHECK(kept.result("Drive", 1, {})["series"]["w"][0] == 1.0);
+  CHECK(kept.result("Drive", 1, {}, {"w"})["series"]["w"][0] == 1.0);
   // one whose file is gone from the folder says so, and can be deleted all the same
   kept.open(lab.pins(), lab.folder);
   fs::remove(lab.dir / "Drive" / "run-1-2026-12-25-130000.pbr");
@@ -276,6 +284,7 @@ TEST_CASE("a pinned run that is deleted leaves the folder, and Undo brings it ba
 TEST_CASE("Delete takes a pinned run's file as it is, and Undo puts the same bytes back", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(1));
   kept.pin("Drive", 1, true);
@@ -298,6 +307,7 @@ TEST_CASE("Delete takes a pinned run's file as it is, and Undo puts the same byt
 TEST_CASE("a run unpinned and pinned again is the file that it was", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   json run = a_run(1);
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, run, nullptr,
@@ -315,28 +325,35 @@ TEST_CASE("a run unpinned and pinned again is the file that it was", "[kept][pin
 
 TEST_CASE("looking at a pinned run costs no run that isn't pinned, and its copy makes room first", "[kept][pins]") {
   const Lab lab;
-  constexpr std::size_t rows = 1000;  // 24 kB a run: the time twice and a curve
-  mo::Kept kept(60000);               // two of them, not three
+  constexpr std::size_t rows = 1000;
+  std::uintmax_t room = 1 << 30;
+  mo::Kept kept(mo::Kept::kBytes, std::chrono::minutes(1), [&](const fs::path&) { return std::optional(room); });
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(1, rows));
   kept.pin("Drive", 1, true);
   kept.open(lab.pins(), lab.folder);  // of another day, and two of today
-  for (int i = 2; i <= 3; ++i) kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(i, rows));
-  CHECK(kept.result("Drive", 1, {})["series"]["w"][0] == 1.0);
+  for (int i = 2; i <= 3; ++i) kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(i, rows)), kept.written();
+  room = 0;  // a disk with nothing left: they are to take half of what they do
+  CHECK(kept.result("Drive", 1, {}, {"w"})["series"]["w"][0] == 1.0);
   CHECK(numbers(kept, "Drive") == std::vector<int>{1, 2, 3});
 
-  // the newest pinned: its file here goes before an older run that nothing else has
-  mo::Kept now(60000);
+  // the newest pinned: its file here goes before an older run that nothing else has. The new one counts as its
+  // estimate while it is written, and there is room for that and one more
+  mo::Kept now(mo::run_file_estimate(rows, 2) + bytes_of(a_run(1, rows)) * 3 / 2);
+  by_library(now);
   now.open(mo::Pins(lab.folder, lab.folder / "other"), lab.folder);
-  for (int i = 1; i <= 2; ++i) now.add(now.began(), {.model = "Rig", .at = kNoon}, a_run(i, rows));
+  for (int i = 1; i <= 2; ++i) now.add(now.began(), {.model = "Rig", .at = kNoon}, a_run(i, rows)), now.written();
   now.pin("Rig", 2, true);
   now.add(now.began(), {.model = "Rig", .at = kNoon}, a_run(3, rows));
+  now.written();
   CHECK(numbers(now, "Rig") == std::vector<int>{1, 2, 3});
 }
 
 TEST_CASE("the page reads a pinned run of another day from among the app's kept runs", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   json run = a_run(1);
   run["names"].push_back("$cse1"), run["series"]["$cse1"] = {1.0, 1.0, 1.0};  // omc's own: no file holds it
@@ -347,7 +364,7 @@ TEST_CASE("the page reads a pinned run of another day from among the app's kept 
   kept.changed = [&](const std::string& of) { told.push_back(of); };
   CHECK_FALSE(kept.list("Drive", {})["runs"][0].contains("results"));  // its file's name is hidden from the service
 
-  CHECK_FALSE(kept.result("Drive", 1, {})["series"].contains("$cse1"));
+  CHECK_FALSE(read_all(kept, "Drive", 1)["series"].contains("$cse1"));
   CHECK(told == std::vector<std::string>{"Drive"});
   const json results = kept.list("Drive", {})["runs"][0]["results"];
   CHECK(results["root"] == "spool:" + mo::run_spool());
@@ -363,6 +380,7 @@ TEST_CASE("the page reads a pinned run of another day from among the app's kept 
 TEST_CASE("a pinned run keeps what was said and what the 3D view draws", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   json run = a_run(1);
   run["said"] = {{{"level", "info"}, {"text", "the arm is up"}}};
@@ -383,6 +401,7 @@ TEST_CASE("a pinned run keeps what was said and what the 3D view draws", "[kept]
 TEST_CASE("a failed run with a long log is pinned with the log's end", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   // more log than a .toml is read for
   std::string log;
@@ -403,6 +422,7 @@ TEST_CASE("a failed run with a long log is pinned with the log's end", "[kept][p
 TEST_CASE("a pinned run's names come back as they were", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   json run = a_run(1);
   // a variable called t beside the time, a derivative, an element and a name that ends in brackets
@@ -412,13 +432,14 @@ TEST_CASE("a pinned run's names come back as they were", "[kept][pins]") {
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, run);
   kept.pin("Drive", 1, true);
   kept.open(lab.pins(), lab.folder);
-  const json back = kept.result("Drive", 1, {});
+  const json back = read_all(kept, "Drive", 1);
   for (const char* key : {"names", "series", "units"}) CHECK(back[key].dump() == run[key].dump());
 }
 
 TEST_CASE("a pin that fails leaves nothing in the folder, and the run as it was", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(1));
   fs::create_directories(lab.dir / "Drive");
@@ -429,29 +450,29 @@ TEST_CASE("a pin that fails leaves nothing in the folder, and the run as it was"
   const auto cache = lab.files(lab.at / "home");  // nor what was on its way
   CHECK(std::ranges::none_of(cache, [](const std::string& f) { return f.find(".pbr") != std::string::npos; }));
   CHECK_FALSE(kept.list("Drive", {})["runs"][0].contains("pinned"));
-  CHECK(kept.result("Drive", 1, {})["series"]["w"][0] == 1.0);
+  CHECK(kept.result("Drive", 1, {}, {"w"})["series"]["w"][0] == 1.0);
 }
 
 TEST_CASE("pinned runs are read and written through no link, and what is no run is left out", "[kept][pins]") {
   const Lab lab;
   const fs::path outside = lab.at / "outside";
   const json about{{"model", "Drive"}, {"run", 1}, {"at", kNoon}, {"rows", 3}};
-  const auto put = [&] {
+  const auto put_one = [&] {
     const json run = a_run(1);
-    lab.pins().put(about, run, values_in(run), lab.at / "scratch.csv");
+    put(lab.pins(), about, run, values_in(run), lab.at / "scratch.csv");
   };
   for (const fs::path& link : {lab.folder / ".articula", lab.dir, lab.dir / "Drive"}) {
     CAPTURE(link);
     fs::remove_all(lab.folder / ".articula");
     fs::remove_all(outside);
-    put();
+    put_one();
     fs::create_directories(link.parent_path());
     fs::rename(link, outside);  // what is there is a good pin, if one went through the link
     fs::create_directory_symlink(outside, link);
     const auto there = lab.files(outside);
     REQUIRE(there.size() == 1);
     CHECK(lab.pins().list().empty());
-    CHECK(refused(put) == "articula.msg.not-pinned");
+    CHECK(refused(put_one) == "articula.msg.not-pinned");
     const fs::path pbr = lab.dir / "Drive" / "run-1-2026-12-25-130000.pbr";
     CHECK(refused([&] { lab.pins().remove(pbr); }) == "articula.msg.cannot-write");
     CHECK(refused([&] { lab.pins().read(pbr, lab.at / "scratch"); }) == "articula.msg.pin-unread");
@@ -459,7 +480,7 @@ TEST_CASE("pinned runs are read and written through no link, and what is no run 
   }
   // nor a file that is a link, and what is no run
   fs::remove_all(lab.folder / ".articula");
-  put();
+  put_one();
   const fs::path own = lab.dir / "Drive", toml = own / "good.toml";
   const auto with = [&](const std::string& name, const std::string& says, bool pbr = true) {
     std::ofstream(own / (name + ".toml")) << says;
@@ -476,6 +497,7 @@ TEST_CASE("pinned runs are read and written through no link, and what is no run 
   fs::create_symlink(toml, own / "linked.toml");
   std::ofstream(own / "linked.pbr") << "t (s)\n0\n";
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   CHECK(numbers(kept, "Drive") == std::vector<int>{1, 7});
   CHECK(kept.list("Drive", {})["runs"][1]["at"] == kNoon + 377);  // its zone read, to the millisecond
@@ -489,6 +511,7 @@ TEST_CASE("a pinned run goes by its model's file, and follows it", "[kept][pins]
   for (const std::string& each : {one, two, three}) fs::create_directories(fs::path(each).parent_path());
   for (const std::string& each : {one, two}) std::ofstream(each) << "model Tank\nend Tank;\n";
   mo::Kept kept;
+  by_library(kept);
   const auto again = [&] { kept.open(lab.pins(), lab.folder); };
   again();
   for (const std::string& each : {one, two}) {
@@ -497,8 +520,8 @@ TEST_CASE("a pinned run goes by its model's file, and follows it", "[kept][pins]
   }
   again();
   CHECK(kept.lists({}).size() == 2);
-  CHECK(kept.result(one, 1, {})["series"]["w"][0] == 1.0);
-  CHECK(kept.result(two, 1, {})["series"]["w"][0] == 2.0);
+  CHECK(kept.result(one, 1, {}, {"w"})["series"]["w"][0] == 1.0);
+  CHECK(kept.result(two, 1, {}, {"w"})["series"]["w"][0] == 2.0);
 
   // renamed and moved in Files: here at once, and in the folder for another day
   fs::rename(one, three);
@@ -508,7 +531,7 @@ TEST_CASE("a pinned run goes by its model's file, and follows it", "[kept][pins]
   for (int day = 0; day < 2; ++day, again()) {
     CHECK(kept.list(three, {})["model"] == "Vessel");
     CHECK(kept.list(three, {})["runs"][0]["pinned"] == true);
-    CHECK(kept.result(three, 1, {})["series"]["w"][0] == 1.0);
+    CHECK(kept.result(three, 1, {}, {"w"})["series"]["w"][0] == 1.0);
   }
   CHECK(lab.files(lab.dir).size() == 2);
 
@@ -552,8 +575,8 @@ TEST_CASE("a folder made a hub keeps its pinned runs: they move as the hub opens
   const fs::path old = store.hub / ".articula" / "runs", now = store.hub / ".paperboat" / "articula" / "runs";
   const auto pinned = [&](const fs::path& dir, int run) {
     const json made = a_run(run);
-    mo::Pins(store.hub, dir)
-        .put({{"model", "Decay"}, {"run", run}, {"at", kNoon}, {"rows", 3}}, made, values_in(made), lab.at / "scratch");
+    put(mo::Pins(store.hub, dir), {{"model", "Decay"}, {"run", run}, {"at", kNoon}, {"rows", 3}}, made, values_in(made),
+        lab.at / "scratch");
   };
   pinned(old, 1), pinned(old, 2);  // while it was a folder
   pinned(now, 1);                  // and the hub has one of the first's name
@@ -582,6 +605,7 @@ TEST_CASE("a pinned run's meshes are named anew by the server that reads it", "[
   std::ofstream(lab.at / "base.stl") << "solid base\nendsolid base\n";
   omc.call("loadFile(\"" + (lab.at / "Arm" / "package.mo").generic_string() + "\")");
   auto& named = mo::server_state().simulate.shape_files;  // the meshes that this server has given names to
+  const ServerKeeps keeps;
   auto& kept = mo::server_state().kept;
   kept.open(lab.pins(), lab.folder);
   json run = a_run(1);
@@ -601,6 +625,7 @@ TEST_CASE("a pinned run's meshes are named anew by the server that reads it", "[
 TEST_CASE("a pinned run with meshes is read while omc is at another's work", "[kept][pins]") {
   const Lab lab;
   mo::Omc omc;
+  const ServerKeeps keeps;
   auto& kept = mo::server_state().kept;
   kept.open(lab.pins(), lab.folder);
   json run = a_run(1);
@@ -632,6 +657,7 @@ TEST_CASE("a mesh's path on this computer is not written into the folder: its sh
   const Lab lab;
   mo::Omc omc;
   std::ofstream(lab.at / "arm.stl") << "solid arm\nendsolid arm\n";
+  const ServerKeeps keeps;
   auto& kept = mo::server_state().kept;
   kept.open(lab.pins(), lab.folder);
   json run = a_run(1);
@@ -659,13 +685,14 @@ TEST_CASE("a mesh's path on this computer is not written into the folder: its sh
 TEST_CASE("an Undo that can't write keeps the runs, unpinned, with their numbers", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   for (int i = 1; i <= 2; ++i) {
     kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(i));
     kept.pin("Drive", i, true);
   }
-  kept.open(lab.pins(), lab.folder);                            // of another day
-  CHECK(kept.result("Drive", 2, {})["series"]["w"][0] == 2.0);  // one of them was looked at
+  kept.open(lab.pins(), lab.folder);                                   // of another day
+  CHECK(kept.result("Drive", 2, {}, {"w"})["series"]["w"][0] == 2.0);  // one of them was looked at
   kept.remove("Drive", {1, 2});
   fs::permissions(lab.dir / "Drive", fs::perms::owner_read | fs::perms::owner_exec);
   CHECK(refused([&] { kept.remove("Drive", {1, 2}, true); }) == "articula.msg.not-pinned");
@@ -673,7 +700,7 @@ TEST_CASE("an Undo that can't write keeps the runs, unpinned, with their numbers
   CHECK(numbers(kept, "Drive") == std::vector<int>{1, 2});
   const json listed = kept.list("Drive", {});
   for (const json& row : listed["runs"]) CHECK_FALSE(row.value("pinned", false));
-  for (int i = 1; i <= 2; ++i) CHECK(kept.result("Drive", i, {})["series"]["w"][0] == static_cast<double>(i));
+  for (int i = 1; i <= 2; ++i) CHECK(kept.result("Drive", i, {}, {"w"})["series"]["w"][0] == static_cast<double>(i));
   CHECK(lab.files(lab.folder).empty());
   kept.pin("Drive", 1, true);  // and can be pinned again
   CHECK(lab.files(lab.dir).size() == 1);
@@ -682,6 +709,7 @@ TEST_CASE("an Undo that can't write keeps the runs, unpinned, with their numbers
 TEST_CASE("what waited in the cache goes with it: no run is listed that can't be opened", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   for (int i = 1; i <= 2; ++i) {
     kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(i));
@@ -706,8 +734,9 @@ TEST_CASE("an Undo puts a pinned run back though its file's name can't be writte
   const std::string of = (lab.folder / "Drive.mo").string();
   const fs::path file = old_pin(lab.dir / "Drive", "run-1", kOldCsv, "file = \"Drive.mo\"\n" + std::string(kOldToml));
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder, false);  // of the form before, and left so
-  CHECK(kept.result(of, 1, {})["series"]["load.w"][0] == 0.5);
+  CHECK(kept.result(of, 1, {}, {"load.w"})["series"]["load.w"][0] == 0.5);
   std::ofstream(fs::path(file).replace_extension(".toml")) << "not [ TOML any more\n";
   kept.remove(of, {1});
   kept.remove(of, {1}, true);
@@ -721,8 +750,9 @@ TEST_CASE("a run pinned again stays pinned though its file's name can't be writt
   const std::string of = (lab.folder / "Drive.mo").string();
   const fs::path file = old_pin(lab.dir / "Drive", "run-1", kOldCsv, "file = \"Drive.mo\"\n" + std::string(kOldToml));
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder, false);
-  CHECK(kept.result(of, 1, {})["series"]["load.w"][0] == 0.5);  // its numbers are here from now on
+  CHECK(kept.result(of, 1, {}, {"load.w"})["series"]["load.w"][0] == 0.5);  // its numbers are here from now on
   std::ofstream(file) << "not a results file any more";
   kept.pin(of, 1, false);
   CHECK(lab.files(lab.dir).empty());
@@ -735,6 +765,7 @@ TEST_CASE("a pinned run whose results somebody removed is deleted with an Undo w
           "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(1));
   kept.pin("Drive", 1, true);
@@ -745,7 +776,7 @@ TEST_CASE("a pinned run whose results somebody removed is deleted with an Undo w
   kept.remove("Drive", {1}, true);
   REQUIRE(numbers(kept, "Drive") == std::vector<int>{1});
   CHECK_FALSE(kept.list("Drive", {})["runs"][0].value("pinned", false));
-  CHECK(kept.result("Drive", 1, {})["series"]["w"][0] == 1.0);
+  CHECK(kept.result("Drive", 1, {}, {"w"})["series"]["w"][0] == 1.0);
 }
 
 #ifdef __linux__
@@ -787,6 +818,7 @@ TEST_CASE("the copies of a deleted pin go after its Undo, or with the next run o
     return n;
   };
   mo::Kept kept(mo::Kept::kBytes, std::chrono::milliseconds(0));
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, a_run(1));
   kept.pin("Drive", 1, true);
@@ -802,6 +834,7 @@ TEST_CASE("the copies of a deleted pin go after its Undo, or with the next run o
 TEST_CASE("a signal that another app renamed is read by its new name", "[kept][pins]") {
   const Lab lab;
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   json run = a_run(1);
   run["names"] = {"time", "t", "w"};
@@ -830,6 +863,7 @@ TEST_CASE("run_pin writes into the open folder's own place, and an example keeps
   const Lab lab;
   mo::Omc omc;
   const auto ask = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
+  const ServerKeeps keeps;
   auto& kept = mo::server_state().kept;
   const auto pin = [&] {
     kept.add(kept.began(), {.model = "Decay", .at = kNoon}, a_run(1));
@@ -863,6 +897,7 @@ TEST_CASE("a pinned run is a results file that Paperboat reads", "[kept][pins]")
   json run = a_run(1.0 / 3.0);
   run["units"] = {{"w", "rad/s"}};
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   kept.add(kept.began(), {.model = "Drive", .at = kNoon}, run);
   kept.pin("Drive", 1, true);
@@ -878,9 +913,10 @@ TEST_CASE("pinned runs of the form before are made one file each as the folder o
   const Lab lab;
   const fs::path file = old_pin(lab.dir / "Drive", "run-1", kOldCsv, kOldToml);
   mo::Kept kept;
+  by_library(kept);
   // every opening makes the page a copy of its own of the results file, under a name of its own
   const auto result = [&] {
-    json out = kept.result("Drive", 1, {});
+    json out = read_all(kept, "Drive", 1);
     CHECK(out["kept"].erase("results") == 1);
     return out;
   };
@@ -913,13 +949,14 @@ TEST_CASE("a pinned run that another app wrote into keeps what that added as it 
   const fs::path file = old_pin(lab.dir / "Drive", "run-1", kOldCsv, kOldToml);
   pbr::patch_results(file, file, {.title = "The good one", .description = "keep this"}, {.app = "julix"});
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder);
   kept.written();
   CHECK(lab.files(lab.dir) == std::set<std::string>{"Drive/run-1.pbr"});
   const auto results = pbr::Results::open(file);
   CHECK(results.manifest().string_or("title") == "The good one");
   CHECK(results.manifest().string_or("description") == "keep this");
-  CHECK(kept.result("Drive", 1, {})["series"]["load.w"][0] == 0.5);
+  CHECK(kept.result("Drive", 1, {}, {"load.w"})["series"]["load.w"][0] == 0.5);
 }
 
 TEST_CASE("a crash on the way to one file loses nothing, and the next opening finishes it", "[kept][pins]") {
@@ -929,6 +966,7 @@ TEST_CASE("a crash on the way to one file loses nothing, and the next opening fi
   // stopped while the new one was on its way: the old pair is whole, and what was begun goes
   std::ofstream(lab.dir / "Drive" / ".run-1.pbr.123-4.new") << "half a file";
   mo::Kept kept;
+  by_library(kept);
   kept.open(lab.pins(), lab.folder, false);
   CHECK(numbers(kept, "Drive") == std::vector<int>{1});
   kept.open(lab.pins(), lab.folder);
@@ -940,7 +978,7 @@ TEST_CASE("a crash on the way to one file loses nothing, and the next opening fi
   CHECK(numbers(kept, "Drive") == std::vector<int>{1});
   kept.written();
   CHECK(lab.files(lab.dir) == std::set<std::string>{"Drive/run-1.pbr"});
-  CHECK(kept.result("Drive", 1, {})["series"]["load.w"][0] == 0.5);
+  CHECK(kept.result("Drive", 1, {}, {"load.w"})["series"]["load.w"][0] == 0.5);
   // one that can't be made one file stays as it was
   std::ofstream(file, std::ios::binary | std::ios::trunc) << results.substr(0, results.size() / 2);
   std::ofstream(fs::path(file).replace_extension(".toml")) << about;
@@ -993,11 +1031,14 @@ TEST_CASE("a pinned run is read while another is being made one file", "[kept][p
   old_pin(lab.dir / "Drive", "run-2", kOldCsv, next);
   const Unhooked after;
   mo::Kept kept;
+  by_library(kept);
   std::future<double> read;
   Stopped first("run-1.pbr");
   kept.open(lab.pins(), lab.folder);  // the older one is made first
   first.wait();                       // written and read back, about to take the old one's place
-  const auto w = [&](int run) { return kept.result("Drive", run, {})["series"]["load.w"][0].get<double>(); };
+  const auto w = [&](int run) {
+    return kept.result("Drive", run, {}, {"load.w"})["series"]["load.w"][0].get<double>();
+  };
   read = std::async(std::launch::async, [&] { return w(2) + w(1); });
   CHECK(read.wait_for(std::chrono::seconds(30)) == std::future_status::ready);
   first.go();
@@ -1103,15 +1144,14 @@ TEST_CASE("a long run is pinned, read back, followed and converted", "[.large]")
     began = std::chrono::steady_clock::now();
   };
   step("start");
-  const auto pin = lab.pins().put({{"model", "Plant"}, {"run", 1}, {"at", kNoon}, {"rows", kRows}}, {{"names", names}},
-                                  values, lab.at / "scratch");
+  const auto pin = put(lab.pins(), {{"model", "Plant"}, {"run", 1}, {"at", kNoon}, {"rows", kRows}}, {{"names", names}},
+                       values, lab.at / "scratch");
   step("pinned, " + std::to_string(fs::file_size(pin.file)) + " bytes");
   {
-    const auto [head, back] = lab.pins().read(pin.file, lab.at / "read");
+    const mo::Stored read = lab.pins().read(pin.file, lab.at / "read");
     step("read");
-    REQUIRE(back.rows == kRows);
-    CHECK(head["names"].size() == kCurves + 1);
-    CHECK(back.column(2).back() == values.column(1).back());
+    REQUIRE(read.rows == kRows);
+    CHECK(read.head["names"].size() == kCurves + 1);
   }
   lab.pins().follow(pin.file, "Plant.mo", "Plant", lab.at / "moved");
   step("followed to another file");

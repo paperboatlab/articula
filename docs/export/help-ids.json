@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "ids": [
     {
       "id": "articula.page.start",
@@ -1102,6 +1102,16 @@
       "id": "articula.msg.run-gone",
       "kind": "message",
       "title": "that run's results are gone: simulate again"
+    },
+    {
+      "id": "articula.msg.run-writing",
+      "kind": "message",
+      "title": "Run {run} is still being read"
+    },
+    {
+      "id": "articula.msg.run-unwritten",
+      "kind": "message",
+      "title": "Run {run} has no results file: {why}"
     },
     {
       "id": "articula.msg.run-not-kept",

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { skipServer, startApp, tempDir } from "./browser.ts";
+import { editorText, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("dirtyUndo.test.ts", { omc: true });
 
@@ -167,7 +167,7 @@ test("what was done on the diagram and saved is a step of Ctrl Z in Text, after 
     assert.match(await code.innerText(), /\/\/ typed/);
     await page.keyboard.press("ControlOrMeta+z");
     await reads(/model One\n/);
-    assert.doesNotMatch(await code.innerText(), /typed/);
+    assert.doesNotMatch(await editorText(code), /typed/);
   } finally {
     await close();
   }

@@ -3,6 +3,8 @@
 
 #include "articula/guard.hpp"
 
+#include "../src/state.hpp"
+
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
@@ -21,6 +23,19 @@ struct WithMsl : Catch::EventListenerBase {
   }
 };
 CATCH_REGISTER_LISTENER(WithMsl)
+
+// Every case starts with nothing open, as the server does. The folder one case opens is the process's, and stays open for
+// the next: an "open" of a file inside it then switches nothing, so omc keeps that case's own project. Where that is a
+// package's folder omc refuses it, as it sees the folder under another name.
+struct NothingOpen : Catch::EventListenerBase {
+  using EventListenerBase::EventListenerBase;
+  void testCaseStarting(const Catch::TestCaseInfo&) override {
+    std::lock_guard lock(mo::server_state().workspace.mutex);
+    mo::server_state().workspace.place = {};
+    mo::server_state().kept.clear();
+  }
+};
+CATCH_REGISTER_LISTENER(NothingOpen)
 }  // namespace
 
 TEST_CASE("omc answers parse into lists, strings and atoms", "[modelica]") {

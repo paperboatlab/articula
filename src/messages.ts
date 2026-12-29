@@ -1693,6 +1693,26 @@ export const MESSAGES = msg([
     fix: "Simulate the model again.",
   },
   {
+    id: "articula.msg.run-writing",
+    level: "error",
+    from: "server",
+    title: "Run {run} is still being read",
+    params: { run: "the run's number" },
+    meaning:
+      "A run's results file is written after the run has ended. Until it is there, only the window that ran it has its curves.",
+    fix: "Wait a moment: the run's card fills by itself.",
+  },
+  {
+    id: "articula.msg.run-unwritten",
+    level: "error",
+    from: "server",
+    title: "Run {run} has no results file: {why}",
+    params: { run: "the run's number", why: "the reason, in plain words" },
+    meaning:
+      "The results file of this run could not be written, so it can't be pinned, exported or opened in another window.",
+    fix: "Free space on the disk, or keep fewer variables with the variable filter, then simulate again.",
+  },
+  {
     id: "articula.msg.run-not-kept",
     level: "error",
     from: "server",

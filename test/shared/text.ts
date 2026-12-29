@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { Page } from "playwright-core";
+import { editorText } from "../browser.ts";
 import { compare } from "./compare.ts";
 import type { Someone } from "./people.ts";
 
@@ -18,17 +19,8 @@ export async function openText(page: Page, file: string) {
   await page.locator(".stage-text .cm-line", { hasText: /\S/ }).first().waitFor();
 }
 
-/** The document as this person sees it: the editor's lines, without what is drawn over them (others' names). */
-export const textSeen = (page: Page) =>
-  page.locator(".stage-text .cm-content").evaluate((content) =>
-    [...content.querySelectorAll(":scope > .cm-line")]
-      .map((line) => {
-        const copy = line.cloneNode(true) as Element;
-        for (const drawn of copy.querySelectorAll('[contenteditable="false"]')) drawn.remove();
-        return copy.textContent;
-      })
-      .join("\n"),
-  );
+/** The document this person's editor holds: all of it, without what is drawn over it (others' names). */
+export const textSeen = (page: Page) => editorText(page.locator(".stage-text .cm-content"));
 
 /** A new line under the first line that holds `after`, typed key by key. */
 export async function typeAfter(page: Page, after: string, words: string) {

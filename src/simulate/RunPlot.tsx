@@ -2,7 +2,8 @@
 // Reusable by the figure pane (FigurePanel.tsx) and Board cards: takes `runs`, `plot`, and `onChange`.
 import { Icon, Key, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
 import { PlotLink, ResultsPlot } from "@paperboatlab/ui/plot";
-import { type CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import type { RemoteResults } from "@paperboatlab/ui/results";
+import { type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   choose,
@@ -24,6 +25,7 @@ import {
   putFor,
   type RunFile,
   setKind,
+  signalOf,
   unitOf,
 } from "./plots.ts";
 import { fmt, runColour } from "./runWords.ts";
@@ -48,11 +50,39 @@ type PickerRow =
       unit?: string;
     };
 
+/** Where each variable of a run ended, as the picker lists it: of the curves that are here, else what the run's results
+ *  file has at its last time, asked once. */
+function useLast(run: Kept, file: RunFile | undefined): (name: string) => number | null | undefined {
+  const results = file && "results" in file && "at" in file.results ? file.results : undefined;
+  const [read, setRead] = useState<{ of: RemoteResults; values: Record<string, unknown> }>();
+  useEffect(() => {
+    const end = results?.span("main")?.[1];
+    if (!results || end === undefined) return;
+    let live = true;
+    results.at(end).then(
+      (values) => live && setRead({ of: results, values }),
+      () => undefined, // the plot says why the file can't be read
+    );
+    return () => void (live = false);
+  }, [results]);
+  return useCallback(
+    (name: string) => {
+      const curve = run.series[name];
+      if (curve) return curve[curve.length - 1];
+      if (!results || read?.of !== results) return undefined;
+      const value = read.values[signalOf(results, name) ?? ""];
+      return typeof value === "number" ? value : undefined;
+    },
+    [run, results, read],
+  );
+}
+
 /** The run's variables, beside the plot they go into: stays open while ticking. Virtualised for 10,000+ variables. */
 function VariablePicker({
   anchor,
   plot,
   lead,
+  file,
   several,
   swapFor,
   onCancelSwap,
@@ -62,6 +92,7 @@ function VariablePicker({
   anchor: HTMLElement;
   plot: Plot;
   lead: Kept;
+  file: RunFile | undefined;
   several: boolean;
   swapFor: string | null;
   onCancelSwap: () => void;
@@ -124,6 +155,7 @@ function VariablePicker({
   // a press on a chip or a + changes the list, so it doesn't close it
   useDismiss(boxRef, onClose, { counts: (t) => !(t as Element | null)?.closest?.("[data-add], .chip") });
 
+  const last = useLast(lead, file);
   const allNames = useMemo(() => (lead.names ?? []).filter((n) => n !== "time"), [lead.names]);
   const pickIndexByName = useMemo(() => {
     const map = new Map<string, number>();
@@ -167,14 +199,13 @@ function VariablePicker({
     for (const [g, names] of groups) {
       if (!g || (names.length === 1 && names[0] === g)) {
         for (const name of names) {
-          const v = lead.series[name];
           out.push({
             kind: "var",
             name,
             label: name,
             nested: false,
             pickIdx: swapFor ? -1 : (pickIndexByName.get(name) ?? -1),
-            value: v ? v[v.length - 1] : undefined,
+            value: last(name),
             unit: lead.units?.[name],
           });
         }
@@ -187,14 +218,13 @@ function VariablePicker({
         out.push({ kind: "group", g, count: names.length, checked, expanded });
         if (expanded) {
           for (const name of names) {
-            const v = lead.series[name];
             out.push({
               kind: "var",
               name,
               label: leafOf(name),
               nested: true,
               pickIdx: swapFor ? -1 : (pickIndexByName.get(name) ?? -1),
-              value: v ? v[v.length - 1] : undefined,
+              value: last(name),
               unit: lead.units?.[name],
             });
           }
@@ -202,7 +232,7 @@ function VariablePicker({
       }
     }
     return { rows: out, matchedCount: matched };
-  }, [allNames, words, lead, swapFor, pickIndexByName, toggled, autoFold]);
+  }, [allNames, words, lead, last, swapFor, pickIndexByName, toggled, autoFold]);
 
   const totalH = rows.length * ROW_H;
   const start = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
@@ -606,6 +636,7 @@ export function RunPlot({
           anchor={rootRef.current}
           plot={plot}
           lead={lead}
+          file={files.get(lead.id)}
           several={several}
           swapFor={picker.swapFor}
           onCancelSwap={() => setPicker({ open: true, swapFor: null })}

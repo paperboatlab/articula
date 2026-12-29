@@ -75,6 +75,102 @@ test("after Undo and Redo of a move and a rename, the window has the class under
   }
 });
 
+test("what is typed while the window follows a moved file or a renamed class goes along into it", {
+  skip,
+  timeout: 240_000,
+}, async () => {
+  const tmp = tempDir("articula-typed-");
+  const work = path.join(tmp, "work");
+  fs.mkdirSync(path.join(work, "Dest"), { recursive: true });
+  fs.writeFileSync(path.join(work, "Dest/package.mo"), "within ;\npackage Dest\nend Dest;\n");
+  const at = "annotation(Placement(transformation(extent = {{-10, -10}, {10, 10}})))";
+  for (const name of ["Pump", "Tank"])
+    fs.writeFileSync(
+      path.join(work, `${name}.mo`),
+      `model ${name}\n  Modelica.Blocks.Math.Gain g(k = 1) ${at};\nend ${name};\n`,
+    );
+  const { page, close } = await startApp(path.join(work, "Tank.mo"), tmp);
+  try {
+    // the answer to the next `op` waits until it is let go: `come` once the server has made it
+    let next = "";
+    let come = () => {};
+    let gone: Promise<void> = Promise.resolve();
+    let letGo = () => {};
+    const hold = (op: string) => {
+      next = op;
+      gone = new Promise((done) => (letGo = done));
+      return new Promise<void>((done) => (come = done));
+    };
+    await page.routeWebSocket(/.*/, (ws) => {
+      const server = ws.connectToServer();
+      const held = new Set<number>();
+      ws.onMessage((m) => {
+        const { op, id } = JSON.parse(String(m));
+        if (op === next) {
+          next = "";
+          held.add(id);
+        }
+        server.send(m);
+      });
+      server.onMessage((m) => {
+        const { id, ok } = JSON.parse(String(m));
+        if (ok === undefined || !held.delete(id)) return ws.send(m);
+        come();
+        void gone.then(() => ws.send(m));
+      });
+    });
+    await page.reload();
+    const row = (name: string) => page.locator(`.file-row[data-path$="/work/${name}"]`);
+    const titled = (test: string) =>
+      page.waitForFunction((t) => new RegExp(t).test(document.title), test, { timeout: 60_000 });
+    /** `k` typed on the diagram and saved while the answer to `op`, which `step` asks, is on its way: it is in `file`. */
+    const typedMeanwhile = async (op: string, step: () => Promise<unknown>, k: string, file: string) => {
+      const made = hold(op);
+      await step();
+      await made;
+      await page.locator('.react-flow__node[data-id="g"]').click();
+      await page.getByRole("dialog", { name: "g parameters" }).getByLabel("g.k", { exact: true }).fill(k);
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("ControlOrMeta+s");
+      await titled("^● "); // unsaved from the moment it is typed
+      letGo();
+      const is = () =>
+        fs.existsSync(path.join(work, file)) &&
+        new RegExp(`g\\(k ?= ?${k}\\)`).test(fs.readFileSync(path.join(work, file), "utf8"));
+      for (const until = Date.now() + 30_000; !is() && Date.now() < until; ) await page.waitForTimeout(100);
+      assert.ok(is(), `${file} has k = ${k}: ${await page.locator(".toast").allInnerTexts()}`);
+      await titled("^[^●]");
+    };
+
+    await page.waitForFunction(() => document.title === "Tank.mo · Articula", null, { timeout: 120_000 });
+    await row("Pump.mo").click();
+    await titled("^Pump.mo ");
+    await page.locator('.react-flow__node[data-id="g"]').waitFor();
+    // moved, the server has not answered yet; then: read at its new place, not shown yet
+    await typedMeanwhile("move_class", () => row("Pump.mo").dragTo(row("Dest")), "2", "Dest/Pump.mo");
+    await typedMeanwhile(
+      "open",
+      () => page.locator(".toast", { hasText: "Done: move of Pump" }).getByRole("button", { name: "Undo" }).click(),
+      "3",
+      "Pump.mo",
+    );
+    assert.ok(!fs.existsSync(path.join(work, "Dest/Pump.mo")));
+    await row("Pump.mo").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Rename/ }).click();
+    await page.getByLabel("New class name").fill("Pomp");
+    await typedMeanwhile(
+      "open",
+      () => page.getByRole("button", { name: "Rename", exact: true }).click(),
+      "4",
+      "Pomp.mo",
+    );
+    assert.ok(!fs.existsSync(path.join(work, "Pump.mo")));
+  } finally {
+    await close();
+  }
+});
+
 test("Ctrl Z after Delete brings back that file, also while the next model still opens", {
   skip,
   timeout: 240_000,

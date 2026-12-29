@@ -130,11 +130,10 @@ double number(const pbr::Datum& cell) {
   return std::nan("");
 }
 
-// The first table of the results file at `file`: the names and units of its columns as the file's signals say them, the
-// time first, and the values, column 0 the time and column i that of names[i - 1].
-Pins::Read numbers_of(const fs::path& file, const fs::path& scratch) {
-  const pbr::Results results = pbr::Results::open(file);
-  if (results.tables.empty()) return {{{"names", {"time"}}}, {}};
+// What the first table of `results` holds: the names and units of its columns as the file's signals say them, the time
+// first, their ids and how many rows.
+Stored table_in(const pbr::Results& results) {
+  if (results.tables.empty()) return {{{"names", {"time"}}}, {"t"}, 0};
   const pbr::Value& table = *results.tables.front();
   const std::string id = table.string_or("id");
   auto rows = results.rows(id);
@@ -160,21 +159,33 @@ Pins::Read numbers_of(const fs::path& file, const fs::path& scratch) {
     count = static_cast<std::size_t>(std::max<std::int64_t>(0, said->as_int()));
   else
     for (auto once = results.rows(id); once.next(row);) ++count;
-  const std::size_t width = rows.ids().size();
-  Values values = values_by_rows(count, width, scratch, [&](double* out) {
+  json out{{"names", std::move(names)}};
+  if (!units.empty()) out["units"] = std::move(units);
+  return {std::move(out), rows.ids(), count};
+}
+
+// The `names`, `units` and values of a results file's first table, column 0 the time and column i that of names[i - 1].
+using Numbers = std::pair<json, Values>;
+
+Numbers numbers_of(const fs::path& file, const fs::path& scratch) {
+  const pbr::Results results = pbr::Results::open(file);
+  Stored table = table_in(results);
+  if (results.tables.empty()) return {std::move(table.head), {}};
+  auto rows = results.rows(results.tables.front()->string_or("id"));
+  std::vector<pbr::Datum> row;
+  const std::size_t width = table.ids.size();
+  Values values = values_by_rows(table.rows, width, scratch, [&](double* out) {
     if (!rows.next(row)) return false;
     for (std::size_t c = 0; c < width; ++c) out[c] = number(row[c]);
     return true;
   });
   std::vector<std::size_t> which{0};
   for (std::size_t i = 0; i < width; ++i) which.push_back(i);
-  json out{{"names", std::move(names)}};
-  if (!units.empty()) out["units"] = std::move(units);
-  return {std::move(out), only_columns(std::move(values), std::move(which))};
+  return {std::move(table.head), only_columns(std::move(values), std::move(which))};
 }
 
 // Whether two reads are of the same run, to the last number.
-bool same(const Pins::Read& a, const Pins::Read& b) {
+bool same(const Numbers& a, const Numbers& b) {
   if (a.first != b.first || a.second.rows != b.second.rows) return false;
   constexpr std::size_t kRows = 4096;
   std::vector<double> one(kRows), other(kRows);
@@ -186,6 +197,10 @@ bool same(const Pins::Read& a, const Pins::Read& b) {
         if (one[i] != other[i] && !(std::isnan(one[i]) && std::isnan(other[i]))) return false;
     }
   return true;
+}
+
+std::string title_of(const json& about) {
+  return about.at("model").get<std::string>() + ", Run " + std::to_string(about.at("run").get<int>());
 }
 
 // A run as a results file at `target`, outside the folder: all that a kept one holds, and `about` as Articula's part.
@@ -202,19 +217,11 @@ void write_pin(const fs::path& target, const json& about, const json& result, co
   // what was said, as much of it as is kept
   for (const char* key : kBeside)
     if (about.contains(key)) run.head[key] = about[key];
-  // the time is the table's own
-  const json all = result.value("names", json::array());
-  json names = json::array();
-  std::vector<std::size_t> which{0};
-  for (std::size_t i = 0; i < all.size(); ++i)
-    if (all[i] != "time") names.push_back(all[i]), which.push_back(i + 1);
-  run.head["names"] = std::move(names);
   pbr::Value manifest = results_manifest(run);
-  manifest.set("title", pbr::Value(run.model + ", Run " + std::to_string(about.at("run").get<int>())));
+  manifest.set("title", pbr::Value(title_of(about)));
   pbr::ResultsWriter writer(target, std::move(manifest));
   try {
-    fill_results(writer, run, about.dump(-1, ' ', false, json::error_handler_t::replace),
-                 only_columns(values, std::move(which)), [] { return false; });
+    fill_results(writer, run, about.dump(-1, ' ', false, json::error_handler_t::replace), values, [] { return false; });
     writer.close(pbr::Form::zip);
   } catch (...) {
     writer.abort();
@@ -356,8 +363,7 @@ std::vector<Pins::Pin> Pins::list() const {
   return out;
 }
 
-Pins::Pin Pins::put(const json& about, const json& result, const Values& values, const fs::path& scratch,
-                    const RunFacts& facts, const json& setup) const {
+Pins::Pin Pins::put(const json& about, const fs::path& results, const fs::path& scratch) const {
   const std::string model = folder_of(about.at("model").get<std::string>());
   const std::string run = std::to_string(about.at("run").get<int>());
   // the run's number and when it began, to the second: numbers begin again with each session
@@ -373,7 +379,9 @@ Pins::Pin Pins::put(const json& about, const json& result, const Values& values,
   try {
     const files::Beneath folder = at(dir_ / model);
     const std::string name = free_name(folder, stem.str());
-    write_pin(made.file, about, result, values, facts, setup);
+    const std::string title = title_of(about);
+    pbr::rewrite(results, made.file, [&](pbr::Value& manifest) { manifest.set("title", pbr::Value(title)); },
+                 {{kRunPart, about.dump(-1, ' ', false, json::error_handler_t::replace)}});
     folder.make_folder();
     const files::Beneath there = folder.in(name + ".pbr");
     half = half_of(made.file, there);
@@ -389,19 +397,23 @@ Pins::Pin Pins::put(const json& about, const json& result, const Values& values,
   }
 }
 
-Pins::Read Pins::read(const fs::path& file, const fs::path& scratch) const {
+Stored Pins::read(const fs::path& file, const fs::path& to) const {
+  const fs::path pbr = ending(to, ".pbr");
   try {
     const files::Beneath pinned = at(file);
     if (pinned.what() != What::file) throw say("articula.msg.no-file", {{"path", in_folder(file)}});
-    return numbers_of(pinned.at(), ending(scratch, ".values"));
+    copy(pinned.read(), pbr);
+    return table_in(pbr::Results::open(pbr));
   } catch (const std::exception& e) {
+    std::error_code ec;
+    fs::remove(pbr, ec);
     throw say("articula.msg.pin-unread", {{"path", in_folder(file)}, {"why", why(e)}});
   }
 }
 
-Pins::Read Pins::read_held(const fs::path& pbr, const fs::path& scratch) {
+Stored Pins::read_copy(const fs::path& pbr) {
   try {
-    return numbers_of(pbr, ending(scratch, ".values"));
+    return table_in(pbr::Results::open(pbr));
   } catch (const std::exception& e) {
     throw say("articula.msg.pin-unread", {{"path", pbr.filename().string()}, {"why", why(e)}});
   }
@@ -451,7 +463,7 @@ bool Pins::make_one(const FileHold& held, const fs::path& file, const fs::path& 
   if (!own_of(pbr)) {
     const json about = to_json(toml::parse(toml.whole()));
     const Scratch made{ending(scratch, ".pbr")};
-    const Read was = numbers_of(pbr.at(), ending(scratch, ".values"));
+    const Numbers was = numbers_of(pbr.at(), ending(scratch, ".values"));
     if (untouched(pbr.at())) write_pin(made.file, about, was.first, was.second, {}, json::object());
     // what another app added stays with it
     else

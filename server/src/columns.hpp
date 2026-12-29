@@ -25,8 +25,12 @@ struct Values {
   std::vector<double> column(std::size_t i) const;
 };
 
-// `rows` rows of `width` numbers each, which `next` gives one after the other: kept in `scratch` for as long as the
-// values live. Throws when `next` has fewer.
+// `rows` rows of `width` columns, which `next` gives a block of rows at a time, column by column: how many rows it
+// filled, 0 when there are no more. Kept in `scratch` for as long as the values live. Throws when there are fewer.
+Values values_by_blocks(std::size_t rows, std::size_t width, const std::filesystem::path& scratch,
+                        const std::function<std::size_t(std::vector<std::vector<double>>& block)>& next);
+
+// The same of rows that `next` gives one after the other.
 Values values_by_rows(std::size_t rows, std::size_t width, const std::filesystem::path& scratch,
                       const std::function<bool(double* row)>& next);
 

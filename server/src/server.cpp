@@ -1014,11 +1014,16 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       page.out->say(wire(said));
     }
   };
-  // a kept run is a results file too, in the service's kept runs
+  // a kept run is a results file in the service's kept runs, written and read through it
   server_state().kept.write = [](const std::string& group, const RunFile& run, const Values& values,
                                  const std::function<bool()>& cancelled) {
     const paperboat::pbr::Client service(paperboat_runtime_dir() / "pbr.sock", start_paperboatd);
     return write_run_file(service, run_spool(), group, run, values, cancelled);
+  };
+  server_state().kept.read = [](const fs::path& file, const std::vector<std::string>& ids, std::size_t rows,
+                                const fs::path& scratch) {
+    const paperboat::pbr::Client service(paperboat_runtime_dir() / "pbr.sock", start_paperboatd);
+    return read_run_file(service, file, ids, rows, scratch);
   };
   server_state().boards.changed = [&] { push(wire({{"op", "boards"}})); };
   server_state().boards.wrote = [&](const std::string& board, const std::string& name, const std::string& why) {
@@ -1121,6 +1126,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   // a Modelica library installed or removed anywhere (paperboat#258): every page hears it, loads it and refreshes its
   // Library; gone before the server stops, so nothing is sent after
+  std::atomic<bool> parts_due{false};  // a toolkit may have brought or changed boards: looked at between omc's calls
   std::optional<PackageWatch> packages;
   packages.emplace(
       [&](const json& change) {
@@ -1145,7 +1151,8 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       [&] {  // paperboatd went: what it said may no longer hold
         std::lock_guard lock(mutex);
         engine_now = nullptr;
-      });
+      },
+      [&] { parts_due = true; });
   // paperboatd says the engine's start once, to who has subscribed: the watch is, before omc asks for its runtime
   omc.on_daemon(packages->subscriber(std::chrono::seconds(2)));
   server.start();
@@ -1177,6 +1184,24 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
         }
       }
       if (turn++ % 4 == 0) server_state().boards.look();
+      // a toolkit with boards installed, updated or removed: omc's library of them is made anew and the pages read what
+      // they show of it again. While a call holds omc, after it.
+      bool parts = false;
+      if (parts_due.load()) {
+        if (const auto held = omc.if_free(); held) {
+          parts_due = false;
+          try {
+            parts = omc.renew_boards();
+          } catch (const std::exception& e) {
+            std::cerr << "articula: the boards' library: " << e.what() << '\n';
+          }
+        }
+      }
+      if (parts) {
+        for (const std::string& note : installed_boards().notes)  // why a board has no part, as a page hears it first
+          push(wire({{"op", "log"}, {"level", "info"}, {"text", note}}));
+        push(wire({{"op", "parts"}}));
+      }
       std::error_code ec;
       const fs::path f = paperboat_home() / "settings.json";
       const auto t = fs::last_write_time(f, ec);
@@ -1221,6 +1246,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   making.thread = {};
   // omc goes once its call is through, which a run's or an export's may never be: those are stopped first (#672)
   for (const std::stop_source& work : server_state().stops.end()) op_cancel(omc, work);
+  server_state().kept.end();  // server.stop() waits for every request, and some wait for a run's results file
   omc.shutdown();
   first.join();
   server.stop();
@@ -1230,6 +1256,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   server_state().kept.written();  // what was being written is given up, and tells nothing any more
   server_state().kept.changed = nullptr;
   server_state().kept.write = nullptr;
+  server_state().kept.read = nullptr;
   server_state().boards.changed = nullptr;
   server_state().boards.wrote = nullptr;
   leave_stations();

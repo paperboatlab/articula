@@ -146,6 +146,8 @@ inline constexpr Message all[] = {
     {"articula.msg.needs-run", "the host hasn't let you run code in this hub"},
     {"articula.msg.run-busy", "{who} is simulating {model}"},
     {"articula.msg.run-gone", "that run's results are gone: simulate again"},
+    {"articula.msg.run-writing", "Run {run} is still being read"},
+    {"articula.msg.run-unwritten", "Run {run} has no results file: {why}"},
     {"articula.msg.run-not-kept", "the run's results can't be written to {folder}"},
     {"articula.msg.not-pinned", "the run can't be pinned: {why}"},
     {"articula.msg.pin-unread", "the pinned run can't be read from {path}: {why}"},

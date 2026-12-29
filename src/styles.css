@@ -1108,10 +1108,11 @@ body.dragging-card .library {
   box-shadow: inset 0 0 0 1.5px var(--accent);
   color: var(--accent-text);
 }
-.canvas:has(.diagram-tools .key[aria-pressed="true"]) .react-flow__pane {
+/* a class, not `:has()` on the pressed key: a `:has()` asking for an attribute restyles the whole window at every change */
+.canvas.placing .react-flow__pane {
   cursor: crosshair;
 }
-.canvas:has(.diagram-tools .key[aria-pressed="true"]) .diagram-press * {
+.canvas.placing .diagram-press * {
   pointer-events: none; /* the press places a new one, on these too */
 }
 .react-flow__node {

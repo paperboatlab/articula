@@ -580,7 +580,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   return (
     <div
       ref={root}
-      className="canvas"
+      className={tool ? "canvas placing" : "canvas"}
       tabIndex={0}
       onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()}
       onDrop={onDrop}

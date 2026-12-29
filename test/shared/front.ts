@@ -27,6 +27,9 @@ export interface Front {
   /** The host says what `name` may do, while they are in: what they have open ends at once, as paperboat's gateway ends
    *  it, and for `away` ms nothing of theirs gets through. */
   say(name: string, may: May, away?: number): void;
+  /** `by` takes `name` out of the hub: what they have open ends, and what they ask from then on is answered with who
+   *  did it, as paperboat's gateway answers (0.18). */
+  takeOut(name: string, by: string): void;
   /** Articula's own port behind the front, and the headers the gateway gives a request of `name`'s: for a test that
    *  speaks to it directly. */
   behind(name: string): { port: number; headers: Record<string, string> };
@@ -78,6 +81,7 @@ export async function startFront(
   const code = [...randomBytes(25)].map((b) => (b % 36).toString(36)).join("");
   // by the cookie each holds
   const sessions = new Map<string, Signed>();
+  const takenOut = new Map<string, string>(); // by the cookie they held: who did it
   let colors = 0;
 
   const share = await mountArticula(root, { execute }, (req) => {
@@ -173,6 +177,9 @@ export async function startFront(
       return void res.writeHead(303, { location: `${base}/auth/sign-in` }).end();
     }
     if (!person) {
+      const by = takenOut.get(key);
+      if (by !== undefined)
+        return void res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ gone: { by } }));
       if (!read || !req.headers.accept?.includes("text/html")) return void res.writeHead(401).end();
       return signInPage(res, toApp(url.pathname + url.search));
     }
@@ -319,6 +326,13 @@ export async function startFront(
         person.back = Date.now() + away;
         for (const end of [...person.ends]) end();
       }
+    },
+    takeOut(name, by) {
+      for (const [key, person] of sessions)
+        if (person.name === name) {
+          takenOut.set(key, by);
+          signOut(key);
+        }
     },
     behind(name) {
       const [person] = named(name);

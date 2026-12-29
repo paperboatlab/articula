@@ -135,6 +135,26 @@ test("a page whose joins are refused asks at one pace", { skip, timeout: 120_000
   assert.deepEqual(errors, []);
 });
 
+test("somebody the host takes out reads who did it, in the kit's words", { skip, timeout: 120_000 }, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }, ben] = hub.people;
+  await openText(page, "Pendulum.mo");
+  await openText(ben.page, "Pendulum.mo");
+  hub.front.takeOut("Ada", "Noor");
+  const dialog = page.getByRole("dialog", { name: "Taken out of this hub" });
+  await dialog.getByText("Noor has taken you out of this hub.").waitFor({ timeout: 20_000 });
+  await dialog.getByText("To come back, ask for a new invitation.").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  // behind it the same is said, over the page and in the text, which stays to be copied
+  await page.locator(".stage-text [role=status]", { hasText: "Noor has taken you out of this hub." }).waitFor();
+  assert.equal(await page.getByText("sign in again").count(), 0, "signing in brings them back no more");
+  await page.locator(".stage-text .cm-line", { hasText: "model Pendulum" }).waitFor();
+  assert.equal(await ben.page.getByText("taken you out").count(), 0);
+  assert.deepEqual([...errors, ...ben.errors], []);
+});
+
 test("signed out and in again in another tab: back in the page, the text goes on", {
   skip,
   timeout: 120_000,

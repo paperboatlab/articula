@@ -626,9 +626,12 @@ struct BlockDef { std::string type = {}, label = {}; Kind kind = Kind::Source; s
 struct PropDef { std::string id = {}; double default_value = 0; std::string unit = {}; };
 struct ObjectDef { std::string type = {}, label = {}, role = {}; std::vector<PropDef> props = {}; std::vector<int> links = {}; BlockDef block = {}; std::string description = {}; };
 using Make = std::function<std::unique_ptr<Model>(const Values&)>;
+// As Simplicial makes a station object (ObjectEntry::make): each prop of its def, the value given or else its default.
 template <class T>
 Make define_object(std::string, ObjectDef def) {
-  return [def](const Values& p) {
+  return [def](const Values& given) {
+    Values p;
+    for (const auto& prop : def.props) p[prop.id] = get_or(given, prop.id, prop.default_value);
     auto model = std::make_unique<T>(p);
     std::vector<std::string> inputs, outputs;
     for (const auto& port : def.block.inputs) inputs.push_back(port.id);
@@ -1409,12 +1412,13 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
   CHECK(code.find("power") == std::string::npos);  // nor what nothing reads
-  // each element of a matrix has its own value, where omc writes the whole matrix at each
-  CHECK(code.find(R"({.id = "I[2,1]", .default_value = of("prop I[2,1]")})") != std::string::npos);
+  // each element of a matrix has its own value, where omc writes the whole matrix at each; a matrix is no prop
+  CHECK(code.find(R"(p_.I_2_1 = of("I[2,1]");)") != std::string::npos);
+  CHECK(code.find(R"(.id = "I[)") == std::string::npos);
   CHECK(code.find("p_.I_2_2 = std::max(4.0, 4.5);") != std::string::npos);
   CHECK(code.find("v.y = (p_.I_2_2 * x[0]);") < code.find("v.der_x = ((-(p_.I_2_1 * x[0])) + v.y);"));
 #ifndef _WIN32
-  if (const auto run = run_events("arrays", code, R"({"I[2,1]", 3.5}, {"x_start", 1.0})", {0.5})) {
+  if (const auto run = run_events("arrays", code, "", {0.5})) {
     INFO(run->out);
     CHECK(run->x.at(0.5)[0] == Catch::Approx(std::exp(0.5)).margin(1e-9));  // der(x) = (4.5 - 3.5) x
   }
@@ -1427,7 +1431,7 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
 }
 
 TEST_CASE("a station that leaves out equations keeps those its asserts and its events read", "[articula]") {
-  const std::string xml = arrays_dae("y = I[2,2] * x"), props = R"({"I[2,1]", 3.5}, {"x_start", 1.0})";
+  const std::string xml = arrays_dae("y = I[2,2] * x");
   const auto flat = [](const std::string& last) {
     return "class Arrays\n  Real x(start = 1.0, fixed = true);\n  Real y;\n  Real power;\nequation\n"
            "  der(x) = -I[2,1] * x + y;\n  y = I[2,2] * x;\n  power = y * x;\n" +
@@ -1444,14 +1448,14 @@ TEST_CASE("a station that leaves out equations keeps those its asserts and its e
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
 #ifndef _WIN32
-  if (const auto run = run_events("arrays", code, props, {0.2, 0.5})) {
+  if (const auto run = run_events("arrays", code, "", {0.2, 0.5})) {
     INFO(run->out);
     CHECK(run->x.at(0.2)[0] == Catch::Approx(std::exp(0.2)).margin(1e-9));
     CHECK(run->ended == "too much power (at 0.346574 s)");
   }
   // an event's too: x goes back to 1 there, and has 1 s - ln(2)/2 left
   const std::string back = flat("  when power > 9.0 then\n    reinit(x, 1.0);\n  end when;\n");
-  if (const auto run = run_events("arrays", ode_of(xml, "Arrays", back), props, {0.2, 0.6})) {
+  if (const auto run = run_events("arrays", ode_of(xml, "Arrays", back), "", {0.2, 0.6})) {
     INFO(run->out);
     CHECK(run->x.at(0.6)[0] == Catch::Approx(std::exp(0.6) / std::sqrt(2.0)).margin(1e-6));
   }
@@ -1960,8 +1964,9 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
 }
 
 // The parameters of a model's parts that the model itself sets are props, named `first.k` (#513); one left at its
-// class's default, a computed one, a `final` one and one that omc puts into the equations are none. The station then
-// runs with what a page gives for them.
+// class's default, a computed one, a `final` one and one that omc puts into the equations are none, nor is a number of
+// a matrix, the model's own or a part's: each matrix is said once. The station then runs with what a page gives for the
+// props, and with the matrices as the model writes them.
 TEST_CASE("what a model sets on its parts is a prop, as first.k", "[articula][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-part-values-test";
@@ -1974,14 +1979,22 @@ TEST_CASE("what a model sets on its parts is a prop, as first.k", "[articula][om
   model Parts
     extends Base(first(k = 4));
     parameter Real load = 50;
+    parameter Real gains[1, 2] = [2, 3];
+    Modelica.Blocks.Math.MatrixGain mix(K = gains);
+    Modelica.Blocks.Continuous.StateSpace space(A = [-10, 0; 0, -20], B = [10; 20], C = [1, 1], D = [0]);
     Modelica.Blocks.Sources.Constant source(k = 1);
     Modelica.Blocks.Math.Sum sum(k = {1, 2}, nin = 2);
     Modelica.Blocks.Math.Gain twice(k = 2 * load);
     Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = 10);
     Modelica.Electrical.Analog.Basic.Resistor r(R = 100, final T_ref = 300, useHeatPort = false);
     Modelica.Electrical.Analog.Basic.Ground ground;
-    Modelica.Blocks.Interfaces.RealOutput y, z, w;
+    Modelica.Blocks.Interfaces.RealOutput y, z, w, v, s;
   equation
+    connect(source.y, mix.u[1]);
+    connect(source.y, mix.u[2]);
+    connect(mix.y[1], v);
+    connect(source.y, space.u[1]);
+    connect(space.y[1], s);
     connect(source.y, first.u);
     connect(source.y, sum.u[1]);
     connect(source.y, sum.u[2]);
@@ -2005,10 +2018,20 @@ end P;
     INFO(id);
     CHECK(prop(id));
   }
-  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin"}) {
+  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin", "gains[1,1]",
+                         "mix.K[1,1]", "space.A[1,1]", "space.B[2,1]", "space.D[1,1]"}) {
     INFO(id);
     CHECK_FALSE(prop(id));
   }
+  // one line for the matrices; `mix.K` follows `gains`, and has no word of its own
+  const auto said = std::ranges::find_if(
+      r.left_out, [](const std::string& line) { return line.find("they are matrices") != std::string::npos; });
+  REQUIRE(said != r.left_out.end());
+  INFO(*said);
+  for (const char* name : {"gains", "space.A", "space.B", "space.C", "space.D"})
+    CHECK(said->find(name) != std::string::npos);
+  CHECK(said->find('[') == std::string::npos);
+  CHECK(said->find("mix.K") == std::string::npos);
   CHECK_THAT(Catch::Detail::stringify(r.notices),
              Catch::Matchers::ContainsSubstring("parameter r.useHeatPort = false is fixed in the station"));
 
@@ -2020,13 +2043,18 @@ end P;
   "flow": {"flow": "signal", "nodes": [
     {"id": "parts-1", "type": "parts", "pos": [0, 0], "params": {}},
     {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}},
-    {"id": "graph-z", "type": "graph", "pos": [260, 200], "params": {}}],
-  "edges": [{"from": ["parts-1", "y"], "to": ["graph-y", "in"]}, {"from": ["parts-1", "z"], "to": ["graph-z", "in"]}]},
+    {"id": "graph-z", "type": "graph", "pos": [260, 200], "params": {}},
+    {"id": "graph-v", "type": "graph", "pos": [260, 400], "params": {}},
+    {"id": "graph-s", "type": "graph", "pos": [260, 600], "params": {}}],
+  "edges": [{"from": ["parts-1", "y"], "to": ["graph-y", "in"]}, {"from": ["parts-1", "z"], "to": ["graph-z", "in"]},
+    {"from": ["parts-1", "v"], "to": ["graph-v", "in"]}, {"from": ["parts-1", "s"], "to": ["graph-s", "in"]}]},
   "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
     const auto y = run_station(dir / "ode", "parts", dir / "set.psf", "graph-y");
     REQUIRE_FALSE(y.empty());
     CHECK(y.rbegin()->second == Catch::Approx(5));  // first.k, 20 of its time constants in
     CHECK(signal_of(dir / "ode", "graph-z").rbegin()->second == Catch::Approx(4));  // 1 + sum.k[2]
+    CHECK(signal_of(dir / "ode", "graph-v").rbegin()->second == Catch::Approx(5));  // gains, the model's 2 + 3
+    CHECK(signal_of(dir / "ode", "graph-s").rbegin()->second == Catch::Approx(2));  // both states of space at 1
   }
   fs::remove_all(dir);
 }
@@ -3317,14 +3345,17 @@ end Profile;
   REQUIRE(at != std::string::npos);
   const std::size_t from = code.rfind("double ", at) + 7;
   const std::string next = code.substr(from, at - from);
-  // its registration as the stub SDK takes it: the Model alone (no connectors, no view)
+  // its registration as the stub SDK takes it, without the connectors and the icon: its props with their defaults stay,
+  // and the stub makes the station with them, as Simplicial does
   std::string model = code;
-  const std::size_t reg = model.find("void register_model(paperboat::Registry& registry, const About& about) {");
-  REQUIRE(reg != std::string::npos);
-  model = model.substr(0, reg) +
-          "void register_model(paperboat::Registry& registry, const About& about) {\n  model_numbers = about.numbers;\n"
-          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Station>(p); });\n}\n\n"
-          "}  // namespace model\n";
+  for (const std::string part :
+       {"  for (const auto& [connector, definition] : about.connectors)\n"
+        "    registry.add_connector(about.name, connector, nlohmann::json::parse(definition));\n",
+        ",\n                                    .view = {.icon = nlohmann::json::parse(about.icon)}"}) {
+    const std::size_t here = model.find(part);
+    REQUIRE(here != std::string::npos);
+    model.erase(here, part.size());
+  }
   std::ofstream(dir / "model.cpp") << model;
   const std::string numbers = numbers_of(with_numbers(
       "",

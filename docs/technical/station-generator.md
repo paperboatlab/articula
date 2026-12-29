@@ -273,7 +273,7 @@ A model without shapes has no scene.
 
 The name of a station is the name of the model in small letters with hyphens: `MotorMSD` becomes `motor-msd`. The program calls itself by the same name, so Simplicial opens a flow that was saved with the station without a question.
 
-A `parameter Real` of the model becomes a property of the station's object, in the code a *prop*. What depends on it follows when somebody changes it. That needs some care, because OpenModelica builds a parameter into the equations when it decides how the model is put together. It does the same with every parameter that this one is computed from. `LimPID` is an example: it compares its limit `yMax` with its start value in an `if`. In a model with `yMax = umax`, the parameter `umax` would be gone.
+A `parameter Real` of the model becomes a property of the station's object, in the code a *prop*. A matrix becomes none: its numbers stay as the model writes them, and the export names it once. The matrices of a linear station are the exception, as `linear()` reads them. What depends on a prop follows when somebody changes it. That needs some care, because OpenModelica builds a parameter into the equations when it decides how the model is put together. It does the same with every parameter that this one is computed from. `LimPID` is an example: it compares its limit `yMax` with its start value in an `if`. In a model with `yMax = umax`, the parameter `umax` would be gone.
 
 So the generator works on a copy of the model, `<Model>__articula_station`, in which these parameters have the mark `annotation(Evaluate = false)`. The copy is in OpenModelica's memory only and goes at the end of the export, also when you cancel it. Your model and its file stay as they are.
 

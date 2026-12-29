@@ -24,29 +24,6 @@ void results_at(const fs::path& file, int rows = 3) {
   w.close();
 }
 
-// The service where a server looks for it.
-struct Service {
-  pid_t pid = -1;
-  explicit Service(const fs::path& runtime_dir) {
-    const char* bin = std::getenv("PBR_SERVICE");
-    if (!bin || !*bin) SKIP("no results service: set PBR_SERVICE (scripts/build-pbr-service.sh)");
-    fs::create_directories(runtime_dir);
-    const fs::path socket = runtime_dir / "pbr.sock";
-    pid = ::fork();
-    REQUIRE(pid >= 0);
-    if (pid == 0) {
-      std::freopen((runtime_dir / "pbr.log").c_str(), "w", stderr);
-      execl(bin, bin, "--socket", socket.c_str(), static_cast<char*>(nullptr));
-      _exit(127);
-    }
-    for (int i = 0; i < 200 && !fs::exists(socket); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    REQUIRE(fs::exists(socket));
-  }
-  ~Service() {
-    if (pid > 0) ::kill(pid, SIGTERM), ::waitpid(pid, nullptr, 0);
-  }
-};
-
 struct Reply {
   int status;
   std::string body;

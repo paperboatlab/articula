@@ -450,7 +450,8 @@ json work_in(Omc& omc, const Place& given) {
     else {
       // those pinned before the folder was a hub come along
       if (next.kind == "hub") pins_of(next).take_in(real_path(next.root) / ".articula" / "runs");
-      server_state().kept.open(pins_of(next), next.root);
+      // in a share that lets nobody run code, nobody may pin: its pinned runs stay as they are
+      server_state().kept.open(pins_of(next), next.root, !server_state().shared || server_state().shared->run);
     }
   }
   server_state().boards.open(boards_of(next));

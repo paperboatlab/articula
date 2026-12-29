@@ -534,6 +534,11 @@
       "title": "{model} isn't the one this window read from {file} any more: nothing is written"
     },
     {
+      "id": "articula.msg.run-unreadable",
+      "kind": "message",
+      "title": "Nothing ran: {file} can't be read as it is now: {why}"
+    },
+    {
       "id": "articula.msg.read-in-workspace",
       "kind": "message",
       "title": "only a file in the workspace can be read"
@@ -1107,11 +1112,6 @@
       "id": "articula.msg.not-pinned",
       "kind": "message",
       "title": "the run can't be pinned: {why}"
-    },
-    {
-      "id": "articula.msg.results-too-large",
-      "kind": "message",
-      "title": "its results are {size} GB, and Paperboat takes at most 1 GB"
     },
     {
       "id": "articula.msg.pin-unread",

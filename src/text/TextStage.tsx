@@ -21,7 +21,7 @@ import {
 import { createPortal } from "react-dom";
 import { EditorSelection, Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, copyText, DraftKeys, Key, LiveStatus, Segmented } from "@paperboatlab/ui";
+import { composing, commandKey, copyText, DraftKeys, Key, LiveStatus, Segmented } from "@paperboatlab/ui";
 import { merge3 } from "@paperboatlab/collab/merge";
 import {
   Editor as CodeEditor,
@@ -38,7 +38,7 @@ import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import { goneRefused } from "../store/gone.ts";
 import { type Actions, notWritten, written } from "../store/index.tsx";
-import { ENDED } from "../live/hub.ts";
+import { endedWords } from "../live/hub.ts";
 import { between } from "../live/draw.ts";
 import { carriedOf, closedWith, inFile, textHeld, tookCarried } from "../live/host.ts";
 import { minimal } from "../live/liveText.ts";
@@ -247,7 +247,7 @@ type Handed = {
 
 /** `kept` with what `e` types put in, and the key taken from the page; undefined: not a key of the text. */
 function withKey(kept: string, e: KeyboardEvent) {
-  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.defaultPrevented || composing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
   const target = e.target as HTMLElement | null;
   if (
     target &&
@@ -347,7 +347,7 @@ export function TextStage({ coming: next, ...props }: Props) {
 /** What Articula says of a live text in place of how it stands (the kit's LiveStatus), when it has something to. */
 function ownWords(live: LiveFile) {
   const s = live.status();
-  if (live.revoked()) return ENDED;
+  if (live.revoked()) return endedWords();
   if (s.off) return "Copy what you need, then reload Articula.";
   if (s.gone) return "This file is gone. Copy what you need.";
 }

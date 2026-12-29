@@ -328,11 +328,16 @@ json op_package_install(const json& in) {
   };
   if (!word(package, "-_") || !word(version, ".-+"))
     throw say("articula.msg.bad-request", {{"why", "package_install: which package, at which version?"}});
+  std::vector<std::string> args = {"package", "install", package + "@" + version};
   // replace: a library of yours in the package's way goes and the package's takes its place (paperboat#453; the first
   // run's offer of the Modelica Standard Library, paperboat's QA of P8, B4)
-  if (in.value("replace", false))
-    return start_install({"package", "install", package + "@" + version, "--replace"}, package, version);
-  return start_install({"package", "install", package + "@" + version}, package, version);
+  if (in.value("replace", false)) args.push_back("--replace");
+  // with a hub of yours open the package is listed in it too (an example's is never written); `hub: false` is an install
+  // for every workspace, the first run's, which no hub asked for
+  const Place now = current_place();
+  if (in.value("hub", true) && now.kind == "hub" && !now.example && paperboat_lists_in_hubs())
+    args.insert(args.end(), {"--hub", now.root.string()});
+  return start_install(args, package, version);
 }
 
 json op_package_install_state(const json& in) {

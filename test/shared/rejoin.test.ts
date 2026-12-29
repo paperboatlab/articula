@@ -135,6 +135,26 @@ test("a page whose joins are refused asks at one pace", { skip, timeout: 120_000
   assert.deepEqual(errors, []);
 });
 
+test("somebody the host takes out reads who did it, in the kit's words", { skip, timeout: 120_000 }, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }, ben] = hub.people;
+  await openText(page, "Pendulum.mo");
+  await openText(ben.page, "Pendulum.mo");
+  hub.front.takeOut("Ada", "Noor");
+  const dialog = page.getByRole("dialog", { name: "Taken out of this hub" });
+  await dialog.getByText("Noor has taken you out of this hub.").waitFor({ timeout: 20_000 });
+  await dialog.getByText("To come back, ask for a new invitation.").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  // behind it the same is said, over the page and in the text, which stays to be copied
+  await page.locator(".stage-text [role=status]", { hasText: "Noor has taken you out of this hub." }).waitFor();
+  assert.equal(await page.getByText("sign in again").count(), 0, "signing in brings them back no more");
+  await page.locator(".stage-text .cm-line", { hasText: "model Pendulum" }).waitFor();
+  assert.equal(await ben.page.getByText("taken you out").count(), 0);
+  assert.deepEqual([...errors, ...ben.errors], []);
+});
+
 test("signed out and in again in another tab: back in the page, the text goes on", {
   skip,
   timeout: 120_000,
@@ -210,7 +230,8 @@ test("the right to run taken while her run goes: no failure is said, and the run
   const hub = await threeOnThePendulum(t);
   const [ada, ben] = hub.people;
   await simulate(ada.page);
-  await stopKey(ben.page).waitFor({ timeout: 30_000 });
+  // a run that still waits for its turn says "starting…": one whose right goes then doesn't start at all
+  await ben.page.locator(".run-list", { hasText: /compiling…/ }).waitFor({ timeout: 60_000 });
   hub.front.say("Ada", "edit", 3000);
   // her page's line is cut, which stops nothing at the server
   await stopKey(ada.page).waitFor({ state: "detached" });
@@ -218,6 +239,23 @@ test("the right to run taken while her run goes: no failure is said, and the run
   await completes(ben.page, 1, "as Ben sees it");
   await completes(ada.page, 1, "as Ada does");
   assert.equal(await ada.page.getByText(/went away|failed/).count(), 0);
+  assert.deepEqual(ada.errors, []);
+});
+
+test("a hub that stops answering reads as no connection, until it answers again", {
+  skip,
+  timeout: 240_000,
+}, async (t) => {
+  const hub = await threeOnThePendulum(t);
+  const [ada] = hub.people;
+  // the computer that shares the hub sleeps: nothing closes the line, and no word comes
+  const who = "**/auth/workspace";
+  await ada.page.route(who, () => {});
+  await banner(ada.page).waitFor({ timeout: 30_000 });
+  await ada.page.unroute(who);
+  await banner(ada.page).waitFor({ state: "detached", timeout: 30_000 });
+  fs.writeFileSync(path.join(hub.root, "Arm.mo"), "model Arm\nend Arm;\n");
+  await ada.page.locator(`.file-row[data-path$="/Arm.mo"]`).waitFor({ timeout: 30_000 });
   assert.deepEqual(ada.errors, []);
 });
 

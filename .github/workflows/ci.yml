@@ -1,9 +1,9 @@
 name: ci
 
 # A pull request and the merge queue run the quick jobs and `ready`, the one check a merge needs. A push to main and a run
-# started by hand (on any branch) run the slow jobs too: run it by hand before merging a change that touches them. The
-# macOS job runs only by hand: GitHub rarely has a Mac, and a run waiting for one holds up the next. By hand with `browser`,
-# only the browser tests of those files run: `gh workflow run ci.yml --ref <branch> -f browser='hubSwitch|loopWire'`.
+# started by hand (on any branch) run the slow jobs too: run it by hand before merging a change that touches them. No job
+# here is macOS's: GitHub often has no Mac, so that one is mac.yml's. By hand with `browser`, only the browser tests of
+# those files run: `gh workflow run ci.yml --ref <branch> -f browser='hubSwitch|loopWire'`.
 on:
   push:
     branches: [main]
@@ -55,7 +55,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.17.0 # what the release asks for: its stations draw a 3D view's mesh files
+      PAPERBOAT_VERSION: v0.19.0 # the release asks for 0.17.0 or newer: older stations send no 3D view's mesh files
       MALACHITE_VERSION: v0.15.5 # the two apps a share opens a hub with, beside this checkout
       SIMPLICIAL_VERSION: v0.14.1
       GH_TOKEN: ${{ github.token }}
@@ -180,7 +180,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.17.0 # what the release asks for: its stations draw a 3D view's mesh files
+      PAPERBOAT_VERSION: v0.19.0 # the release asks for 0.17.0 or newer: older stations send no 3D view's mesh files
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -229,7 +229,7 @@ jobs:
       CXX: g++-14
       CC: gcc-14
       CCACHE_MAXSIZE: 300M
-      PAPERBOAT_VERSION: v0.17.0 # what the release asks for; the tests make hubs with `paperboat hub`, new in 0.12
+      PAPERBOAT_VERSION: v0.19.0 # the release asks for 0.17.0 or newer; the tests make hubs with `paperboat hub`, new in 0.12
       GH_TOKEN: ${{ github.token }}
       ARTICULA_SERVER_STRICT: 1 # a missing tool fails a file here, never skips it
     steps:
@@ -276,35 +276,6 @@ jobs:
           for f in "$HOME"/.cache/pbs/*/paperboat/*.log "$HOME"/.cache/pbs/*/run/*.log; do
             [ -f "$f" ] && { echo "::group::$f"; tail -n 60 "$f"; echo "::endgroup::"; }
           done || true
-
-  # the server on a Mac, Apple clang and libc++ (#260). A Mac runs omc in Podman since paperboat#663, but this runner has no
-  # paperboatd, Podman or machine, so the [omc] tests skip
-  server-macos:
-    name: Server (macOS, build, tests)
-    if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.browser) || github.ref_type == 'tag' }}
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      CCACHE_MAXSIZE: 300M
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install ninja ccache
-      - id: ccache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/Library/Caches/ccache
-          key: ccache-server-macos-${{ github.sha }}
-          restore-keys: ccache-server-macos-
-      - uses: ./.github/actions/cmake-downloads
-      - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
-      - run: cmake --build server/build
-      - run: scripts/build-pbr-service.sh >> "$GITHUB_ENV" # the tests of /__paperboat/pbr
-      - run: scripts/sandbox.sh -- server/build/articula_tests
-      - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/Library/Caches/ccache
-          key: ccache-server-macos-${{ github.sha }}
 
   # the one required check: passes only when every quick job did. A failed, cancelled or skipped one fails it
   ready:

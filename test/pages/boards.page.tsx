@@ -3,6 +3,7 @@
 // window.drop(run) deletes one; ?kept has a Board of three cards already, and ?lost has it without one's copy.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
+import "@paperboatlab/ui/window.css";
 import "../../src/styles.css";
 import { type Toast, Toasts, useToasts } from "@paperboatlab/ui";
 import { BoardKey, type BoardNews, BoardSwitch } from "@paperboatlab/ui/board";

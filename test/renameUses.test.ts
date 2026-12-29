@@ -95,6 +95,10 @@ test("a class renamed in Files is renamed in the models that use it, and Ctrl Z 
     await dialog.getByText("Not changed, because the file is read-only:").waitFor();
     await dialog.getByLabel("New class name").fill("Impeller");
     await shots(page, "rename-uses");
+    // the Enter that takes an input method's spelling is the word's: nothing is renamed by it
+    await dialog.getByLabel("New class name").dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await page.waitForTimeout(500);
+    assert.equal(await dialog.count(), 1);
     await dialog.getByRole("button", { name: "Rename", exact: true }).click();
     await page
       .locator(".toast", { hasText: "Renamed Pump to Impeller, also in CoolingLoop, Plant and Tests" })

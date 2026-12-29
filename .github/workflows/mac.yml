@@ -1,0 +1,65 @@
+# What only a Mac answers, apart from ci: GitHub often has no Mac, and nothing waits for one (no pull request, check of
+# main, tag or release). On main, the newest commit only: a newer push ends the older run. Run workflow on a branch checks
+# it on a Mac before its merge. A release's Mac archive is release.yml's.
+name: mac
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # the server on a Mac, Apple clang and libc++ (#260). A Mac runs omc in Podman since paperboat#663, but this runner has no
+  # paperboatd, Podman or machine, so the [omc] tests skip
+  server-macos:
+    name: Server (macOS, build, tests)
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CCACHE_MAXSIZE: 300M
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja ccache
+      - id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-server-macos-${{ github.sha }}
+          restore-keys: ccache-server-macos-
+      - uses: ./.github/actions/cmake-downloads
+      - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      - run: cmake --build server/build
+      - run: scripts/build-pbr-service.sh >> "$GITHUB_ENV" # the tests of /__paperboat/pbr
+      - run: scripts/sandbox.sh -- server/build/articula_tests
+      - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-server-macos-${{ github.sha }}
+
+  # GitHub cancels a job no Mac took: said here in words, so that a red run isn't read as this commit's failure
+  no-mac:
+    name: was there a Mac
+    needs: [server-macos]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { actions: read }
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          none=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | select((.conclusion == "cancelled" or .conclusion == "failure") and (.runner_name // "") == "" and (.steps | length) == 0) | .name] | join(", ")')
+          if [ -z "$none" ]; then
+            echo "Every job of this run had a machine."
+          else
+            said="GitHub had no Mac for: $none. Nothing about macOS is known from them. Re-run failed jobs tries again."
+            echo "::warning title=No Mac::$said"
+            echo "$said" >> "$GITHUB_STEP_SUMMARY"
+          fi

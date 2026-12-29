@@ -2,6 +2,7 @@
 // routes; this computer's own window, while `paperboat share` shares the open hub, over that share (host.ts). Else the
 // window does none of this and asks nothing.
 import { connect } from "@paperboatlab/collab/client";
+import { goneBy, hubGoneWords } from "@paperboatlab/ui/gone-words";
 import { sharedHubPage } from "@paperboatlab/ui/workspace";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { OmcCalls, OmcClient } from "../omc/omc.ts";
@@ -88,6 +89,9 @@ async function reach(omc: OmcCalls, share: string | null, opened: () => void) {
 
 /** What a page says once the hub lets it in no more. */
 export const ENDED = "Access ended. Copy what you need, then sign in again.";
+let takenBy: string | undefined; // who took this guest out of the hub
+/** The same, in the kit's words for somebody who was taken out: signing in again doesn't bring them back. */
+export const endedWords = () => (takenBy === undefined ? ENDED : `${hubGoneWords(takenBy)[0]} Copy what you need.`);
 
 /** Writes each file that has something of this window's to write; rejects with why one isn't written. */
 export async function saveUnwritten() {
@@ -96,7 +100,7 @@ export async function saveUnwritten() {
     // moved on: the hub has this window's words, and somebody's newer ones are on their way to the file. In the trash:
     // they wait there with the file
     if (!saved && !movedOn && trash === undefined)
-      throw new Error(live.revoked() ? ENDED : (why ?? "the shared hub doesn't answer"));
+      throw new Error(live.revoked() ? endedWords() : (why ?? "the shared hub doesn't answer"));
     // words the file couldn't take are in this window alone
     if (live.recovery.size) throw new Error("Not saved: what you typed is still here");
   }
@@ -128,6 +132,26 @@ export function useAccessEnded(live: LiveFile | "wait" | "outside" | undefined, 
     };
   }, [cut]);
   return revoked || out;
+}
+
+/** Who took this guest out of the hub: the share says so once the page is let in no more (Paperboat 0.18). */
+export function useTakenOutBy(ended: boolean) {
+  const [by, setBy] = useState<string>();
+  useEffect(() => {
+    if (!ended) return;
+    let done = false;
+    const ask = async () => {
+      const response = await fetch("live/access");
+      const who = goneBy(response.status, await response.json().catch(() => undefined));
+      if (!done && who !== undefined) setBy((takenBy = who));
+    };
+    ask().catch(() => {}); // out of reach, or an older share: what is said of it stays "Access ended"
+    return () => {
+      done = true;
+      setBy((takenBy = undefined));
+    };
+  }, [ended]);
+  return by;
 }
 
 /** The live text of the shown model's `file`. A guest's page: "wait" until the hub answers, "outside" for a file that

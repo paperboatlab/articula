@@ -199,13 +199,14 @@ test("signed out and in again before the text heard of it: it goes on", { skip, 
   assert.deepEqual(errors, []);
 });
 
-test("the hub is shared again: a page from before says that its access ended, then that it can't go on", {
+test("the hub is shared again: a page from before says that its access ended, and goes on once signed in", {
   skip,
   timeout: 180_000,
 }, async (t) => {
   const hub = await threeInAHub();
   t.after(() => hub.close());
   const [{ page, errors }] = hub.people;
+  const file = path.join(hub.root, "Pendulum.mo");
   await openText(page, "Pendulum.mo");
   await hub.front.close();
   await banner(page).waitFor();
@@ -216,10 +217,10 @@ test("the hub is shared again: a page from before says that its access ended, th
   await banner(page).waitFor({ state: "detached" });
 
   await signInElsewhere(page, front);
-  await page.getByRole("dialog", { name: "Articula stopped" }).waitFor({ timeout: 20_000 });
-  await page.locator(".stage-text [role=status]", { hasText: /^saved$/ }).waitFor();
-  assert.equal(await banner(page).count(), 0, "nothing says that typing goes on");
-  assert.equal(await page.getByText("Access ended.").count(), 0);
+  await page.getByText("Access ended.").first().waitFor({ state: "detached" });
+  await typeAfter(page, "// The rod", "// typed after signing in again");
+  assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));
+  assert.equal(await page.getByRole("dialog", { name: "Articula stopped" }).count(), 0, "the page gave up");
   assert.deepEqual(errors, []);
 });
 

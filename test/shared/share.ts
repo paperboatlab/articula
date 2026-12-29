@@ -65,8 +65,7 @@ export interface Share {
   kill(): Promise<void>;
 }
 
-async function share(root: string): Promise<Share> {
-  const port = await freePort();
+async function share(root: string, port: number): Promise<Share> {
   // a group of its own: what it started goes with it at the end, also when it was killed
   const child = spawn(process.execPath, [gateway!, root], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -135,8 +134,9 @@ export async function hostAndShare() {
       await openText(page, file);
       return { name: "Host", page, errors };
     };
-    const start = async () => {
-      const one = await share(root);
+    /** Shares the hub, at `port` to start a share again at the address of one that ended. */
+    const start = async (port?: number) => {
+      const one = await share(root, port ?? (await freePort()));
       shares.push(one);
       return one;
     };

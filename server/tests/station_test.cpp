@@ -1959,6 +1959,78 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
   return signal_of(out, node);
 }
 
+// The parameters of a model's parts that the model itself sets are props, named `first.k` (#513); one left at its
+// class's default, a computed one, a `final` one and one that omc puts into the equations are none. The station then
+// runs with what a page gives for them.
+TEST_CASE("what a model sets on its parts is a prop, as first.k", "[articula][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-part-values-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Parts.mo") << R"(package P
+  model Base
+    Modelica.Blocks.Continuous.FirstOrder first(k = 3, T = 0.1);
+  end Base;
+  model Parts
+    extends Base(first(k = 4));
+    parameter Real load = 50;
+    Modelica.Blocks.Sources.Constant source(k = 1);
+    Modelica.Blocks.Math.Sum sum(k = {1, 2}, nin = 2);
+    Modelica.Blocks.Math.Gain twice(k = 2 * load);
+    Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = 10);
+    Modelica.Electrical.Analog.Basic.Resistor r(R = 100, final T_ref = 300, useHeatPort = false);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+    Modelica.Blocks.Interfaces.RealOutput y, z, w;
+  equation
+    connect(source.y, first.u);
+    connect(source.y, sum.u[1]);
+    connect(source.y, sum.u[2]);
+    connect(source.y, twice.u);
+    connect(first.y, y);
+    connect(sum.y, z);
+    connect(twice.y, w);
+    connect(supply.p, r.p);
+    connect(r.n, supply.n);
+    connect(supply.n, ground.p);
+  end Parts;
+end P;
+)";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Parts.mo", .model = "P.Parts", .out = dir / "ode"});
+  REQUIRE(r.path == "ode");
+  std::string code;
+  for (const auto& file : r.written) code += read_text(dir / "ode" / file);
+  const auto prop = [&](const std::string& id) { return code.find(".id = \"" + id + "\"") != std::string::npos; };
+  for (const char* id : {"load", "first.k", "first.T", "source.k", "sum.k[1]", "sum.k[2]", "supply.V", "r.R"}) {
+    INFO(id);
+    CHECK(prop(id));
+  }
+  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin"}) {
+    INFO(id);
+    CHECK_FALSE(prop(id));
+  }
+  CHECK_THAT(Catch::Detail::stringify(r.notices),
+             Catch::Matchers::ContainsSubstring("parameter r.useHeatPort = false is fixed in the station"));
+
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    // as the Station page keeps what was changed: on the Station's object
+    std::ofstream(dir / "set.psf") << R"({"paperboat": 1,
+  "overrides": {"objects": {"parts-1": {"props": {"first.k": 5, "sum.k[2]": 3}}}},
+  "flow": {"flow": "signal", "nodes": [
+    {"id": "parts-1", "type": "parts", "pos": [0, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}},
+    {"id": "graph-z", "type": "graph", "pos": [260, 200], "params": {}}],
+  "edges": [{"from": ["parts-1", "y"], "to": ["graph-y", "in"]}, {"from": ["parts-1", "z"], "to": ["graph-z", "in"]}]},
+  "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
+    const auto y = run_station(dir / "ode", "parts", dir / "set.psf", "graph-y");
+    REQUIRE_FALSE(y.empty());
+    CHECK(y.rbegin()->second == Catch::Approx(5));  // first.k, 20 of its time constants in
+    CHECK(signal_of(dir / "ode", "graph-z").rbegin()->second == Catch::Approx(4));  // 1 + sum.k[2]
+  }
+  fs::remove_all(dir);
+}
+
 // MotorMSD built and run on the ODE path matches QA's hand-derived ODE (reference.py: the rotor lumped into the mass,
 // m + J/r², the same model), RK4 at 0.1 ms; and a torn set that turns singular mid-run ends the run with its reason.
 TEST_CASE("a linear torn set runs as the hand-derived ODE, and a singular one stops the run (#181)",

@@ -2444,14 +2444,13 @@ using Starts = std::function<std::optional<double>(const std::string&)>;
 // `of_parts`: the parameters of its parts that the model sets (set_on_parts()); `fixed`: parameters omc evaluated, so
 // no prop can change them (unfold()); `flat`: the model as instantiateModel prints it, for its private parameters,
 // initial equations and when-clauses (none when empty); `externals`: the model's external functions with their C found
-// (generate()); without, externals_of(d); `starts`: omc's values at the start; `linear_station`: the model is a
-// linear station's, of its matrices.
+// (generate()); without, externals_of(d); `starts`: omc's values at the start.
 class SpecBuilder {
  public:
   SpecBuilder(const Dae& dae, const std::string& model_name, const std::vector<std::string>& declared,
               const std::set<std::string>& probed, const std::set<std::string>& set_parts,
               const std::set<std::string>& evaluated, std::string_view flat_model, const Externals* found,
-              const nlohmann::json& shape_list, const Starts& starts, bool linear_station)
+              const nlohmann::json& shape_list, const Starts& starts)
       : d(dae),
         model(model_name),
         components(declared),
@@ -2462,7 +2461,6 @@ class SpecBuilder {
         externals(found),
         shapes(shape_list),
         omc_starts(starts),
-        linear(linear_station),
         blocks(dae.blt) {}
 
   Spec run() {
@@ -2617,15 +2615,12 @@ class SpecBuilder {
   }
 
   // Props: the top-level parameters with a value, and those of the model's parts that the model itself sets, as
-  // `motor.R` (the fixed states' starts come with the states). A matrix's numbers are none, as a matrix is one value
-  // and a measured table has thousands of them; but a linear station's are, and its linear() follows them.
+  // `motor.R` (the fixed states' starts come with the states). A part's matrix is none, as a measured table has
+  // thousands of numbers.
   void props() {
     const std::set<std::string> priv = private_parameters(flat), finals = final_part_parameters(flat);
-    std::vector<std::pair<std::string, std::string>> computed;  // each with its binding, a matrix with none
-    std::vector<std::string> matrices, computed_matrices;       // each once: with a number of its own, and without
-    const auto once = [](std::vector<std::string>& of, std::string name) {
-      if (std::ranges::find(of, name) == of.end()) of.push_back(std::move(name));
-    };
+    std::vector<const Var*> computed;
+    std::vector<std::string> matrices;  // those of parts, with numbers of their own
     for (const auto& v : d.known) {
       const bool inside = !top_level(v);
       const std::string plain = inside ? without_subscripts(v.name) : v.name;
@@ -2633,10 +2628,8 @@ class SpecBuilder {
       if (v.variability != "parameter" || v.direction == "input" || priv.contains(v.name)) continue;
       if (v.type != "Real" && v.type != "Integer" && v.type != "Boolean") continue;
       const auto value = number(v.bind.empty() ? v.start : v.bind);
-      if (!linear && of_matrix(v.name)) {
-        // a part's matrix that is computed follows what it reads, as its numbers do: nothing to say of it
-        if (value) once(matrices, without_subscripts(v.name));
-        else if (!inside) once(computed_matrices, without_subscripts(v.name));
+      if (inside && of_matrix(v.name)) {  // said once, not for each number
+        if (value && std::ranges::find(matrices, plain) == matrices.end()) matrices.push_back(plain);
         continue;
       }
       if (inside ? finals.contains(plain) : fixed.contains(v.name)) {
@@ -2648,21 +2641,17 @@ class SpecBuilder {
       }
       if (!value) {
         // a part's value that is computed, as `R = 2 * load`, follows what it reads: nothing to say of it
-        if (!inside) computed.emplace_back(v.name, v.bind);
+        if (!inside) computed.push_back(&v);
         continue;
       }
       s.props.push_back({v.name, v.unit, *value, s.kept("prop " + v.name, *value)});
       prop_vars.insert(v.name);
     }
-    for (const auto& name : computed_matrices)
-      if (std::ranges::find(matrices, name) == matrices.end()) computed.emplace_back(name, "");
-    if (computed.size() == 1) {
-      const auto& [name, bind] = computed[0];
-      s.no_props.push_back("parameter " + name + (bind.empty() ? "" : " = " + bind) + " is computed, not a prop");
-    }
+    if (computed.size() == 1)
+      s.no_props.push_back("parameter " + computed[0]->name + " = " + computed[0]->bind + " is computed, not a prop");
     if (computed.size() > 1) {
       std::string names;
-      for (const auto& [name, bind] : computed) names += (names.empty() ? "" : ", ") + name;
+      for (const Var* v : computed) names += (names.empty() ? "" : ", ") + v->name;
       s.no_props.push_back("parameters " + names + " are computed, not props");
     }
     if (matrices.size() == 1)
@@ -3655,7 +3644,6 @@ class SpecBuilder {
   const Externals* externals;
   const nlohmann::json& shapes;
   const Starts& omc_starts;
-  const bool linear;
   std::vector<std::vector<int>> blocks;  // omc's BLT, less what nothing reads (leave_out_unread())
   std::set<std::string> unread;          // the variables those solve for
 
@@ -3719,8 +3707,8 @@ class SpecBuilder {
 Spec build(const Dae& d, const std::string& model, const std::vector<std::string>& components,
            const std::set<std::string>& probes, const std::set<std::string>& of_parts = {},
            const std::set<std::string>& fixed = {}, std::string_view flat = {}, const Externals* externals = nullptr,
-           const nlohmann::json& shapes = nlohmann::json::array(), const Starts& starts = {}, bool linear = false) {
-  return SpecBuilder(d, model, components, probes, of_parts, fixed, flat, externals, shapes, starts, linear).run();
+           const nlohmann::json& shapes = nlohmann::json::array(), const Starts& starts = {}) {
+  return SpecBuilder(d, model, components, probes, of_parts, fixed, flat, externals, shapes, starts).run();
 }
 
 // --- files ---
@@ -5585,8 +5573,7 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     const Dae dae = parse_dae(read_file(dump[1].atom));
     Externals externals = externals_of(dae);  // their C, found through omc (articula#184)
     find_c(omc, externals);
-    return build(dae, r.model, components, probed, of_parts, fixed, flat, &externals, mb.shapes, mb.starts,
-                 o.linear.has_value());
+    return build(dae, r.model, components, probed, of_parts, fixed, flat, &externals, mb.shapes, mb.starts);
   };
   // omc writes some parameters' values into the equations: a length a part is also drawn along, as that direction is
   // Evaluate = true. Without that step of its back end they stay in, so a model with such a parameter is taken again.

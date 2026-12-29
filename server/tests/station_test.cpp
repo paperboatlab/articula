@@ -1412,13 +1412,12 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
   CHECK(code.find("power") == std::string::npos);  // nor what nothing reads
-  // each element of a matrix has its own value, where omc writes the whole matrix at each; a matrix is no prop
-  CHECK(code.find(R"(p_.I_2_1 = of("I[2,1]");)") != std::string::npos);
-  CHECK(code.find(R"(.id = "I[)") == std::string::npos);
+  // each element of a matrix has its own value, where omc writes the whole matrix at each
+  CHECK(code.find(R"({.id = "I[2,1]", .default_value = of("prop I[2,1]")})") != std::string::npos);
   CHECK(code.find("p_.I_2_2 = std::max(4.0, 4.5);") != std::string::npos);
   CHECK(code.find("v.y = (p_.I_2_2 * x[0]);") < code.find("v.der_x = ((-(p_.I_2_1 * x[0])) + v.y);"));
 #ifndef _WIN32
-  if (const auto run = run_events("arrays", code, "", {0.5})) {
+  if (const auto run = run_events("arrays", code, R"({"I[2,1]", 3.5}, {"x_start", 1.0})", {0.5})) {
     INFO(run->out);
     CHECK(run->x.at(0.5)[0] == Catch::Approx(std::exp(0.5)).margin(1e-9));  // der(x) = (4.5 - 3.5) x
   }
@@ -1431,7 +1430,7 @@ TEST_CASE("a station leaves out equations of whole arrays that only a picture re
 }
 
 TEST_CASE("a station that leaves out equations keeps those its asserts and its events read", "[articula]") {
-  const std::string xml = arrays_dae("y = I[2,2] * x");
+  const std::string xml = arrays_dae("y = I[2,2] * x"), props = R"({"I[2,1]", 3.5}, {"x_start", 1.0})";
   const auto flat = [](const std::string& last) {
     return "class Arrays\n  Real x(start = 1.0, fixed = true);\n  Real y;\n  Real power;\nequation\n"
            "  der(x) = -I[2,1] * x + y;\n  y = I[2,2] * x;\n  power = y * x;\n" +
@@ -1448,14 +1447,14 @@ TEST_CASE("a station that leaves out equations keeps those its asserts and its e
   INFO(code);
   CHECK(code.find("world") == std::string::npos);
 #ifndef _WIN32
-  if (const auto run = run_events("arrays", code, "", {0.2, 0.5})) {
+  if (const auto run = run_events("arrays", code, props, {0.2, 0.5})) {
     INFO(run->out);
     CHECK(run->x.at(0.2)[0] == Catch::Approx(std::exp(0.2)).margin(1e-9));
     CHECK(run->ended == "too much power (at 0.346574 s)");
   }
   // an event's too: x goes back to 1 there, and has 1 s - ln(2)/2 left
   const std::string back = flat("  when power > 9.0 then\n    reinit(x, 1.0);\n  end when;\n");
-  if (const auto run = run_events("arrays", ode_of(xml, "Arrays", back), "", {0.2, 0.6})) {
+  if (const auto run = run_events("arrays", ode_of(xml, "Arrays", back), props, {0.2, 0.6})) {
     INFO(run->out);
     CHECK(run->x.at(0.6)[0] == Catch::Approx(std::exp(0.6) / std::sqrt(2.0)).margin(1e-6));
   }
@@ -1965,8 +1964,8 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
 
 // The parameters of a model's parts that the model itself sets are props, named `first.k` (#513); one left at its
 // class's default, a computed one, a `final` one and one that omc puts into the equations are none, nor is a number of
-// a matrix, the model's own or a part's: each matrix is said once. The station then runs with what a page gives for the
-// props, and with the matrices as the model writes them.
+// a part's matrix: each such matrix is said once. The model's own matrix is a prop for each number. The station then
+// runs with what a page gives for the props, and with the parts' matrices as the model writes them.
 TEST_CASE("what a model sets on its parts is a prop, as first.k", "[articula][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-part-values-test";
@@ -2014,23 +2013,24 @@ end P;
   std::string code;
   for (const auto& file : r.written) code += read_text(dir / "ode" / file);
   const auto prop = [&](const std::string& id) { return code.find(".id = \"" + id + "\"") != std::string::npos; };
-  for (const char* id : {"load", "first.k", "first.T", "source.k", "sum.k[1]", "sum.k[2]", "supply.V", "r.R"}) {
+  for (const char* id : {"load", "gains[1,1]", "gains[1,2]", "first.k", "first.T", "source.k", "sum.k[1]", "sum.k[2]",
+                         "supply.V", "r.R"}) {
     INFO(id);
     CHECK(prop(id));
   }
-  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin", "gains[1,1]",
-                         "mix.K[1,1]", "space.A[1,1]", "space.B[2,1]", "space.D[1,1]"}) {
+  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin", "mix.K[1,1]",
+                         "space.A[1,1]", "space.B[2,1]", "space.D[1,1]"}) {
     INFO(id);
     CHECK_FALSE(prop(id));
   }
-  // one line for the matrices; `mix.K` follows `gains`, and has no word of its own
+  // one line for the parts' matrices; `mix.K` follows `gains`, and has no word of its own
   const auto said = std::ranges::find_if(
       r.left_out, [](const std::string& line) { return line.find("they are matrices") != std::string::npos; });
   REQUIRE(said != r.left_out.end());
   INFO(*said);
-  for (const char* name : {"gains", "space.A", "space.B", "space.C", "space.D"})
-    CHECK(said->find(name) != std::string::npos);
+  for (const char* name : {"space.A", "space.B", "space.C", "space.D"}) CHECK(said->find(name) != std::string::npos);
   CHECK(said->find('[') == std::string::npos);
+  CHECK(said->find("gains") == std::string::npos);
   CHECK(said->find("mix.K") == std::string::npos);
   CHECK_THAT(Catch::Detail::stringify(r.notices),
              Catch::Matchers::ContainsSubstring("parameter r.useHeatPort = false is fixed in the station"));
@@ -2039,7 +2039,7 @@ end P;
       std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
     // as the Station page keeps what was changed: on the Station's object
     std::ofstream(dir / "set.psf") << R"({"paperboat": 1,
-  "overrides": {"objects": {"parts-1": {"props": {"first.k": 5, "sum.k[2]": 3}}}},
+  "overrides": {"objects": {"parts-1": {"props": {"first.k": 5, "sum.k[2]": 3, "gains[1,2]": 7}}}},
   "flow": {"flow": "signal", "nodes": [
     {"id": "parts-1", "type": "parts", "pos": [0, 0], "params": {}},
     {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}},
@@ -2053,7 +2053,7 @@ end P;
     REQUIRE_FALSE(y.empty());
     CHECK(y.rbegin()->second == Catch::Approx(5));  // first.k, 20 of its time constants in
     CHECK(signal_of(dir / "ode", "graph-z").rbegin()->second == Catch::Approx(4));  // 1 + sum.k[2]
-    CHECK(signal_of(dir / "ode", "graph-v").rbegin()->second == Catch::Approx(5));  // gains, the model's 2 + 3
+    CHECK(signal_of(dir / "ode", "graph-v").rbegin()->second == Catch::Approx(9));  // gains, 2 + the changed 7
     CHECK(signal_of(dir / "ode", "graph-s").rbegin()->second == Catch::Approx(2));  // both states of space at 1
   }
   fs::remove_all(dir);

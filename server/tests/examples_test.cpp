@@ -1,4 +1,5 @@
 // Examples: listed, opened, copied, and read-only in place.
+#include "results_files.hpp"
 #include "support.hpp"
 
 #include "../src/state.hpp"
@@ -151,6 +152,7 @@ TEST_CASE(
       {{"op", "open"}, {"file", (ex / "Dropped.mo").string()}, {"content", "model Dropped end Dropped;"}});  // a drop
   refused({{"op", "open"}, {"file", "Fresh.mo"}, {"new", true}});  // New model: a bare name lands in the workspace
   refused({{"op", "generate"}, {"source", plant}, {"model", "Plant"}, {"out", (ex / "build").string()}});
+  const ServerKeeps keeps;
   mo::server_state().kept.add(mo::server_state().kept.began(), {.model = "Plant"},
                               {{"t", {0.0}}, {"series", {{"x", {1.0}}}}, {"names", {"x"}}});
   refused({{"op", "transfer"},

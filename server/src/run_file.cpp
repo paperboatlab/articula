@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <set>
 
@@ -54,21 +55,6 @@ std::optional<V> value_of(const json& v) {
   return std::nullopt;
 }
 
-// A signal's id holds no bracket, and `t` is the table's time: each variable's id, in order. Its own name stays its name.
-std::vector<std::string> ids_of(const json& names) {
-  std::vector<std::string> ids{"t"};
-  std::set<std::string> taken{"t"};
-  for (const json& name : names) {
-    std::string base = name.get<std::string>();
-    std::ranges::replace(base, '[', '(');
-    std::ranges::replace(base, ']', ')');
-    std::string id = base;
-    for (int n = 2; !taken.insert(id).second; ++n) id = base + "_" + std::to_string(n);
-    ids.push_back(std::move(id));
-  }
-  return ids;
-}
-
 pbr::Parameter parameter(const char* kind, const std::string& name, const json& value, const json& facts_text,
                          const std::string& unit) {
   pbr::Parameter p{.kind = kind, .name = name};
@@ -109,9 +95,10 @@ V manifest_of(const RunFile& f, const std::vector<std::string>& ids) {
   std::vector<V> signals;
   for (std::size_t i = 0; i < names.size(); ++i) {
     const std::string name = names[i].get<std::string>();
-    V signal = table_of({{"id", V(ids[i + 1])}, {"table", V("main")}});
+    if (ids[i] == "t") continue;
+    V signal = table_of({{"id", V(ids[i])}, {"table", V("main")}});
     // the kit makes its tree of the path, else of the id: said only where the two differ, as an array's elements
-    if (ids[i + 1] != name) signal.set("name", V(name)), signal.set("path", V(name));
+    if (ids[i] != name) signal.set("name", V(name)), signal.set("path", V(name));
     if (const auto u = units.find(name); u != units.end()) signal.set("unit", V(u->get<std::string>()));
     if (const auto d = f.facts.descriptions.find(name); d != f.facts.descriptions.end())
       signal.set("description", V(d->get<std::string>()));
@@ -157,14 +144,38 @@ std::vector<pbr::LogLine> log_of(const json& head) {
 
 }  // namespace
 
+// Each variable's id, in order: a signal's holds no bracket, and no two are the same. Its own name stays its name.
+std::vector<std::string> column_ids(const json& names) {
+  std::vector<std::string> ids;
+  std::set<std::string> taken{"t"};
+  for (const json& name : names) {
+    std::string base = name.get<std::string>();
+    if (base == "time") {
+      ids.emplace_back("t");
+      continue;
+    }
+    std::ranges::replace(base, '[', '(');
+    std::ranges::replace(base, ']', ')');
+    std::string id = base;
+    for (int n = 2; !taken.insert(id).second; ++n) id = base + "_" + std::to_string(n);
+    ids.push_back(std::move(id));
+  }
+  return ids;
+}
+
 pbr::Value results_manifest(const RunFile& run) {
-  return manifest_of(run, ids_of(run.head.value("names", json::array())));
+  return manifest_of(run, column_ids(run.head.value("names", json::array())));
 }
 
 bool fill_results(pbr::RunWriter& w, const RunFile& run, const std::string& own, const Values& values,
                   const std::function<bool()>& cancelled) {
   const json names = run.head.value("names", json::array());
-  const std::vector<std::string> ids = ids_of(names);
+  // the table's columns, and which of `values` each has
+  std::vector<std::string> ids{"t"};
+  std::vector<std::size_t> of{0};
+  const std::vector<std::string> all = column_ids(names);
+  for (std::size_t i = 0; i < all.size(); ++i)
+    if (all[i] != "t") ids.push_back(all[i]), of.push_back(i + 1);
   w.add(kRunPart, own, "application/json", "extension");
   for (const auto& [path, text] : run.facts.sources) w.source(path, text, {}, "model");
   const json parameters = run.head.value("parameters", json::object()), units = run.head.value("units", json::object());
@@ -187,7 +198,7 @@ bool fill_results(pbr::RunWriter& w, const RunFile& run, const std::string& own,
     std::vector<pbr::Datum> row(width);
     for (std::size_t from = 0; from < values.rows && !cancelled(); from += block) {
       const std::size_t count = std::min(block, values.rows - from);
-      for (std::size_t c = 0; c < width; ++c) values.read(c, from, count, held.data() + c * block);
+      for (std::size_t c = 0; c < width; ++c) values.read(of[c], from, count, held.data() + c * block);
       for (std::size_t r = 0; r < count; ++r) {
         for (std::size_t c = 0; c < width; ++c) {
           const double v = held[c * block + r];
@@ -226,6 +237,76 @@ std::optional<fs::path> write_run_file(const pbr::Client& service, const std::st
   w.close(pbr::Form::folder);
   unfinished.made = nullptr;
   return paperboat_home() / "cache" / "pbr" / "spool" / spool / w.path();
+}
+
+Values read_run_file(const pbr::Client& service, const fs::path& file, const std::vector<std::string>& ids,
+                     std::size_t rows, const fs::path& scratch) {
+  const fs::path in = file.lexically_relative(paperboat_home() / "cache" / "pbr" / "spool");
+  // a list of ids, each percent-encoded by itself (the service's api.md 1.3): a matrix element's id has a comma
+  std::string columns;
+  for (const std::string& id : ids) {
+    if (!columns.empty()) columns += ',';
+    for (const char c : id)
+      if (c == '%') columns += "%25";
+      else if (c == ',') columns += "%2C";
+      else columns += c;
+  }
+  pbr::ServiceAnswer answer = service.ask({.route = "results/rows",
+                                           .query = {{"root", "spool:" + in.begin()->string()},
+                                                     {"path", in.lexically_relative(*in.begin()).generic_string()},
+                                                     {"table", "main"},
+                                                     {"columns", columns.empty() ? "t" : columns}}});
+  if (answer.status != 200) {
+    const json said = json::parse(answer.rest(), nullptr, false);
+    throw pbr::Error(said.is_object() ? said.value("/error/message"_json_pointer, "") : "results/rows");
+  }
+  // columns frames (api.md 1.3): a JSON line, then each column's values and, where some are missing, its mask
+  std::string held, piece;
+  const auto take = [&](std::size_t bytes) {
+    while (held.size() < bytes) {
+      if (!answer.next(piece)) throw pbr::Error("the results service's answer ends early");
+      held += piece;
+    }
+    std::string out = held.substr(0, bytes);
+    held.erase(0, bytes);
+    return out;
+  };
+  const auto line = [&] {
+    std::size_t end;
+    while ((end = held.find('\n')) == std::string::npos) {
+      if (!answer.next(piece)) return std::string();
+      held += piece;
+    }
+    return take(end + 1);
+  };
+  return values_by_blocks(rows, ids.size() + 1, scratch, [&](std::vector<std::vector<double>>& block) -> std::size_t {
+    const std::string first = line();
+    if (first.empty()) return 0;
+    const json head = json::parse(first);
+    const std::size_t count = head.at("rows").get<std::size_t>();
+    const json& columns_of = head.at("columns");
+    if (columns_of.size() != block.size()) throw pbr::Error("the results service answered other columns");
+    for (std::size_t c = 0; c < block.size(); ++c) {
+      const std::string type = columns_of[c].value("type", "f64");
+      const std::string data = take(count * (type == "bool" ? 1 : 8));
+      block[c].resize(count);
+      for (std::size_t r = 0; r < count; ++r)
+        if (type == "bool") {
+          block[c][r] = data[r] ? 1 : 0;
+        } else if (type == "i64") {
+          std::int64_t v;
+          std::memcpy(&v, data.data() + 8 * r, 8);
+          block[c][r] = static_cast<double>(v);
+        } else {
+          std::memcpy(&block[c][r], data.data() + 8 * r, 8);
+        }
+      if (!columns_of[c].value("missing", false)) continue;
+      const std::string mask = take((count + 7) / 8);
+      for (std::size_t r = 0; r < count; ++r)
+        if (mask[r / 8] & (1 << (r % 8))) block[c][r] = std::nan("");
+    }
+    return count;
+  });
 }
 
 }  // namespace articula

@@ -34,6 +34,7 @@ struct Rig {
   std::string modifiers, declarations, equations;  // of that class
   std::map<std::string, std::string> ports;        // a variable of it → its port's name, where that is another
   std::vector<std::string> variables;              // its port variables, pins in the board's order
+  std::map<std::string, std::string> units;        // of the ports that have one, by name
   std::set<std::string> open;                      // inputs that take -1 while nothing drives them
   bool board = false;                              // without one the station is the model's own
 

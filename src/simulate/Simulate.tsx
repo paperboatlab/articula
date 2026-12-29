@@ -72,7 +72,7 @@ import {
 } from "./solver.ts";
 import { MOVED, type Moved, takeOver } from "./kept.ts";
 import type { Param, StudioModel } from "../model/types.ts";
-import type { Actions, RunFailure, Stimulus } from "../store/index.tsx";
+import type { Actions, HeldInputs, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
 import { type KeptRun, type KeptRuns, type Of, runEnded, type SharedRun } from "../omc/omc.ts";
 import { HELP, toast } from "../shell/docs.ts";
@@ -580,14 +580,23 @@ export function Simulate({
   // stimuli and warnings read the current model; another one runs with its inputs as they start. An input that is
   // switched off (`if useV`) has no row, and what was set for it waits until it is on again (articula#568).
   const off = new Set(model.components.filter((c) => c.condition?.on === false).map((c) => c.name));
-  const inputs = own ? model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name) : [];
-  const [held, setHeld] = useState<Record<string, number[]>>({});
+  const [held, setHeld] = useState<HeldInputs>({ inputs: {} });
+  // a board's wired pins are inputs of a run too: the server names them
+  const board = own && model.components.some((c) => /^PaperboatBoards\.(?!Parts\.)/.test(c.class));
+  const inputs = own
+    ? [
+        ...model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name),
+        ...(board ? (held.pins ?? []) : []),
+      ]
+    : [];
   const warnings = own ? outputWarnings(model, unbalanced) : [];
   const ranAt = session.list.find((r) => r.run === session.open);
   // a unit is as the model says it, else as its open run had the input
   const unitOfInput = (name: string) => {
     const units = session.run?.units;
-    return model.entries.find((e) => e.name === name)?.unit ?? units?.[name] ?? units?.[`${name}[1]`];
+    return (
+      model.entries.find((e) => e.name === name)?.unit ?? held.units?.[name] ?? units?.[name] ?? units?.[`${name}[1]`]
+    );
   };
   // the model whose run shows: another than the one to simulate, once a card of it is opened
   const [other, setOther] = useState<string | null>(null);
@@ -697,12 +706,12 @@ export function Simulate({
   }, [changes.length > 0, model, runVersion, target]); // eslint-disable-line react-hooks/exhaustive-deps
   // what the run holds the inputs at, for their rows. omc does nothing else while it works that out, seconds for a large
   // model: asked while the rows are shown, once the edits pause, and once for a model as it is.
-  const rowsShown = inView && inputs.length > 0;
+  const rowsShown = inView && (inputs.length > 0 || board);
   const askedOf = useRef<StudioModel | null>(null);
   const lastAsked = useRef("");
   useEffect(() => {
     askedOf.current = null;
-    setHeld({});
+    setHeld({ inputs: {} });
   }, [idOf(model)]);
   useEffect(() => {
     if (!rowsShown || askedOf.current === model) return;
@@ -1450,7 +1459,7 @@ export function Simulate({
           {said.at(-1)!.text}
         </p>
       )}
-      <Inputs inputs={inputs} units={unitOfInput} held={held} value={stimuli} onChange={setStimuli} />
+      <Inputs inputs={inputs} units={unitOfInput} held={held.inputs} value={stimuli} onChange={setStimuli} />
       {own && (
         <Parameters
           model={model}

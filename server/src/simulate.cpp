@@ -3,6 +3,7 @@
 
 #include "columns.hpp"
 #include "ops.hpp"
+#include "rig.hpp"
 #include "shared.hpp"
 #include "partial.hpp"
 #include "run_log.hpp"
@@ -711,7 +712,8 @@ std::string build_fingerprint(Omc& omc) {
   const std::vector<std::string> libraries = libraries_dirs(omc);
   std::string all;
   for (const auto& c : parse_value(omc.call("getClassNames()")).items) {
-    if (c.atom == "ArticulaSimHarness") continue;  // rebuilt from the run's inputs, which the signature has
+    // rebuilt from the run's inputs, which the signature has, and a rig's class from the model (RigClass)
+    if (c.atom == "ArticulaSimHarness" || c.atom.ends_with("__articula_rig")) continue;
     const std::string source = text_of(omc.call("getSourceFile(" + c.atom + ")"));
     if (std::ranges::any_of(libraries, [&](const std::string& d) { return source.starts_with(d); })) continue;
     // with its file: another file's class may read the same
@@ -878,9 +880,30 @@ bool build_fresh(Omc& omc, const std::string& model) {
 
 json op_build_fresh(Omc& omc, const json& in) { return json{{"fresh", build_fresh(omc, user_model(in))}}; }
 
+namespace {
+
+// The class whose inputs a run of `model` can drive: with a board, what Export › Station makes of it (rig.hpp), where
+// each wired pin is an input, held at -1 as open. Where export refuses the rig, the model as it is.
+struct Wired {
+  Rig rig;
+  std::optional<RigClass> made;
+  std::string of;
+  Wired(Omc& omc, const std::string& model) : of(model) {
+    try {
+      rig = rig_of(omc, model);
+      if (!rig.board) return;
+      made.emplace(omc, rig, model);
+      of = made->around(model);
+    } catch (const GenerateError&) {}
+  }
+};
+
+}  // namespace
+
 /** What a run holds each Real, Integer and Boolean input at while no stimulus is set, for its row: {"u": [5]}, an array's
-    elements in order, 1 for true. Worked out once for the code as omc holds it: a large model takes omc seconds, and
-    each window that shows the rows asks. */
+    elements in order, 1 for true; with a board, its `pins` that are inputs too, and their `units` where they have one.
+    Worked out once for the code as omc holds it: a large model takes omc seconds, and each window that shows the rows
+    asks. */
 json op_inputs(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   const auto alone = omc.alone();
@@ -890,18 +913,26 @@ json op_inputs(Omc& omc, const json& in) {
   {
     const std::lock_guard lock(simulate.held_mutex);
     if (const auto it = simulate.held.find(model); it != simulate.held.end() && it->second.first == state)
-      return json{{"inputs", it->second.second}};
+      return it->second.second;
   }
   json held = json::object();
-  for (const auto& i : top_inputs(omc, model)) {
+  const Wired wired(omc, model);
+  for (const auto& i : top_inputs(omc, wired.of)) {
     const auto v = i.value == "true" ? 1.0 : i.value == "false" ? 0.0 : parse_num(i.value);
     if (!i.type.empty() && v) held[i.base].push_back(*v);
   }
+  json reply{{"inputs", held}};
+  if (wired.made) {
+    // in the board's order, the model's own inputs not among them
+    for (const std::string& port : wired.rig.variables)
+      if (wired.rig.open.contains(port)) reply["pins"].push_back(port);
+    if (!wired.rig.units.empty()) reply["units"] = wired.rig.units;
+  }
   if (!held.empty()) {  // none may be for want of a library, which is no part of the state
     const std::lock_guard lock(simulate.held_mutex);
-    simulate.held[model] = {state, held};
+    simulate.held[model] = {state, reply};
   }
-  return json{{"inputs", held}};
+  return reply;
 }
 
 namespace {
@@ -1154,11 +1185,19 @@ Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::ato
   // right by itself.
   const json given = in.value("inputs", json::object());
   auto inputs = top_inputs(omc, model);
+  // a stimulus for what isn't the model's input is for a board's pin: the run is of the model as the pins are inputs
+  std::optional<Wired> wired;
+  for (const auto& [name, stimulus_of] : given.items())
+    if (std::ranges::none_of(inputs, [&](const Input& i) { return i.base == name; })) {
+      wired.emplace(omc, model);
+      inputs = top_inputs(omc, wired->of);
+      break;
+    }
   if (std::ranges::all_of(inputs, [&](const Input& i) { return i.as_omc && !given.contains(i.base); })) inputs.clear();
   const std::string harness = "ArticulaSimHarness";
   const std::string prefix = inputs.empty() ? "" : "m.";
   if (!inputs.empty()) {
-    std::string text = "model " + harness + "\n  " + model + " m;\nequation\n";
+    std::string text = "model " + harness + "\n  " + (wired ? wired->of : model) + " m;\nequation\n";
     for (const auto& i : inputs)
       if (!i.value.empty())
         text += "  m." + i.name + " = " +

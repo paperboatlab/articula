@@ -4,14 +4,14 @@
 // ExampleOffer: what the package adds, from its install's dry run), and Install and open installs it as every
 // install does (package_install), then opens it.
 import { useCallback, useEffect, useState } from "react";
-import { offeredVersion, useExampleOffer, type Example, type OfferedExample, type useToasts } from "@paperboatlab/ui";
+import { offeredVersion, useExampleOffer, type Example, type useToasts } from "@paperboatlab/ui";
 import type { MessageId } from "../messages.ts";
 import type { OmcClient } from "../omc/omc.ts";
 import { failed, toast } from "../shell/docs.ts";
 import { waitJob } from "./make.ts";
 
 /** An example to offer with the package to install for it. */
-export type Offer = Omit<OfferedExample, "key" | "adds">;
+export type Offer = Pick<Example, "id" | "name" | "package" | "version" | "index">;
 
 /** Installs a package as every install does, to its end; without a version, the one the dry run gives. */
 export async function installPackage(
@@ -48,13 +48,7 @@ export function useExamples(
   useEffect(() => void readExamples(), [readExamples]);
   useEffect(() => void (searching && readExamples()), [searching, readExamples]);
   // one of a package you don't have is offered first, then installed and opened (the kit's useExampleOffer)
-  const {
-    offer,
-    offerExample,
-    closeOffer,
-    openExample,
-    adapter: offerAdapter,
-  } = useExampleOffer({
+  const { offer, offerExample, openExample } = useExampleOffer({
     examples,
     open: (id) => omc.op("example_open", copyTo ? { example: id, to: copyTo } : { example: id }),
     plan: (pkg) => omc.op("package_plan", { package: pkg }),
@@ -76,5 +70,5 @@ export function useExamples(
     },
     failed: (e) => fail(e instanceof Error ? e : new Error(String(e)), "articula.msg.example-not-opened"),
   });
-  return { examples, offer, offerExample, closeOffer, openExample, offerAdapter };
+  return { examples, offer, offerExample, openExample };
 }

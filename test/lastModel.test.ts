@@ -1,6 +1,6 @@
 // End to end in a browser: Delete on the only model takes it to the trash and the window shows its empty start. The
-// toast's Undo and Ctrl Z in Files bring it back, and New model starts another from there. Needs what
-// deleteMany.test.ts needs.
+// toast's Undo and Ctrl Z in Files, with no row left in the tree, bring it back, and New model starts another from
+// there. Needs what deleteMany.test.ts needs.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -17,8 +17,7 @@ test("the only model can go to the trash; Undo brings it back, and New model sta
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
   const file = (name: string) => path.join(work, `${name}.mo`);
-  fs.writeFileSync(file("Tank"), "model Tank\nend Tank;\n");
-  fs.writeFileSync(path.join(work, "notes.txt"), "kept\n"); // a row that stays, for Ctrl Z in Files to reach
+  fs.writeFileSync(file("Tank"), "model Tank\nend Tank;\n"); // the only row: with it gone the tree is empty
   const { page, close } = await startApp(file("Tank"), tmp);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

@@ -104,6 +104,39 @@ for (const ends of [false, true])
     }
   });
 
+test("a guest trashes the only model, which the host has open: the host keeps it, the guest's Undo brings it back", {
+  skip: needsShare(...parts),
+  timeout: 240_000,
+}, async () => {
+  const hub = await hostAndShare();
+  try {
+    const file = path.join(hub.root, "Pendulum.mo"); // Control/Balance.mo is in no package: no class to show instead
+    const running = await hub.start();
+    const host = await hub.open("Pendulum.mo");
+    await host.page.locator(".file-row", { hasText: "Control" }).click();
+    assert.ok(await until(() => isLive(host)), "the host's window didn't join");
+    const ada = await hub.join(running, "Ada", watch);
+    await openText(ada.page, "Pendulum.mo");
+
+    await trashed(ada, file);
+    await ada.page.getByRole("main", { name: "No model open" }).waitFor();
+    const gone = banner(host, "Moved to the trash");
+    await gone.waitFor();
+    assert.ok((await textSeen(host.page)).includes("model Pendulum"), "the text left the host's screen");
+
+    await ada.page.locator(".toast", { hasText: "Pendulum" }).getByRole("button", { name: "Undo" }).click();
+    assert.ok(await until(() => fs.existsSync(file)), "it didn't come back");
+    await ada.page.getByRole("main", { name: "Pendulum" }).waitFor();
+    await gone.waitFor({ state: "detached" });
+    const after = "// typed after it came back";
+    await typeAfter(host.page, "parameter Real l", after);
+    assert.ok(await until(() => read(file).includes(after)), read(file));
+    assert.deepEqual([...host.errors, ...ada.errors], []);
+  } finally {
+    await hub.close();
+  }
+});
+
 test("a model the host trashes while a guest types in it is locked for the guest until it is restored", {
   skip: needsShare(...parts) || (!passesMoved() && "this Paperboat's share doesn't pass on what the host trashed"),
   timeout: 240_000,

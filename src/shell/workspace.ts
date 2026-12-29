@@ -140,10 +140,3 @@ export function openDoc(docs: Doc[], doc: Doc): Doc[] {
 export function closeDoc(docs: Doc[], file: string): Doc[] {
   return docs.filter((d) => d.file !== file);
 }
-
-/** Where to go when the active document closes: the next tab, else the previous, else none. */
-export function neighbour(docs: Doc[], file: string): Doc | undefined {
-  const at = docs.findIndex((d) => d.file === file);
-  if (at < 0) return undefined;
-  return docs[at + 1] ?? docs[at - 1];
-}

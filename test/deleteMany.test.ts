@@ -1,5 +1,5 @@
-// End to end in a browser (paperboat-ui#440): Delete on several chosen rows of Files. Choosing every class trashes
-// none of them, so the last open document stays; some of them go as one step, with one toast and one Undo. Needs the
+// End to end in a browser (paperboat-ui#440): Delete on several chosen rows of Files. They go as one step, with one
+// toast and one Undo, and with every class chosen the window shows its empty start meanwhile. Needs the
 // built page (npm run build), the built server (npm run build:server), omc (paperboat's omc runtime) and a Chrome or
 // Chromium; skipped without.
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("deleteMany.test.ts", { omc: true });
 
-test("choosing every class can't trash the last open document; some go as one step", {
+test("chosen classes go to the trash as one step, all of them too", {
   skip,
   timeout: 300_000,
 }, async () => {
@@ -26,13 +26,6 @@ test("choosing every class can't trash the last open document; some go as one st
     await page.getByRole("tab", { name: "Files" }).click();
     const row = (name: string) =>
       page.locator(".side-files").getByRole("treeitem", { name: new RegExp(`\\b${name}\\b`) });
-
-    await row("Tank").click();
-    await row("Other").click({ modifiers: ["Shift"] }); // every class
-    await page.keyboard.press("Delete");
-    await page.waitForTimeout(3000);
-    assert.deepEqual(there(), names, "every class chosen: none goes");
-    assert.equal(await page.getByRole("main", { name: "Tank" }).count(), 1);
 
     await row("Other").click();
     await row("Pipe").click({ modifiers: ["ControlOrMeta"] });
@@ -52,6 +45,16 @@ test("choosing every class can't trash the last open document; some go as one st
     await page.locator(".toast", { hasText: "2 items" }).getByRole("button", { name: "Undo" }).click();
     for (let i = 0; i < 100 && there().length < 3; i++) await page.waitForTimeout(100);
     assert.deepEqual(there(), names, "one Undo brings both back");
+
+    await row("Tank").click();
+    await row("Other").click({ modifiers: ["Shift"] }); // every class
+    await page.keyboard.press("Delete");
+    await page.getByRole("main", { name: "No model open" }).waitFor({ timeout: 60_000 });
+    assert.deepEqual(there(), []);
+    await page.locator(".toast", { hasText: "3 items" }).getByRole("button", { name: "Undo" }).click();
+    // one of those that were open shows again
+    await page.getByRole("main", { name: /^(Other|Pipe|Tank)$/ }).waitFor({ timeout: 60_000 });
+    assert.deepEqual(there(), names);
   } finally {
     await close();
   }

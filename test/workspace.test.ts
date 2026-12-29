@@ -5,7 +5,6 @@ import {
   closeDoc,
   emptyFiles,
   inside,
-  neighbour,
   openClassKind,
   openDoc,
   openingFile,
@@ -69,16 +68,12 @@ test("documents open once and keep their order", () => {
   assert.deepEqual(openDoc([a], { ...a, name: "Renamed" }), [{ ...a, name: "Renamed" }]);
 });
 
-test("closing a document leaves a neighbour to show, never a hole", () => {
+test("closing a document takes only that one from the list", () => {
   const docs: Doc[] = [
     { file: "/w/A.mo", name: "A" },
     { file: "/w/B.mo", name: "B" },
     { file: "/w/C.mo", name: "C" },
   ];
-  assert.equal(neighbour(docs, "/w/A.mo")?.name, "B");
-  assert.equal(neighbour(docs, "/w/B.mo")?.name, "C");
-  assert.equal(neighbour(docs, "/w/C.mo")?.name, "B");
-  assert.equal(neighbour(docs, "/w/none.mo"), undefined);
   assert.deepEqual(closeDoc(docs, "/w/B.mo"), [docs[0], docs[2]]);
 });
 

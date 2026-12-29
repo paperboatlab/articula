@@ -129,6 +129,8 @@ class Kept {
   void open(const Pins& pins, const std::filesystem::path& root, bool may_write = true);
   // No folder is open any more, or the server ends: none is kept.
   void clear();
+  // The server is told to end: no results file is written from now on, and what waits for one is let go, run-gone.
+  void end();
 
  private:
   struct Run {
@@ -167,7 +169,7 @@ class Kept {
   // of which only the wanted ones are to be read.
   Values curves(const Opened& run, const std::function<bool(const std::string&)>& wanted);
   std::filesystem::path scratch();  // a path of its own, for what is read
-  // Waits until no results file of the run is to be written.
+  // Waits until no results file of the run is to be written. Throws run-gone when the server ends meanwhile.
   void await(const std::string& of, int run);
   nlohmann::json listed(const std::string& of, const Person& person) const;
   Run* find(const std::string& of, int run);

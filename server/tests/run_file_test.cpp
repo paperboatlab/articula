@@ -4,6 +4,7 @@
 
 #ifndef _WIN32
 
+#include <array>
 #include <future>
 #include <iostream>
 
@@ -364,6 +365,38 @@ TEST_CASE("a run whose results file is being written is waited for, or said to b
   kept.written();
   CHECK(gave_up == 1);
   CHECK(began == 3);  // the one that waited is not begun
+}
+
+TEST_CASE("the server ends while requests wait for a results file: they are let go, and no more is written",
+          "[run-file]") {
+  const Home home("articula-run-file-ends");
+  mo::Kept kept;
+  by_library(kept);
+  std::atomic<int> began = 0;
+  kept.write = [&](const std::string&, const mo::RunFile&, const mo::Values&,
+                   const std::function<bool()>& cancelled) -> std::optional<fs::path> {
+    ++began;
+    while (!cancelled()) std::this_thread::sleep_for(milliseconds(5));
+    return std::nullopt;
+  };
+  add(kept, a_run(5, 1));
+  add(kept, a_run(5, 2));
+  until([&] { return began == 1; });
+  // a card that is kept, an export and a pin, all of the run behind the one being written
+  auto card = std::async(std::launch::async, [&kept] { kept.result("Drive", 2, {}, {"w"}); });
+  auto exported = std::async(std::launch::async, [&kept] { kept.values("Drive", 2, nullptr); });
+  auto pinned = std::async(std::launch::async, [&kept] { kept.pin("Drive", 2, true); });
+  const std::array waiting{&card, &exported, &pinned};
+  for (auto* one : waiting) CHECK(one->wait_for(milliseconds(50)) == std::future_status::timeout);
+  kept.end();
+  for (auto* one : waiting) {
+    const bool let_go = one->wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+    CHECK(let_go);
+    if (!let_go) kept.clear();  // a failure, not a hang
+    CHECK_THROWS_WITH(one->get(), ContainsSubstring("results are gone"));
+  }
+  kept.written();
+  CHECK(began == 1);  // the one behind is not begun
 }
 
 TEST_CASE("a run that goes while its results file is written has none", "[run-file]") {

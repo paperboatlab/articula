@@ -940,10 +940,12 @@ bool Kept::bring(const std::string& of, int n) {
 
 void Kept::await(const std::string& of, int n) {
   std::unique_lock lock(mutex_);
-  work_.wait(lock, [&] {
+  const std::stop_token ends = writer_.get_stop_token();
+  work_.wait(lock, ends, [&] {
     const Run* run = find(of, n);
     return !run || !run->writing;
   });
+  if (ends.stop_requested()) throw say("articula.msg.run-gone");  // what would come after the wait isn't begun
 }
 
 Kept::Opened Kept::opened(const std::string& of, int n, const Person& person, bool wait) {
@@ -1117,6 +1119,13 @@ void Kept::start_writer() {
 void Kept::clear() {
   std::lock_guard lock(mutex_);
   forget();
+}
+
+void Kept::end() {
+  std::lock_guard lock(mutex_);
+  waiting_.clear();
+  writer_.request_stop();  // wakes the writer and, with its stop, those in `await`
+  work_.notify_all();      // and `written`, with nothing queued any more
 }
 
 void Kept::forget() {

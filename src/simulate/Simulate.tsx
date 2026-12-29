@@ -278,6 +278,16 @@ const forFigure = ({ run, list, read }: Pick<Session, "run" | "list" | "read">):
     ...((run?.kept?.run === r.run ? run : read[r.run]) ?? { t: [], series: {} }),
     rows: r.rows,
   }));
+/** What of a run's curves this window has in memory: of the one that shows, and of those that it showed before. None of
+ *  one that it only heard of. */
+const curvesOf = ({ run, read }: Pick<Session, "run" | "read">, n: number): Read | undefined => {
+  const had = run?.kept?.run === n ? run : read[n];
+  return had?.t ? had : undefined;
+};
+/** Whether there is something of `run` to show: its results file, or its curves in memory. */
+const shows = (session: Session, run: KeptRun) => !(run.writing || run.unwritten) || !!curvesOf(session, run.run);
+/** The newest of `runs` that there is something of to show: what the variables are read of, and what Export writes. */
+const newestShown = (session: Session, runs: KeptRun[]) => runs.filter((r) => shows(session, r)).at(-1);
 const unusedValues = (unused: NonNullable<Run["unused"]>) => unused.map((u) => `${u.name} = ${u.value}`).join(", ");
 /** What a run says in the Messages list: the values it went without, then what omc said as it built the model. */
 export const runSaid = (run: Run | null): Message[] => [
@@ -654,7 +664,8 @@ export function Simulate({
   // tab, where the figure waits, is still open.
   const ofShown = sessions[target] ?? NO_SESSION;
   const onCard = figureOpen && rows.length > 0 && view === target;
-  const exported = onCard ? ofShown.open : ofShown.list.at(-1)?.run;
+  const exported = onCard ? ofShown.open : newestShown(ofShown, ofShown.list)?.run;
+  const exportedWriting = ofShown.list.find((r) => r.run === exported)?.writing;
   // the runs asked for here that have ended: what was left to one of them is looked for again
   const [ended, setEnded] = useState(0);
   // another model is shown: Export has nothing until that one's run is there
@@ -671,7 +682,7 @@ export function Simulate({
       () => undefined, // gone meanwhile: the list that says so comes
     );
     return () => void (live = false);
-  }, [target, exported, onCard, ofShown.run, ended]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [target, exported, exportedWriting, onCard, ofShown.run, ended]); // eslint-disable-line react-hooks/exhaustive-deps
   // a run that goes, or came to nothing, leaves no warnings of the one before it
   useEffect(() => onSaid?.(said ?? [...runSaid(run), ...(run?.said ?? [])]), [target, run, said]); // eslint-disable-line react-hooks/exhaustive-deps
   // the model as built: an edit since (a part, a wire, a value kept in the model) makes the built one stale, so
@@ -805,7 +816,7 @@ export function Simulate({
   /** The newest run of the model to simulate, when another window's or another person's: read for its variables, while no
    *  other is open. The others of this window come with their answer. */
   const newest = (m: string) => {
-    const last = lists.current[m]?.at(-1);
+    const last = newestShown(sessions[m] ?? NO_SESSION, lists.current[m] ?? []);
     if (!last || m !== target || asking.current.some((at) => idOf(at) === m) || last.run <= (known.current[m] ?? 0))
       return;
     const open = sessions[m]?.open;
@@ -891,9 +902,10 @@ export function Simulate({
   /** The runs of `m` that the figure is to show, beside the diagram; none closes it. The variables and the parameters are
    *  the newest one's from then on, but for the parameters changed since. */
   const pickRuns = (m: string, runs: number[]) => {
-    const kept = (lists.current[m] ?? []).filter((r) => runs.includes(r.run));
+    if (!runs.length) return setFigureOpen(false);
+    const kept = (lists.current[m] ?? []).filter((r) => runs.includes(r.run) && shows(sessions[m] ?? NO_SESSION, r));
     const last = kept.at(-1);
-    if (!last) return setFigureOpen(false);
+    if (!last) return; // its card says why
     const n = last.run;
     setOther(m === target ? null : m);
     setFigureOpen(true);
@@ -1220,7 +1232,12 @@ export function Simulate({
       return {
         model: m,
         name: labelOf(at, all),
-        runs: (sessions[m]?.list ?? []).map((r) => ({ ...r, pinned: pinning[`${m} ${r.run}`] ?? r.pinned })),
+        // one that is being written is as any other in the window that has its curves
+        runs: (sessions[m]?.list ?? []).map((r) => ({
+          ...r,
+          writing: r.writing && !curvesOf(sessions[m]!, r.run),
+          pinned: pinning[`${m} ${r.run}`] ?? r.pinned,
+        })),
         going: goingOf(m),
         picks: allNames(m === view ? plot : plotOf(m)),
         now: valuesNow(m),
@@ -1487,7 +1504,11 @@ export function Simulate({
           groups={groups}
           shown={target}
           open={figureShown ? { model: view, figure: seen.figure } : null}
-          read={(m, n, name) => acts.current.runPicture(m, n, name)}
+          read={(m, n, name) => {
+            // from memory where it can be: the server has no curves of a run until its file is written
+            const here = curvesOf(sessions[m] ?? NO_SESSION, n);
+            return here?.series[name] ? Promise.resolve(here) : acts.current.runPicture(m, n, name);
+          }}
           onPick={(m, runs, how) => {
             // a folded figure comes out for a press on a card alone, and stays open for one on the card that is open
             // already; a tick or a run added goes on in the list

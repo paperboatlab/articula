@@ -34,7 +34,14 @@ import { StationAsks } from "./Station.tsx";
 export type Exporting = { job: string; said: string; stopping?: boolean };
 /** The chosen file: its whole text once it is read, else why it isn't. */
 type Data = { file: string; text?: string; error?: string };
-export type Run = { t: number[]; rows?: number; series: Record<string, (number | null)[]>; kept?: { run: number } };
+export type Run = {
+  t: number[];
+  rows?: number;
+  series: Record<string, (number | null)[]>;
+  /** Every variable it has; of a kept run `series` holds only what was asked for. */
+  names?: string[];
+  kept?: { run: number };
+};
 /** What Export says of the results it writes. */
 export const resultsSay = (run: Run | null) =>
   `From ${run?.kept ? `Run ${run.kept.run}` : "the last run"}; nothing runs again`;
@@ -217,8 +224,8 @@ export function defaultOut(kind: string, model: string, modelDir: string, lang: 
   }
 }
 
-/** The run's series but its time, which the file and the preview put first. */
-const besideTime = (run: Run) => Object.keys(run.series).filter((n) => n !== "time");
+/** The run's variables but its time, which the file and the preview put first. */
+const besideTime = (run: Run) => (run.names ?? Object.keys(run.series)).filter((n) => n !== "time");
 
 /** Modelica's matrix literal: [1, 2; 3, 4]. */
 export function moMatrix(v: TomlValue): string {

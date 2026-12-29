@@ -4,6 +4,7 @@
 // part of Drive another name, for the runs from then on, and ?renamed has one that ran since; ?look is a guest who may
 // only look; ?example has no place for a pinned run; ?setup has a run that had J from the setup and d set by hand;
 // ?byhand one whose J was set by hand to what the model has;
+// ?states has a run whose results file is being written, until window.written(), and one that got none;
 // ?older one that ran the model while its J was 5; with ?units, Run 1 has load.w and J in other units than the rest; with window.building, a run asked for is still being built, and Stop
 // leaves nothing of it; Rig has one of another day. window.icon() shows the Icon tab in the figure's place; with ?tabs,
 // Rig is open too, window.tab() shows one of the two, and a result of Rig comes only at window.release(). With ?layout,
@@ -47,6 +48,8 @@ const w = window as unknown as {
   icon: (shown: boolean) => void;
   tab: (model: string) => void;
   release: () => void;
+  /** Run 5's results file is there. */
+  written: () => void;
   /** Runs whose results file is gone, when they are deleted. */
   lost?: number[];
   folded: () => { simulate: boolean; figure: boolean };
@@ -122,6 +125,11 @@ const having = (model: string, n: number) => {
     Object.entries(own).map(([k, p]) => [k, { ...p, value: (over[k] as number | undefined) ?? p.value }]),
   );
 };
+/** The server refuses a run whose results file it hasn't: still being written, or never. */
+const unread = (model: string, n: number) => {
+  const run = all[model].runs.find((r) => r.run === n);
+  if (run?.writing || run?.unwritten) throw new Error(`Run ${n} has no results file yet`);
+};
 const result = (model: string, n: number) => {
   const kept = all[model].runs.find((r) => r.run === n)!;
   const failure = kept.failure && { ...kept.failure, text: "the shaft turns too fast", log: "assert\nlog" };
@@ -165,6 +173,7 @@ const actions = {
   runResult: async (model: string, n: number) => {
     w.asked.results.push(`${model} ${n}`);
     if (model === "Rig" && location.search.includes("tabs")) await held;
+    unread(model, n);
     return result(model, n);
   },
   runCurves: async (model: string, n: number, names: string[], about: boolean) => ({
@@ -172,7 +181,7 @@ const actions = {
     ...(about ? { names: namesOf(model, n), parameters: having(model, n), units: units(n) } : {}),
   }),
   runPicture: async (model: string, n: number, name: string) => (
-    w.asked.pictures.push(`${model} ${n} ${name}`), curves(model, n, [name])
+    w.asked.pictures.push(`${model} ${n} ${name}`), unread(model, n), curves(model, n, [name])
   ),
   pinRun: async (model: string, n: number, pinned: boolean) => {
     if (w.full) throw new Error("the run can't be pinned: the disk is full");
@@ -212,6 +221,17 @@ if (location.search.includes("older"))
   all.Drive = { runs: [...all.Drive.runs, row(5, {}, { values: { R: 1, J: 5, d: 0.1 } })], next: 6 };
 if (location.search.includes("renamed"))
   all.Drive = { runs: [...all.Drive.runs, row(5, {}, { version: "b" })], next: 6 };
+
+if (location.search.includes("states"))
+  all.Drive = {
+    runs: [...all.Drive.runs, row(5, { J: 5 }, { writing: true }), row(6, { J: 6 }, { unwritten: "the disk is full" })],
+    next: 7,
+  };
+w.written = () =>
+  change(
+    "Drive",
+    all.Drive.runs.map((r) => ({ ...r, writing: undefined })),
+  );
 
 const number = (id: string, value: number, unit: string) => ({ id, name: id, type: "number", default: value, unit });
 const model = {

@@ -150,9 +150,12 @@ export function lacking(
     .filter((r) => isIn(figure, r) && r.id !== whole)
     .map((r) => ({
       run: r.id,
-      names: allNames(plot).filter(
-        (n) => n && !r.series[n] && (!r.names || plot.picks.some((x) => nameIn(r, plot, x) === n)),
-      ),
+      // one with a results file is drawn from it: what it is about alone is asked for
+      names: r.results
+        ? []
+        : allNames(plot).filter(
+            (n) => n && !r.series[n] && (!r.names || plot.picks.some((x) => nameIn(r, plot, x) === n)),
+          ),
       about: !r.names,
     }))
     .filter((x) => x.names.length || x.about);

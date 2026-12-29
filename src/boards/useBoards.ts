@@ -25,8 +25,15 @@ import {
 } from "./cards.ts";
 import { boardTexts } from "./store.ts";
 
-/** The curves (and optionally full variable metadata) that a card shows of a run, of the runs kept under `of`. */
-export type ReadCurves = (card: BoardCard, of: string, run: number, about?: boolean) => Promise<Curves & About>;
+/** The curves (and optionally full variable metadata) that a card shows of a run, of the runs kept under `of`. `wait`:
+ *  for a run whose results file is still being written, else that is refused. */
+export type ReadCurves = (
+  card: BoardCard,
+  of: string,
+  run: number,
+  about?: boolean,
+  wait?: boolean,
+) => Promise<Curves & About>;
 
 /** A curve has the least and the greatest value of each of so many stretches: more than a card is pixels wide. */
 const POINTS = 800;
@@ -87,8 +94,15 @@ export function useBoards({
 >) {
   const runs = useRunLists(omc, root);
   const read = useCallback<ReadCurves>(
-    (card, of, run, about = false) =>
-      omc.read("run_result", { file: of, run, vars: needs(card), points: POINTS, ...(about ? { about: true } : {}) }),
+    (card, of, run, about = false, wait = false) =>
+      omc.read("run_result", {
+        file: of,
+        run,
+        vars: needs(card),
+        points: POINTS,
+        ...(about ? { about: true } : {}),
+        ...(wait ? { wait: true } : {}),
+      }),
     [omc],
   );
   const texts = useMemo(() => boardTexts(omc), [omc]);
@@ -107,7 +121,8 @@ export function useBoards({
       const rows = ids.flatMap(({ run, at }) => list?.find((r) => r.run === run && r.at === at) ?? []);
       if (rows.length < ids.length)
         throw new Error(`${named(ids)} of ${c.model} can't be kept: Articula has no results of it any more`);
-      const kept = await Promise.all(rows.map(async (row) => copyOf(row, await read(c, of, row.run))));
+      // a card that is kept waits for a run that is still being written
+      const kept = await Promise.all(rows.map(async (row) => copyOf(row, await read(c, of, row.run, false, true))));
       return { run: pinnedTo(rows), pin: { runs: kept } };
     },
     show,
@@ -137,7 +152,7 @@ export function useBoards({
       const ids = runsOf(card.pinned);
       const rows = ids.flatMap(({ run, at }) => list?.find((r) => r.run === run && r.at === at) ?? []);
       if (rows.length < ids.length) return;
-      void Promise.all(rows.map(async (row) => copyOf(row, await read(updatedCard, of, row.run))))
+      void Promise.all(rows.map(async (row) => copyOf(row, await read(updatedCard, of, row.run, false, true))))
         .then((kept) => boards.pins.keep(file, card.id, card.pinned!, { runs: kept }))
         .catch(() => undefined);
     },

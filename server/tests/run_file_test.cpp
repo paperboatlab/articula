@@ -57,11 +57,10 @@ mo::Kept::Write to_service(const fs::path& runtime) {
 
 // And how it reads them.
 mo::Kept::Read from_service(const fs::path& runtime) {
-  return
-      [runtime](const fs::path& file, const std::vector<std::string>& ids, std::size_t rows, const fs::path& scratch) {
-        const pbr::Client service(runtime / "pbr.sock");
-        return mo::read_run_file(service, file, ids, rows, scratch);
-      };
+  return [runtime](const fs::path& file, const std::vector<std::string>& ids, const std::stop_token& stop) {
+    const pbr::Client service(runtime / "pbr.sock");
+    return mo::read_run_blocks(service, file, ids, stop);
+  };
 }
 
 json a_run(std::size_t rows = 3, double k = 2) {
@@ -314,10 +313,32 @@ TEST_CASE("the server reads a run's file through the service: the time and the c
   const json none = kept.result("Drive", 1, {});  // no 3D view draws from it
   CHECK(none["t"] == run["t"]);
   CHECK(none["series"] == json::object());
-  const auto [names, values] = kept.values("Drive", 1, nullptr);
-  CHECK(names == std::vector<std::string>{"time", "w", "R.T[1,2]", "'50%2C, a&b=c'", "t"});
-  CHECK(values.column(2) == std::vector<double>{1, 2, 3});
-  CHECK(values.column(4) == std::vector<double>{5, 5, 6});
+  // and for a CSV, as they come: a column for each name, the time first
+  const mo::Kept::Table table = kept.table("Drive", 1, [](const std::string&) { return true; });
+  CHECK(table.names == std::vector<std::string>{"time", "w", "R.T[1,2]", "'50%2C, a&b=c'", "t"});
+  std::ostringstream csv;
+  CHECK(mo::write_csv(csv, table.names, table.next) == 3);
+  CHECK(csv.str() == "time,w,\"R.T[1,2]\",\"'50%2C, a&b=c'\",t\n0,0,1,7,5\n0.5,,2,8,5\n2,4,3,9,6\n");
+}
+
+TEST_CASE("a stop ends the reading of a run's file through the service", "[run-file]") {
+  const Home home("articula-run-file-stopped");
+  const Service service(home.at / "run");
+  mo::Kept kept;
+  kept.write = to_service(home.at / "run");
+  kept.read = from_service(home.at / "run");
+  add(kept, a_run(300'000));  // several of the service's frames
+  kept.written();
+  std::stop_source stop;
+  const mo::Kept::Table table = kept.table("Drive", 1, [](const std::string&) { return true; }, stop.get_token());
+  std::vector<std::vector<double>> block(table.names.size());
+  REQUIRE(table.next(block) > 0);
+  stop.request_stop();
+  CHECK_THROWS_AS(
+      [&] {
+        while (table.next(block)) {}
+      }(),
+      pbr::Error);
 }
 
 TEST_CASE("a run whose results file is being written is waited for, or said to be, and closing does not wait",
@@ -384,7 +405,8 @@ TEST_CASE("the server ends while requests wait for a results file: they are let 
   until([&] { return began == 1; });
   // a card that is kept, an export and a pin, all of the run behind the one being written
   auto card = std::async(std::launch::async, [&kept] { kept.result("Drive", 2, {}, {"w"}); });
-  auto exported = std::async(std::launch::async, [&kept] { kept.values("Drive", 2, nullptr); });
+  auto exported =
+      std::async(std::launch::async, [&kept] { kept.table("Drive", 2, [](const std::string&) { return true; }); });
   auto pinned = std::async(std::launch::async, [&kept] { kept.pin("Drive", 2, true); });
   const std::array waiting{&card, &exported, &pinned};
   for (auto* one : waiting) CHECK(one->wait_for(milliseconds(50)) == std::future_status::timeout);

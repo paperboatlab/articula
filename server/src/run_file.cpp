@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <memory>
 #include <set>
 
 #include <paperboat/pbr/service_writer.hpp>
@@ -239,8 +240,8 @@ std::optional<fs::path> write_run_file(const pbr::Client& service, const std::st
   return paperboat_home() / "cache" / "pbr" / "spool" / spool / w.path();
 }
 
-Values read_run_file(const pbr::Client& service, const fs::path& file, const std::vector<std::string>& ids,
-                     std::size_t rows, const fs::path& scratch) {
+Blocks read_run_blocks(const pbr::Client& service, const fs::path& file, const std::vector<std::string>& ids,
+                       const std::stop_token& stop) {
   const fs::path in = file.lexically_relative(paperboat_home() / "cache" / "pbr" / "spool");
   // a list of ids, each percent-encoded by itself (the service's api.md 1.3): a matrix element's id has a comma
   std::string columns;
@@ -251,36 +252,45 @@ Values read_run_file(const pbr::Client& service, const fs::path& file, const std
       else if (c == ',') columns += "%2C";
       else columns += c;
   }
-  pbr::ServiceAnswer answer = service.ask({.route = "results/rows",
-                                           .query = {{"root", "spool:" + in.begin()->string()},
-                                                     {"path", in.lexically_relative(*in.begin()).generic_string()},
-                                                     {"table", "main"},
-                                                     {"columns", columns.empty() ? "t" : columns}}});
-  if (answer.status != 200) {
-    const json said = json::parse(answer.rest(), nullptr, false);
+  // the answer, and what of it isn't taken yet: held by the blocks, which are read after this has returned
+  struct From {
+    explicit From(pbr::ServiceAnswer asked) : answer(std::move(asked)) {}
+    pbr::ServiceAnswer answer;
+    std::optional<std::stop_callback<std::function<void()>>> stopped;  // after `answer`: it goes before that does
+    std::string held, piece;
+    std::string take(std::size_t bytes) {
+      while (held.size() < bytes) {
+        if (!answer.next(piece)) throw pbr::Error("the results service's answer ends early");
+        held += piece;
+      }
+      std::string out = held.substr(0, bytes);
+      held.erase(0, bytes);
+      return out;
+    }
+    std::string line() {
+      std::size_t end;
+      while ((end = held.find('\n')) == std::string::npos) {
+        if (!answer.next(piece)) return {};
+        held += piece;
+      }
+      return take(end + 1);
+    }
+  };
+  const auto from =
+      std::make_shared<From>(service.ask({.route = "results/rows",
+                                          .query = {{"root", "spool:" + in.begin()->string()},
+                                                    {"path", in.lexically_relative(*in.begin()).generic_string()},
+                                                    {"table", "main"},
+                                                    {"columns", columns.empty() ? "t" : columns}}}));
+  // a stop ends the answer, and with it a wait for its next piece
+  from->stopped.emplace(stop, [&answer = from->answer] { answer.stop(); });
+  if (from->answer.status != 200) {
+    const json said = json::parse(from->answer.rest(), nullptr, false);
     throw pbr::Error(said.is_object() ? said.value("/error/message"_json_pointer, "") : "results/rows");
   }
   // columns frames (api.md 1.3): a JSON line, then each column's values and, where some are missing, its mask
-  std::string held, piece;
-  const auto take = [&](std::size_t bytes) {
-    while (held.size() < bytes) {
-      if (!answer.next(piece)) throw pbr::Error("the results service's answer ends early");
-      held += piece;
-    }
-    std::string out = held.substr(0, bytes);
-    held.erase(0, bytes);
-    return out;
-  };
-  const auto line = [&] {
-    std::size_t end;
-    while ((end = held.find('\n')) == std::string::npos) {
-      if (!answer.next(piece)) return std::string();
-      held += piece;
-    }
-    return take(end + 1);
-  };
-  return values_by_blocks(rows, ids.size() + 1, scratch, [&](std::vector<std::vector<double>>& block) -> std::size_t {
-    const std::string first = line();
+  return [from](std::vector<std::vector<double>>& block) -> std::size_t {
+    const std::string first = from->line();
     if (first.empty()) return 0;
     const json head = json::parse(first);
     const std::size_t count = head.at("rows").get<std::size_t>();
@@ -288,7 +298,7 @@ Values read_run_file(const pbr::Client& service, const fs::path& file, const std
     if (columns_of.size() != block.size()) throw pbr::Error("the results service answered other columns");
     for (std::size_t c = 0; c < block.size(); ++c) {
       const std::string type = columns_of[c].value("type", "f64");
-      const std::string data = take(count * (type == "bool" ? 1 : 8));
+      const std::string data = from->take(count * (type == "bool" ? 1 : 8));
       block[c].resize(count);
       for (std::size_t r = 0; r < count; ++r)
         if (type == "bool") {
@@ -301,12 +311,12 @@ Values read_run_file(const pbr::Client& service, const fs::path& file, const std
           std::memcpy(&block[c][r], data.data() + 8 * r, 8);
         }
       if (!columns_of[c].value("missing", false)) continue;
-      const std::string mask = take((count + 7) / 8);
+      const std::string mask = from->take((count + 7) / 8);
       for (std::size_t r = 0; r < count; ++r)
         if (mask[r / 8] & (1 << (r % 8))) block[c][r] = std::nan("");
     }
     return count;
-  });
+  };
 }
 
 }  // namespace articula

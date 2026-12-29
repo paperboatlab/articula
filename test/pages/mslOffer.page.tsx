@@ -45,7 +45,8 @@ const omc = {
       return { declined: true } as T;
     }
     if (op === "package_install") {
-      window.calls.push(`package_install ${args.package}@${args.version}${args.replace ? " --replace" : ""}`);
+      const flags = `${args.replace ? " --replace" : ""}${args.hub === false ? " (no hub)" : ""}`;
+      window.calls.push(`package_install ${args.package}@${args.version}${flags}`);
       return { job: 1 } as T;
     }
     if (op === "package_install_state") {

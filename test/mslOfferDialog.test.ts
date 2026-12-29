@@ -60,7 +60,7 @@ test("the first run's Modelica Standard Library offer: Install, Replace, Not now
     await page.waitForFunction(() => window.toasts.some((t) => t.state === "done"));
     assert.deepEqual(await calls(), [
       "msl-offer",
-      "package_install modelica-standard-library@4.0.0",
+      "package_install modelica-standard-library@4.0.0 (no hub)",
       "package_install_state 1",
     ]);
     assert.deepEqual(await toasts(), [
@@ -90,7 +90,7 @@ test("the first run's Modelica Standard Library offer: Install, Replace, Not now
     await page.waitForFunction(() => window.toasts.some((t) => t.state !== "working"));
     assert.deepEqual(await calls(), [
       "msl-offer",
-      "package_install modelica-standard-library@4.0.0 --replace",
+      "package_install modelica-standard-library@4.0.0 --replace (no hub)",
       "package_install_state 1",
     ]);
     // refused: paperboat's reason, not the step before it, and yours is still there; Details has all it said

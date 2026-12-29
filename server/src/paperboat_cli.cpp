@@ -5,6 +5,7 @@
 #include "ops.hpp"
 
 #include "common.hpp"
+#include <tuple>
 #ifndef _WIN32
 #include <poll.h>
 #endif
@@ -83,6 +84,15 @@ std::string paperboat_version() {
     return space == std::string::npos ? text : text.substr(space + 1);
   }();
   return version;
+}
+
+// Whether `package install <name> --hub <hub>` installs for you and lists the package in the hub: Paperboat 0.19.1 and
+// newer (before, --hub asked for one of the hub's own packages, and the install was refused). Asked each time: a
+// Paperboat updated while Articula runs counts at once.
+bool paperboat_lists_in_hubs() {
+  int major = 0, minor = 0, patch = 0;
+  return std::sscanf(paperboat_output("--version").c_str(), "%*s %d.%d.%d", &major, &minor, &patch) == 3 &&
+         std::tuple(major, minor, patch) >= std::tuple(0, 19, 1);
 }
 
 // Spawns paperboat in its own session, stdout and stderr to `log`; returns its pid.

@@ -55,6 +55,8 @@ type Win = {
   slow: boolean;
   come: () => void;
   written: () => void;
+  writes: boolean;
+  exported?: number;
   asked: { over: Record<string, number>; results: string[]; pictures: string[] };
   toast: { title: string; actions: { label: string; run: () => void }[] };
 };
@@ -1165,6 +1167,41 @@ test("a run whose results file is being written says so until it is there, and o
     await face("Run 5").click();
     await page.getByRole("region", { name: "Run 5" }).waitFor();
     assert.deepEqual(wrong, []);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the window that ran a run shows it while its results file is written, and asks the server for none of it", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-runcards-own-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("runCards", dir);
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+    await page.goto(url);
+    const face = (name: string) => page.locator(".pb-picture-card", { hasText: name }).locator(".pb-picture-card-face");
+    const title = (name: string) => page.getByRole("region", { name, exact: true });
+    await face("Run 4").waitFor();
+    await page.evaluate(() => void ((window as unknown as Win).writes = true));
+    for (const name of ["Run 5", "Run 6"]) {
+      await page.getByRole("button", { name: "Simulate", exact: true }).click();
+      await page.evaluate(() => (window as unknown as Win).end());
+      await title(name).waitFor();
+    }
+    // back to the one before: it has its curves here, and the server would refuse to read it
+    await face("Run 5").click();
+    await title("Run 5").waitFor();
+    await page.waitForTimeout(100);
+    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.deepEqual(
+      (await page.evaluate(() => (window as unknown as Win).asked)).results.filter((r) => /[56]$/.test(r)),
+      [],
+    );
+    assert.equal(await page.evaluate(() => (window as unknown as Win).exported), 5);
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

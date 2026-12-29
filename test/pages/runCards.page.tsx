@@ -48,6 +48,8 @@ const w = window as unknown as {
   icon: (shown: boolean) => void;
   tab: (model: string) => void;
   release: () => void;
+  /** The results file of each run made from now on is still to be written. */
+  writes?: boolean;
   /** Run 5's results file is there. */
   written: () => void;
   /** Runs whose results file is gone, when they are deleted. */
@@ -155,7 +157,8 @@ const actions = {
       w.end = (time) => {
         const n = all[model].next;
         const stopped = time === undefined ? {} : { failure: { kind: "stopped", time } };
-        change(model, [...all[model].runs, row(n, more.overrides, { ...stopped, version, hand: more.hand })], n + 1);
+        const made = { ...stopped, version, hand: more.hand, writing: w.writes };
+        change(model, [...all[model].runs, row(n, more.overrides, made)], n + 1);
         done(result(model, n));
       };
     });

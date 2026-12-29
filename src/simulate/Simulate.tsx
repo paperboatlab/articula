@@ -674,6 +674,10 @@ export function Simulate({
     const loaded = ofShown.run;
     // a result that couldn't be kept has no number, and is the newest there is
     if (!exported || (loaded && (!loaded.kept || loaded.kept.run === exported))) return onExportRun?.(loaded);
+    // the server reads nothing of one that is being written or has no file: what this window has of it says what it is
+    const row = ofShown.list.find((r) => r.run === exported);
+    const here = row && (row.writing || row.unwritten) ? curvesOf(ofShown, exported) : undefined;
+    if (row && here) return onExportRun?.({ ...here, names: here.names ?? Object.keys(here.series), kept: row });
     // an open card asked for its own, and this window's run brings its result
     if (!onExportRun || onCard || asking.current.some((at) => idOf(at) === target)) return;
     let live = true;
@@ -922,7 +926,8 @@ export function Simulate({
       error: "",
       said: null,
     }));
-    if (same) return;
+    // of one that is being written or has no file the server would refuse: what this window has of it shows
+    if (same || last.writing || last.unwritten) return;
     void resultOf(m, n).then(
       (result) => latest.current.arrived(m, n, result),
       (e: Error) => patch(m, { error: e.message }),

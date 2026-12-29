@@ -22,7 +22,15 @@ const INSTANCE = {
     { $kind: "component", name: "load", type: { name: "Tank.Load", restriction: "model" }, annotation: at(200, -40) },
   ],
   connections: [{ lhs: cref("uno", "GND"), rhs: cref("load", "p") }],
+  annotation: { Diagram: { graphics: [1] } }, // any: the drawing itself is the `diagram` op's
 };
+// a filled frame round the board
+const DIAGRAM = [
+  {
+    extent: [-100, -100, 100, 100],
+    g: [{ t: "Rectangle", extent: [-60, -40, 60, 40], fillColor: [200, 220, 240], fillPattern: "Solid" }],
+  },
+];
 
 const PIN = "Modelica.Electrical.Analog.Interfaces.PositivePin";
 const port = (id: string, side: string, place: number) => ({ id, class: PIN, side, at: place });
@@ -57,6 +65,7 @@ test("a board's part has a port on each pin's pad, wires go to the nearest GND, 
     await openTank(page, dist, (m) => {
       asked.push(m.expr ?? m.op);
       if (m.expr === "getModelInstance(Tank)") return JSON.stringify(JSON.stringify(INSTANCE));
+      if (m.op === "diagram") return { art: DIAGRAM };
       return m.op === "icon" ? (ICONS[(m as { class?: string }).class ?? ""] ?? {}) : reply(m);
     });
     const board = page.locator('.react-flow__node[data-id="uno"]');
@@ -101,6 +110,17 @@ test("a board's part has a port on each pin's pad, wires go to the nearest GND, 
       JSON.stringify(seen.handles),
     );
     assert.equal(seen.wire, "GND~1", "the GND on the load's side");
+    // the model's own drawing lies under the board: a press on the board is the board's
+    await page.locator(".react-flow__node-drawing").waitFor();
+    const { x, y, width, height } = (await board.locator(".pb-pinout").boundingBox())!;
+    const hit = await page.evaluate(
+      ([px, py]) => document.elementFromPoint(px!, py!)!.closest(".react-flow__node")?.getAttribute("data-id"),
+      [x + width / 2, y + (height * 3) / 4],
+    );
+    assert.equal(hit, "uno");
+    // by its layer, and not only by coming first in the list
+    const layer = (node: string) => page.locator(node).evaluate((el) => Number(getComputedStyle(el).zIndex));
+    assert.ok((await layer(".react-flow__node-drawing")) < (await layer('.react-flow__node[data-id="uno"]')));
     // neither part has a domain: the pin and its wire are in the electrical one all the same
     const electrical = await page.evaluate(() => {
       const probe = document.body.appendChild(document.createElement("i"));

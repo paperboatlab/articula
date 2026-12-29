@@ -914,7 +914,7 @@ export function useStudioStore(
   // takes over (set below, where saving is)
   const settledNow = useRef<(text: LiveFile) => Promise<boolean>>(undefined);
   const settled = useCallback((text: LiveFile) => settledNow.current!(text), []);
-  const live = useLiveFile(omc, model?.file, reread, settled);
+  const live = useLiveFile(omc, model?.file, reread, settled, !!away);
   const liveNow = useRef(live);
   liveNow.current = live;
   /** In a shared hub, the shown file's live text while it is the one that went to the trash. */
@@ -987,13 +987,23 @@ export function useStudioStore(
             );
           const missing = async (file: string) => (await there(file)) === "articula.msg.no-file";
           if (goneRef.current && goneRef.current.file === m?.file) {
-            if (await there(m.file)) return none;
+            const { entry } = goneRef.current;
+            // a list that can't be had says nothing: the entry counts as there
+            const held = () =>
+              omc.op<{ list: TrashItem[] }>("trash_list").then(
+                ({ list }) => list.some((item) => item.id === entry),
+                () => true,
+              );
+            const why = await there(m.file);
+            if (why) {
+              // deleted for good while the window heard nothing: there is nothing to restore
+              if (why === "articula.msg.no-file" && entry && !(await held())) setGone({ file: m.file });
+              return none;
+            }
             const text = binnedText();
             if (text) {
               // still in the trash: what has its name now is another file
-              const { entry } = goneRef.current;
-              const { list } = await omc.op<{ list: TrashItem[] }>("trash_list");
-              if (!entry || list.some((item) => item.id === entry)) return none;
+              if (!entry || (await held())) return none;
               await rejoinLive(text.path);
             }
             back();
@@ -1034,7 +1044,7 @@ export function useStudioStore(
           return { took: performance.now() - began, said: messages };
         });
       }),
-    [ask, back, binnedText, forgetOwn, isGone, lose, omc, own, refresh, textOfModel],
+    [ask, back, binnedText, forgetOwn, isGone, lose, omc, own, refresh, setGone, textOfModel],
   );
 
   followNow.current = follow;
@@ -2026,7 +2036,7 @@ export function useStudioStore(
         if (was?.entry !== entry) return;
         // deleted for good: nothing restores it
         if (deleted) setGone({ file: was.file });
-        else back();
+        else if (!binnedText()) back(); // else `follow` joins the file anew first
       },
       async bringBack() {
         const entry = goneRef.current?.entry;

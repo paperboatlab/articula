@@ -119,7 +119,7 @@ jobs:
   # request is its files (Paperboat's app-index-entry.yml, the same for every app). A prerelease has none
   index-entry:
     needs: [tarball, macos-arm]
-    uses: paperboatlab/paperboat/.github/workflows/app-index-entry.yml@3cf345b224bd3e7aff125400584e332d9904641d
+    uses: paperboatlab/paperboat/.github/workflows/app-index-entry.yml@a4be6586c32d358997c087a5a3b025224dc7c8ba
 
   # the release as a user installs it, with the newest paperboat and apps: nothing is published until its journeys
   # pass (paperboat journeys/), so a failure stops the release here. Linux's archive only: they run on Linux

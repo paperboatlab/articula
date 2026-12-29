@@ -180,16 +180,16 @@ FileHold::~FileHold() {
     if (it == marks.end() || --it->second.holds > 0) return;
     marks.erase(it);
   }
-  // Where the folder changes places with a link right now, its file isn't to be reached: then again, for a moment. One
-  // that stayed behind would keep whoever comes next waiting as long as a crashed one's.
+  // Where the folder changes places with a link right now, or is away for a moment, its file isn't to be reached, and
+  // nothing tells that from a mark somebody took away: then again, for a moment. One that stayed behind would keep
+  // whoever comes next waiting as long as a crashed one's.
   const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
-  for (int gone = 0; gone < 3 && std::chrono::steady_clock::now() < until;) {
+  while (std::chrono::steady_clock::now() < until) {
     const std::string is = said_in(*mark_);
     if (!is.empty() && !is_of(is, said_)) return;  // one that somebody else made since
     try {
       if (!is.empty() && mark_->remove()) return;
-      if (is.empty() && mark_->what() == files::Beneath::What::nothing) ++gone;  // somebody took it away
-    } catch (const std::runtime_error&) {}                                       // a link is on the way
+    } catch (const std::runtime_error&) {}  // a link is on the way
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 }

@@ -86,14 +86,17 @@ export function moveLive(from: string, to: string) {
 const binned = new Map<string, string>();
 export const inTrash = (path: string) => binned.has(path);
 
-/** The file of this live text left the trash, and the share wasn't told: Paperboat 0.17's passes nothing of the host's
- *  on. The window leaves the copy that waits there, and joins the file anew. */
+/** The file of this live text left the trash, and the text hasn't heard: Paperboat 0.17's share passes nothing of the
+ *  host's on, and one that was refused the file asks again only a moment later. The window leaves the copy that waits
+ *  there, and joins the file anew. */
 export async function rejoinLive(path: string) {
   const live = open.get(path);
   if (!live) return;
   binned.delete(path);
   await live.part();
   live.show();
+  // until it takes typing again, as what is typed before that is dropped
+  for (let n = 0; live.status().trash !== undefined && n < 40; n++) await new Promise((go) => setTimeout(go, 50));
 }
 
 /** A file or folder that went to the trash (`to`: null), came back from it, or was deleted for good (both null), by the

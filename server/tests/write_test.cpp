@@ -1304,6 +1304,26 @@ TEST_CASE("a file is held by one at a time, and a hold that stays behind is take
   CHECK_FALSE(fs::exists(stuck));
 }
 
+TEST_CASE("a hold is let go though its folder was away for a moment", "[articula]") {
+  // a folder of this case's own: no_links_in is for the whole program
+  const fs::path base = fs::canonical(fs::temp_directory_path()) / ("articula-hold-away-" + std::to_string(getpid()));
+  const fs::path folder = base / "parts", file = folder / "Tank.mo", mark = folder / ".Tank.mo.writing";
+  fs::remove_all(base);
+  fs::create_directories(folder);
+  put(file, "model Tank\nend Tank;\n");
+  paperboat::files::no_links_in(base);  // as a shared server has its hub: the mark is reached from there
+  std::optional<mo::FileHold> held(std::in_place, file);
+  REQUIRE(fs::exists(mark));
+  fs::rename(folder, base / "away");
+  std::thread back([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    fs::rename(base / "away", folder);
+  });
+  held.reset();
+  back.join();
+  CHECK_FALSE(fs::exists(mark));
+  fs::remove_all(base);
+}
 TEST_CASE("a results file goes to the trash and back while its writer's folder stays", "[articula]") {
   const Store store;
   fs::create_directories(store.base / "ws" / ".run.pbr.writing");
@@ -1324,7 +1344,8 @@ TEST_CASE("a save that lost its hold in the middle changes nothing", "[articula]
   const Store store;
   const fs::path ws = store.base / "ws";
   fs::create_directories(ws);
-  const fs::path tank = fs::canonical(ws) / "Tank.mo", mark = tank.parent_path() / ".Tank.mo.writing";
+  // spelled as the folder is opened below, through a link or not: the rename writes it by that path
+  const fs::path tank = ws / "Tank.mo", mark = tank.parent_path() / ".Tank.mo.writing";
   const std::string was = "model Tank\nend Tank;\n", typed = "model Tank\n  Real typed;\nend Tank;\n";
   put(tank, was);
   // it was so slow that a guest's line took its hold for a crashed one's

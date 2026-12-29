@@ -1380,6 +1380,9 @@ TEST_CASE("what a shared server moves to the trash, and back, is beneath the hub
   if (!entry.empty()) CHECK(step());
   CHECK(path.starts_with("parts/Arm"));
   CHECK(read_text(m.hub.root / path) == text);
+  std::string left;
+  for (const auto& [name, _] : Moving::files_of(m.hub.root / "parts")) left += " " + name;
+  INFO("in parts:" << left);
   CHECK(Moving::files_of(m.hub.root / "parts").size() == 1);
   CHECK(Moving::files_of(m.hub.outside) == m.outside);
 }

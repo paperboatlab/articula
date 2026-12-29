@@ -162,6 +162,48 @@ TEST_CASE("a save worked out ahead is written while omc is busy, and omc takes i
   fs::remove_all(dir);
 }
 
+// A folder under /tmp on a Mac, or a hub in a home that is a link to another drive: the tree and the tabs have the path
+// it was opened by, so every answer names a file that way too.
+TEST_CASE("a folder reached through a link is answered with the paths it was opened by", "[articula]") {
+  const fs::path base = fs::temp_directory_path() / "articula-behind-a-link";
+  fs::remove_all(base);
+  fs::create_directories(base / "there" / "Pkg");
+  fs::create_directory_symlink("there", base / "here");
+  const fs::path dir = base / "here";
+  std::ofstream(dir / "Pkg" / "package.mo") << "package Pkg\nend Pkg;\n";
+  std::ofstream(dir / "Amp.mo") << "model Amp\nend Amp;\n";
+  std::ofstream(dir / "Bank.mo") << "model Bank\n  Amp amp;\nend Bank;\n";
+  mo::Omc omc;  // never started: these only touch the disk
+  const auto at = [&](const char* rel) { return (dir / rel).string(); };
+  const auto result = [&](const json& request) {
+    const json reply = op(omc, request);
+    INFO(reply.dump());
+    REQUIRE(reply["ok"] == true);
+    return reply["result"];
+  };
+  result({{"op", "open_folder"}, {"path", dir.string()}});
+
+  CHECK(result({{"op", "create_class"}, {"name", "Fresh"}, {"file", at("Fresh.mo")}})["file"] == at("Fresh.mo"));
+  CHECK(result({{"op", "new_package"}, {"parent", dir.string()}, {"name", "More"}})["path"] == at("More"));
+  CHECK(result({{"op", "duplicate_class"}, {"file", at("Amp.mo")}, {"name", "Amp"}, {"newName", "Amp2"}})["file"] ==
+        at("Amp2.mo"));
+  const json renamed = result({{"op", "rename_class"}, {"file", at("Amp.mo")}, {"name", "Amp"}, {"newName", "Gain"}});
+  CHECK(renamed["file"] == at("Gain.mo"));
+  CHECK(renamed["changed"] == json::array({at("Bank.mo")}));
+  const json moved =
+      result({{"op", "move_class"}, {"file", at("Gain.mo")}, {"targetDir", (dir / "Pkg").string()}, {"within", "Pkg"}});
+  CHECK(moved["file"] == at("Pkg/Gain.mo"));
+  CHECK(result({{"op", "delete_class"}, {"file", at("Fresh.mo")}, {"name", "Fresh"}})["file"] == at("Fresh.mo"));
+  const json entry = result({{"op", "trash_list"}})["list"][0]["id"];
+  const json back = result({{"op", "trash_restore"}, {"entry", entry}});
+  CHECK(back["file"] == at("Fresh.mo"));
+  CHECK(back["from"] == at("Fresh.mo"));
+  CHECK(result({{"op", "delete_package"}, {"dir", (dir / "Pkg").string()}})["dir"] == at("Pkg"));
+
+  op(omc, {{"op", "close_workspace"}});
+  fs::remove_all(base);
+}
+
 TEST_CASE("the other pages hear which files came, went or got another name, and no more (#639)", "[articula]") {
   const fs::path dir = fs::temp_directory_path() / "articula-files-news";
   fs::remove_all(dir);

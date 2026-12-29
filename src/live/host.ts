@@ -9,8 +9,9 @@ import type { LiveFile, Link } from "./types.ts";
 const lines = (text: string) => text.replace(/\r\n?/g, "\n");
 
 /** The share's event stream as one of the server's WebSockets, as the server closes a connection after each answer. Like
- *  an `EventSource` it opens again by itself, and is closed for good when the share lets this window in no more. */
-export function eventSocket(url: URL): LiveStream {
+ *  an `EventSource` it opens again by itself, and is closed for good when the share lets this window in no more. `opened`
+ *  hears of each time it opens: nothing said while it was down is said again. */
+export function eventSocket(url: URL, opened?: () => void): LiveStream {
   let state = 0, // an EventSource's: 0 connecting, 1 open, 2 closed
     socket: WebSocket,
     again: ReturnType<typeof setTimeout> | undefined;
@@ -35,6 +36,7 @@ export function eventSocket(url: URL): LiveStream {
       if (data !== "open") return stream.onmessage?.({ data: String(data) });
       state = 1;
       stream.onopen?.();
+      opened?.();
     };
     socket.onclose = ({ code }) => {
       if (state === 2) return;
@@ -48,14 +50,14 @@ export function eventSocket(url: URL): LiveStream {
 }
 
 /** The share's live routes for the hub `hub`, passed on by this window's server. */
-function shareReach(hub: string): Reach {
+function shareReach(hub: string, opened: () => void): Reach {
   const base = `live/${hub}/`;
   return {
     ...reachBeside(base),
     events(window) {
       const url = new URL(`${base}events?window=${window}`, location.href);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-      return eventSocket(url);
+      return eventSocket(url, opened);
     },
   };
 }
@@ -76,9 +78,10 @@ export class HostSession extends FileTextSession {
   }
 }
 
-/** The window's live text of each file, over the share of the hub `hub`. */
-export function hostLink(hub: string) {
-  const reach = shareReach(hub);
+/** The window's live text of each file, over the share of the hub `hub`. `opened`: an event stream has opened, and what
+ *  was said before it is for the window to ask. */
+export function hostLink(hub: string, opened: () => void) {
+  const reach = shareReach(hub, opened);
   return (path: string): Link => {
     let revoked = () => {};
     const c = connect<HostSession>({

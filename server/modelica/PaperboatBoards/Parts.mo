@@ -94,6 +94,7 @@ package Parts "What a board's pins are wired to, and the pin itself"
       Polygon(points = {{27, -42}, {35, -58}, {45, -52}, {35, -37}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
       Polygon(points = {{45, -27}, {60, -37}, {66, -27}, {50, -19}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
       Ellipse(extent = {{-5, -13}, {21, 13}}, lineColor = {64, 64, 64}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid),
+      Text(extent = {{-150, -120}, {150, -80}}, textString = "%a, %b"),
       Text(extent = {{-100, 140}, {100, 105}}, textString = "%name")}));
   end Encoder;
 
@@ -122,6 +123,7 @@ package Parts "What a board's pins are wired to, and the pin itself"
       Polygon(points = {{31, 4}, {58, 76}, {68, 84}, {78, 78}, {78, 68}, {54, -4}}, lineColor = {64, 64, 64}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid),
       Ellipse(extent = {{33, -9}, {51, 9}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
       Line(points = {{67, 0}, {92, 0}}, color = {64, 64, 64}),
+      Text(extent = {{-150, -120}, {150, -80}}, textString = "%pin"),
       Text(extent = {{-100, 140}, {100, 105}}, textString = "%name")}));
   end Servo;
 
@@ -141,6 +143,7 @@ package Parts "What a board's pins are wired to, and the pin itself"
       Ellipse(extent = {{-46, -16}, {-14, 16}}, lineColor = {64, 64, 64}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid),
       Ellipse(extent = {{16, -34}, {84, 34}}, lineColor = {64, 64, 64}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid),
       Ellipse(extent = {{34, -16}, {66, 16}}, lineColor = {64, 64, 64}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid),
+      Text(extent = {{-150, -120}, {150, -80}}, textString = "%trigger, %echo"),
       Text(extent = {{-100, 140}, {100, 105}}, textString = "%name")}));
   end DistanceSensor;
 end Parts;

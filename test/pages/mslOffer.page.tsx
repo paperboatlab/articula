@@ -4,6 +4,7 @@
 // window.toasts.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
+import "@paperboatlab/ui/window.css";
 import "../../src/styles.css";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";

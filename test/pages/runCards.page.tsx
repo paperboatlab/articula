@@ -12,6 +12,7 @@
 // (its bar pressed) tell of.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
+import "@paperboatlab/ui/window.css";
 import "../../src/styles.css";
 import { type Message, Panel, type Toast } from "@paperboatlab/ui";
 import { useCanvasHotkeys } from "@paperboatlab/ui/canvas";

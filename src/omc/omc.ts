@@ -111,6 +111,10 @@ export type KeptRun = {
   failure?: { kind: string; time?: number };
   /** Its results file, where the results service has it: absent until the server has written it. */
   results?: { root: string; path: string };
+  /** That file is still to be written: only the window that ran it has its curves meanwhile. */
+  writing?: boolean;
+  /** Why it has none, and can't be pinned, exported or opened by another window. */
+  unwritten?: string;
   /** Who ran it, in a shared hub, and whether that is this page's person. */
   who?: { name: string; color: number };
   mine?: boolean;

@@ -40,7 +40,7 @@ function RunPicture({
   useEffect(() => {
     let live = true;
     const draw = async () => {
-      for (const name of run.rows ? picks : []) {
+      for (const name of run.rows && !run.writing ? picks : []) {
         if (name === drawn.name) return;
         const { t, series } = await read(model, run.run, name);
         if (!live) return;
@@ -49,7 +49,7 @@ function RunPicture({
     };
     void draw().catch(() => undefined); // the run made room for another, or the connection was lost
     return () => void (live = false);
-  }, [picks.join("\n")]);
+  }, [picks.join("\n"), run.writing, !run.results]);
   return (
     <svg viewBox="0 0 54 38" aria-hidden="true">
       <polyline points={drawn.points} className="run-trace" style={runColour(place)} />
@@ -119,6 +119,7 @@ export function RunCards({
         const card = (r: KeptRun) => (
           <PictureCard
             key={r.run}
+            wrap={!!r.unwritten}
             picture={
               <RunPicture
                 model={model}
@@ -135,8 +136,8 @@ export function RunCards({
             state={runState(r)}
             on={figure?.picked.includes(r.run)}
             several={several}
-            onOpen={(how) => press(ids, idOf(model, r.run), how)}
-            onTick={() => press(ids, idOf(model, r.run), "toggle")}
+            onOpen={(how) => !r.writing && press(ids, idOf(model, r.run), how)}
+            onTick={r.writing ? undefined : () => press(ids, idOf(model, r.run), "toggle")}
             onDragStart={onDrag && r.rows ? (e) => onDrag(model, dragged(r), e) : undefined}
             pinned={r.pinned}
             onPin={onPin && (() => onPin(model, r.run, !r.pinned))}

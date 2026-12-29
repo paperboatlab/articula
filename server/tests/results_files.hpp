@@ -25,12 +25,11 @@ inline fs::path results_of(const mo::RunFile& run, const mo::Values& values) {
 inline std::uintmax_t bytes_of(const json& run) {
   json head = run;
   head.erase("t"), head.erase("series");  // the table has them
-  const mo::Values values{run.at("t").size(),
-                          [&run](std::size_t column, std::size_t from, std::size_t count, double* to) {
-                            const json& v =
-                                column ? run.at("series").at(run.at("names")[column - 1].get<std::string>()) : run.at("t");
-                            for (std::size_t i = 0; i < count; ++i) to[i] = v[from + i].get<double>();
-                          }};
+  const mo::Values values{
+      run.at("t").size(), [&run](std::size_t column, std::size_t from, std::size_t count, double* to) {
+        const json& v = column ? run.at("series").at(run.at("names")[column - 1].get<std::string>()) : run.at("t");
+        for (std::size_t i = 0; i < count; ++i) to[i] = v[from + i].get<double>();
+      }};
   const fs::path made = results_of({.head = head, .model = "Drive"}, values);
   std::uintmax_t out = 0;
   for (const auto& e : fs::recursive_directory_iterator(made))

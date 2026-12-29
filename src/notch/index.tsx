@@ -168,7 +168,8 @@ export function RunNotch({
     setBalancing(true);
     const timer = setTimeout(() => {
       void checkModelBalance({ omc, model: { name: modelName }, onFile: api.onFile }).then((res) => {
-        if (!cancelled) setBalance(res), setBalancing(false);
+        // a shared hub's page lost its line, which says nothing of the count: it is asked again once the line is back
+        if (!cancelled && !(res.kind === "error" && omc.down)) setBalance(res), setBalancing(false);
       });
     }, 300);
     return () => {

@@ -221,6 +221,23 @@ test("the right to run taken while her run goes: no failure is said, and the run
   assert.deepEqual(ada.errors, []);
 });
 
+test("a hub that stops answering reads as no connection, until it answers again", {
+  skip,
+  timeout: 240_000,
+}, async (t) => {
+  const hub = await threeOnThePendulum(t);
+  const [ada] = hub.people;
+  // the computer that shares the hub sleeps: nothing closes the line, and no word comes
+  const who = "**/auth/workspace";
+  await ada.page.route(who, () => {});
+  await banner(ada.page).waitFor({ timeout: 30_000 });
+  await ada.page.unroute(who);
+  await banner(ada.page).waitFor({ state: "detached", timeout: 30_000 });
+  fs.writeFileSync(path.join(hub.root, "Arm.mo"), "model Arm\nend Arm;\n");
+  await ada.page.locator(`.file-row[data-path$="/Arm.mo"]`).waitFor({ timeout: 30_000 });
+  assert.deepEqual(ada.errors, []);
+});
+
 test("a connection lost while the equations are counted says nothing of the count", {
   skip,
   timeout: 240_000,

@@ -199,6 +199,8 @@ export class OmcClient {
   private readonly rejoins: boolean;
   /** Lost and not back yet: nothing is sent. */
   private cut = false;
+  /** A shared hub's page: the hub says nothing (hubSilent). */
+  private silent = false;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private readonly lineListeners = new Set<(up: boolean) => void>();
   private readonly url: string;
@@ -300,7 +302,20 @@ export class OmcClient {
 
   private redial(): void {
     clearTimeout(this.retry);
-    this.retry = setTimeout(() => (globalThis.navigator?.onLine === false ? this.redial() : this.dial()), 1000);
+    this.retry = setTimeout(
+      () => (globalThis.navigator?.onLine === false || this.silent ? this.redial() : this.dial()),
+      1000,
+    );
+  }
+
+  /** A shared hub's page: the hub stopped answering (the computer that shares it sleeps or has no network), or answers
+   *  again. Nothing closes the socket meanwhile, so it is let go as for a browser that is offline, and dialled at once
+   *  when the hub is back. */
+  hubSilent(silent: boolean): void {
+    if (silent === this.silent) return;
+    this.silent = silent;
+    if (silent) this.drop();
+    else this.tryNow();
   }
 
   /** The next try at once, somebody asked (the banner's Try now). */

@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <system_error>
 
@@ -65,7 +66,49 @@ std::string placed(At at) {
 struct Board {
   std::string model;  // its part, or "" with why it has none
   std::string why;
+  nlohmann::json picture;  // as the diagram draws it, or null: then the part is a plain plate
 };
+
+// Whether a board prints `text` at its supply of `volts`: 5V, 3.3V or 3V3.
+bool prints_supply(const std::string& text, double volts) {
+  std::string v = number(volts);
+  if (text == v + "V") return true;
+  std::ranges::replace(v, '.', 'V');
+  return v.find('V') != std::string::npos && text == v;
+}
+
+// Whether `v` is `n` numbers.
+bool numbers(const nlohmann::json& v, std::size_t n) {
+  return v.is_array() && v.size() == n && std::ranges::all_of(v, [](const auto& x) { return x.is_number(); });
+}
+
+// A board's [picture] as the diagram draws it, by the kit's Pinout: the file's own, with the supply's pin under its
+// connector's name. Null where Pinout could not draw it.
+nlohmann::json drawn_picture(const toml::table& picture, const std::string& supply, double volts) {
+  std::ostringstream text;
+  text << toml::json_formatter{picture};
+  nlohmann::json out = nlohmann::json::parse(text.str(), nullptr, /*allow_exceptions=*/false);
+  const auto at = [](const nlohmann::json& in, const char* key) {
+    return in.is_object() && in.contains(key) ? in.at(key) : nlohmann::json();
+  };
+  const auto shape = [&](const nlohmann::json& s) {
+    return at(s, "look").is_string() && (at(s, "path").is_string() || numbers(at(s, "rect"), 4) ||
+                                         (at(s, "text").is_string() && numbers(at(s, "at"), 2)));
+  };
+  const auto pin = [&](const nlohmann::json& p) {
+    return at(p, "pin").is_string() && numbers(at(p, "at"), 2) && (!p.contains("text") || p.at("text").is_string());
+  };
+  const nlohmann::json shapes = at(out, "shapes"), pins = at(out, "pins");
+  if (!numbers(at(out, "size"), 2) || !shapes.is_array() || !std::ranges::all_of(shapes, shape) || !pins.is_array() ||
+      !std::ranges::all_of(pins, pin) || (out.contains("light") && !numbers(out.at("light"), 2)))
+    return nullptr;
+  for (nlohmann::json& p : out.at("pins"))
+    if (prints_supply(p.value("text", p.value("pin", "")), volts)) {
+      if (!p.contains("text")) p["text"] = p.at("pin");
+      p["pin"] = supply;
+    }
+  return out;
+}
 
 Board board_of(const toml::table& file, const std::string& cls, const std::string& title) {
   const auto volts = file["volts"].value<double>(), amps = file["amps"].value<double>();
@@ -117,13 +160,14 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
         if (!x || !y) continue;
         const At here{(*x - *w / 2) * scale, (*h / 2 - *y) * scale};
         at.emplace(*pin, here);  // a name's first place
-        // the supply, as the board prints it: 5V, 3.3V or 3V3
-        std::string v = number(*volts);
-        const std::string text = (*place)["text"].value_or(*pin);
-        if (text == v + "V") at.emplace(supply, here);
-        if (std::ranges::replace(v, '.', 'V'); v.find('V') != std::string::npos && text == v) at.emplace(supply, here);
+        if (prints_supply((*place)["text"].value_or(*pin), *volts)) at.emplace(supply, here);
       }
   }
+  // the picture is drawn only where every connector has a pin to sit on
+  nlohmann::json picture;
+  if (std::ranges::all_of(pins, [&](const std::string& p) { return at.contains(p); }) && at.contains("GND") &&
+      at.contains(supply))
+    if (const toml::table* of = file["picture"].as_table()) picture = drawn_picture(*of, supply, *volts);
   const auto row = [&](const std::vector<std::string>& of, double y) {
     for (std::size_t i = 0; i < of.size(); ++i)
       at.emplace(of[i], At{-width / 2 + width * (static_cast<double>(i) + 0.5) / static_cast<double>(of.size()), y});
@@ -155,7 +199,7 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
   out += "    annotation(Icon(graphics = {Rectangle(extent = {{-" + x + ", " + y + "}, {" + x + ", -" + y +
          "}}), Text(extent = {{-60, 12}, {60, -12}}, textString = " + quote(file["short"].value_or(title)) + ")}));\n";
   out += "  end " + cls + ";\n";
-  return {.model = std::move(out)};
+  return {.model = std::move(out), .picture = std::move(picture)};
 }
 
 // What a component is in a rig.
@@ -296,6 +340,7 @@ BoardLibrary board_library(const fs::path& toolkits) {
                              ? Board{.why = "a model can't be called \"" + cls + "\""}
                              : board_of(board, cls, title);
       if (made.model.empty()) out.notes.push_back("No part for " + title + " (" + id + "): " + made.why);
+      if (!made.picture.is_null()) out.pictures.emplace("PaperboatBoards." + package + "." + cls, made.picture);
       models += made.model;
     }
     if (models.empty()) continue;

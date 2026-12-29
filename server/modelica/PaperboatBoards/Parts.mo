@@ -47,9 +47,25 @@ package Parts "What a board's pins are wired to, and the pin itself"
     out1.v - GND.v = supply*noEvent(max(0.0, min(1.0, (in1.v - GND.v)/logic)));
     out2.v - GND.v = supply*noEvent(max(0.0, min(1.0, (in2.v - GND.v)/logic)));
     in1.i + in2.i + out1.i + out2.i + GND.i = 0;
-    annotation(Icon(graphics = {Rectangle(extent = {{-100, 100}, {100, -100}}),
-      Text(extent = {{-90, 50}, {-30, 30}}, textString = "in1"), Text(extent = {{-90, -30}, {-30, -50}}, textString = "in2"),
-      Text(extent = {{30, 50}, {90, 30}}, textString = "out1"), Text(extent = {{30, -30}, {90, -50}}, textString = "out2"),
+    annotation(Icon(graphics = {
+      Line(points = {{-50, 80}, {10, 80}}, color = {0, 0, 255}),
+      Line(points = {{0, 80}, {0, 95}}, color = {0, 0, 255}),
+      Line(points = {{-50, -80}, {10, -80}}, color = {0, 0, 255}),
+      Line(points = {{0, -80}, {0, -95}}, color = {0, 0, 255}),
+      Line(points = {{-50, 80}, {-50, 66}}, color = {0, 0, 255}),
+      Line(points = {{-50, 30}, {-80, 62}}, color = {0, 0, 255}),
+      Line(points = {{-50, 30}, {-50, -30}}, color = {0, 0, 255}),
+      Line(points = {{-50, -66}, {-80, -34}}, color = {0, 0, 255}),
+      Line(points = {{-50, -66}, {-50, -80}}, color = {0, 0, 255}),
+      Line(points = {{10, 80}, {10, 66}}, color = {0, 0, 255}),
+      Line(points = {{10, 30}, {-20, 62}}, color = {0, 0, 255}),
+      Line(points = {{10, 30}, {10, -30}}, color = {0, 0, 255}),
+      Line(points = {{10, -66}, {-20, -34}}, color = {0, 0, 255}),
+      Line(points = {{10, -66}, {10, -80}}, color = {0, 0, 255}),
+      Line(points = {{-50, 14}, {52, 14}, {52, 40}, {92, 40}}, color = {0, 0, 255}),
+      Line(points = {{10, -14}, {52, -14}, {52, -40}, {92, -40}}, color = {0, 0, 255}),
+      Ellipse(extent = {{-57, 7}, {-43, 21}}, lineColor = {0, 0, 255}, fillColor = {0, 0, 255}, fillPattern = FillPattern.Solid),
+      Ellipse(extent = {{3, -21}, {17, -7}}, lineColor = {0, 0, 255}, fillColor = {0, 0, 255}, fillPattern = FillPattern.Solid),
       Text(extent = {{-100, 140}, {100, 105}}, textString = "%name")}));
   end Driver;
 
@@ -62,9 +78,23 @@ package Parts "What a board's pins are wired to, and the pin itself"
   equation
     flange.tau = 0;
     speed = der(flange.phi);
-    annotation(Icon(graphics = {Ellipse(extent = {{-80, 80}, {80, -80}}),
-      Line(points = {{-90, 0}, {-80, 0}}), Text(extent = {{-70, 20}, {70, -20}}, textString = "%a %b"),
-      Text(extent = {{-100, 135}, {100, 100}}, textString = "%name")}));
+    annotation(Icon(graphics = {
+      Line(points = {{-92, 0}, {-66, 0}}, color = {64, 64, 64}),
+      Ellipse(extent = {{-66, -74}, {82, 74}}, lineColor = {64, 64, 64}, fillColor = {215, 215, 215}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{54, -5}, {72, -6}, {72, 6}, {54, 5}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{50, 19}, {66, 27}, {60, 37}, {45, 27}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{35, 37}, {45, 52}, {35, 58}, {27, 42}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{13, 46}, {14, 64}, {2, 64}, {3, 46}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{-11, 42}, {-19, 58}, {-29, 52}, {-19, 37}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{-29, 27}, {-44, 37}, {-50, 27}, {-34, 19}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{-38, 5}, {-56, 6}, {-56, -6}, {-38, -5}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{-34, -19}, {-50, -27}, {-44, -37}, {-29, -27}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{-19, -37}, {-29, -52}, {-19, -58}, {-11, -42}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{3, -46}, {2, -64}, {14, -64}, {13, -46}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{27, -42}, {35, -58}, {45, -52}, {35, -37}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{45, -27}, {60, -37}, {66, -27}, {50, -19}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Ellipse(extent = {{-5, -13}, {21, 13}}, lineColor = {64, 64, 64}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid),
+      Text(extent = {{-100, 140}, {100, 105}}, textString = "%name")}));
   end Encoder;
 
   model Servo "Hobby servo: its horn goes to the angle its pin gives; the pin is set here, not wired"
@@ -85,9 +115,14 @@ package Parts "What a board's pins are wired to, and the pin itself"
     der(phi) = w;
     der(w) = wn^2*(asked - phi) - 2*wn*w;
     flange.phi = phi;
-    annotation(Icon(graphics = {Rectangle(extent = {{-100, 60}, {60, -60}}), Ellipse(extent = {{40, 20}, {80, -20}}),
-      Line(points = {{80, 0}, {90, 0}}), Text(extent = {{-95, 20}, {35, -20}}, textString = "%pin"),
-      Text(extent = {{-100, 135}, {100, 100}}, textString = "%name")}));
+    annotation(Icon(graphics = {
+      Rectangle(extent = {{-94, 14}, {-80, 30}}, lineColor = {64, 64, 64}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid),
+      Rectangle(extent = {{-80, -40}, {30, 40}}, lineColor = {64, 64, 64}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid),
+      Ellipse(extent = {{17, -25}, {67, 25}}, lineColor = {64, 64, 64}, fillColor = {215, 215, 215}, fillPattern = FillPattern.Solid),
+      Polygon(points = {{31, 4}, {58, 76}, {68, 84}, {78, 78}, {78, 68}, {54, -4}}, lineColor = {64, 64, 64}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid),
+      Ellipse(extent = {{33, -9}, {51, 9}}, lineColor = {64, 64, 64}, fillColor = {64, 64, 64}, fillPattern = FillPattern.Solid),
+      Line(points = {{67, 0}, {92, 0}}, color = {64, 64, 64}),
+      Text(extent = {{-100, 140}, {100, 105}}, textString = "%name")}));
   end Servo;
 
   model DistanceSensor "Distance sensor: where a sliding part is; its two pins are set here, not wired"
@@ -99,8 +134,13 @@ package Parts "What a board's pins are wired to, and the pin itself"
   equation
     flange.f = 0;
     distance = flange.s;
-    annotation(Icon(graphics = {Rectangle(extent = {{-90, 60}, {100, -60}}), Ellipse(extent = {{-70, 40}, {0, -30}}),
-      Ellipse(extent = {{20, 40}, {90, -30}}), Text(extent = {{-85, -35}, {95, -58}}, textString = "%trigger %echo"),
-      Text(extent = {{-100, 135}, {100, 100}}, textString = "%name")}));
+    annotation(Icon(graphics = {
+      Line(points = {{-92, 0}, {-72, 0}}, color = {0, 127, 0}),
+      Rectangle(extent = {{-72, -46}, {92, 46}}, lineColor = {0, 127, 0}, fillColor = {215, 215, 215}, fillPattern = FillPattern.Solid),
+      Ellipse(extent = {{-64, -34}, {4, 34}}, lineColor = {64, 64, 64}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid),
+      Ellipse(extent = {{-46, -16}, {-14, 16}}, lineColor = {64, 64, 64}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid),
+      Ellipse(extent = {{16, -34}, {84, 34}}, lineColor = {64, 64, 64}, fillColor = {255, 255, 255}, fillPattern = FillPattern.Solid),
+      Ellipse(extent = {{34, -16}, {66, 16}}, lineColor = {64, 64, 64}, fillColor = {192, 192, 192}, fillPattern = FillPattern.Solid),
+      Text(extent = {{-100, 140}, {100, 105}}, textString = "%name")}));
   end DistanceSensor;
 end Parts;

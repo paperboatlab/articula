@@ -23,6 +23,7 @@
 #include "articula/omc.hpp"
 #include "articula/said.hpp"
 #include "articula/server.hpp"
+#include "columns.hpp"
 #include "run_flags.hpp"
 
 namespace articula {
@@ -261,6 +262,14 @@ json run_failure(const std::string& log);  // a stopped run, from omc's log: its
 json untaken(Omc& omc, const std::string& model, const std::filesystem::path& init, const std::string& prefix,
              const json& given);
 json taken(json given, const json& left);  // `given` without those
+// `articula simulate` (main.cpp, articula#45): `model` run as a window that nobody has set up would run it, with what
+// the model's own setup names (experiment, __OpenModelica_simulationFlags). What the page would be answered, and every
+// row of it: the times, then the curves of answer["names"].
+struct SetRun {
+  json answer;
+  Values values;
+};
+SetRun simulate_as_set(Omc& omc, const std::string& model);
 
 // ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
 

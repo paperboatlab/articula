@@ -10,7 +10,7 @@ Articula is two parts:
 
 - **The server** (`server/`, C++20, the `articula-server` binary). It owns the workspace (a folder, a hub, or none:
   the Start page), holds one omc session, and answers the page's requests. It also runs from the command line:
-  `check`, `generate`, `icon`, `export`.
+  `check`, `simulate`, `generate`, `icon`, `export`.
 - **The page** (`src/`, React on [@paperboatlab/ui](https://github.com/paperboatlab/paperboat-ui), "the kit"),
   built into `dist/` and served by the server.
 

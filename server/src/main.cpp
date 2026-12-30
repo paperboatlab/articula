@@ -1,6 +1,8 @@
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -30,6 +32,8 @@ void print_help(std::string_view prog) {
       << "  " << prog << " [<folder>|Model.mo] [options]        The editor: articula/0 server and web app\n"
       << "  " << prog << " generate <Model.mo> [options]        Make a Paperboat station from Modelica\n"
       << "  " << prog << " check <Model.mo> [--model <Name>]    omc's checkModel on Modelica model\n"
+      << "  " << prog << " simulate <Model.mo | folder> [--model <Name>] [--csv <file> | --json] [--vars a,b]\n"
+      << "                   Run it as the app does, with the model's own experiment; JSON on stdout unless --csv\n"
       << "  " << prog << " icon <Model.mo|Name> [--class <Name>] Import icon & connectors as JSON\n"
       << "  " << prog << " export <Model.mo> --model <Name> --as <kind> [--out <file>] [options]\n"
       << "                   kind: station | linear-station | linear | fmu | flat | equations\n"
@@ -294,6 +298,162 @@ int cmd_export(const std::vector<std::string_view>& args) {
   }
 }
 
+// The names of a --vars list. A comma inside brackets is between an array's subscripts.
+std::vector<std::string> names_in(std::string_view list) {
+  std::vector<std::string> out(1);
+  int depth = 0;
+  for (const char c : list) {
+    depth += c == '[' || c == '(' ? 1 : c == ']' || c == ')' ? -1 : 0;
+    if (c == ',' && depth == 0) out.emplace_back();
+    else if (c != ' ') out.back() += c;
+  }
+  std::erase(out, "");
+  return out;
+}
+
+// One column as a JSON array, a block at a time: null where there is no number.
+void json_column(std::ostream& out, const mo::Values& values, std::size_t column) {
+  std::vector<double> block(4096);
+  out << '[';
+  for (std::size_t from = 0; from < values.rows; from += block.size()) {
+    const std::size_t count = std::min(block.size(), values.rows - from);
+    values.read(column, from, count, block.data());
+    for (std::size_t i = 0; i < count; ++i)
+      out << (from + i ? "," : "") << (std::isfinite(block[i]) ? nlohmann::json(block[i]).dump() : "null");
+  }
+  out << ']';
+}
+
+// `articula simulate` (articula#45): the app's Simulate, from a terminal.
+int cmd_simulate(const std::vector<std::string_view>& args) {
+  const auto usage = [] {
+    std::cerr << "usage: articula simulate <Model.mo | folder> [--model <Name>] [--csv <file> | --json] [--vars a,b]\n";
+    return 2;
+  };
+  if (args.empty() || args[0] == "--help" || args[0] == "-h") return usage();
+  std::string model, csv;
+  std::vector<std::string> wanted;
+  bool json_asked = false;
+  for (std::size_t i = 1; i < args.size(); ++i) {
+    if (args[i] == "--json") {
+      json_asked = true;
+      continue;
+    }
+    if (i + 1 >= args.size()) {
+      std::cerr << "error: " << args[i] << " needs a value\n";
+      return 2;
+    }
+    const std::string value(args[i + 1]);
+    if (args[i] == "--model" || args[i] == "-m") model = value;
+    else if (args[i] == "--csv") csv = value;
+    else if (args[i] == "--vars") wanted = names_in(value);
+    else {
+      std::cerr << "error: unknown option " << args[i] << '\n';
+      return 2;
+    }
+    ++i;
+  }
+  if (json_asked && !csv.empty()) return usage();
+  const auto no = [](const std::string& why) {
+    std::cerr << "error: " << why << '\n';
+    return 1;
+  };
+  try {
+    if (!model.empty()) model = mo::user_model({{"model", model}});  // a class's name, and nothing else
+    const fs::path source = fs::absolute(std::string(args[0]));
+    fs::path file = source;
+    if (fs::is_directory(source)) {
+      file = source / "package.mo";
+      if (!fs::exists(file)) {
+        if (model.empty()) return no("the folder is no package: say which model with --model");
+        file = source / (model.substr(0, model.find('.')) + ".mo");
+      }
+    }
+    if (!fs::is_regular_file(file)) return no("no such file: " + file.string());
+    const mo::AskedToRun asked;  // the command asks for it: a run compiles and runs the model's code
+    tell("loading " + file.filename().string());
+    mo::Omc omc(around(source));
+    omc.call("loadModel(Modelica)");
+    mo::load_class_file(omc, file);  // with the package it is in
+    mo::load_named(omc);
+    if (model.empty()) {
+      const auto declared = mo::parse_value(omc.call("parseFile(" + mo::quote(file.string()) + ")")).items;
+      if (declared.size() != 1) {
+        std::string list;
+        for (const auto& one : declared) list += " " + one.atom;
+        return no("say which model with --model:" + list);
+      }
+      model = declared.front().atom;
+    }
+    const std::string is = mo::text_of(omc.call("getClassRestriction(" + model + ")"));
+    if (is.empty()) return no("no class " + model + " in " + args[0].data());
+    if (is == "package") return no(model + " is a package: say which model in it with --model");
+    tell("simulating " + model);
+    mo::SetRun run = mo::simulate_as_set(omc, model);
+    omc.allow_code();  // and whoever asked has allowed what it ran
+
+    const nlohmann::json& answer = run.answer;
+    const std::string failure = answer.contains("failure") ? answer["failure"].value("text", "") : "";
+    const auto all = answer.value("names", std::vector<std::string>{});
+    for (const auto& one : answer.value("unused", nlohmann::json::array()))
+      std::cerr << "note: " << one.value("name", "") << " = " << one.value("value", nlohmann::json()).dump()
+                << " is not used: " << one.value("why", "") << '\n';
+    if (!failure.empty()) std::cerr << "error: the simulation stopped: " << failure << '\n';
+    if (all.empty() && !failure.empty()) return 1;  // stopped before it wrote a row
+
+    // the columns asked for, else all of them: omc's own ($cse9) are no variables of the model
+    std::vector<std::string> names;
+    std::vector<std::size_t> which{0};
+    if (wanted.empty())
+      for (const std::string& name : all)
+        if (!mo::omc_own(name)) wanted.push_back(name);
+    for (const std::string& name : wanted) {
+      if (name == "time") continue;
+      const auto at = std::ranges::find(all, name);
+      if (at == all.end()) return no("the run has no variable " + name);
+      names.push_back(name);
+      which.push_back(static_cast<std::size_t>(at - all.begin()) + 1);
+    }
+    const mo::Values values = mo::only_columns(std::move(run.values), which);
+    if (!csv.empty()) {
+      // headed as the app's Export CSV heads them: `t (s)`, then `name (unit)`
+      std::vector<std::string> head{"t (s)"};
+      const auto units = answer.value("units", nlohmann::json::object());
+      for (const std::string& name : names) {
+        const std::string unit = units.value(name, "");
+        head.push_back(unit.empty() ? name : name + " (" + unit + ")");
+      }
+      std::ofstream out(mo::user_path(csv), std::ios::binary | std::ios::trunc);
+      std::size_t from = 0;
+      mo::write_csv(out, head, [&](std::vector<std::vector<double>>& block) {
+        const std::size_t count = std::min<std::size_t>(4096, values.rows - from);
+        for (std::size_t c = 0; c < block.size(); ++c) {
+          block[c].resize(count);
+          if (count) values.read(c, from, count, block[c].data());
+        }
+        from += count;
+        return count;
+      });
+      out.close();
+      if (!out) return no("cannot write " + csv);
+      tell("wrote " + csv);
+    } else {
+      std::cout << "{\"time\":";
+      json_column(std::cout, values, 0);
+      for (std::size_t i = 0; i < names.size(); ++i) {
+        std::cout << ',' << nlohmann::json(names[i]).dump() << ':';
+        json_column(std::cout, values, i + 1);
+      }
+      std::cout << "}\n" << std::flush;
+      if (!std::cout) return no("cannot write the result");
+    }
+    return failure.empty() ? 0 : 1;
+  } catch (const std::exception& e) {
+    std::cerr << "error: " << e.what() << '\n';
+    return 1;
+  }
+}
+
 fs::path find_app_dir(const fs::path& explicit_app, const fs::path& exe_dir) {
   if (!explicit_app.empty()) return explicit_app;
   std::error_code ec;
@@ -353,7 +513,7 @@ int main(int argc, char** argv) {
   // bin/articula always passes `--app <dist>` first; a command after it is still that command (#46),
   // and only the server reads --app.
   static const std::set<std::string_view> commands{"help",     "--help", "-h",     "--version", "-v",
-                                                   "generate", "check",  "export", "icon"};
+                                                   "generate", "check",  "export", "icon",      "simulate"};
   if (args.size() >= 3 && args[0] == "--app" && commands.contains(args[2])) args.erase(args.begin(), args.begin() + 2);
 
   if (!args.empty()) {
@@ -370,6 +530,7 @@ int main(int argc, char** argv) {
       return cmd_check_or_generate(args[0], sub_args);
     }
     if (args[0] == "export") return cmd_export(std::vector<std::string_view>(args.begin() + 1, args.end()));
+    if (args[0] == "simulate") return cmd_simulate(std::vector<std::string_view>(args.begin() + 1, args.end()));
     if (args[0] == "icon") {
       std::vector<std::string_view> sub_args(args.begin() + 1, args.end());
       return cmd_icon(sub_args);

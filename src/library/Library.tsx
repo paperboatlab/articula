@@ -87,7 +87,7 @@ export function Thumb({
   }, [omc, cls, seen, onLoaded]);
 
   return (
-    <span className="thumb" ref={box}>
+    <span className="thumb" ref={box} aria-hidden>
       <ClassArt cls={cls} got={got} />
     </span>
   );

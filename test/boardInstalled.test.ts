@@ -54,8 +54,18 @@ test("a board installed while the window is open: its part is drawn and listed b
         if (expr === "getClassRestriction(PaperboatHardware)") return '"package"';
         if (m.op === "parts" && pkg === "PaperboatHardware")
           return { names: ["PaperboatHardware.RoverUno", ...(installed ? ["PaperboatHardware.EspC3"] : [])] };
+        if (m.op === "library_parts")
+          return {
+            libraries: [
+              { name: "PaperboatHardware", version: "", versions: [""], parts: [["PaperboatHardware.EspC3", ""]] },
+            ],
+          };
         if (m.op === "icon")
-          return { icon: { g: [], ports: [] }, named: "rover", ...(installed ? { picture: PICTURE } : {}) };
+          return {
+            icon: { g: [], ports: [{ id: "D1", class: "Pin", side: "left", at: 50 }] },
+            named: "rover",
+            ...(installed ? { picture: PICTURE } : {}),
+          };
         return reply(m);
       },
       "",
@@ -81,6 +91,15 @@ test("a board installed while the window is open: its part is drawn and listed b
     await thumb.locator(".pb-pinout").waitFor();
     const [shown, place] = [await thumb.locator(".pb-pinout").boundingBox(), await thumb.boundingBox()];
     assert.ok(shown!.width > 20 && shown!.width <= place!.width && shown!.height <= place!.height, "fitted");
+
+    // the search's drawing of it has the picture alone, which names its own pins
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("EspC3");
+    const drawing = page.locator(".part-drawing");
+    await drawing.locator(".pb-pinout").waitFor();
+    assert.equal(await drawing.locator(".react-flow__handle, .part-port").count(), 0);
+    await page.keyboard.press("Escape");
+    await drawing.waitFor({ state: "detached" });
 
     await card("EspC3").dblclick();
     for (let i = 0; i < 100 && !asked.some((e) => e.startsWith("addComponent(")); i++) await page.waitForTimeout(100);

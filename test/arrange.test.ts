@@ -101,3 +101,30 @@ test("a part with no place in the class gets one, though it stands on nothing", 
   assert.deepEqual(plan.moves, [["b", { x: 200, y: 0, rotation: 0 }]]);
   assert.equal(arrangePlan(after(unplaced, plan), drawnOf(after(unplaced, plan))), null);
 });
+
+test("a label drawn beside an arrow moves with it", () => {
+  // the arrow right of the line between the two parts, its label left of it: only what is right of the line moves
+  const drawn = {
+    ...model([part("a", 0), part("b", 20)], []),
+    diagram: [
+      {
+        g: [
+          {
+            t: "Line",
+            at: 0,
+            points: [
+              [6, -30],
+              [6, -38],
+            ],
+          },
+          { t: "Text", at: 1, text: "u", extent: [-2, -30, 2, -38] },
+        ],
+      },
+    ],
+    drawn: ["", ""],
+  } as unknown as StudioModel;
+  const to = new Map(arrangePlan(drawn, drawnOf(drawn))!.drawings);
+  const arrow = to.get(0)![0]![0] - 6;
+  assert.ok(arrow > 0, "the arrow moves");
+  assert.equal(to.get(1)![0]![0] - -2, arrow, "and its label with it, as far");
+});

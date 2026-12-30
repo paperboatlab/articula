@@ -46,7 +46,8 @@ export function arrangePlan(model: StudioModel, { blocks, wires }: Drawn): Plan 
       ...w,
       ...(lines.has(w.id) && { points: lines.get(w.id) }),
     })),
-    marks: marks.map((m) => ({ id: String(m.at), points: m.points })),
+    // a text is told as such: it stays by the arrow or the box it stands by
+    marks: marks.map((m) => ({ id: String(m.at), points: m.points, text: m.g.t === "Text" })),
   });
   const moved = new Map(
     blocks.map((b) => {

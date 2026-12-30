@@ -1,9 +1,9 @@
 // This window in a shared hub: the shown model's file as live text. A guest's page reaches it over the hub's `live/`
 // routes; this computer's own window, while `paperboat share` shares the open hub, over that share (host.ts). Else the
 // window does none of this and asks nothing.
-import { connect } from "@paperboatlab/collab/client";
+import { connect, reachBeside } from "@paperboatlab/collab/client";
 import { goneBy, hubGoneWords } from "@paperboatlab/ui/gone-words";
-import { sharedHubPage } from "@paperboatlab/ui/workspace";
+import { eventSocket, sharedHubPage } from "@paperboatlab/ui/workspace";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { OmcCalls, OmcClient } from "../omc/omc.ts";
 import { endLive, endShare, hostLink } from "./host.ts";
@@ -54,7 +54,12 @@ function guestLink(path: string) {
   let as = actor;
   const c = connect({
     path,
-    base: "live/",
+    reach: {
+      ...reachBeside("live/"),
+      // the event stream over a socket: it holds none of the six connections a browser has to the hub's address
+      events: (window, who) =>
+        eventSocket(`live/events?${new URLSearchParams({ ...(who && { actor: who }), window })}`),
+    },
     actor,
     revoked: () => {
       revoked();

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include <paperboat/pbr/client.hpp>
 #include <paperboat/shares/shares.hpp>
 
 #include "ops.hpp"
@@ -33,14 +34,19 @@ json share_message(const std::optional<paperboat::shares::Share>& share);
 // of a page, 503 when that hub has no share.
 paperboat::shares::Answer pass_live(const std::string& path, const std::string& body);
 
-// A WebSocket of the page at `live/<hub>/events?window=` or `live/<hub>/socket?window=`, joined to the share's until
-// either ends. Events come as messages, after "open" once the share has the stream; the socket's go both ways. The page's
-// is closed with 1000 when the share ends it, else with 4000 and the status the share refused it with (503: no share).
+// A WebSocket of the page that this server hands something on through: at `live/<hub>/events?window=` or
+// `live/<hub>/socket?window=`, joined to the share's until either ends, or the results service's event stream (news).
+// An event stream's messages are its text, the first once it is there; the socket's go both ways. The page's is closed
+// with 1000 when the stream ends, with 4000 and the status it was refused with, and with 1011 or 1013 where the page
+// should try again.
 class LiveRelay {
  public:
   // None when there is nothing to join `uri` to; the page's socket is then closed. Nothing is handed to the page before
   // start().
   static std::unique_ptr<LiveRelay> open(const std::string& uri, std::shared_ptr<Outbox> page);
+  // The results service's event stream: `answer` is what it said to the page's request (Results::events).
+  static std::unique_ptr<LiveRelay> news(std::unique_ptr<paperboat::pbr::ServiceAnswer> answer,
+                                         std::shared_ptr<Outbox> page);
   void start();
   ~LiveRelay();
   LiveRelay(const LiveRelay&) = delete;
@@ -55,6 +61,7 @@ class LiveRelay {
   const std::shared_ptr<Outbox> page_;
   std::unique_ptr<paperboat::shares::Events> events_;
   std::unique_ptr<paperboat::shares::Socket> socket_;
+  std::unique_ptr<paperboat::pbr::ServiceAnswer> news_;
   std::thread reader_;  // hands what the share says to the page
 };
 

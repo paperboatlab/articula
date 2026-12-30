@@ -10,6 +10,8 @@
 
 #include <httplib.h>
 
+#include <paperboat/pbr/results.hpp>
+
 #include "../src/ops.hpp"
 #include "articula/allow.hpp"
 
@@ -219,7 +221,12 @@ TEST_CASE("the host's page is told of a share of the open hub, and its live rout
   share.reset();
   CHECK(page.hears(kGone));
   CHECK(setup.post("/live/furuta/join", body).first == 503);
-  CHECK(Client(setup.port, std::string("/live/furuta/events?window=") + kWindow).close_code() == 4503);
+  // an event stream is tried again, as for any that isn't there, and a plain request for one says it takes a socket
+  CHECK(Client(setup.port, std::string("/live/furuta/events?window=") + kWindow).close_code() == 1013);
+  CHECK(ix::HttpClient()
+            .get("http://127.0.0.1:" + std::to_string(setup.port) + "/live/furuta/events?window=" + kWindow,
+                 std::make_shared<ix::HttpRequestArgs>())
+            ->statusCode == 426);
   CHECK(Client(setup.port, std::string("/live/furuta/socket?window=") + kWindow).close_code() == 4503);
 }
 
@@ -271,22 +278,44 @@ TEST_CASE("the page's live sockets are joined to the share's, until either ends"
   }
   {
     Client events(setup.port, "/live/furuta/events" + query);
-    REQUIRE(events.hears("open"));
+    REQUIRE(events.hears(":\n\n"));  // the share has the stream
     CHECK(share.was_asked("GET /articula/live/events" + query + "&actor=ada"));
     share.send(R"({"type":"saved"})");
-    CHECK(events.hears(R"({"type":"saved"})"));
-    CHECK(events.said.front() == "open");
+    CHECK(events.hears("data: {\"type\":\"saved\"}\n\n"));
+    CHECK(events.said.front() == ":\n\n");
     share.end();
     CHECK(events.close_code() == 1000);
   }
   share.old = true;
   {
     Client events(setup.port, "/live/furuta/events" + query);
-    REQUIRE(events.hears("open"));
+    REQUIRE(events.hears(":\n\n"));
     CHECK(share.was_asked("GET /articula/live/events" + query + "&actor=host"));
   }
   share.refuse = 403;
   CHECK(Client(setup.port, "/live/furuta/events" + query).close_code() == 4403);
   CHECK(Client(setup.port, "/live/furuta/socket?window=short").close_code() == 4503);
+}
+
+TEST_CASE("the results service's events come to the page over a socket, never a request that is held") {
+  const Setup setup;
+  const Service service(setup.base / "run");
+  const auto write = [&](const char* name) {
+    paperboat::pbr::ResultsWriter w(setup.root / name);
+    w.open_table("main", {"t", "x"}).append({0.0, 1.0});
+    w.close();
+  };
+  write("a.pbr");
+  const std::string events = "/__paperboat/pbr/events?dir=";
+  CHECK(ix::HttpClient()
+            .get("http://127.0.0.1:" + std::to_string(setup.port) + events, std::make_shared<ix::HttpRequestArgs>())
+            ->statusCode == 426);
+  Client page(setup.port, events);
+  REQUIRE(page.hears(":\n\n"));
+  write("b.pbr");
+  CHECK(page.wait([&] {
+    return std::ranges::any_of(page.said,
+                               [](const std::string& said) { return said.find("b.pbr") != std::string::npos; });
+  }));
 }
 #endif

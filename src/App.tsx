@@ -758,6 +758,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     openExample,
     openFile,
     openHelp,
+    openLib,
     openNewClass,
     openSettings,
     openSwitcher,

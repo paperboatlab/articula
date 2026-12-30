@@ -241,7 +241,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
             items={searchItems}
             app="articula"
             footer={(sel) =>
-              sel?.group === "Parts" && !sel.disabled && !sel.description ? (
+              (sel?.group === "Parts" || sel?.group === "Classes") && !sel.disabled && !sel.description ? (
                 <PartSays key={sel.id} omc={omc} cls={sel.id} />
               ) : (
                 exampleSays(sel)

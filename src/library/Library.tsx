@@ -16,8 +16,10 @@ import {
   children,
   flat,
   makeComponentItem,
+  opensOnly,
   packageCounts,
   searchComponents,
+  treeCounts,
   type ComponentCardItem,
   type ComponentPortSummary,
 } from "./classes.ts";
@@ -150,12 +152,15 @@ export function ComponentCard({
   item,
   omc,
   onPlace,
+  opens,
   onMenu,
   unsaid,
 }: {
   item: ComponentCardItem;
   omc: OmcClient;
   onPlace: (cls: string) => void;
+  /** For a class that is opened and not placed (`opensOnly`): what a double-click and Enter do, instead. */
+  opens?: (cls: string) => void;
   /** The library whose list this is, where it is one library's: its name isn't said again on the card. */
   unsaid?: string;
   /** Right-click or ⋯: the card's menu, at a point on screen. */
@@ -176,10 +181,11 @@ export function ComponentCard({
     }
   }, []);
 
+  const act = () => (opens ?? onPlace)(item.full);
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onPlace(item.full);
+      act();
     }
   };
 
@@ -194,7 +200,7 @@ export function ComponentCard({
       data-f1-class={item.full}
       draggable
       tabIndex={0}
-      title={`Drag onto canvas, or double-click to place\n${item.full}${item.comment ? `\n\n${item.comment}` : ""}`}
+      title={`${opens ? "Double-click to open (read-only)" : "Drag onto canvas, or double-click to place"}\n${item.full}${item.comment ? `\n\n${item.comment}` : ""}`}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, item.full);
         e.dataTransfer.effectAllowed = "copy";
@@ -203,7 +209,7 @@ export function ComponentCard({
       onDragEnd={() => {
         document.body.classList.remove("dragging-card");
       }}
-      onDoubleClick={() => onPlace(item.full)}
+      onDoubleClick={act}
       onContextMenu={(e) => {
         if (!onMenu) return;
         e.preventDefault();
@@ -246,9 +252,11 @@ export function ComponentCard({
             }}
           />
         )}
-        <Key size="sm" kind="quiet" icon="add" title={`Add ${item.name} to canvas`} onClick={handleAddClick}>
-          Add
-        </Key>
+        {!opens && (
+          <Key size="sm" kind="quiet" icon="add" title={`Add ${item.name} to canvas`} onClick={handleAddClick}>
+            Add
+          </Key>
+        )}
       </div>
     </div>
   );
@@ -264,6 +272,7 @@ function TreeNode({
   chosen,
   hits,
   counts,
+  inTree,
   expandable,
   onChoose,
   unread,
@@ -276,6 +285,8 @@ function TreeNode({
   chosen: string | null;
   hits: Set<string>;
   counts: Map<string, number>;
+  /** The packages with a class to list under them, and those of them with a package inside. */
+  inTree: Map<string, number>;
   expandable: Set<string>;
   onChoose: (full: string) => void;
 }) {
@@ -285,13 +296,13 @@ function TreeNode({
   useEffect(() => {
     if (!open || kids || toRead) return;
     children(omc, node.full).then(
-      (es) => setKids(es.filter((e) => e.kind === "package" && (!counts.has(node.full) || counts.has(e.full)))),
+      (es) => setKids(es.filter((e) => e.kind === "package" && (!inTree.has(node.full) || inTree.has(e.full)))),
       () => setKids([]),
     );
-  }, [open, kids, toRead, omc, node.full, counts]);
+  }, [open, kids, toRead, omc, node.full, inTree]);
   // none were found before the library was loaded: looked for again now
-  useEffect(() => setKids((k) => (k?.length === 0 && node.full !== PROJECT ? null : k)), [counts, node.full]);
-  const leaf = !unread && (kids?.length === 0 || (counts.has(node.full) && !expandable.has(node.full)));
+  useEffect(() => setKids((k) => (k?.length === 0 && node.full !== PROJECT ? null : k)), [inTree, node.full]);
+  const leaf = !unread && (kids?.length === 0 || (inTree.has(node.full) && !expandable.has(node.full)));
   const read = () => {
     setOpen(true);
     if (unread && !unread.busy) void unread.read().then((ok) => ok || setOpen(false));
@@ -331,6 +342,7 @@ function TreeNode({
             chosen={chosen}
             hits={hits}
             counts={counts}
+            inTree={inTree}
             expandable={expandable}
             onChoose={onChoose}
           />
@@ -451,16 +463,20 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
         .filter((cls) => !held.has(cls))
         .map((cls) => makeComponentItem(cls)),
       ...index.names.map((cls) => makeComponentItem(cls)),
+      // after the parts: of two names that fit as well, the part's card comes first
+      ...index.open.map((cls) => makeComponentItem(cls)),
     ],
     [index, offered, held, minePackages],
   );
 
   const projectSet = useMemo(() => new Set(offered), [offered]);
-  const counts = useMemo(
-    () => packageCounts(allItems.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full))),
+  const paths = useMemo(
+    () => allItems.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full)),
     [allItems, projectSet],
   );
-  const expandable = useMemo(() => new Set(packageCounts([...counts.keys()]).keys()), [counts]);
+  const counts = useMemo(() => treeCounts(paths), [paths]);
+  const inTree = useMemo(() => packageCounts(paths), [paths]);
+  const expandable = useMemo(() => new Set(packageCounts([...inTree.keys()]).keys()), [inTree]);
 
   const searching = query.trim() !== "";
   const results = useMemo(() => (searching ? searchComponents(allItems, query) : []), [allItems, query, searching]);
@@ -470,7 +486,10 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
   );
   const shown = useMemo(() => {
     if (searching) return chosen ? results.filter((i) => inPackage(i.full, chosen, projectSet)) : results;
-    return chosen ? allItems.filter((i) => inPackage(i.full, chosen, projectSet)) : [];
+    if (!chosen) return [];
+    // a package's cards are its parts; what is only opened is under its own Examples, Interfaces or Types
+    const ofOpened = opensOnly(`${chosen}.X`);
+    return allItems.filter((i) => inPackage(i.full, chosen, projectSet) && (ofOpened || !opensOnly(i.full)));
   }, [searching, results, allItems, chosen, projectSet]);
   const panel = searching || chosen !== null;
   const unsaid = shown.every((i) => libraryOf(i.full) === libraryOf(shown[0]!.full))
@@ -503,6 +522,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
               chosen={chosen}
               hits={hits}
               counts={counts}
+              inTree={inTree}
               expandable={expandable}
               unread={
                 unread[r.full] && !minePackages[r.full]
@@ -539,6 +559,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
                     item={item}
                     omc={omc}
                     onPlace={onPlace}
+                    opens={opensOnly(item.full) ? (cls) => onOpenClass?.(cls) : undefined}
                     unsaid={unsaid}
                     onMenu={onOpenClass && ((cls, at) => setMenu({ cls, at, from: document.activeElement }))}
                   />
@@ -570,15 +591,24 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
           restoreFocusTo={menu.from as HTMLElement | null}
           onClose={() => setMenu(null)}
           entries={[
+            ...(opensOnly(menu.cls)
+              ? []
+              : [
+                  {
+                    id: "add",
+                    label: model ? `Add to ${model}` : "Add",
+                    meta: "double-click",
+                    disabled: !model,
+                    run: () => onPlace(menu.cls),
+                  },
+                  "-" as const,
+                ]),
             {
-              id: "add",
-              label: model ? `Add to ${model}` : "Add",
-              meta: "double-click",
-              disabled: !model,
-              run: () => onPlace(menu.cls),
+              id: "open",
+              label: "Open (read-only)",
+              meta: opensOnly(menu.cls) ? "double-click" : undefined,
+              run: () => onOpenClass?.(menu.cls),
             },
-            "-",
-            { id: "open", label: "Open (read-only)", run: () => onOpenClass?.(menu.cls) },
             { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },
             { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
             "-",

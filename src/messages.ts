@@ -107,6 +107,15 @@ export const MESSAGES = msg([
     fix: "Read the reason in the Console and put it right.",
   },
   {
+    id: "articula.msg.not-a-part",
+    level: "error",
+    from: "page",
+    title: "{cls} isn't a part to place: double-click it in the Library to open it",
+    params: { cls: "the class" },
+    meaning: "The Modelica Standard Library's examples, interfaces and types are there to open, read and extend.",
+    fix: "Double-click it in the Library; its menu there has Extend into a new model…, which starts one from it.",
+  },
+  {
     id: "articula.msg.library-loaded",
     level: "done",
     from: "page",

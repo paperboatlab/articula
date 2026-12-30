@@ -254,6 +254,11 @@
       "title": "{cls} couldn't be read: the Console says why"
     },
     {
+      "id": "articula.msg.not-a-part",
+      "kind": "message",
+      "title": "{cls} isn't a part to place: double-click it in the Library to open it"
+    },
+    {
       "id": "articula.msg.library-loaded",
       "kind": "message",
       "title": "Loaded {library}"

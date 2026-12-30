@@ -698,7 +698,8 @@ TEST_CASE("over HTTP a guest gets the app, a hub file's preview and the screensh
   CHECK(http("GET", "/api/file") == "outside-workspace");
   // a drop from outside writes where a new model may: no hidden place, nothing outside, nothing of the host's
   CHECK(http("POST", "/api/add", "parts/arm.stl").empty());
-  CHECK(http("POST", "/api/add", ".paperboat/hub.toml") == "outside-workspace");
+  CHECK(http("POST", "/api/add", ".paperboat/hub.toml") == "drop-name");
+  CHECK(http("POST", "/api/add", "parts/.gitignore") == "drop-name");
   CHECK(http("POST", "/api/add", "../outside/x.stl") == "outside-workspace");
   CHECK(http("POST", "/api/add", "packages/x.stl") == "hub-packages");
   CHECK(http("GET", "/api/add", "parts/arm.stl") == "host-only");

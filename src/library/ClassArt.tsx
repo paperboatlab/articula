@@ -2,15 +2,18 @@
 // search's line of help.
 import { Icon, type SearchItem } from "@paperboatlab/ui";
 import { BlockIcon, iconPortPoint, placeIconPorts, plateSize, type IconDef } from "@paperboatlab/ui/canvas";
+import { Pinout } from "@paperboatlab/ui/pinout";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { IconArt } from "../icon/art.tsx";
 import type { OmcClient } from "../omc/omc.ts";
 import { BUILTIN, short } from "../store/looks.ts";
 import { type ClassIcon, useClassIcon } from "./classIcon.ts";
 
-/** The class's own graphics at its plate's size, else the kit's drawing of them; `none` where it has neither. */
+/** A board's picture, as on the diagram; else the class's own graphics at its plate's size, else the kit's drawing of
+ *  them; `none` where it has none of these. */
 export function ClassArt({ cls, got, none = null }: { cls: string; got: ClassIcon | undefined; none?: ReactNode }) {
-  const { icon, art } = got ?? {};
+  const { icon, art, picture } = got ?? {};
+  if (picture) return <Pinout picture={picture} label={cls.slice(cls.lastIndexOf(".") + 1)} />;
   if (icon && art?.length) return <IconArt art={art} icon={icon} />;
   if (icon?.g.length) return <BlockIcon icon={icon} type={cls} fill={(t) => (t.includes("{") ? "" : t)} />;
   return none;
@@ -50,9 +53,10 @@ export function PartMark({ omc, cls }: { omc: OmcClient; cls: string }) {
     if (art) fill(art);
   });
   const mark = <Icon name="a-library" />;
-  const coming = !seen.current && !!(got?.art?.length || got?.icon?.g.length);
+  const coming = !seen.current && !!(got?.picture || got?.art?.length || got?.icon?.g.length);
   return (
-    <span className="part-mark" ref={box}>
+    // a mark beside the part's name: a board's picture would have a screen reader say every pin's label
+    <span className="part-mark" ref={box} aria-hidden>
       {seen.current ? <ClassArt cls={cls} got={got} none={mark} /> : coming ? null : mark}
     </span>
   );
@@ -67,7 +71,8 @@ export function PartDrawing({ omc, cls }: { omc: OmcClient; cls: string }) {
   const got = useClassIcon(omc, cls, true);
   const icon: IconDef = got?.icon ?? { g: [] };
   const size = plateSize(icon);
-  const ports = placeIconPorts(icon, {}).filter((p) => !p.hidden);
+  // a board's picture names its own pins
+  const ports = got?.picture ? [] : placeIconPorts(icon, {}).filter((p) => !p.hidden);
   // as wide as its ports' names on each side, so none is cut
   const room = (side: "left" | "right") => {
     const names = ports.filter((p) => p.port.side === side).map((p) => p.port.id.length);

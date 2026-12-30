@@ -90,10 +90,11 @@ jobs:
           cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
           cmake --build server/build --target articula-server
       - if: hashFiles('share/gateway.ts') != ''
-        name: Fetch omc # here, not inside a scenario: each one has a minute
+        name: Fetch omc and the Modelica library # here, not inside a scenario: each one has a minute
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           scripts/sandbox.sh -- paperboat runtime pull omc
+          scripts/sandbox.sh -- paperboat package install modelica-standard-library
       # a real `paperboat share` for test/shared/hostWindow.test.ts: only it has the socket the host's server finds. Its
       # gateway is built from the Paperboat above
       - if: hashFiles('share/gateway.ts') != ''

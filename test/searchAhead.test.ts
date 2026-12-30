@@ -1,12 +1,12 @@
 // A search over large libraries is a long list, which takes the kit a moment to index. Articula has it indexed as the
-// parts come from the server and again when another row changes, so that Ctrl K lists what is typed at once. The built
-// page (npm run build) against tank.ts's stand-in for the server. Needs a Chrome or Chromium; skipped without it or
-// dist/.
+// parts come from the server and again when another row changes, so that Ctrl K lists what is typed at once. Enter
+// pressed before that list is drawn runs what was typed all the same. The built page (npm run build) against tank.ts's
+// stand-in for the server. Needs a Chrome or Chromium; skipped without it or dist/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Page } from "playwright-core";
+import type { Page, WebSocketRoute } from "playwright-core";
 import { dist, launch, skipBuilt } from "./browser.ts";
-import { openTank, reply } from "./tank.ts";
+import { HELD, openTank, reply } from "./tank.ts";
 
 const WIDGETS = Array.from({ length: 12_000 }, (_, i) => `Modelica.Blocks.Sources.Widget${i}`);
 
@@ -60,6 +60,63 @@ test("a long search list is indexed before Ctrl K opens, and again when a row ch
     await make.waitFor();
     assert.equal(await make.getAttribute("aria-disabled"), null, "the chosen file turned it on");
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The box keeps the rows from before while a long list is indexed in slices. This holds the slices' timers (setTimeout
+// with no time) from hold() on, so that drain() and a key can run in one task: the list indexed, and not drawn yet.
+const TIMERS = `
+  const later = window.setTimeout.bind(window);
+  let held;
+  window.setTimeout = (run, ms, ...more) => (held && !ms ? -held.push(() => run(...more)) : later(run, ms, ...more));
+  window.hold = () => (held = []);
+  window.drain = () => { while (held.length) held.shift()(); };
+  window.release = () => { drain(); held = undefined; };
+`;
+
+test("Enter pressed before the rows for what is typed are drawn runs one of those, not one that still stands", {
+  skip: skipBuilt,
+  timeout: 90_000,
+}, async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.addInitScript(TIMERS);
+    const asked: number[] = [];
+    const added: string[] = [];
+    let socket!: WebSocketRoute;
+    await openTank(
+      page,
+      dist,
+      (m) => {
+        if (m.expr?.startsWith("addComponent")) added.push(m.expr);
+        if (m.op !== "parts") return reply(m);
+        asked.push(m.id);
+        return HELD;
+      },
+      "",
+      (ws) => (socket ??= ws), // the first connection asks for the parts; others open beside it
+    );
+    while (!asked.length) await page.waitForTimeout(100);
+    // the long list comes now. With nothing typed, the box starts with the Resistor
+    await page.evaluate("hold()");
+    const names = ["Modelica.Electrical.Analog.Basic.Resistor", ...WIDGETS];
+    for (const id of asked) socket.send(JSON.stringify({ id, ok: true, result: { names } }));
+    await page.waitForTimeout(2000);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("Show the flat model");
+    assert.match(await page.locator(".search-row").first().innerText(), /Resistor/, "the rows from before still stand");
+    await page.evaluate(`
+      drain();
+      document.querySelector(".search input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    `);
+    await page.evaluate("release()");
+    const flat = page.getByRole("textbox", { name: "Flat Modelica" }).getByText("class Tank");
+    await flat.waitFor({ timeout: 15_000 }).catch(() => undefined);
+    assert.deepEqual(added, [], "no part was added");
+    assert.ok(await flat.isVisible(), "the flat model shows");
   } finally {
     await browser.close();
   }

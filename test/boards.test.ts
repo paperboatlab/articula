@@ -262,12 +262,12 @@ test("an S or M card keeps its drawing: one line of names, the rest gathered at 
           drawing.height >= screen.height / 2,
           `${drawing.height} of ${screen.height} at ${zoom}: the drawing has half of the card`,
         );
-        const line = await c.locator(".chips").evaluate((el) => {
-          const shown = [...el.querySelectorAll(":scope > .chip:not(.add)")].filter((e) => !e.matches(".waits"));
+        const line = await c.locator(".pb-names").evaluate((el) => {
+          const shown = [...el.querySelectorAll(":scope > .chip:not(.add)")].filter((e) => !e.matches("[data-waits]"));
           return {
             rows: new Set(shown.map((e) => Math.round(e.getBoundingClientRect().top))).size,
             shown: shown.length,
-            more: el.querySelector(".chips-more:not(.waits)")?.textContent ?? "",
+            more: el.querySelector(".pb-names-more")?.textContent ?? "",
             title: el.getAttribute("title"),
           };
         });
@@ -276,7 +276,7 @@ test("an S or M card keeps its drawing: one line of names, the rest gathered at 
         assert.equal(line.more, waiting ? `and ${waiting} more` : "");
         assert.equal(line.title, waiting ? five.join(", ") : null);
       }
-      assert.match((await cards[2].locator(".chips-more").textContent())!, /^and [2-4] more$/);
+      assert.match((await cards[2].locator(".pb-names-more").textContent())!, /^and [2-4] more$/);
       await shot(page, `board-small-${zoom * 100}`);
     }
     await page.evaluate(() => {

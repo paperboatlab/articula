@@ -1,7 +1,7 @@
 // One plot with its variables as chips over it and the variable picker opened beside it (+).
 // Reusable by the figure pane (FigurePanel.tsx) and Board cards: takes `runs`, `plot`, and `onChange`.
 import { Icon, Key, pageZoom, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
-import { PlotLink, ResultsPlot } from "@paperboatlab/ui/plot";
+import { NamesLine, PlotLink, ResultsPlot } from "@paperboatlab/ui/plot";
 import type { RemoteResults } from "@paperboatlab/ui/results";
 import { type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -28,7 +28,7 @@ import {
   signalOf,
   unitOf,
 } from "./plots.ts";
-import { useNamesLine } from "./namesLine.ts";
+import { useOverDrawing } from "./overDrawing.ts";
 import { fmt, runColour } from "./runWords.ts";
 
 const PICKER_W = 288;
@@ -436,7 +436,7 @@ export type RunPlotProps = {
   /** What an export from the plot did, or why it failed. */
   onNotice?: Notice;
   className?: string;
-  /** A small Board card: its names are one line over the plot (namesLine.ts), and it has one plot. */
+  /** A small Board card: its names are one line over the plot (the kit's NamesLine), and it has one plot. */
   small?: boolean;
 };
 
@@ -525,114 +525,122 @@ export function RunPlot({
   // A small card has room for one plot: of several runs' plots, one for each variable, it draws the first.
   const only = small && several && !xy ? made[0]?.name : undefined;
   const marks = legend && several && !empty;
-  const fit = useNamesLine(
+  useOverDrawing(
     rootRef,
     lineRef,
     small,
-    JSON.stringify([called, [...lostByName.keys()], unitDiffs, only, marks && shownRuns.map((r) => r.id)]),
     visiblePicks.some((n) => unitOf(plot, runs, fig, n)),
   );
-  // names that wait at the line's end: all but the one drawn, or those that don't fit
-  const waits = (n: string, i: number) => (only !== undefined ? n !== only : small && i >= fit.names);
-  const waitingNames = visiblePicks.filter(waits).length;
+  // on a small card, where one variable is drawn, the others' names wait at the line's end
+  const aside = (n: string) => only !== undefined && n !== only;
+  // what stands in the chips row, and on a small card's line
+  const chips = (
+    <>
+      {visiblePicks.map((n, i) => {
+        const here = (newest && nameIn(newest, plot, n)) || n;
+        const m = lostByName.get(n);
+        const lacks = m && runs.find((r) => r.id === m.runs.at(-1));
+        const by = lacks ? likely(n, lacks, searchRuns) : undefined;
+        const apart = unitDiffs.filter((u) => u.name === n);
+        const chipStyle =
+          !several && !xy && !m ? ({ "--trace": `var(--series-${(i % COLOURS) + 1})` } as CSSProperties) : undefined;
+        return (
+          <span
+            key={n}
+            role="listitem"
+            className={`chip pb-name${m ? " gone" : ""}${aside(n) ? " pb-name-aside" : ""}`}
+            style={chipStyle}
+          >
+            {m ? (
+              <button
+                type="button"
+                className="chip-body"
+                title={`Choose another variable in place of ${n}`}
+                onClick={() => setPicker({ open: true, swapFor: n })}
+              >
+                <Icon name="warning" />
+                <b className="pb-name-text">{here}</b> <small>not in {runsOf(m.runs)}</small>
+              </button>
+            ) : (
+              <>
+                {xy ? <em>{i === 0 ? "x" : "y"}</em> : !several && <i />}
+                <b className="pb-name-text">{here}</b>
+              </>
+            )}
+            {apart.map((u) => (
+              <small key={`${u.called}:${u.unit}`} className="chip-unit">
+                {u.unit ? `${u.unit} in ${runsOf(u.runs)}` : `no unit in ${runsOf(u.runs)}`}
+              </small>
+            ))}
+            {by && (
+              <button
+                type="button"
+                className="chip-use"
+                title={`Plot ${by} there, in the same plot`}
+                onClick={() => onChange(putFor(plot, n, by))}
+              >
+                use {by}
+              </button>
+            )}
+            <button
+              type="button"
+              className="chip-x pb-names-key"
+              aria-label={`Take ${here} out`}
+              title={`Take ${here} out`}
+              onClick={() => onChange(pick(plot, n))}
+            >
+              <Icon name="chrome-close" />
+            </button>
+          </span>
+        );
+      })}
+      {small &&
+        marks &&
+        shownRuns.map((r) => (
+          <span key={r.id} className="chips-run pb-names-after">
+            <svg viewBox="0 0 14 4" aria-hidden="true">
+              <path d="M0 2h14" className="run-trace" style={runColour(fig.places[r.id])} />
+            </svg>
+            Run {r.id}
+          </span>
+        ))}
+      <button
+        ref={addBtnRef}
+        type="button"
+        className={`chip add${small && visiblePicks.length ? " pb-names-key" : ""}`}
+        data-add=""
+        aria-expanded={picker.open}
+        aria-haspopup="dialog"
+        aria-label={visiblePicks.length ? "Add variable" : "Variables"}
+        title="Variables"
+        onClick={() => (picker.open ? closePicker() : setPicker({ open: true, swapFor: null }))}
+      >
+        <Icon name="add" />
+        {!visiblePicks.length && <span>Variables</span>}
+      </button>
+    </>
+  );
 
   return (
     <div className={`run-plot${className ? ` ${className}` : ""}`} ref={rootRef} data-plot="">
-      <div
-        className="chips"
-        ref={lineRef}
-        role="list"
-        aria-label="Plotted variables"
-        title={waitingNames ? called.slice(0, visiblePicks.length).join(", ") : undefined}
-      >
-        {visiblePicks.map((n, i) => {
-          const here = (newest && nameIn(newest, plot, n)) || n;
-          const m = lostByName.get(n);
-          const lacks = m && runs.find((r) => r.id === m.runs.at(-1));
-          const by = lacks ? likely(n, lacks, searchRuns) : undefined;
-          const apart = unitDiffs.filter((u) => u.name === n);
-          const chipStyle =
-            !several && !xy && !m ? ({ "--trace": `var(--series-${(i % COLOURS) + 1})` } as CSSProperties) : undefined;
-          return (
-            <span
-              key={n}
-              role="listitem"
-              className={`chip${m ? " gone" : ""}${waits(n, i) ? " waits" : ""}`}
-              style={chipStyle}
-            >
-              {m ? (
-                <button
-                  type="button"
-                  className="chip-body"
-                  title={`Choose another variable in place of ${n}`}
-                  onClick={() => setPicker({ open: true, swapFor: n })}
-                >
-                  <Icon name="warning" />
-                  <b>{here}</b> <small>not in {runsOf(m.runs)}</small>
-                </button>
-              ) : (
-                <>
-                  {xy ? <em>{i === 0 ? "x" : "y"}</em> : !several && <i />}
-                  <b>{here}</b>
-                </>
-              )}
-              {apart.map((u) => (
-                <small key={`${u.called}:${u.unit}`} className="chip-unit">
-                  {u.unit ? `${u.unit} in ${runsOf(u.runs)}` : `no unit in ${runsOf(u.runs)}`}
-                </small>
-              ))}
-              {by && (
-                <button
-                  type="button"
-                  className="chip-use"
-                  title={`Plot ${by} there, in the same plot`}
-                  onClick={() => onChange(putFor(plot, n, by))}
-                >
-                  use {by}
-                </button>
-              )}
-              <button
-                type="button"
-                className="chip-x"
-                aria-label={`Take ${here} out`}
-                title={`Take ${here} out`}
-                onClick={() => onChange(pick(plot, n))}
-              >
-                <Icon name="chrome-close" />
-              </button>
-            </span>
-          );
-        })}
-        {small && visiblePicks.length > 1 && (
-          <span className={`chips-more${waitingNames ? "" : " waits"}`} aria-hidden={!waitingNames}>
-            and <span style={{ minWidth: `${String(visiblePicks.length).length}ch` }}>{waitingNames || 1}</span> more
-          </span>
-        )}
-        {small &&
-          marks &&
-          shownRuns.map((r) => (
-            <span key={r.id} className={`chips-run${fit.runs ? "" : " waits"}`}>
-              <svg viewBox="0 0 14 4" aria-hidden="true">
-                <path d="M0 2h14" className="run-trace" style={runColour(fig.places[r.id])} />
-              </svg>
-              Run {r.id}
-            </span>
-          ))}
-        <button
-          ref={addBtnRef}
-          type="button"
-          className="chip add"
-          data-add=""
-          aria-expanded={picker.open}
-          aria-haspopup="dialog"
-          aria-label={visiblePicks.length ? "Add variable" : "Variables"}
-          title="Variables"
-          onClick={() => (picker.open ? closePicker() : setPicker({ open: true, swapFor: null }))}
-        >
-          <Icon name="add" />
-          {!visiblePicks.length && <span>Variables</span>}
-        </button>
-      </div>
+      {small ? (
+        // the line lies over the drawing's top, where the drawing is (overDrawing.ts)
+        <div className="chips chips-over" ref={lineRef}>
+          <NamesLine
+            className="chip-line"
+            role="list"
+            aria-label="Plotted variables"
+            names={called.slice(0, visiblePicks.length)}
+            look={JSON.stringify([[...lostByName.keys()], unitDiffs, only, marks && shownRuns.map((r) => r.id)])}
+          >
+            {chips}
+          </NamesLine>
+        </div>
+      ) : (
+        <div className="chips" role="list" aria-label="Plotted variables">
+          {chips}
+        </div>
+      )}
 
       {fewer && <p className="fig-fewer">{fewer}</p>}
       {failed.map((why) => (

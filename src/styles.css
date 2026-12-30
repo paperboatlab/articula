@@ -67,107 +67,44 @@ body {
 .board-run .fig-one:last-child > .sim-plot {
   flex-basis: 102px;
 }
-/* S and M cards: the names are one line of text in the plot's own top margin (namesLine.ts), so the drawing keeps the
-   card. What has no room waits at its end as "and 2 more"; under the pointer, or with the keyboard in it, the line opens
-   over the drawing with every name, its × and the +. */
+/* S and M cards: the names are one line of text in the plot's own top margin (the kit's NamesLine), so the drawing
+   keeps the card. The box round it spans the plot, over the drawing: the open line reaches that far down. */
 .board-view :is(.size-compact, .size-normal) .board-run .run-plot {
   position: relative;
 }
-.board-view :is(.size-compact, .size-normal) .board-run .chips {
+.board-run .chips-over {
   position: absolute;
-  top: 0;
+  top: 1px;
+  bottom: 0;
   left: var(--over-left, 4px);
   right: var(--over-right, 4px);
-  z-index: 2;
-  flex-wrap: nowrap;
-  overflow: hidden;
-  gap: 4px;
-  padding: 1px 0;
+  z-index: 5;
+  display: block;
+  padding: 0;
+  pointer-events: none;
 }
-.board-view :is(.size-compact, .size-normal) .board-run .chip:not(.add) {
-  flex: none;
+.board-run .chips-over .pb-names {
+  pointer-events: auto;
+}
+.board-run .chip-line .chip:not(.add) {
   height: 16px;
   min-height: 16px;
   padding-inline: 2px;
-  border-color: transparent;
   background: none;
 }
-.board-view :is(.size-compact, .size-normal) .board-run .chip:not(.add):first-child {
-  flex: 0 1 auto;
-  min-width: 0;
+.board-run .chip-line .chip.add {
+  height: 16px;
+  min-height: 16px;
 }
 .board-run :is(.chips-more, .chips-run) {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   font: var(--size-2xs) var(--font-mono);
   color: var(--text-muted);
-  white-space: nowrap;
 }
 .board-run .chips-run svg {
   width: 14px;
   height: 4px;
 }
-.board-run .chips-more span {
-  text-align: right;
-}
-/* what waits, and the keys, take no room on the closed line; the keyboard still reaches the keys, which opens it */
-.board-view :is(.size-compact, .size-normal) .board-run .chips :is(.waits, .chip-x, .chip.add) {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-/* with nothing plotted, the + is all the line has */
-.board-view :is(.size-compact, .size-normal) .board-run .chips:not(:has(.chip:not(.add))) .chip.add {
-  position: static;
-  opacity: 1;
-  pointer-events: auto;
-}
-.board-view :is(.size-compact, .size-normal) .board-run .chips:is(:hover, :focus-within) {
-  display: block;
-  left: 4px;
-  right: 4px;
-  max-height: 100%;
-  overflow-y: auto;
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-1);
-}
-/* the plot's tools lie unseen over its foot (kit `pb-tile`) and would take the open line's clicks there */
-.board-view :is(.size-compact, .size-normal) .board-run .chips:is(:hover, :focus-within) ~ * .pb-tile-foot {
-  visibility: hidden;
-}
-/* the card's own keys stand over its top right corner: the first row goes round them */
-.board-view :is(.size-compact, .size-normal):hover .board-run .chips:is(:hover, :focus-within)::before {
-  content: "";
-  float: right;
-  width: 92px;
-  height: 30px;
-}
-.board-view :is(.size-compact, .size-normal) .board-run .chips:is(:hover, :focus-within) > * {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: top;
-  margin: 0 4px 2px 0;
-}
-.board-view
-  :is(.size-compact, .size-normal)
-  .board-run
-  .chips:is(:hover, :focus-within)
-  :is(.waits, .chip-x, .chip.add) {
-  position: static;
-  opacity: 1;
-  pointer-events: auto;
-}
-.board-view :is(.size-compact, .size-normal) .board-run .chips:is(:hover, :focus-within) :is(.chips-more) {
-  display: none;
-}
-.board-view :is(.size-compact, .size-normal) .board-run .chips:is(:hover, :focus-within) .chip.add {
-  height: 16px;
-  min-height: 16px;
-}
-.board-view :is(.size-compact, .size-normal) .board-run .chips + .fig-fewer {
+.board-view :is(.size-compact, .size-normal) .board-run .chips-over + .fig-fewer {
   margin-top: 18px;
 }
 .board-view :is(.size-compact, .size-normal) .board-run .fig-plots {

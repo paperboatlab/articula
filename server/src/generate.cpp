@@ -4398,6 +4398,13 @@ std::string ode_cpp(const Spec& s) {
     externs += "}\n" + std::string(kModelicaUtilities);
   }
   const bool keeps = !s.shapes.empty() || chained;  // the latest time and its inputs
+  // A rig with states reads its pins as a board does, from what drove them in the step before: then no output reads an
+  // input of its step, and a controller's loop through the rig is no algebraic loop.
+  const bool sampled = s.pins && !s.states.empty() && s.linear.empty();
+  const std::string given = sampled ? "Span(held_)" : "u";  // what the outputs are read under
+  std::string held;  // before the first step: an analog pin floats, another one is high, as with its pull-up on
+  for (const auto& in : s.inputs)
+    held += (held.empty() ? "" : ", ") + std::string(in.id.starts_with('A') ? "-1.0" : "-2.0");
   const std::string pass =
       chained ? chains_cpp(s, inputs, eqs)
               : "Vars eval([[maybe_unused]] double t, [[maybe_unused]] Span x, [[maybe_unused]] Span u,\n"
@@ -4408,7 +4415,7 @@ std::string ode_cpp(const Spec& s) {
     states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
   const std::string n_inputs = std::to_string(s.inputs.size());
   // read() is NumericModel's: g at t = 0 with no inputs. A chain has to be followed there from where the run left it.
-  const std::string read_outputs = "    outputs_of(t, x, u, p_" + own_d + ", y);\n";
+  const std::string read_outputs = "    outputs_of(t, x, " + given + ", p_" + own_d + ", y);\n";
   const std::string chain_outputs = "    try {\n  " + read_outputs +
                                     "    } catch (const std::runtime_error&) {\n"
                                     "      // read(), at a run's end, asks at t = 0 with no inputs: where the closed "
@@ -4454,17 +4461,22 @@ std::string ode_cpp(const Spec& s) {
          "  void derivatives_into([[maybe_unused]] double t, [[maybe_unused]] Span x, [[maybe_unused]] Span u,\n"
          "                        [[maybe_unused]] std::span<double> dx) const override {\n" +
          (keeps ? "    keep(t, u);  // for the shapes\n" : "") +
+         (sampled ? "    std::ranges::copy(u, held_.begin());  // for the pins' readings\n" : "") +
          "    [[maybe_unused]] const Vars v = eval(t, x, u, p_" + own_d + ");\n" + ders + "  }\n\n" + members +
          "  // g, at the run's time and state, and its inputs when it has feedthrough (else zeros).\n"
-         "  void outputs_into(double t, Span x, Span u, std::span<double> y) const override {\n" +
-         (keeps ? "    if (t > t_) keep(t, u);  // for the shapes; at a time derivatives_into() had, its inputs (all "
-                  "of them) stay\n"
+         "  void outputs_into(double t, Span x, " +
+         (sampled ? "[[maybe_unused]] " : "") + "Span u, std::span<double> y) const override {\n" +
+         (keeps ? "    if (t > t_) keep(t, " + given +
+                      ");  // for the shapes; at a time derivatives_into() had, its inputs (all of them) stay\n"
                 : "") +
          (chained ? chain_outputs : read_outputs) + "  }\n\n" +
          (!s.linear.empty()
               ? "  // A linear station: an output reads an input when D has a nonzero entry (its props).\n"
                 "  bool feedthrough() const override { return " +
                     s.linear_feedthrough + "; }\n\n"
+          : sampled
+              ? std::string("  // A pin is read from the step before: no output reads an input of its step.\n"
+                            "  bool feedthrough() const override { return false; }\n\n")
               : "  // " +
                     std::string(s.feedthrough
                                     ? "An output reads an input: the run gives this pass's inputs to outputs_into()."
@@ -4494,6 +4506,9 @@ std::string ode_cpp(const Spec& s) {
                    "    if (t < t_) return;\n    t_ = t;\n    std::ranges::copy(u, u_.begin());\n  }\n\n"
                    "  mutable double t_ = 0.0;\n  mutable std::array<double, " +
                        n_inputs + "> u_{};\n") +
+         (!sampled ? std::string()
+                   : "  mutable std::array<double, " + n_inputs + "> held_{" + held +
+                         "};  // the inputs of the step before\n") +
          "};\n\n}  // namespace\n\n" + register_cpp(s) + (s.shapes.empty() ? "" : kStartView) + "\n}  // namespace " +
          s.id + "\n";
 }

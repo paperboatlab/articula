@@ -2366,13 +2366,7 @@ body.dragging-card .library {
 }
 
 /* ---- Export station: its ticks and its block's pins ---- */
-.station-asks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 0 12px;
-  align-items: start;
-}
-.station-asks .settings-section {
+.station-sets {
   max-height: 260px;
   overflow: auto;
 }

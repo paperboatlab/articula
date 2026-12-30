@@ -41,7 +41,7 @@ test("a call inside an array's modifier, R = {R0, max(2*R0, 3), 22}, opens: no b
     const omc = omcFrom(page, port);
     await page.locator('.react-flow__node[data-id="R"]').dblclick();
     const dlg = page.getByRole("dialog", { name: "R" });
-    await dlg.getByLabel("R", { exact: true }).fill("5", { timeout: 60_000 });
+    await dlg.getByRole("textbox", { name: "R", exact: true }).fill("5", { timeout: 60_000 }); // a group is named R too
     assert.match(await dlg.getByLabel("The declaration after OK").innerText(), /R\[3\]\(each R = 5\)/);
     await dlg.getByRole("button", { name: "OK" }).click();
     await dlg.waitFor({ state: "detached" });

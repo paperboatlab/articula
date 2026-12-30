@@ -206,30 +206,34 @@ export function StationAsks({
       .finally(() => setMoved((m) => settled(m, to)));
   };
   return (
-    <div className="station-asks">
+    <>
       <SettingsSection title="Settings in Simplicial">
         {rows.length === 0 && <p className="settings-note">No parameters.</p>}
-        {rows.map((r) => (
-          <label
-            key={r.name}
-            className="station-set"
-            title={ro ?? (r.from ? `It comes from ${r.from}: change it there` : undefined)}
-          >
-            <input
-              type="checkbox"
-              aria-label={r.name}
-              checked={ticked[r.name] ?? r.on}
-              disabled={!!ro || !!r.from}
-              onChange={(e) => tick(r.name, e.target.checked)}
-            />
-            <b>{r.name}</b>
-            <small>{belongsTo(model, r.name).join(", ")}</small>
-            <span>
-              {valueText(r.value)}
-              {r.unit && ` ${r.unit}`}
-            </span>
-          </label>
-        ))}
+        {rows.length > 0 && (
+          <div className="station-sets">
+            {rows.map((r) => (
+              <label
+                key={r.name}
+                className="station-set"
+                title={ro ?? (r.from ? `It comes from ${r.from}: change it there` : undefined)}
+              >
+                <input
+                  type="checkbox"
+                  aria-label={r.name}
+                  checked={ticked[r.name] ?? r.on}
+                  disabled={!!ro || !!r.from}
+                  onChange={(e) => tick(r.name, e.target.checked)}
+                />
+                <b>{r.name}</b>
+                <small>{belongsTo(model, r.name).join(", ")}</small>
+                <span>
+                  {valueText(r.value)}
+                  {r.unit && ` ${r.unit}`}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
       </SettingsSection>
       <SettingsSection title="Block">
         {ports.length === 0 ? (
@@ -268,6 +272,6 @@ export function StationAsks({
           </p>
         )}
       </SettingsSection>
-    </div>
+    </>
   );
 }

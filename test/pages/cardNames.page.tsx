@@ -4,6 +4,7 @@ import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
 import { createRoot } from "react-dom/client";
+import { NO_PARTS } from "../../src/library/found.ts";
 import { Library } from "../../src/library/Library.tsx";
 import type { OmcClient } from "../../src/omc/omc.ts";
 
@@ -27,6 +28,6 @@ const omc = {
 const names = ["Modelica.Electrical.Analog.Sensors.PotentialSensor"];
 createRoot(document.getElementById("root")!).render(
   <div className="side-files" style={{ width: 270, height: 600, display: "flex", flexDirection: "column" }}>
-    <Library omc={omc} index={{ names, state: "here" }} model="Rig" loaded={0} onPlace={() => {}} />
+    <Library omc={omc} index={{ ...NO_PARTS, names, state: "here" }} model="Rig" loaded={0} onPlace={() => {}} />
   </div>,
 );

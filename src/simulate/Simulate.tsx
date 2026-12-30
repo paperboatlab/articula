@@ -3,7 +3,8 @@
 // `figure`), where the plot's variables stand as chips over it with + to pick more (RunPlot.tsx). A run's setup
 // (Simulate or Stop, which open model, the stop time, the solver) sits in the run notch (articula#100): `slot`. The
 // model's parameters head the list (articula#109): one changed there overrides the next run only, and Re-simulate (in
-// the notch) runs the built model again with it (-override), no rebuild; the run before stays. The runs are the
+// the notch) runs the built model again with it (-override), no rebuild, but for one that is fixed in a build, as a size
+// is (articula#636); the run before stays. The runs are the
 // server's (server/src/kept.hpp), the same in every window and for everybody in a shared hub: this reads the open one
 // whole, and of the one before the curves it plots.
 
@@ -315,6 +316,8 @@ type Session = {
   figure: InFigure;
   /** The model's shape when it was last built. */
   built: string;
+  /** The parameters that the last build has fixed: a change of one builds again. */
+  builds: string[];
   /** This window's run on its way: its number, how far it is, and the time it goes to. One that was asked to stop is
    *  here until what it had calculated has come. */
   going: {
@@ -345,6 +348,7 @@ const NO_SESSION: Session = {
   read: {},
   figure: NO_FIGURE,
   built: "",
+  builds: [],
   going: null,
   error: "",
   said: null,
@@ -891,6 +895,7 @@ export function Simulate({
             ? { figure: choose(stay.length ? s.figure : NO_FIGURE, [...stay, kept.run]) }
             : {}),
         ...(result.rebuilt !== false && using && own ? { built: shape } : {}),
+        builds: result.builds ?? [],
         ran: tookOf(using ?? {}, result.unused),
         error: "",
         said: null,
@@ -1015,7 +1020,11 @@ export function Simulate({
     }
   }, [plot, runs, seen.figure, view, figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile. */
+  /** The changes that Re-simulate has to build the model again for. */
+  const rebuilds = pending.filter((k) => session.builds.includes(k));
+  const changedTo = pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",");
+  /** Simulate (a rebuild), or Re-simulate (`rerun`): the built model again with the overrides, no compile where the build
+   *  takes them. */
   const go = async (rerun = false) => {
     if (latest.current.running) return; // one at a time, by whatever it was asked
     // the reply goes to the model that ran, whichever tab is up by then, and wherever its file is
@@ -1034,7 +1043,11 @@ export function Simulate({
     patch(target, { going: goes, error: "", said: [] });
     onStop?.(null);
     const id = (toastId.current = onToast?.({
-      ...toast(rerun ? "articula.msg.resimulating" : "articula.msg.simulating", { model: name, stop: t }),
+      // one that builds says so as Simulate does
+      ...toast(rerun && !rebuilds.length ? "articula.msg.resimulating" : "articula.msg.simulating", {
+        model: name,
+        stop: t,
+      }),
       state: "working",
     }));
     const onStage = (stage: string, more: Message[] = [], time?: number) =>
@@ -1297,7 +1310,9 @@ export function Simulate({
               disabled={!!waits}
               title={
                 waits ??
-                `The built model again with -override ${pending.map((k) => `${k}=${over[k] ?? "the model's"}`).join(",")}, no rebuild`
+                (rebuilds.length
+                  ? `Builds the model again with ${changedTo}: a change of ${rebuilds.join(" or ")} takes a build`
+                  : `The built model again with -override ${changedTo}, no rebuild`)
               }
               onClick={() => void go(true)}
             >

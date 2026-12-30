@@ -257,10 +257,19 @@ json op_runs_remove(const json& in);                                   // some o
 json op_run_pin(const json& in);                                       // one pinned, or unpinned
 bool omc_own(std::string_view name);       // a variable that OpenModelica made for itself ($cse9, $DER.x, …)
 json run_failure(const std::string& log);  // a stopped run, from omc's log: its kind, time, words and place
+// A value that sets a size, or is fixed for another reason when the model is built: the built model doesn't take it, so a
+// run with it is of a class that extends the model with it (articula#636). `is`: as Modelica writes it; `own`: the
+// model's.
+struct Size {
+  std::string is;
+  json own;
+};
+using Sizes = std::map<std::string, Size>;  // by the parameter's name
 // Which of the values `given` to a build the run goes without: [{name, value, why}], `why` in a few words. `init`: the
-// build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused.
+// build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused. With
+// `sizes`, those that another build takes are put there, and aren't listed.
 json untaken(Omc& omc, const std::string& model, const std::filesystem::path& init, const std::string& prefix,
-             const json& given);
+             const json& given, Sizes* sizes = nullptr);
 json taken(json given, const json& left);  // `given` without those
 // `articula simulate` (main.cpp, articula#45): `model` run as a window that nobody has set up would run it, with what
 // the model's own setup names (experiment, __OpenModelica_simulationFlags). What the page would be answered, and every

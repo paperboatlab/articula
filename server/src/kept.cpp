@@ -632,7 +632,7 @@ json Kept::add(const Began& began, About about, const json& result, const Values
       bytes_ += kept.bytes;
       Waiting job{.folder = folder_, .order = kept.order, .group = of(about), .values = std::move(curves)};
       for (const auto& [key, value] : result.items())
-        if (key != "t" && key != "series") job.run.head[key] = value;
+        if (key != "t" && key != "series" && key != "builds") job.run.head[key] = value;
       keep_last(job.run.head);  // as much of what was said as a pinned one keeps: one request takes no more than 64 MiB
       job.run.model = about.model, job.run.at = about.at, job.run.ms = about.ms;
       job.run.start = about.start, job.run.stop = about.stop;

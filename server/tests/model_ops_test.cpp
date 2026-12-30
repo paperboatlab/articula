@@ -1692,19 +1692,18 @@ end Driven;
   };
   const auto end = [](const json& result, const char* name) { return result["series"][name].back().get<double>(); };
 
-  const std::string is_final = "it is final", missing = "the model has no parameter of this name",
-                    built = "it is fixed when the model is built, as what sets a size is";
+  const std::string is_final = "it is final", missing = "the model has no parameter of this name";
   const json given = {{"mass", 0.4}, {"n", 3},    {"masss", 0.4}, {"k", 2.0},   {"twice", 9},   {"p", 5},
                       {"p[1]", 5},   {"y[1]", 7}, {"arm.g", 5},   {"arm.h", 5}, {"stopTime", 9}};
   const json left = {{"mass", is_final},
                      {"arm.g", is_final},
-                     {"n", built},
                      {"masss", missing},
                      {"stopTime", missing},
                      {"twice", "it is worked out from other values"},
                      {"y[1]", "it is a variable, not a parameter"},
                      {"p", "it is an array: set its values one by one, as p[1]"}};
-  // a build and the built model again: the same is left out, and the run has the model's values there, k's and p[1]'s its own
+  // a build and the built model again: the same is left out, and the run has the model's values there, k's and p[1]'s its
+  // own; n sets a size, so that the build is of a class that extends the model with it (#636)
   for (const bool rerun : {false, true}) {
     const json r = run("Fall", given, rerun);
     INFO("rerun " << rerun);
@@ -1712,11 +1711,13 @@ end Driven;
     CHECK(why(r) == left);
     CHECK(end(r, "x") == Catch::Approx(std::exp(-0.1 * 2)).epsilon(1e-4));
     CHECK(end(r, "y[2]") == Catch::Approx(std::exp(-0.1 * 2) * 4 * 5 * 3 * 5 * 2).epsilon(1e-4));
-    CHECK_FALSE(r["series"].contains("y[3]"));
+    CHECK(r["series"].contains("y[3]"));
+    CHECK(r["builds"] == json{"n"});
     // the parameters it had, those that can be set, and which of them the model has otherwise
-    CHECK(r["over"] == json{{"arm.h", 5}, {"k", 2.0}, {"p[1]", 5}});
+    CHECK(r["over"] == json{{"arm.h", 5}, {"k", 2.0}, {"n", 3}, {"p[1]", 5}});
     CHECK(r["parameters"] == json{{"arm.h", {{"value", 5}}},
                                   {"k", {{"value", 2.0}}},
+                                  {"n", {{"value", 3}}},
                                   {"on", {{"value", true}}},
                                   {"p[1]", {{"value", 5}}},
                                   {"p[2]", {{"value", 2.0}}},
@@ -1766,6 +1767,98 @@ end Driven;
   CHECK(lin["result"]["notes"] == json{"mass=0.4 was not used: it is final"});
   const std::string text = read_text(dir / "Fall-lin.jl");
   CHECK(std::stod(text.substr(text.find("A = [") + 5)) == Catch::Approx(-0.2).epsilon(1e-4));
+}
+
+// A value that sets a size is given to another build, of a class that extends the model with it (#636): the built model
+// takes no -override of one.
+TEST_CASE("a run with another size builds again, and the built one is run again", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-sizes-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Plant.mo";
+  const std::string text = R"(package Plant
+  model Sizes
+    parameter Integer n = 2;
+    parameter Real k = 1;
+    Real x[n](each start = 1, each fixed = true);
+  equation
+    assert(n < 4, "too many states");
+    der(x) = -k * x;
+  end Sizes;
+  model Fed
+    parameter Integer n = 2;
+    input Real u;
+    Real x[n](each start = 0, each fixed = true);
+  equation
+    der(x) = fill(u, n);
+  end Fed;
+end Plant;
+)";
+  std::ofstream(file) << text;
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto run = [&](const char* model, const json& overrides, bool rerun, const json& inputs = json::object()) {
+    json r = op(omc,
+                {{"op", "simulate"},
+                 {"model", model},
+                 {"stop", 1.0},
+                 {"inputs", inputs},
+                 {"overrides", overrides},
+                 {"hand", json::array({"n"})},
+                 {"rerun", rerun}},
+                session);
+    INFO(r.dump().substr(0, 2000));
+    REQUIRE(r["ok"] == true);
+    CHECK_FALSE(r["result"].contains("unused"));
+    return r["result"];
+  };
+  const auto states = [](const json& result) {
+    int n = 0;
+    while (result["series"].contains("x[" + std::to_string(n + 1) + "]")) ++n;
+    return n;
+  };
+
+  json r = run("Plant.Sizes", json::object(), false);
+  CHECK(states(r) == 2);
+  CHECK(r["builds"] == json{"n"});
+  CHECK_FALSE(r["parameters"].contains("n"));
+  r = run("Plant.Sizes", {{"n", 3}}, true);
+  CHECK(states(r) == 3);
+  CHECK(r["rebuilt"] == true);
+  CHECK(r["over"] == json{{"n", 3}});
+  CHECK(r["parameters"]["n"] == json{{"value", 3}});
+  CHECK(r["kept"]["over"] == json{{"n", 3}});
+  CHECK(r["kept"]["values"]["n"] == 3);
+  // that build again: with the same size and another value nothing is compiled
+  r = run("Plant.Sizes", {{"n", 3}, {"k", 2}}, true);
+  CHECK(states(r) == 3);
+  CHECK(r["rebuilt"] == false);
+  CHECK(r["over"] == json{{"k", 2}, {"n", 3}});
+  CHECK(r["series"]["x[3]"].back().get<double>() == Catch::Approx(std::exp(-2.0)).epsilon(1e-4));
+  // one that comes to nothing has written over that build: it isn't run for the size it had
+  op(omc, {{"op", "simulate"}, {"model", "Plant.Sizes"}, {"stop", 1.0}, {"overrides", {{"n", 4}}}, {"rerun", true}},
+     session);
+  r = run("Plant.Sizes", {{"n", 3}}, true);
+  CHECK(states(r) == 3);
+  CHECK(r["rebuilt"] == true);
+  // the model's own value again takes its own build
+  r = run("Plant.Sizes", json::object(), true);
+  CHECK(states(r) == 2);
+  CHECK(r["rebuilt"] == true);
+  CHECK(r["over"] == json::object());
+  // the first build of a model finds out, and builds once more
+  const json u = {{"u", {{"kind", "constant"}, {"k", 2}}}};
+  r = run("Plant.Fed", {{"n", 3}}, false, u);
+  CHECK(states(r) == 3);
+  CHECK(r["over"] == json{{"n", 3}});
+  CHECK(r["series"]["x[3]"].back().get<double>() == Catch::Approx(2).epsilon(1e-4));
+  r = run("Plant.Fed", {{"n", 3}}, true, u);
+  CHECK(states(r) == 3);
+  CHECK(r["rebuilt"] == false);
+  CHECK(read_text(file) == text);
+  fs::remove_all(dir);
 }
 
 // Two models with an input each are run as harnesses: the second one's build must not take the first one's place.

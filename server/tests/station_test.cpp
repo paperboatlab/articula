@@ -3945,6 +3945,32 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   CHECK(port_values(dir / "button", R"({"D9", -2.0})", 0.5).at("D9") == 1.0);
   CHECK(port_values(dir / "button", R"({"D9", -2.0})", 2.0).at("D9") == 0.0);
   CHECK(port_values(dir / "button", R"({"D9", -1.0})", 0.5).at("D9") == 0.0);
+  // with states, a pin is read from the step before, as on a board: a controller's loop through the rig is no algebraic
+  // loop. Without them, a button's level follows its pin in the step
+  CHECK(read_text(dir / "bench" / "domain" / "model.cpp").find("feedthrough() const override { return false; }") !=
+        std::string::npos);
+  CHECK(read_text(dir / "button" / "domain" / "model.cpp").find("feedthrough() const override { return true; }") !=
+        std::string::npos);
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    std::ofstream(dir / "loop.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "bench-1", "type": "bench", "pos": [0, 0], "params": {}},
+    {"id": "want", "type": "constant", "pos": [0, 100], "params": {"value": 5}},
+    {"id": "error", "type": "sum", "pos": [100, 100], "params": {"signs": "+-"}},
+    {"id": "pid", "type": "pid", "pos": [200, 100], "params": {"kp": 0.03, "ki": 0.5, "u_min": 0, "u_max": 1}},
+    {"id": "drive", "type": "pwm_out", "pos": [300, 100], "params": {"pin": "D9"}},
+    {"id": "shaft", "type": "encoder", "pos": [300, 200], "params": {"a": "D2", "b": "D3"}},
+    {"id": "open", "type": "constant", "pos": [0, 300], "params": {"value": -1}},
+    {"id": "graph-speed", "type": "graph", "pos": [400, 200], "params": {}}],
+  "edges": [{"from": ["want", "y"], "to": ["error", "a"]}, {"from": ["shaft", "speed"], "to": ["error", "b"]},
+    {"from": ["error", "y"], "to": ["pid", "e"]}, {"from": ["pid", "u"], "to": ["drive", "u"]},
+    {"from": ["drive", "sim"], "to": ["bench-1", "D9"]}, {"from": ["bench-1", "D2"], "to": ["shaft", "sim"]},
+    {"from": ["open", "y"], "to": ["bench-1", "A0"]}, {"from": ["shaft", "speed"], "to": ["graph-speed", "in"]}]},
+  "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
+    const auto y = run_station(dir / "bench", "bench", dir / "loop.psf", "graph-speed");
+    REQUIRE_FALSE(y.empty());
+    CHECK(y.rbegin()->second == Catch::Approx(5).margin(0.1));
+  }
   fs::remove_all(dir);
 }
 #endif

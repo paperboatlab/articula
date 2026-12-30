@@ -1,8 +1,8 @@
 // The live text of a shared hub: one per file while the window has it open, whichever view shows. The Text view types
 // into it, the diagram and icon draw into it. Desktop Articula never opens one.
 import type { ChangeSpec, EditorState, Extension, TransactionSpec } from "@codemirror/state";
-import type { FileTextSession } from "@paperboatlab/collab/client";
 import type { LiveStatus, PresenceChannel } from "@paperboatlab/collab/session";
+import type { DrawnSession } from "./drawnSession.ts";
 
 export { closeLive, connectWith, openLive } from "./open.ts";
 export type { LiveStatus, PresenceChannel };
@@ -17,11 +17,14 @@ export interface LiveText {
   /** A diagram edit: sent, and in this person's diagram history only. "typed": in their text history instead, as what
    *  the diagram doesn't show. */
   draw(changes: ChangeSpec, how?: "typed"): void;
+  /** Whether the last drawing, or the last one taken back or made again, is not in the text after all, as the host had
+   *  another's change of the same lines first: it is then worked out again on what is there. Known once it is saved,
+   *  and told once. */
+  overtaken(): boolean;
+  /** Sends what was typed here, so that a drawing goes alone. False when the host doesn't have it all. */
+  flush(): Promise<boolean>;
   /** False when there is no drawing to take back, or someone changed its lines since: then nothing happens. */
   undoDraw(): boolean;
-  /** Whether somebody else's change came in while the last drawing was still on its way: the host had theirs first, so
-   *  it stands after theirs. */
-  overtaken(): boolean;
   redoDraw(): boolean;
   /** Whether there is a drawing to take back, or to make again: someone may have changed its lines since. */
   canUndoDraw(): boolean;
@@ -69,7 +72,7 @@ export interface LiveFile extends LiveText {
 
 /** What a connection gives for one file: the part of collab's `connect` a live text uses. */
 export type Link = {
-  session: FileTextSession;
+  session: DrawnSession;
   socket: PresenceChannel;
   close(): void;
   onRevoked?(fn: () => void): void;

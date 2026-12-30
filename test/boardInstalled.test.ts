@@ -1,6 +1,7 @@
 // In a browser: the server says that the installed boards' parts are other ones (a toolkit installed, updated or removed
-// while the window is open). The part on the diagram is drawn again, and the Library's open rows list what there is by
-// now. A new board placed from the Library is called after the board, not by a letter and a number. The built page (npm run build) against tank.ts's stand-in. Needs a Chrome or Chromium; skipped without it or dist/.
+// while the window is open). The part on the diagram is drawn again, and the Library lists the boards there are by now. A
+// new board placed from the Library is called after the board, not by a letter and a number. The built page (npm run
+// build) against tank.ts's stand-in. Needs a Chrome or Chromium; skipped without it or dist/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WebSocketRoute } from "playwright-core";
@@ -64,19 +65,19 @@ test("a board installed while the window is open: its part is drawn and listed b
     await board.waitFor();
     await page.getByRole("tab", { name: "Library" }).click();
     const library = page.getByRole("navigation", { name: "Component library" });
-    const row = (name: string) => library.getByRole("treeitem", { name, exact: false }).filter({ hasText: name });
-    await row("PaperboatHardware").locator(".tree-name").dblclick();
-    await row("RoverUno").waitFor();
+    // boards are classes right in the library, so they are its cards, not rows of the tree
+    const card = (name: string) => library.locator(`.library-card[data-f1-class="PaperboatHardware.${name}"]`);
+    await library.getByRole("treeitem", { name: "PaperboatHardware" }).locator(".tree-name").click();
+    await card("RoverUno").waitFor();
     assert.equal(await board.locator(".pb-pinout").count(), 0);
-    assert.equal(await row("EspC3").count(), 0);
+    assert.equal(await card("EspC3").count(), 0);
 
     installed = true;
     sockets[0]!.send(JSON.stringify({ op: "parts" }));
     await board.locator(".pb-pinout").waitFor({ timeout: 10_000 });
-    await row("EspC3").waitFor({ timeout: 10_000 });
+    await card("EspC3").waitFor({ timeout: 10_000 });
 
-    await row("PaperboatHardware").locator(".tree-name").click();
-    await library.locator('.library-card[data-f1-class="PaperboatHardware.EspC3"]').dblclick();
+    await card("EspC3").dblclick();
     for (let i = 0; i < 100 && !asked.some((e) => e.startsWith("addComponent(")); i++) await page.waitForTimeout(100);
     assert.match(
       asked.find((e) => e.startsWith("addComponent(")) ?? "",

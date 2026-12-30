@@ -1432,6 +1432,8 @@ export function Simulate({
             }
             more={
               <Key
+                kind="primary"
+                size="sm"
                 icon="play"
                 disabled={running}
                 title={running ? "a simulation is running" : undefined}

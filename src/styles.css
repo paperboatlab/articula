@@ -659,7 +659,6 @@ body.dragging-card .library {
   min-height: 0;
   overflow: auto;
   padding: var(--space-1) 0;
-  scrollbar-width: thin;
 }
 .tree-row {
   display: flex;
@@ -755,7 +754,6 @@ body.dragging-card .library {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  scrollbar-width: thin;
 }
 
 /* Component Card */
@@ -1914,7 +1912,7 @@ body.dragging-card .library {
 
 /* Simulation setup (articula#111): General is the solver's own; Output and Simulation flags the kit's settings rows; Keep in the model under them */
 .dialog.solver-settings.setup {
-  height: min(700px, 86vh);
+  height: min(700px, calc(86vh / var(--page-zoom, 1)));
   overflow: hidden;
 }
 .solver-settings.setup .tabs {

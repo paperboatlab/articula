@@ -13,7 +13,7 @@ import type { OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
 import { KINDS, fileFor, packageOptions, skeleton, type ClassKind, type NewClassSpec } from "../shell/newClass.ts";
 import { CodeView } from "../source/CodeView.tsx";
-import { NO_INDEX } from "./classIndex.ts";
+import { NO_PARTS } from "./found.ts";
 import { duplicateText } from "./duplicate.ts";
 import { HELP } from "../shell/docs.ts";
 
@@ -156,7 +156,7 @@ export function LibraryClass({
               <Canvas
                 api={api}
                 actions={actions}
-                classes={NO_INDEX}
+                classes={NO_PARTS}
                 onOpen={() => undefined}
                 onEdit={() => undefined}
               />
@@ -269,10 +269,12 @@ export function ExtendDialog({
       help={HELP.extend}
       title={`${as === "copy" ? "Duplicate" : "Extend"} ${short(cls)}`}
       tags={[cls.split(".")[0]]}
+      type="form"
       className="lib-extend"
       onClose={onClose}
       actions={
         <>
+          <Key onClick={onClose}>Cancel</Key>
           <Key
             kind="primary"
             disabled={!valid || busy || (as === "copy" && copy === null)}
@@ -281,7 +283,6 @@ export function ExtendDialog({
           >
             {as === "copy" ? "Duplicate" : "Extend"}
           </Key>
-          <Key onClick={onClose}>Cancel</Key>
         </>
       }
     >

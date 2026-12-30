@@ -23,6 +23,7 @@ const omc = {
   onLog: () => {},
   onRuntime: never,
   onLine: never,
+  onParts: never,
   onPackages: (fn: (change: LibraryChange) => void) => {
     listeners.add(fn);
     return () => void listeners.delete(fn);

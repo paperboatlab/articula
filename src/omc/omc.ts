@@ -205,6 +205,8 @@ export class OmcClient {
   private readonly lineListeners = new Set<(up: boolean) => void>();
   private readonly url: string;
   private readonly waiting = new Map<number, Waiter>();
+  /** Who waits for the line to be quiet (`quiet`). */
+  private readonly idle = new Set<() => void>();
   /** Answers asked for before anybody wanted them (`ahead`), each for the first `op` of its name. */
   private readonly early = new Map<string, Promise<unknown>>();
   private next = 1;
@@ -227,6 +229,7 @@ export class OmcClient {
   /** What was refused while the folder's code was held. Once one of them is done, it isn't held any more. */
   private readonly held = new Set<string>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
+  private readonly partsListeners = new Set<() => void>();
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
@@ -278,6 +281,7 @@ export class OmcClient {
   private lost(): void {
     for (const w of this.waiting.values()) w.reject(new Error(GONE));
     this.waiting.clear();
+    this.settled();
     this.early.clear();
     this.moving = 0;
     if (this.closing) return;
@@ -345,6 +349,22 @@ export class OmcClient {
     return this.cut;
   }
 
+  /** Resolves once nothing that this window asked for is on its way, with what follows an answer at once. The server
+   *  answers one message at a time, so what is asked then holds up at most itself. For what can wait: a search's icons. */
+  quiet(): Promise<void> {
+    return new Promise((done) => {
+      const look = () => setTimeout(() => (this.waiting.size ? this.idle.add(look) : done()));
+      look();
+    });
+  }
+
+  private settled(): void {
+    if (this.waiting.size) return;
+    const looks = [...this.idle];
+    this.idle.clear();
+    for (const look of looks) look();
+  }
+
   /** Resolves at once while the line is up, else as it comes back, at the latest after `ms`: the host's change of
    *  somebody's right cuts it for a moment, and what they draw then waits for it. */
   line(ms = 10_000): Promise<void> {
@@ -385,6 +405,13 @@ export class OmcClient {
   onPackages(fn: (change: LibraryChange) => void): () => void {
     this.packageListeners.add(fn);
     return () => void this.packageListeners.delete(fn);
+  }
+
+  /** `fn` each time the parts of the installed boards are other ones: a toolkit with boards was installed, updated or
+   *  removed, and omc has them by now; returns stop. */
+  onParts(fn: () => void): () => void {
+    this.partsListeners.add(fn);
+    return () => void this.partsListeners.delete(fn);
   }
 
   /** `fn` hears when `share` has changed; returns stop. */
@@ -698,6 +725,10 @@ export class OmcClient {
       for (const l of this.packageListeners) l(msg as unknown as LibraryChange);
       return;
     }
+    if (msg.op === "parts" && msg.id === undefined) {
+      for (const l of this.partsListeners) l();
+      return;
+    }
     if (msg.op === "files" && msg.id === undefined) {
       for (const l of this.filesListeners) l(msg as unknown as FilesNews);
       return;
@@ -753,6 +784,7 @@ export class OmcClient {
       return;
     }
     this.waiting.delete(msg.id);
+    this.settled();
     this.placed(waiter.op, msg);
     const refused = !msg.ok && SAID_ABOVE.has(msg.msg ?? "");
     if (refused) this.held.add(waiter.what);

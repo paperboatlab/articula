@@ -24,7 +24,8 @@ import type { FileHistory } from "@paperboatlab/ui/files";
 import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
 import type { Boards } from "../boards/useBoards.ts";
-import type { ClassIndex } from "../library/classIndex.ts";
+import { partDrawn } from "../library/ClassArt.tsx";
+import { allParts, type Parts } from "../library/found.ts";
 import type { Offer } from "../library/examples.ts";
 import { sharedPage } from "../live/hub.ts";
 import { MAKE_WHY } from "../library/make.ts";
@@ -51,7 +52,7 @@ export type StudioCommandsOf = {
   boards: Boards;
   chosenFiles: string[];
   /** The library's parts, by their full names (quick add's list). */
-  classes: ClassIndex;
+  classes: Parts;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
   closePlace: () => void;
   current: string | null;
@@ -412,17 +413,21 @@ export function useStudioCommands(o: StudioCommandsOf) {
     if (!model || !api) return;
     boards.close();
     setStageView("diagram");
-    void actions.place(cls).then((name) => name && api.select([name]));
+    void classes.read(cls).then(
+      () => actions.place(cls).then((name) => name && api.select([name])),
+      (e: Error) => actions.say(e.message, true),
+    );
   };
   const off = !model ? "open a model first" : api?.readOnly;
   const parts = useMemo<SearchItem[]>(
     () =>
       partItems(
-        classes.names,
+        allParts(classes.names, classes.found, model?.name),
         (cls) => add.current(cls),
         off === undefined ? undefined : { why: off, first: model ? undefined : "file.new" },
+        partDrawn(omc),
       ),
-    [classes.names, off, !model],
+    [classes.names, classes.found, model?.name, off, !model, omc],
   );
   const searchItems = useMemo<SearchItem[]>(
     () => [

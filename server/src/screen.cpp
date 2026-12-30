@@ -364,6 +364,9 @@ struct Class {
   std::vector<Name> notes;  // names in annotations, most of them the annotations' own
   std::vector<Name> given;  // what it redeclares something to be: its members are then called by the other's names
   std::vector<Import> imports;
+  std::string kind, says;        // as `listed` says them: "" where only a `within` names it
+  std::vector<Name> types;       // what its components are of
+  std::size_t file = 0;          // of `listed`'s files, the one that declares it
   std::string external;          // the symbol its external clause calls
   bool extends_own = false;      // `model extends X`: it extends the inherited class of its own name
   bool doubtful = false;         // its file couldn't be read for sure
@@ -518,18 +521,39 @@ class Reader {
   std::size_t use(std::size_t i, Class& here) {
     std::size_t k = i;
     Name name = dotted(k);
-    if (!modifier(i, k)) here.uses.push_back(std::move(name));
     const std::size_t m = is(k, "[") ? past_brackets(k) : k;
-    if (is_name(m)) {
+    const bool declares = is_name(m);
+    if (declares) here.types.push_back(name);
+    if (!modifier(i, k)) here.uses.push_back(std::move(name));
+    if (declares) {
       here.components.insert(text(m));
       return m + 1;
     }
     return k;
   }
 
+  // The string at `i`, and those added to it, as it reads; "" where none stands there.
+  std::string said(std::size_t i) const {
+    std::string out;
+    while (i < t_.size() && t_[i].kind == 's') {
+      const std::string_view quoted = t_[i].text;
+      for (std::size_t k = 1; k + 1 < quoted.size(); ++k) {
+        if (quoted[k] != '\\') {
+          out += quoted[k];
+          continue;
+        }
+        const char c = quoted[++k];
+        out += c == 'n' || c == 't' || c == 'r' ? ' ' : c;
+      }
+      i += is(i + 1, "+") ? 2 : 1;
+    }
+    return out;
+  }
+
   std::size_t declaration(std::size_t i, std::vector<Class*>& open) {
     std::size_t j = i + 1;
     while (is(j, "function") || is(j, "record")) ++j;  // operator function, operator record
+    const std::string kind = text(j - 1);
     const bool extending = is(j, "extends");
     if (extending) ++j;
     // `function Name(…)` or `function A.b(…)` in an expression passes a function: a use, not a declaration
@@ -540,7 +564,7 @@ class Reader {
     // redeclared in a modification: what it names is used here, and it is no class of this one
     const bool modified = in_modification(i);
     Class& into = modified ? here : here.kid(text(j));
-    if (!modified) made.push_back(&into), into.from = i, into.to = i;
+    if (!modified) made.push_back(&into), into.from = i, into.to = i, into.kind = kind, into.says = said(j + 1);
     if (extending && !modified) into.extends_own = true;
     if (!is(k, "=")) {
       if (!modified) open.push_back(&into);
@@ -553,6 +577,7 @@ class Reader {
     bool first = true;
     for (; k < t_.size(); ++k) {
       if ((is(k, ";") || is(k, ",")) && depth == 0) break;
+      if (depth == 0 && t_[k].kind == 's' && !modified && into.says.empty()) into.says = said(k);
       if (is(k, "annotation") && is(k + 1, "(")) {
         k = annotation(k + 1, into) - 1;
         continue;
@@ -930,6 +955,51 @@ Tops tops(std::string_view code) {
     if (c->parent == &root) out.declared.insert(c->name);
     for (const auto* names : {&c->uses, &c->bases, &c->given}) std::ranges::for_each(*names, first);
     for (const Import& i : c->imports) first(i.path);
+  }
+  return out;
+}
+
+std::vector<Listed> listed(const std::vector<fs::path>& files) {
+  Class root;
+  for (std::size_t n = 0; n < files.size(); ++n) {
+    std::ifstream in(files[n], std::ios::binary);
+    if (!in) continue;
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const auto read = tokens(text);
+    if (!read) continue;
+    Reader reader(*read);
+    reader.into(root);
+    for (Class* c : reader.made) c->file = n;
+  }
+  const auto full = [&](const Class* c) {
+    std::string out;
+    for (; c && c != &root; c = c->parent) out = out.empty() ? c->name : c->name + "." + out;
+    return out;
+  };
+  Lookup lookup(root);
+  // a name outside these files is said as it is written
+  const auto meant = [&](const Name& name, Class& scope) {
+    if (const Found f = lookup.find(name, scope); f && !f.component && !f.partial) return full(f.cls);
+    std::string out;
+    for (const std::string& part : name)
+      if (!part.empty()) out += (out.empty() ? "" : ".") + part;
+    return out;
+  };
+  std::vector<Listed> out;
+  std::vector<Class*> todo{&root};
+  while (!todo.empty()) {
+    Class& c = *todo.back();
+    todo.pop_back();
+    for (auto kid = c.kids.rbegin(); kid != c.kids.rend(); ++kid) todo.push_back(kid->second.get());
+    if (c.kind.empty()) continue;
+    const bool top = c.parent == &root;
+    // a package that only a `within` names is declared elsewhere
+    Listed one{
+        full(&c), c.kind, c.says, files[c.file], top, !top && (c.parent->kind.empty() || c.parent->kind == "package"),
+        {},       {}};
+    for (const Name& base : c.bases) one.bases.push_back(meant(base, *c.parent));
+    for (const Name& type : c.types) one.types.push_back(meant(type, c));
+    out.push_back(std::move(one));
   }
   return out;
 }

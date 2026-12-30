@@ -37,7 +37,7 @@ const commandsOf = (model: boolean, more: Partial<CommandsOf> = {}): Command[] =
     on: new Proxy({}, { get: () => none }),
     ...more,
   } as CommandsOf);
-const classes = [...PART_WORDS.keys()];
+const classes = [...PART_WORDS.keys()].map((cls) => ({ cls }));
 const rowsOf = (commands: Command[]) => [...commandRows(commands), ...partItems(classes, none)];
 const rows = rowsOf(commandsOf(true, { running: true }));
 const index = indexRows(rows.map((r) => ({ ...r, name: r.label, can: !r.disabled })));

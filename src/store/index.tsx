@@ -47,6 +47,7 @@ import {
 } from "./diff.ts";
 import { busesAt, intoBus, namedEnds, nameIn } from "./bus.ts";
 import * as x from "./exprs.ts";
+import { forgetIcons } from "../library/classIcon.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { goneWords, paced, pointerWatch } from "./follow.ts";
 import { type Gone, goneRefused } from "./gone.ts";
@@ -296,8 +297,8 @@ export type Actions = {
   /** Whether Re-simulate can run `of`'s last build: nothing it compiled has changed since (articula#109). */
   buildFresh(of: Of): Promise<boolean>;
   /** What a run holds each input at while it has no stimulus: its start value, else 0 (1 for true), one for each element
-   *  of an array. */
-  heldInputs(of: Of): Promise<Record<string, number[]>>;
+   *  of an array; with a board, its wired pins too. */
+  heldInputs(of: Of): Promise<HeldInputs>;
   /** A model's own setup (articula#111): its experiment(…) and its __OpenModelica_simulationFlags(…), each when it has one. */
   readSetup(of: Of): Promise<ModelSetup>;
   /** Keep in the model: write the setup's annotations into the current model (an edit, saved with it). */
@@ -403,7 +404,14 @@ export type Actions = {
    *  model's own left as it is; refused while another view has unsaved edits. */
   saveText(text: string, base: string | null, as?: string): Promise<void>;
   loadLibrary(lib: string, version?: string): Promise<void>;
+  /** The installed boards' parts are other ones (a toolkit installed, updated or removed): what shows of them is read
+   *  again. */
+  renewParts(): Promise<void>;
 };
+
+/** The server's `inputs`: with a board, `pins` are its wired pins (and a servo's), which a run can drive as inputs
+ *  although the model has none of them, held at -1 as open ones; `units`, those of them that have one. */
+export type HeldInputs = { inputs: Record<string, number[]>; pins?: string[]; units?: Record<string, string> };
 
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
 export type Trashed = { id: string; path: string; kind: "file" | "folder" };
@@ -570,7 +578,8 @@ export function useStudioStore(
     const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
     for (const cls of looks.current.keys()) if (own(cls)) looks.current.delete(cls);
     forgetClasses(own);
-  }, []);
+    forgetIcons(omc, own);
+  }, [omc]);
   /** How often one's own classes were written since the window opened, and how often by when each model was read. A
    *  model read before the last write may show a part as it was. */
   const writes = useRef(0);
@@ -1518,6 +1527,7 @@ export function useStudioStore(
       // what the dropped reading was refused is kept for no class
       looks.current = new Map();
       forgetClasses();
+      forgetIcons(omc);
       if (!omc.away) void first();
     };
     void first();
@@ -1959,11 +1969,11 @@ export function useStudioStore(
           return back;
         };
         return edit(async (m) => {
-          const { inner } = await classLook(omc, looks.current, cls, "");
+          const { inner, named } = await classLook(omc, looks.current, cls, "");
           name = freshName(
             cls,
             m.components.map((c) => c.name),
-            inner,
+            inner ?? named,
           );
           return [x.addComponent(m.name, cls, name, freeSpot(m, from ?? centre.current?.(), dropped))];
         }, second).then(
@@ -2113,7 +2123,7 @@ export function useStudioStore(
         const as = current.current;
         await trackQueue.tail(); // an edit on its way goes first, and the model it leaves is asked about then
         if (current.current !== as) throw new Error("edited since");
-        return (await onFile(of, () => omc.op<{ inputs: Record<string, number[]> }>("inputs", of))).inputs;
+        return onFile(of, () => omc.op<HeldInputs>("inputs", of));
       },
       readSetup: (of) => onFile(of, () => readSetup((expr) => omc.call(expr, of), of.model)),
       keepSetup(annotations) {
@@ -2391,6 +2401,12 @@ export function useStudioStore(
           }
           say(`Loaded library ${raw}`);
           // parts of it that showed without a picture are read again
+          forgetOwn();
+          await refresh().catch(() => undefined);
+        });
+      },
+      async renewParts() {
+        await enqueue(async () => {
           forgetOwn();
           await refresh().catch(() => undefined);
         });

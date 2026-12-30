@@ -197,8 +197,6 @@ body {
   flex-direction: column;
   gap: 4px;
   margin-bottom: 12px;
-  max-height: 180px;
-  overflow: auto;
 }
 .lib-quick-item {
   all: unset;
@@ -544,13 +542,16 @@ p.code-error {
 }
 
 /* ---- New class (#43) ---------------------------------------------------------------- */
-.dialog.new-class {
-  width: min(800px, calc(100vw / var(--page-zoom, 1) - 32px));
-}
 .new-class-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
+  grid-template-columns: minmax(0, 1fr) 290px;
   gap: 18px;
+}
+@media (max-width: 720px) {
+  .new-class-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 .new-class-field {
   display: flex;
@@ -659,7 +660,6 @@ body.dragging-card .library {
   min-height: 0;
   overflow: auto;
   padding: var(--space-1) 0;
-  scrollbar-width: thin;
 }
 .tree-row {
   display: flex;
@@ -755,7 +755,6 @@ body.dragging-card .library {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  scrollbar-width: thin;
 }
 
 /* Component Card */
@@ -813,6 +812,54 @@ body.dragging-card .library {
   transform: scale(0.5);
   transform-origin: center;
   position: absolute;
+}
+
+/* a part's row in the search: its icon where the row's mark stands, as large as Simplicial's block marks */
+.part-mark {
+  position: relative; /* the list clips its art with the row */
+  width: 24px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+.part-mark .icon-art {
+  position: absolute; /* framed to what it draws (library/ClassArt.tsx) */
+  overflow: visible; /* the outer half of a line at the edge */
+}
+/* lines of 1 px at any scale: scaled with the icon, the thin ones would be lost */
+.part-mark .icon-art :is(path, line, polyline, polygon, rect, ellipse, circle):not(pattern *) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1px;
+}
+/* and in the line of help, the part as on the canvas, its ports by name */
+.part-drawing {
+  padding-block: 1px;
+}
+.part-drawing .plate {
+  cursor: default;
+}
+.part-port {
+  position: absolute;
+  font: 400 11px / 1 var(--font-sans);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.part-port.left {
+  right: calc(100% + 9px);
+  translate: 0 -50%;
+}
+.part-port.right {
+  left: calc(100% + 9px);
+  translate: 0 -50%;
+}
+/* above or below the plate, beside its mark */
+.part-port.top {
+  bottom: calc(100% - 1px);
+  translate: 9px 0;
+}
+.part-port.bottom {
+  top: calc(100% - 1px);
+  translate: 9px 0;
 }
 
 .card-title-col {
@@ -1046,7 +1093,8 @@ body.dragging-card .library {
 }
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .react-flow__node-drawing {
-  z-index: -1 !important; /* a selected one too, which React Flow would lift over the parts */
+  z-index: -2 !important; /* a selected one too, which React Flow would lift over the parts; and under a board's part,
+                           * which the kit puts under the wires at -1 */
 }
 .canvas :is(.diagram-art, .diagram-press) {
   position: absolute;
@@ -1086,32 +1134,32 @@ body.dragging-card .library {
   cursor: default;
 }
 
-.canvas .react-flow__handle.ip.k-input,
-.canvas .react-flow__handle.ip.k-output {
+:is(.canvas, .part-drawing) .react-flow__handle.ip.k-input,
+:is(.canvas, .part-drawing) .react-flow__handle.ip.k-output {
   --ink: var(--dom-signal);
 }
-.canvas .react-flow__handle.ip {
+:is(.canvas, .part-drawing) .react-flow__handle.ip {
   border-color: var(--ip-color, var(--ink, var(--line-ink)));
 }
-.canvas .react-flow__handle.ip-filled,
-.canvas .react-flow__handle.ip-triangle {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-filled,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle {
   background: var(--ip-color, var(--ink, var(--line-ink)));
 }
 /* a signal's triangle is its wire's arrow, whichever side of its block it stands on: into a part that takes the signal,
    out of the model's own input. On the left of the one and the right of the other it is the kit's */
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-right,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-left {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-right,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-left {
   clip-path: polygon(100% 0, 0 50%, 100% 100%);
 }
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-top,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-bottom {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-top,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-bottom {
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-bottom,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-top {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-bottom,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-top {
   clip-path: polygon(0 100%, 50% 0, 100% 100%);
 }
-.canvas .react-flow__handle.ip-ring2 {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-ring2 {
   box-shadow:
     0 0 0 2px var(--surface-raised),
     0 0 0 3.5px var(--ip-color, var(--ink, var(--line-ink)));
@@ -1913,10 +1961,6 @@ body.dragging-card .library {
 }
 
 /* Simulation setup (articula#111): General is the solver's own; Output and Simulation flags the kit's settings rows; Keep in the model under them */
-.dialog.solver-settings.setup {
-  height: min(700px, 86vh);
-  overflow: hidden;
-}
 .solver-settings.setup .tabs {
   --panel-pad: 0;
   margin: 0;
@@ -1927,6 +1971,11 @@ body.dragging-card .library {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+}
+/* room for the focus ring of a solver at its left edge, which it would cut off */
+.solver-settings.setup .solver-body {
+  margin-left: -4px;
+  padding-left: 4px;
 }
 .setup-keep,
 .solver-settings.setup .dialog-actions {
@@ -1968,9 +2017,6 @@ body.dragging-card .library {
   color: var(--text-muted);
 }
 /* Solver settings (SolverSettings.tsx): solvers by family on the left, the chosen one's options right */
-.dialog.solver-settings {
-  width: min(780px, 94vw);
-}
 .solver-body {
   display: grid;
   grid-template-columns: minmax(220px, 270px) 1fr;

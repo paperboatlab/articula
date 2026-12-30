@@ -16,7 +16,7 @@ import { baseName } from "@paperboatlab/ui/workspace";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { Canvas } from "../canvas/Canvas.tsx";
 import { IconView } from "../icon/IconView.tsx";
-import type { ClassIndex } from "../library/classIndex.ts";
+import type { Parts } from "../library/found.ts";
 import { LibraryClass } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -37,7 +37,7 @@ export type StageViewProps = {
   /** Edit › Arrange parts, for the key over the Diagram. */
   arrange: Command | undefined;
   api: StudioApi;
-  classes: ClassIndex;
+  classes: Parts;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
   /** The file on its way, and once it is here its own model till all of it is read. */
   coming: Coming | undefined;

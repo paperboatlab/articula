@@ -8,7 +8,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas } from "../../src/canvas/Canvas.tsx";
-import { NO_INDEX } from "../../src/library/classIndex.ts";
+import { NO_PARTS } from "../../src/library/found.ts";
 import { liveText } from "../../src/live/liveText.ts";
 import type { LiveFile } from "../../src/live/types.ts";
 import type { ArtGraphic, ComponentInst, StudioApi, StudioModel } from "../../src/model/types.ts";
@@ -64,7 +64,7 @@ function Window({ id, live }: { id: string; live: LiveFile }) {
       <Canvas
         api={api}
         actions={actions as unknown as Actions}
-        classes={NO_INDEX}
+        classes={NO_PARTS}
         onOpen={() => {}}
         onEdit={() => {}}
       />

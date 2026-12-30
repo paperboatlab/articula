@@ -275,7 +275,11 @@ export async function startFront(
     socket.on("error", () => socket.destroy());
     const { person } = sessionOf(req);
     const inApp = req.url?.startsWith(`${app}/`) ? req.url.slice(app.length) : "";
-    const forwarded = inApp === "/" || /^\/live\/socket\?window=[a-f0-9-]{36}$/.test(inApp);
+    // the server's ops, the live socket, and the event streams, which are read over sockets
+    const forwarded =
+      inApp === "/" ||
+      /^\/live\/socket\?window=[a-f0-9-]{36}$/.test(inApp) ||
+      /^\/(live\/events|__paperboat\/pbr\/events)\?/.test(inApp);
     if (!person || !forwarded || req.headers.host !== at || req.headers.origin !== origin) return void socket.destroy();
     if ((person.back ?? 0) > Date.now()) return void socket.destroy();
     const upstream = http.request({

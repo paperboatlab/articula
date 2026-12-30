@@ -88,12 +88,20 @@ else()
   target_compile_options(articula_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 endif()
 
+# The Modelica library of boards and their parts, carried in the server: rig.cpp writes it where omc reads
+set(boards_library ${CMAKE_CURRENT_SOURCE_DIR}/modelica/PaperboatHardware)
+file(READ ${boards_library}/package.mo ARTICULA_BOARDS_PACKAGE)
+file(READ ${boards_library}/Parts.mo ARTICULA_BOARDS_PARTS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${boards_library}/package.mo ${boards_library}/Parts.mo)
+configure_file(src/boards_library.hpp.in generated/boards_library.hpp @ONLY)
+
 add_library(articula_lib
   src/omc.cpp
   src/guard.cpp
   src/allow.cpp
   src/named.cpp
   src/screen.cpp
+  src/search_parts.cpp
   src/connectors.cpp
   src/icon.cpp
   src/seticon.cpp
@@ -127,8 +135,9 @@ add_library(articula_lib
   src/run_file.cpp
   src/stops.cpp
   src/boards.cpp
+  src/rig.cpp
 )
-target_include_directories(articula_lib PUBLIC include)
+target_include_directories(articula_lib PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) behind this flag, as paperboat's
   target_compile_options(articula_lib PUBLIC -fexperimental-library)
   target_link_options(articula_lib PUBLIC -fexperimental-library)
@@ -187,6 +196,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/rig_test.cpp
     tests/run_file_test.cpp
     tests/run_log_test.cpp
+    tests/search_parts_test.cpp
     tests/station_test.cpp
     tests/streamed_answer_test.cpp
     tests/workspace_test.cpp

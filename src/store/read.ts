@@ -249,7 +249,21 @@ export function forgetClasses(which = (_cls: string) => true) {
   for (const cache of [defaultsOf, typeCache]) for (const cls of cache.keys()) if (which(cls)) cache.delete(cls);
 }
 
-/** A class's numeric parameters and what they are when not set (`C`: its `start`, 1), so an unset C still shows and edits. */
+const numberOrString = (v: string) => v.startsWith('"') || (v !== "" && Number.isFinite(Number(v)));
+
+/** A class's unset parameters in two, as a part has them: the numbers, which show and edit, and the Strings as written,
+ *  which only the texts of its icon say. */
+function unset(all: Record<string, string>): Pick<ComponentInst, "defaults" | "words"> {
+  const of = (words: boolean) => Object.entries(all).filter(([, v]) => v.startsWith('"') === words);
+  const [defaults, words] = [of(false), of(true)];
+  return {
+    ...(defaults.length ? { defaults: Object.fromEntries(defaults) } : {}),
+    ...(words.length ? { words: Object.fromEntries(words) } : {}),
+  };
+}
+
+/** A class's parameters that are a number or a String, and what they are when not set (`C`: its `start`, 1), so an unset C
+ *  still shows and edits, and a text of the icon still says an unset String. */
 export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string, string>> {
   let got = defaultsOf.get(cls);
   if (!got) {
@@ -260,7 +274,7 @@ export function classDefaults(omc: OmcCalls, cls: string): Promise<Record<string
         let v = atom(parseValue(await omc.call(`getParameterValue(${cls}, ${quoted(id)})`).catch(() => '""')));
         if (v === "")
           v = atom(parseValue(await omc.call(`getComponentModifierValue(${cls}, ${id}.start)`).catch(() => '""')));
-        if (v !== "" && Number.isFinite(Number(v))) out[id] = v;
+        if (numberOrString(v)) out[id] = v;
       }
       return out;
     })();
@@ -371,11 +385,12 @@ export async function readByCalls(
       ...(dims.length ? { dims } : {}),
       ...(says?.condition ? { condition: { text: says.condition, on: true } } : {}),
       params,
-      ...(Object.keys(defaults).length ? { defaults } : {}),
+      ...unset(defaults),
       placement,
       ...(says && !recordIn(says.annotation, "transformation") ? { unplaced: true as const } : {}),
       ...(look.icon ? { icon: look.icon } : {}),
       ...(look.art?.length ? { art: look.art } : {}),
+      ...(look.picture ? { picture: look.picture } : {}),
       ports: look.icon?.ports ?? [],
     });
 
@@ -715,7 +730,7 @@ function defaultsIn(cls: Inst): Record<string, string> {
     if (e.prefixes?.variability !== "parameter") continue;
     let v = declared(e.modifiers);
     if (v === "" && typeof e.modifiers === "object") v = declared(e.modifiers.start);
-    if (v !== "" && Number.isFinite(Number(v))) out[e.name] = v;
+    if (numberOrString(v)) out[e.name] = v;
   }
   return out;
 }
@@ -801,12 +816,13 @@ async function fromInstance(
       params,
       ...(Object.keys(worth).length ? { worth } : {}),
       ...(each.length ? { each } : {}),
-      ...(Object.keys(defaults).length ? { defaults } : {}),
+      ...unset(defaults),
       ...(Object.keys(held).length ? { held } : {}),
       placement,
       ...(t ? {} : { unplaced: true as const }),
       ...(look.icon ? { icon: look.icon } : {}),
       ...(look.art?.length ? { art: look.art } : {}),
+      ...(look.picture ? { picture: look.picture } : {}),
       ports: look.icon?.ports ?? [],
     });
     const causal = CAUSAL.exec(shortName(cls));

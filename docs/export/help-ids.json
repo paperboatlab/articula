@@ -244,6 +244,16 @@
       "title": "Loading {library}"
     },
     {
+      "id": "articula.msg.library-reading",
+      "kind": "message",
+      "title": "Reading {library}…"
+    },
+    {
+      "id": "articula.msg.part-not-read",
+      "kind": "message",
+      "title": "{cls} couldn't be read: the Console says why"
+    },
+    {
       "id": "articula.msg.library-loaded",
       "kind": "message",
       "title": "Loaded {library}"
@@ -1247,6 +1257,31 @@
       "id": "kit.msg.created",
       "kind": "message",
       "title": "Created {what}"
+    },
+    {
+      "id": "kit.msg.adding",
+      "kind": "message",
+      "title": "Adding {what} to {where}"
+    },
+    {
+      "id": "kit.msg.added",
+      "kind": "message",
+      "title": "{what} added to {where}"
+    },
+    {
+      "id": "kit.msg.added-stopped",
+      "kind": "message",
+      "title": "{what} added to {where}"
+    },
+    {
+      "id": "kit.msg.add-stopped",
+      "kind": "message",
+      "title": "Stopped adding {what}"
+    },
+    {
+      "id": "kit.msg.not-added",
+      "kind": "message",
+      "title": "Couldn't add {what}"
     },
     {
       "id": "kit.msg.restored",

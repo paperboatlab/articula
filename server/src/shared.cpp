@@ -412,9 +412,10 @@ const std::map<std::string, Rule>& rules() {
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
     for (const char* op :
-         {"about",        "build_fresh", "cancel",     "catch_up", "code",   "components", "config",    "diagram",
-          "examples",     "icon",        "parse_text", "parts",    "recent", "run_result", "runs",      "settings",
-          "trash_delete", "trash_empty", "trash_list", "tree",     "uses",   "workspace",  "class_uses"})
+         {"about",     "build_fresh", "cancel",       "catch_up",    "code",         "components", "config",
+          "diagram",   "examples",    "icon",         "parse_text",  "parts",        "recent",     "run_result",
+          "runs",      "settings",    "trash_delete", "trash_empty", "trash_list",   "tree",       "uses",
+          "workspace", "class_uses",  "folder_parts", "load_part",   "library_parts"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
@@ -763,12 +764,14 @@ json guest_examples(const Shared& shared, const json& all) {
 
 json guest_result(const Shared& shared, const std::string& op, json result, const std::set<std::string>& loaded) {
   if (op == "examples") return guest_examples(shared, result);
+  if (op == "icon") return guest_icon(std::move(result));
   if (op == "example_copy") return {{"path", result.value("path", "")}};  // the new folder, not where it came from
-  if (op == "packages") {
+  if (op == "packages" || op == "library_parts") {
     json kept = json::array();
     GuestLibraries named(shared, loaded);
     for (const json& library : result.value("libraries", json::array()))
       if (named(library.value("name", ""))) kept.push_back(library);
+    if (op == "library_parts") told_guests(kept);
     result["libraries"] = std::move(kept);
     return result;
   }

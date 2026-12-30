@@ -6,6 +6,7 @@
 #include "articula/splice.hpp"
 #include "articula/posix.hpp"
 #include "articula/write.hpp"
+#include "rig.hpp"
 #include "shared.hpp"
 #include "text.hpp"
 
@@ -609,9 +610,53 @@ struct Omc::Impl {
     started_once = true;
     exchange("cd(" + quote(workdir.string()) + ")",
              options.timeout);  // builds and results land in the lease's work folder
+    const BoardLibrary installed = installed_boards();
+    if (!known) known = installed;
+    load_boards(installed);
     std::lock_guard lock(cancel_mutex);
     cancel_lease = backend != "native" ? lease.value("id", "") : "";
     cancel_unsure = false;
+  }
+
+  // The installed boards as they were last seen: at the first session's start, or by renew_boards
+  std::optional<BoardLibrary> known;
+
+  // The boards of the installed toolkits as a Modelica library (rig.cpp), read as the session starts, so that a model
+  // that names one loads, and again when a toolkit changes. It goes into the session's own folder, on omc's Modelica
+  // path: it is a library like the others there, read-only and not the folder's code.
+  void load_boards(const BoardLibrary& now) {
+    if (now.files.empty()) return;
+    const fs::path path = workdir / "modelica", library = path / "PaperboatHardware";
+    std::error_code ec;
+    fs::remove_all(library, ec);
+    fs::create_directories(library, ec);
+    for (const auto& [name, text] : now.files) std::ofstream(library / name, std::ios::binary) << text;
+    const auto said = exchange("getModelicaPath()", options.timeout);
+    if (!said) return;
+    char separator = ':';
+#ifdef _WIN32
+    if (backend == "native") separator = ';';
+#endif
+    const std::string there = parse_value(*said).atom;
+    if (there.find(path.string()) == std::string::npos)
+      exchange("setModelicaPath(" + quote(there + separator + path.string()) + ")", options.timeout);
+    // the standard library first, the newest as the window reads it: the boards' own uses() names the oldest they take
+    if (exchange("loadModel(Modelica)", options.timeout) == "true")
+      exchange("loadModel(PaperboatHardware)", options.timeout);
+    exchange("getErrorString()", options.timeout);  // what omc said of it is nobody's to read
+  }
+
+  bool renew_boards() {
+    const BoardLibrary now = installed_boards();
+    if (now == known.value_or(BoardLibrary{})) return false;
+    known = now;
+    if (runtime >= 0) {  // else the next session reads them as it starts
+      exchange("deleteClass(PaperboatHardware)", options.timeout);
+      load_boards(now);
+      forget_acts();
+      names = {};
+    }
+    return true;
   }
 
   // Why the lease's runtime ended before it served its socket (paperboatd's error and the runtime's last
@@ -1395,6 +1440,11 @@ int Omc::cancel_run() {
   }
 }
 
+bool Omc::renew_boards() {
+  const auto lock = impl_->turn();
+  return impl_->renew_boards();
+}
+
 void Omc::restart() {
   std::lock_guard lock(impl_->mutex);
   impl_->stop();
@@ -1881,10 +1931,10 @@ struct PackageWatch::Link {
 };
 
 PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::function<void(const json&)> on_engine,
-                           std::function<void()> on_gone)
+                           std::function<void()> on_gone, std::function<void()> on_packages)
     : link_(std::make_shared<Link>()),
       thread_([link = link_, on_change = std::move(on_change), on_engine = std::move(on_engine),
-               on_gone = std::move(on_gone)](std::stop_token stop) {
+               on_gone = std::move(on_gone), on_packages = std::move(on_packages)](std::stop_token stop) {
         const std::stop_callback ended(stop, [&] { link->set(&Link::stopped, true); });
         const auto kinds = used_kinds();
         const auto rest = [&] {  // a few seconds, ended early by the stop or by one that waits for the subscription
@@ -1923,6 +1973,8 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
                   missed = false;
                   e = json::object({{"event", "list.changed"}});
                 }
+                const std::string name = e.is_object() ? e.value("event", "") : "";
+                if (on_packages && (name == "packages.changed" || name == "list.changed")) on_packages();
                 if (auto change = package_change(e, kinds)) try {
                     on_change(*change);
                   } catch (const std::exception& ex) {

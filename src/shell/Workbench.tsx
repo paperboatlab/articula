@@ -31,7 +31,7 @@ import type { Dragged } from "../boards/cards.ts";
 import { ComponentDialog } from "../component/ComponentDialog.tsx";
 import { ComponentPopover } from "../component/index.tsx";
 import { IconEditorProvider } from "../icon/editor.tsx";
-import type { ClassIndex } from "../library/classIndex.ts";
+import type { Parts } from "../library/found.ts";
 import { ExtendDialog } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { RunNotch } from "../notch/index.tsx";
@@ -70,7 +70,7 @@ export type WorkbenchProps = {
   checkMarks: Record<string, boolean>;
   checkable: Record<string, number>;
   checking: boolean;
-  classes: ClassIndex;
+  classes: Parts;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
   coming: StageViewProps["coming"];

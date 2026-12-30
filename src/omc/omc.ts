@@ -229,6 +229,7 @@ export class OmcClient {
   /** What was refused while the folder's code was held. Once one of them is done, it isn't held any more. */
   private readonly held = new Set<string>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
+  private readonly partsListeners = new Set<() => void>();
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
@@ -404,6 +405,13 @@ export class OmcClient {
   onPackages(fn: (change: LibraryChange) => void): () => void {
     this.packageListeners.add(fn);
     return () => void this.packageListeners.delete(fn);
+  }
+
+  /** `fn` each time the parts of the installed boards are other ones: a toolkit with boards was installed, updated or
+   *  removed, and omc has them by now; returns stop. */
+  onParts(fn: () => void): () => void {
+    this.partsListeners.add(fn);
+    return () => void this.partsListeners.delete(fn);
   }
 
   /** `fn` hears when `share` has changed; returns stop. */
@@ -715,6 +723,10 @@ export class OmcClient {
     if (msg.op === "packages" && msg.id === undefined) {
       // a library installed or removed anywhere (paperboat#258)
       for (const l of this.packageListeners) l(msg as unknown as LibraryChange);
+      return;
+    }
+    if (msg.op === "parts" && msg.id === undefined) {
+      for (const l of this.partsListeners) l();
       return;
     }
     if (msg.op === "files" && msg.id === undefined) {

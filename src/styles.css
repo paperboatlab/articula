@@ -1087,7 +1087,8 @@ body.dragging-card .library {
 }
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .react-flow__node-drawing {
-  z-index: -1 !important; /* a selected one too, which React Flow would lift over the parts */
+  z-index: -2 !important; /* a selected one too, which React Flow would lift over the parts; and under a board's part,
+                           * which the kit puts under the wires at -1 */
 }
 .canvas :is(.diagram-art, .diagram-press) {
   position: absolute;

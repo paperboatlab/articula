@@ -118,6 +118,9 @@ class Omc {
       runtime.cancel sends them SIGTERM, and the session, with what it loaded, stays. How many; -1 when it can't (no
       session in a container, or a paperboatd without runtime.cancel). Safe from any thread. */
   int cancel_run();
+  /** The installed toolkits may have changed: where the boards' library made of them (rig.cpp) is another one now, a
+      session that is up is given it in place of its own; the next one reads it as it starts. False: it is the same. */
+  bool renew_boards();
   /** End the session: the next call starts a new one and loads again the libraries and files the old one had (as after
       a timeout). For an answer that couldn't be read (OmcAnswerError, articula#237). */
   void restart();
@@ -378,12 +381,13 @@ std::optional<nlohmann::json> engine_event(const nlohmann::json& event);
 
 // While it lives, follows a running paperboatd's events (never starts one: the CLI tells only a running one) and passes
 // each change of the kinds Articula uses to `on_change`, each engine event to `on_engine`, and a paperboatd's connection
-// closing to `on_gone`, on its own thread. No paperboatd yet: it looks again every few seconds.
+// closing to `on_gone`, on its own thread. No paperboatd yet: it looks again every few seconds. `on_packages`: after a
+// change of what is installed, of any kind, and after changes that it may have missed.
 class PackageWatch {
  public:
   explicit PackageWatch(std::function<void(const nlohmann::json& change)> on_change,
                         std::function<void(const nlohmann::json& event)> on_engine = {},
-                        std::function<void()> on_gone = {});
+                        std::function<void()> on_gone = {}, std::function<void()> on_packages = {});
   ~PackageWatch();
   PackageWatch(const PackageWatch&) = delete;
   PackageWatch& operator=(const PackageWatch&) = delete;

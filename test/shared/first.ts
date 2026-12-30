@@ -26,6 +26,7 @@ test("a computer's first start: the page opens, Files lists the hub and a model'
       patience: 90_000,
       watch: (page) =>
         page.on("websocket", (socket) => {
+          if (/\/events\b/.test(socket.url())) return; // an event stream is read over a socket too: its text is no answer
           const asked = new Map<number, { what: string; at: number }>();
           socket.on("framesent", ({ payload }) => {
             const { id, op, expr } = JSON.parse(String(payload));

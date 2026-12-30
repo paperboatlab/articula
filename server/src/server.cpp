@@ -305,6 +305,8 @@ ix::HttpResponsePtr http(Omc& omc, const fs::path& app, Results& results, const 
     const ix::WebSocketHttpHeaders headers(answer.headers.begin(), answer.headers.end());
     return std::make_shared<ix::HttpResponse>(answer.status, "", ix::HttpErrorCode::Ok, headers, answer.body);
   }
+  if (!server_state().shared && request->method == "GET" && path.starts_with("/live/") && path.ends_with("/events"))
+    return socket_only();
   // a page's settings flush as it goes (a keepalive request outlives it; the socket's ops wait in turn and go with
   // it); this_computer() has already turned away another site's page
   if (request->method == "POST" && path == "/api/settings") {
@@ -1083,9 +1085,25 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           Page page;
           for (const auto& socket : server.getClients())  // the server holds it before it says Open
             if (socket.get() == &ws) page.out = std::make_shared<Outbox>(socket);
+          // the results service's event stream: not a client of the server's, it hears only the service
+          if (Results::news(msg->openInfo.uri)) {
+            std::unique_ptr<paperboat::pbr::ServiceAnswer> answer;
+            {
+              const std::shared_lock<std::shared_mutex> staying(server_state().workspace.moving);
+              answer = results.events(msg->openInfo.uri, msg->openInfo.headers,
+                                      shared ? person_of(msg->openInfo.headers).name : "");
+            }
+            std::shared_ptr<LiveRelay> relay = LiveRelay::news(std::move(answer), page.out);
+            std::lock_guard lock(mutex);
+            relays.emplace(&ws, relay);
+            relay->start();
+            return;
+          }
           if (msg->openInfo.uri.starts_with("/live/")) {
             std::shared_ptr<LiveRelay> relay = shared ? nullptr : LiveRelay::open(msg->openInfo.uri, page.out);
-            if (!relay) return ws.close(4503, "no share to join");
+            // an event stream's page tries again, as for any stream that isn't there
+            const bool stream = msg->openInfo.uri.find("/events?") != std::string::npos;
+            if (!relay) return ws.close(stream ? 1013 : 4503, "no share to join");
             std::lock_guard lock(mutex);  // as for a page: a socket found gone as it is sent to is taken out after
             relays.emplace(&ws, relay);
             relay->start();

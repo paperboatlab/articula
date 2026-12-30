@@ -177,7 +177,7 @@ TEST_CASE(
                                  {"run", 1},
                                  {"out", "runs/plant.csv"}});
   REQUIRE(exported["ok"] == true);
-  CHECK(read_text(exports / "exports" / "01-decay" / "runs" / "plant.csv") == "time,x\n0,1\n");
+  CHECK(read_text(exports / "exports" / "01-decay" / "runs" / "plant.csv") == "t (s),x\n0,1\n");
   CHECK(op(omc, {{"op", "workspace"}})["result"]["example"]["exports"] == (exports / "exports" / "01-decay").string());
   // reading it is fine
   CHECK(op(omc, {{"op", "read_file"}, {"file", plant}})["ok"] == true);

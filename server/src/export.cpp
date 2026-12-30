@@ -527,7 +527,11 @@ nlohmann::json transfer_export(Omc& omc, const nlohmann::json& in, const fs::pat
     } catch (const std::runtime_error&) {
       refuse_write(out);
     }
-    const std::size_t written = write_csv(file, table.names, table.next, session.stop);
+    // headed as the kit's Export CSV heads them, and Paperboat's: `t (s)`, then `name (unit)` (articula#341)
+    std::vector<std::string> head{"t (s)"};
+    for (std::size_t i = 1; i < table.names.size(); ++i)
+      head.push_back(table.units[i].empty() ? table.names[i] : table.names[i] + " (" + table.units[i] + ")");
+    const std::size_t written = write_csv(file, head, table.next, session.stop);
     file.close();
     if (!file) throw say("articula.msg.cannot-write", {{"path", out.filename().string()}, {"why", "the disk is full"}});
     if (session.stop.stop_requested()) throw say("articula.msg.export-stopped");

@@ -1024,14 +1024,18 @@ json Kept::result(const std::string& of, int n, const Person& person, const json
 Kept::Table Kept::table(const std::string& of, int n, const std::function<bool(const std::string&)>& wanted,
                         const std::stop_token& stop) {
   const Opened run = opened(of, n, {}, true);
-  const json names = run.stored.head.value("names", json::array());
+  const json names = run.stored.head.value("names", json::array()),
+             units = run.stored.head.value("units", json::object());
   const auto curve = [&](const std::string& name) { return name != "time" && wanted(name); };
   auto [ids, which] = to_ask(run.stored, curve);
-  Table out{.names = {"time"}, .rows = run.stored.rows, .next = {}};
+  Table out{.names = {"time"}, .units = {"s"}, .rows = run.stored.rows, .next = {}};
   std::vector<std::size_t> columns{0};
   for (std::size_t i = 0; i < names.size(); ++i)
-    if (const auto& name = names[i].get_ref<const std::string&>(); curve(name))
+    if (const auto& name = names[i].get_ref<const std::string&>(); curve(name)) {
+      const auto unit = units.find(name);
       out.names.push_back(name), columns.push_back(which[i + 1]);
+      out.units.push_back(unit != units.end() && unit->is_string() ? unit->get<std::string>() : "");
+    }
   if (!out.rows || !read) out.next = [](std::vector<std::vector<double>>&) -> std::size_t { return 0; };
   else out.next = only_columns(read(run.file, ids, stop), ids.size() + 1, std::move(columns));
   return out;

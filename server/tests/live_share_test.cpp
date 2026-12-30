@@ -89,24 +89,21 @@ struct StandIn {
       res.status = req.target.ends_with("steps") ? 409 : 200;
       res.set_content(res.status == 409 ? R"({"busy": true})" : R"({"version": 3})", "application/json");
     });
-    server.Get("/articula/live/events", [this, heard](const httplib::Request& req, httplib::Response& res) {
+    // a page's event stream is read over a socket, here as anywhere: the stream's text, a message for each write
+    server.WebSocket("/articula/live/events", [this, heard](const httplib::Request& req, httplib::ws::WebSocket& ws) {
       heard(req);
-      if (refuse) {
-        res.status = refuse;
-        return;
-      }
-      res.set_chunked_content_provider("text/event-stream", [this](std::size_t at, httplib::DataSink& sink) {
-        if (at == 0) sink.write(": connected\n\n", 13);
-        std::unique_lock lock(mutex);
-        changed.wait_for(lock, std::chrono::milliseconds(100), [this] { return ended || !events.empty(); });
-        for (const std::string& event : events) {
-          const std::string line = "data: " + event + "\n\n";
-          sink.write(line.data(), line.size());
+      if (refuse) return ws.close(static_cast<httplib::ws::CloseStatus>(4000 + refuse));
+      ws.send(":\n\n");
+      for (bool over = false; !over && ws.is_open();) {
+        std::vector<std::string> now;
+        {
+          std::unique_lock lock(mutex);
+          changed.wait_for(lock, std::chrono::milliseconds(100), [this] { return ended || !events.empty(); });
+          now.swap(events);
+          over = ended;
         }
-        events.clear();
-        if (ended) sink.done();
-        return true;
-      });
+        for (const std::string& event : now) ws.send("data: " + event + "\n\n");
+      }
     });
     server.WebSocket("/articula/live/socket", [heard](const httplib::Request& req, httplib::ws::WebSocket& ws) {
       heard(req);
@@ -292,8 +289,9 @@ TEST_CASE("the page's live sockets are joined to the share's, until either ends"
     REQUIRE(events.hears(":\n\n"));
     CHECK(share.was_asked("GET /articula/live/events" + query + "&actor=host"));
   }
+  // a share that refuses the stream ends it, and the page tries again: who the host is in it is asked anew each time
   share.refuse = 403;
-  CHECK(Client(setup.port, "/live/furuta/events" + query).close_code() == 4403);
+  CHECK(Client(setup.port, "/live/furuta/events" + query).close_code() == 1000);
   CHECK(Client(setup.port, "/live/furuta/socket?window=short").close_code() == 4503);
 }
 

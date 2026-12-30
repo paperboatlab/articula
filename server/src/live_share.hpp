@@ -35,10 +35,10 @@ json share_message(const std::optional<paperboat::shares::Share>& share);
 paperboat::shares::Answer pass_live(const std::string& path, const std::string& body);
 
 // A WebSocket of the page that this server hands something on through: at `live/<hub>/events?window=` or
-// `live/<hub>/socket?window=`, joined to the share's until either ends, or the results service's event stream (news).
-// An event stream's messages are its text, the first once it is there; the socket's go both ways. The page's is closed
-// with 1000 when the stream ends, with 4000 and the status it was refused with, and with 1011 or 1013 where the page
-// should try again.
+// `live/<hub>/socket?window=`, joined to the share's at the same address until either ends, or the results service's
+// event stream (news). An event stream's messages are its text, the first once it is there; the socket's go both ways.
+// The page's is closed with 1000 when the share ends its own; the service's stream with 4000 and the status it was
+// refused with, or 1011 when the service went.
 class LiveRelay {
  public:
   // None when there is nothing to join `uri` to; the page's socket is then closed. Nothing is handed to the page before
@@ -59,7 +59,6 @@ class LiveRelay {
   explicit LiveRelay(std::shared_ptr<Outbox> page) : page_(std::move(page)) {}
 
   const std::shared_ptr<Outbox> page_;
-  std::unique_ptr<paperboat::shares::Events> events_;
   std::unique_ptr<paperboat::shares::Socket> socket_;
   std::unique_ptr<paperboat::pbr::ServiceAnswer> news_;
   std::thread reader_;  // hands what the share says to the page

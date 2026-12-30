@@ -81,17 +81,15 @@ std::unique_ptr<LiveRelay> LiveRelay::open(const std::string& uri, std::shared_p
   if (!std::regex_match(uri, at, asked)) return nullptr;
   const auto share = share_of(at[1]);
   if (!share) return nullptr;
-  const std::string window = at[3];
-  std::unique_ptr<LiveRelay> relay(new LiveRelay(std::move(page)));
+  std::string to = "/articula/live/" + at[2].str() + "?window=" + at[3].str();
   if (at[2] == "events") {
     const auto me = who_am_i(*share);
     if (!me) return nullptr;
-    relay->events_ =
-        std::make_unique<shares::Events>(*share, "/articula/live/events?window=" + window + "&actor=" + escaped(*me));
-  } else {
-    relay->socket_ = std::make_unique<shares::Socket>(*share, "/articula/live/socket?window=" + window);
-    if (!relay->socket_->open()) return nullptr;
+    to += "&actor=" + escaped(*me);
   }
+  std::unique_ptr<LiveRelay> relay(new LiveRelay(std::move(page)));
+  relay->socket_ = std::make_unique<shares::Socket>(*share, to);
+  if (!relay->socket_->open()) return nullptr;
   return relay;
 }
 
@@ -104,20 +102,7 @@ std::unique_ptr<LiveRelay> LiveRelay::news(std::unique_ptr<paperboat::pbr::Servi
 
 void LiveRelay::start() {
   reader_ = std::thread([this] {  // ends before this does: the destructor joins it
-    const auto refused = [this](int status) {
-      // signed out or not allowed: for good. Anything else, a share or a service on its way back, is tried again
-      page_->close(static_cast<std::uint16_t>(status == 401 || status == 403 ? 4000 + status : 1011));
-    };
-    if (events_) {
-      const int status = events_->read(
-          [this](const std::string& data) {
-            page_->say("data: " + data + "\n\n");
-            return true;
-          },
-          [this] { page_->say(":\n\n"); });
-      if (status == 200) page_->close(1000);
-      else refused(status);
-    } else if (news_) {
+    if (news_) {
       if (news_->status != 200) return page_->close(static_cast<std::uint16_t>(4000 + news_->status));
       page_->say(":\n\n");
       try {
@@ -142,7 +127,6 @@ void LiveRelay::start() {
 }
 
 LiveRelay::~LiveRelay() {
-  if (events_) events_->close();
   if (socket_) socket_->close();
   if (news_) news_->stop();
   if (reader_.joinable()) reader_.join();

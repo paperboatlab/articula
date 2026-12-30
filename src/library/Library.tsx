@@ -2,15 +2,14 @@
 // in a column beside it: vector thumbnails, docstrings, connector summaries, drag-and-drop.
 
 import { composing, ActionMenu, type ActionPoint, copyText, Icon, Key, RemoveKey } from "@paperboatlab/ui";
-import { BlockIcon } from "@paperboatlab/ui/canvas";
-import type { IconDef, IconPort } from "@paperboatlab/ui/canvas";
+import type { IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { OmcClient } from "../omc/omc.ts";
-import { IconArt } from "../icon/art.tsx";
 import { short } from "../store/looks.ts";
+import { ClassArt } from "./ClassArt.tsx";
+import { type ClassIcon, classIcon } from "./classIcon.ts";
 import { type ClassIndex, indexWords } from "./classIndex.ts";
 import { libRange, MSL, versionFor } from "./needs.ts";
-import type { ArtLayer } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import {
   children,
@@ -50,8 +49,7 @@ export function Thumb({
   cls: string;
   onLoaded?: (ports?: IconPort[]) => void;
 }) {
-  const [icon, setIcon] = useState<IconDef>();
-  const [art, setArt] = useState<ArtLayer[]>();
+  const [got, setGot] = useState<ClassIcon>();
   const [seen, setSeen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
 
@@ -74,11 +72,10 @@ export function Thumb({
   useEffect(() => {
     if (!seen) return;
     let live = true;
-    omc.op<{ icon?: IconDef; art?: ArtLayer[] }>("icon", { class: cls }).then(
+    classIcon(omc, cls).then(
       (r) => {
         if (!live) return;
-        setIcon(r.icon);
-        setArt(r.art);
+        setGot(r);
         if (r.icon?.ports) onLoaded?.(r.icon.ports);
       },
       () => undefined,
@@ -90,11 +87,7 @@ export function Thumb({
 
   return (
     <span className="thumb" ref={box}>
-      {icon && art?.length ? (
-        <IconArt art={art} icon={icon} />
-      ) : icon ? (
-        <BlockIcon icon={icon} type={cls} fill={(t) => (t.includes("{") ? "" : t)} />
-      ) : null}
+      <ClassArt cls={cls} got={got} />
     </span>
   );
 }

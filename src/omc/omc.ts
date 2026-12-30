@@ -205,6 +205,8 @@ export class OmcClient {
   private readonly lineListeners = new Set<(up: boolean) => void>();
   private readonly url: string;
   private readonly waiting = new Map<number, Waiter>();
+  /** Who waits for the line to be quiet (`quiet`). */
+  private readonly idle = new Set<() => void>();
   /** Answers asked for before anybody wanted them (`ahead`), each for the first `op` of its name. */
   private readonly early = new Map<string, Promise<unknown>>();
   private next = 1;
@@ -278,6 +280,7 @@ export class OmcClient {
   private lost(): void {
     for (const w of this.waiting.values()) w.reject(new Error(GONE));
     this.waiting.clear();
+    this.settled();
     this.early.clear();
     this.moving = 0;
     if (this.closing) return;
@@ -343,6 +346,22 @@ export class OmcClient {
   /** Whether the line to the server is lost just now (a shared hub's page, which dials again). */
   get down(): boolean {
     return this.cut;
+  }
+
+  /** Resolves once nothing that this window asked for is on its way, with what follows an answer at once. The server
+   *  answers one message at a time, so what is asked then holds up at most itself. For what can wait: a search's icons. */
+  quiet(): Promise<void> {
+    return new Promise((done) => {
+      const look = () => setTimeout(() => (this.waiting.size ? this.idle.add(look) : done()));
+      look();
+    });
+  }
+
+  private settled(): void {
+    if (this.waiting.size) return;
+    const looks = [...this.idle];
+    this.idle.clear();
+    for (const look of looks) look();
   }
 
   /** Resolves at once while the line is up, else as it comes back, at the latest after `ms`: the host's change of
@@ -753,6 +772,7 @@ export class OmcClient {
       return;
     }
     this.waiting.delete(msg.id);
+    this.settled();
     this.placed(waiter.op, msg);
     const refused = !msg.ok && SAID_ABOVE.has(msg.msg ?? "");
     if (refused) this.held.add(waiter.what);

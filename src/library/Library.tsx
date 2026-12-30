@@ -282,11 +282,8 @@ function TreeNode({
   const [open, setOpen] = useState(false);
   const [kids, setKids] = useState<Node[] | null>(node.full === PROJECT ? [] : null);
   const toRead = !!unread;
-  // the counts the kids were read for: other ones where what is under a package may be, as a board was installed
-  const readFor = useRef(counts);
   useEffect(() => {
-    if (!open || toRead || node.full === PROJECT || (kids && readFor.current === counts)) return;
-    readFor.current = counts;
+    if (!open || kids || toRead) return;
     children(omc, node.full).then(
       (es) => setKids(es.filter((e) => e.kind === "package" && (!counts.has(node.full) || counts.has(e.full)))),
       () => setKids([]),

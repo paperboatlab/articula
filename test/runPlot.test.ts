@@ -21,7 +21,8 @@ test("RunPlot: chips, missing variable, unit mismatch, x–y picker, focus retur
     await page.locator(".chip", { hasText: "load.w" }).waitFor();
     assert.equal(await page.locator(".chip i").count(), 2);
     await page.locator(".pb-results canvas").first().waitFor();
-    assert.equal(await page.locator(".pb-results-legend").count(), 0);
+    // the kit's plot has no signal keys or legend line of its own
+    assert.equal(await page.locator(".pb-plot-signal, .pb-plot-entry").count(), 0);
     await shot(page, "runplot-single");
 
     // + opens picker beside the plot (never over it), filter focused, stays open while ticking, Esc returns focus to +

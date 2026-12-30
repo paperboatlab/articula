@@ -49,7 +49,7 @@ import {
   type CSSProperties,
   type DragEvent,
 } from "react";
-import type { ClassIndex } from "../library/classIndex.ts";
+import type { Parts } from "../library/found.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
 import { say } from "../messages.ts";
 import type { ArtGraphic, ComponentInst, Connection, Placement, StudioApi, StudioModel, Xy } from "../model/types.ts";
@@ -190,7 +190,7 @@ function drawingNodes({ diagram = [], drawn }: StudioModel, selection: string[])
 type Props = {
   api: StudioApi;
   actions: Actions;
-  classes: ClassIndex;
+  classes: Parts;
   onOpen(name: string): void /** A double-click: the component dialog. */;
   onEdit(name: string): void;
   /** Left false while another view is in front of it: its keys are off then. */
@@ -820,6 +820,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
         <QuickAdd
           omc={api.omc}
           index={classes}
+          model={model?.name}
           wire={selectedWire}
           plan={plan}
           onPlace={place}

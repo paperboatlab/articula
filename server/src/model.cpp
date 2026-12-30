@@ -147,6 +147,8 @@ json op_icon(Omc& omc, const json& in) {
     std::lock_guard lock(cache_mutex);
     if (seen == server_state().workspace.opened)
       if (const auto it = cache.find(cls); it != cache.end()) return it->second;
+  } else if (std::optional<json> unread = unread_icon(omc, cls)) {
+    return *std::move(unread);
   }
   ensure_library(omc, cls);
   if (const fs::path dir = paperboat_home() / "cache" / "articula"; is_msl(cls)) {

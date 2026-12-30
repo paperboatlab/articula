@@ -41,7 +41,7 @@ let typed = -Infinity;
 globalThis.addEventListener?.("input", () => (typed = performance.now()), true);
 
 /** Once nothing is typed and nothing that the window asked for is on its way. */
-async function calm(omc: OmcClient) {
+export async function calm(omc: OmcClient) {
   do {
     const left = typed + PAUSE - performance.now();
     if (left > 0) await new Promise((go) => setTimeout(go, left));

@@ -30,7 +30,8 @@ export function needsShare(...parts: Part[]): string | false {
 }
 
 /** The apps a share opens a hub with, in this sandbox's Paperboat: this checkout and the two beside it. Answers what
- *  takes them out again. */
+ *  takes them out again. Throws where the sandbox has another one of them installed: the share would run that, and its
+ *  results would pass for this checkout's. */
 function installApps(home: string) {
   const apps = path.join(home, "apps");
   const made: string[] = [];
@@ -41,7 +42,10 @@ function installApps(home: string) {
     ["simplicial", path.join(appsDir!, "simplicial")],
   ] as const) {
     const at = path.join(apps, name);
-    if (fs.existsSync(at)) continue;
+    if (fs.existsSync(at)) {
+      if (fs.realpathSync(at) === fs.realpathSync(from)) continue;
+      throw new Error(`${at} is another ${name} than the one under test (${from}): remove it, then run again`);
+    }
     fs.symlinkSync(from, at);
     made.push(at);
   }
@@ -76,14 +80,17 @@ async function share(root: string, port: number): Promise<Share> {
   let said = "";
   for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (chunk) => (said += chunk));
   const ended = once(child, "exit");
-  if (!(await until(() => /Developer code/.test(said) || child.exitCode !== null, 90_000)) || child.exitCode !== null) {
+  const gone = () => child.exitCode !== null || child.signalCode !== null;
+  if (!(await until(() => /Developer code/.test(said) || gone(), 90_000)) || gone()) {
     await delay(100); // what it said last may still be in the pipe
+    // how it ended, asked before it is killed here
+    const how = child.signalCode ?? (child.exitCode === null ? "not up after 90 s" : `exit code ${child.exitCode}`);
     try {
       process.kill(-child.pid!, "SIGKILL");
     } catch {
       // all gone
     }
-    throw new Error(`the share didn't start:\n${said}`);
+    throw new Error(`the share didn't start (${how}):\n${said}`);
   }
   const url = /Shared hub (\S+)/.exec(said)![1]!;
   const given = /Developer code (?:in )?(\S+)/.exec(said)![1]!;

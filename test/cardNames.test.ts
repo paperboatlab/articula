@@ -18,11 +18,12 @@ test("a card's name is whole; the library's name takes what is left, and goes fr
     const names = () => cards.locator("b.card-name").allInnerTexts();
     // a name is whole where its box is as wide as its letters, and the box is inside its card
     const cut = () =>
-      cards.locator("b.card-name").evaluateAll((all) =>
-        all.filter((b) => {
-          const card = b.closest(".library-card")!.getBoundingClientRect();
-          return b.scrollWidth > b.clientWidth || b.getBoundingClientRect().right > card.right;
-        }).length,
+      cards.locator("b.card-name").evaluateAll(
+        (all) =>
+          all.filter((b) => {
+            const card = b.closest(".library-card")!.getBoundingClientRect();
+            return b.scrollWidth > b.clientWidth || b.getBoundingClientRect().right > card.right;
+          }).length,
       );
 
     await page.getByRole("tree", { name: "Packages" }).locator('.tree-name:text-is("PaperboatHardware")').click();

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
-import { NumberField, Segmented, useDismiss } from "@paperboatlab/ui";
+import { NumberField, pageZoom, Segmented, useDismiss } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import { short } from "../store/looks.ts";
@@ -63,10 +63,16 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
     if (!el || !host || !node) return;
     const at = flow.flowToScreenPosition(node.internals.positionAbsolute);
     const r = host.getBoundingClientRect();
-    const z = viewport.zoom;
+    const z = viewport.zoom,
+      k = pageZoom(); // those are the window's px, the popover stands in the page's: they differ at interface scale
     setSpot(
       popoverSpot(
-        { x: at.x - r.left, y: at.y - r.top, w: (node.measured.width ?? 0) * z, h: (node.measured.height ?? 0) * z },
+        {
+          x: (at.x - r.left) / k,
+          y: (at.y - r.top) / k,
+          w: ((node.measured.width ?? 0) * z) / k,
+          h: ((node.measured.height ?? 0) * z) / k,
+        },
         { w: el.offsetWidth, h: el.offsetHeight },
         { w: host.clientWidth, h: host.clientHeight },
       ),

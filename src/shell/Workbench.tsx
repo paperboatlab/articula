@@ -16,7 +16,7 @@ import {
   type useToasts,
 } from "@paperboatlab/ui";
 import type { DocStates, EditorSettings } from "@paperboatlab/ui/editor";
-import type { FileHistory } from "@paperboatlab/ui/files";
+import type { FileHistory, TreeDrops } from "@paperboatlab/ui/files";
 import type { SharedHub, SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
 import {
   type Dispatch,
@@ -86,6 +86,7 @@ export type WorkbenchProps = {
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   extending: { cls: string; as: "copy" | "extend" } | null;
+  drops: TreeDrops | undefined;
   fileSteps: FileHistory;
   /** The figure of the open run is there; its width, dragged on the gutter to the stage, and the one it has at first. */
   figure: boolean;
@@ -225,6 +226,7 @@ export function Workbench(o: WorkbenchProps) {
     figure,
     figureW,
     figureWidth,
+    drops,
     fileSteps,
     fileWords,
     filesW,
@@ -331,6 +333,7 @@ export function Workbench(o: WorkbenchProps) {
           checkAll,
           checkMarks,
           checkable,
+          drops,
           duplicate,
           fileSteps,
           filesW,

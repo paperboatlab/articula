@@ -48,6 +48,7 @@ struct Listed {
   std::string says;  // its description string
   std::filesystem::path file;
   bool top, packaged;  // it stands at the top; in a package
+  bool hidden;         // it is in a `protected` section, or in a class that is
   // full names, as far as these files say: what it extends, and what its parts are of
   std::vector<std::string> bases, types;
 };

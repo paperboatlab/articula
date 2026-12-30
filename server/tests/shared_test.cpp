@@ -163,7 +163,9 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "board_remove",
       "board_pin",
       "board_keep_pin",
-      "board_forget_pin"}},
+      "board_forget_pin",
+      "added",
+      "delete_file"}},
     {"needs-run", {"allow_code", "export", "generate", "run_pin", "runs_remove", "simulate", "transfer"}},
     {"use-draw", {"put_back", "save", "set_graphic", "set_icon"}},
     {"host-only",
@@ -697,6 +699,24 @@ TEST_CASE("over HTTP a guest gets the app, a hub file's preview and the screensh
   CHECK(http("GET", "/api/file", ".paperboat/hub.toml") == "outside-workspace");
   CHECK(http("GET", "/api/file", "../outside/Secret.mo") == "outside-workspace");
   CHECK(http("GET", "/api/file") == "outside-workspace");
+  // a drop from outside writes where a new model may: no hidden place, nothing outside, nothing of the host's
+  CHECK(http("POST", "/api/add", "parts/arm.stl").empty());
+  CHECK(http("POST", "/api/add", ".paperboat/hub.toml") == "drop-name");
+  CHECK(http("POST", "/api/add", "parts/.gitignore") == "drop-name");
+  CHECK(http("POST", "/api/add", "../outside/x.stl") == "outside-workspace");
+  CHECK(http("POST", "/api/add", "packages/x.stl") == "hub-packages");
+  CHECK(http("GET", "/api/add", "parts/arm.stl") == "host-only");
+  // nor through a link into Git's, Paperboat's or Articula's: not the drop, and not its Undo
+  for (const std::string kept : {".git", ".paperboat", ".articula"}) {
+    INFO(kept);
+    const std::string via = "to-" + kept.substr(1);
+    fs::create_directories(hub.root / kept / "in");
+    std::ofstream(hub.root / kept / "in" / "theirs") << "kept";
+    fs::create_directory_symlink(fs::path(kept) / "in", hub.root / via);
+    CHECK(http("POST", "/api/add", via + "/a") == "outside-workspace");
+    CHECK(refusal(hub.shared, {{"op", "delete_file"}, {"file", hub.at(via + "/theirs")}}) == "outside-workspace");
+    CHECK(refusal(hub.shared, {{"op", "delete_file"}, {"file", hub.at(kept + "/in/theirs")}}) == "outside-workspace");
+  }
   CHECK(http("GET", "/api/library-picture").empty());  // what of it is a guest's, library_picture says (#866)
   CHECK(http("POST", "/api/library-picture") == "host-only");
   CHECK(http("POST", "/api/settings") == "host-only");

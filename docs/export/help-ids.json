@@ -574,6 +574,26 @@
       "title": "{path} already exists"
     },
     {
+      "id": "articula.msg.drop-exists",
+      "kind": "message",
+      "title": "{name} already exists"
+    },
+    {
+      "id": "articula.msg.drop-name",
+      "kind": "message",
+      "title": "{name}: a name Articula doesn't take"
+    },
+    {
+      "id": "articula.msg.drop-too-large",
+      "kind": "message",
+      "title": "too large: 2 GiB at most"
+    },
+    {
+      "id": "articula.msg.drop-broken",
+      "kind": "message",
+      "title": "{name} didn't come whole"
+    },
+    {
       "id": "articula.msg.already-in",
       "kind": "message",
       "title": "{name} is already in {folder}: open that one, or rename yours"

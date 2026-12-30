@@ -930,6 +930,12 @@ body.dragging-card .library {
   position: absolute;
 }
 
+/* a board's picture, fitted to where a part's icon stands */
+:is(.library-card .thumb, .part-mark, .part-drawing .plate) > .pb-pinout {
+  width: 100%;
+  height: 100%;
+}
+
 /* a part's row in the search: its icon where the row's mark stands, as large as Simplicial's block marks */
 .part-mark {
   position: relative; /* the list clips its art with the row */
@@ -978,9 +984,11 @@ body.dragging-card .library {
   translate: 9px 0;
 }
 
+/* the part's name comes first and is whole, as far as the card goes; the library's takes what is left */
 .card-title-col {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
+  /* the icon, the gaps and the least that a badge is */
+  max-width: calc(100% - 36px - 2 * var(--space-2) - 14px);
   display: flex;
   flex-direction: column;
 }
@@ -994,6 +1002,9 @@ body.dragging-card .library {
 }
 
 .card-sub {
+  /* cut where the name ends or the column does: a long package never widens it */
+  width: 0;
+  min-width: 100%;
   font: 400 var(--size-2xs) var(--font-mono);
   color: var(--text-muted);
   overflow: hidden;
@@ -1002,7 +1013,11 @@ body.dragging-card .library {
 }
 
 .card-badge {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin-left: auto;
   font: 500 var(--size-2xs) var(--font-sans);
   background: var(--surface-well);

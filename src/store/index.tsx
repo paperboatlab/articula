@@ -374,6 +374,10 @@ export type Actions = {
   /** Delete…: to the trash (it can come back); `path` is the trash's, in the folder or hub. */
   deleteClass(spec: { file: string; name: string }): Promise<Trashed>;
   deletePackage(spec: { dir: string; root: string }): Promise<Trashed>;
+  /** A file or folder to the trash, with all it holds: the Undo of a drop. A class's file goes by deleteClass. */
+  deleteFile(file: string): Promise<Trashed>;
+  /** A drop into Files is done: the other pages' Files hear of it, once. */
+  added(): Promise<void>;
   /** The trash, newest first, and how long it keeps things (ms; null: until emptied). */
   trashList(): Promise<{ list: TrashItem[]; keep: number | null }>;
   /** Back where it was (beside a newcomer as "name (restored)"); `file`: where it is now. */
@@ -408,7 +412,14 @@ export type Actions = {
 
 /** The server's `inputs`: with a board, `pins` are its wired pins (and a servo's), which a run can drive as inputs
  *  although the model has none of them, held at -1 as open ones; `units`, those of them that have one. */
-export type HeldInputs = { inputs: Record<string, number[]>; pins?: string[]; units?: Record<string, string> };
+export type HeldInputs = {
+  inputs: Record<string, number[]>;
+  /** With a board: the pins its station gets as inputs and as outputs, or why export won't make one of it. */
+  pins?: string[];
+  outs?: string[];
+  refused?: string;
+  units?: Record<string, string>;
+};
 
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
 export type Trashed = { id: string; path: string; kind: "file" | "folder" };
@@ -2242,6 +2253,12 @@ export function useStudioStore(
       },
       deletePackage(spec) {
         return writable().then(() => enqueue(() => omc.op<Trashed>("delete_package", spec)));
+      },
+      deleteFile(file) {
+        return writable().then(() => enqueue(() => omc.op<Trashed>("delete_file", { file })));
+      },
+      added() {
+        return omc.op<void>("added");
       },
       trashList() {
         return omc.op<{ list: TrashItem[]; keep: number | null }>("trash_list");

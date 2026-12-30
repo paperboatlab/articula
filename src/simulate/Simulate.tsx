@@ -72,7 +72,7 @@ import {
   type SolverChoice,
 } from "./solver.ts";
 import { MOVED, type Moved, takeOver } from "./kept.ts";
-import type { Param, StudioModel } from "../model/types.ts";
+import { hasBoard, type Param, type StudioModel } from "../model/types.ts";
 import type { Actions, HeldInputs, RunFailure, Stimulus } from "../store/index.tsx";
 import { explainOmcError } from "../notch/notch.ts";
 import { type KeptRun, type KeptRuns, type Of, runEnded, type SharedRun } from "../omc/omc.ts";
@@ -596,7 +596,7 @@ export function Simulate({
   const off = new Set(model.components.filter((c) => c.condition?.on === false).map((c) => c.name));
   const [held, setHeld] = useState<HeldInputs>({ inputs: {} });
   // a board's wired pins are inputs of a run too: the server names them
-  const board = own && model.components.some((c) => /^PaperboatHardware\.(?!Parts\.)/.test(c.class));
+  const board = own && hasBoard(model);
   const inputs = own
     ? [
         ...model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name),

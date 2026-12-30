@@ -368,6 +368,8 @@ struct Class {
   std::vector<Name> types;       // what its components are of
   std::size_t file = 0;          // of `listed`'s files, the one that declares it
   std::string external;          // the symbol its external clause calls
+  bool hidden = false;           // it is declared in a `protected` section
+  bool shut = false;             // the text being read is in its `protected` section
   bool extends_own = false;      // `model extends X`: it extends the inherited class of its own name
   bool doubtful = false;         // its file couldn't be read for sure
   bool from_file = false;        // it has a table read a file
@@ -398,6 +400,7 @@ class Reader {
       ++i;
     }
     std::vector<Class*> open{top};
+    top->shut = false;  // a file of a package of its own, whatever that package's text ended in
     while (i < t_.size()) {
       Class& here = *open.back();
       const std::size_t next = step(i, open);
@@ -470,6 +473,10 @@ class Reader {
   std::size_t step(std::size_t i, std::vector<Class*>& open) {
     Class& here = *open.back();
     const std::string_view word = t_[i].text;
+    if (word == "protected" || word == "public") {
+      here.shut = word == "protected";
+      return i + 1;
+    }
     if (t_[i].kind == 'i' && class_kind(word) && (i == 0 || !is(i - 1, "."))) return declaration(i, open);
     if (word == "end" && open.size() > 1 && is(i + 1, here.name)) {
       here.to = i + 1;
@@ -564,7 +571,10 @@ class Reader {
     // redeclared in a modification: what it names is used here, and it is no class of this one
     const bool modified = in_modification(i);
     Class& into = modified ? here : here.kid(text(j));
-    if (!modified) made.push_back(&into), into.from = i, into.to = i, into.kind = kind, into.says = said(j + 1);
+    if (!modified) {
+      made.push_back(&into), into.from = i, into.to = i, into.kind = kind, into.says = said(j + 1);
+      into.hidden = here.shut, into.shut = false;
+    }
     if (extending && !modified) into.extends_own = true;
     if (!is(k, "=")) {
       if (!modified) open.push_back(&into);
@@ -993,10 +1003,11 @@ std::vector<Listed> listed(const std::vector<fs::path>& files) {
     for (auto kid = c.kids.rbegin(); kid != c.kids.rend(); ++kid) todo.push_back(kid->second.get());
     if (c.kind.empty()) continue;
     const bool top = c.parent == &root;
+    bool hidden = false;
+    for (const Class* at = &c; at != &root; at = at->parent) hidden = hidden || at->hidden;
     // a package that only a `within` names is declared elsewhere
-    Listed one{
-        full(&c), c.kind, c.says, files[c.file], top, !top && (c.parent->kind.empty() || c.parent->kind == "package"),
-        {},       {}};
+    const bool packaged = !top && (c.parent->kind.empty() || c.parent->kind == "package");
+    Listed one{full(&c), c.kind, c.says, files[c.file], top, packaged, hidden, {}, {}};
     for (const Name& base : c.bases) one.bases.push_back(meant(base, *c.parent));
     for (const Name& type : c.types) one.types.push_back(meant(type, c));
     out.push_back(std::move(one));

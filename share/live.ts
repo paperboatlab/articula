@@ -9,6 +9,7 @@ import { LIMIT, liveFile } from "@paperboatlab/collab/file";
 import { hubPath } from "@paperboatlab/collab/hub";
 import { serveLive } from "@paperboatlab/collab/serve";
 import type { LiveRoute } from "@paperboatlab/collab/session";
+import { socketOnly } from "@paperboatlab/ui/app-server";
 import { readWithin, writeNew, writeWhole } from "@paperboatlab/ui/write-server";
 import { WebSocketServer } from "ws";
 
@@ -228,6 +229,7 @@ export function liveModels(
       if (req.method === "GET" && route === "access") return send(res, 200, who(person));
       if (req.method === "GET" && route === "events") {
         if (url.searchParams.get("actor") !== person.actor) return send(res, 403, {});
+        if (socketOnly(res)) return;
         return void live.events(res, url.searchParams.get("window") ?? "", access);
       }
       // the host's own window renames and trashes by its own server, which says so here

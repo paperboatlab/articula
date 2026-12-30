@@ -12,3 +12,16 @@ export const freePort = () =>
         srv.close(() => ok(port));
       });
   });
+
+/** What `start` makes, started again while it fails with EADDRINUSE, three times at most: another program can take a
+ *  port between freePort and the listen on it (a share listens only once its apps have started). For a `start` that
+ *  picks its port anew each time. */
+export async function againWhileTaken<T>(start: () => Promise<T>): Promise<T> {
+  for (let again = 0; ; again++) {
+    try {
+      return await start();
+    } catch (e) {
+      if (again === 3 || !String(e).includes("EADDRINUSE")) throw e;
+    }
+  }
+}

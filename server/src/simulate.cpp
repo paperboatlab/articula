@@ -713,7 +713,7 @@ std::string build_fingerprint(Omc& omc) {
   std::string all;
   for (const auto& c : parse_value(omc.call("getClassNames()")).items) {
     // rebuilt from the run's inputs, which the signature has, and a rig's class from the model (RigClass)
-    if (c.atom == "ArticulaSimHarness" || c.atom.ends_with("__articula_rig")) continue;
+    if (c.atom.starts_with("ArticulaSimHarness") || c.atom.ends_with("__articula_rig")) continue;
     const std::string source = text_of(omc.call("getSourceFile(" + c.atom + ")"));
     if (std::ranges::any_of(libraries, [&](const std::string& d) { return source.starts_with(d); })) continue;
     // with its file: another file's class may read the same
@@ -1202,7 +1202,8 @@ Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::ato
       break;
     }
   if (std::ranges::all_of(inputs, [&](const Input& i) { return i.as_omc && !given.contains(i.base); })) inputs.clear();
-  const std::string harness = "ArticulaSimHarness";
+  // a name of the model's own: under one name for all, a build of another model's inputs took this one's executable
+  const std::string harness = "ArticulaSimHarness" + std::to_string(std::hash<std::string>{}(model));
   const std::string prefix = inputs.empty() ? "" : "m.";
   if (!inputs.empty()) {
     std::string text = "model " + harness + "\n  " + (wired ? wired->of : model) + " m;\nequation\n";

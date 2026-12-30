@@ -264,8 +264,7 @@
   flex: 1 1 auto;
   min-height: 96px;
   overflow: auto;
-  margin: 0 -22px;
-  padding: 2px 22px;
+  padding: 2px 0;
 }
 .cdlg .settings-section h3 {
   display: flex;
@@ -276,38 +275,20 @@
   font: 400 var(--size-2xs) var(--font-mono);
   color: var(--text-muted);
 }
-.cdlg .set-row {
-  padding: 8px 0;
-  gap: 12px;
-}
 .cdlg .set-row.off {
   opacity: 0.45;
-}
-.cdlg .sl {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
 }
 .cdlg .sl b {
   font: 500 var(--size-xs) var(--font-mono);
 }
-.cdlg .sl small {
-  font-size: var(--size-2xs);
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.dialog.cdlg .sctl > .well.sm,
+.dialog.cdlg .sctl > .cd-select {
+  flex: none;
+  contain: none;
+  width: 168px;
 }
 .cdlg .sctl {
-  display: flex;
-  align-items: center;
   gap: 8px;
-  flex: none;
-}
-.cdlg .well.sm,
-.cdlg .cd-select {
-  width: 168px;
 }
 .cdlg .well.sm.short {
   width: 150px;
@@ -325,7 +306,7 @@
 .cdlg .cd-unit {
   font: var(--size-2xs) var(--font-mono);
   color: var(--text-muted);
-  width: 52px;
+  width: 72px; /* N.m.s/rad with a gap after it */
 }
 .cdlg .cd-from {
   font: var(--size-3xs) var(--font-mono);
@@ -474,11 +455,7 @@
   color: var(--danger-text);
   white-space: pre-wrap;
 }
-.cdlg .dialog-actions {
-  align-items: center;
-}
 .cdlg .cd-count {
-  margin-right: auto;
   font: var(--size-3xs) var(--font-mono);
   color: var(--text-muted);
 }

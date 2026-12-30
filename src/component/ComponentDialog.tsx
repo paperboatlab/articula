@@ -122,7 +122,10 @@ export function ComponentDialog({
     return (
       <div key={r.name} className={`set-row cd-start${isSet ? " isset" : ""}`}>
         <div className="sl">
-          <b>{r.name}</b>
+          <b>
+            {r.name}
+            {isSet && <i className="set-dot" role="img" aria-label="Set here" />}
+          </b>
           {r.comment && <small title={r.comment}>{r.comment}</small>}
         </div>
         <div className="sctl">
@@ -229,7 +232,10 @@ export function ComponentDialog({
         title={r.enable ? `enable = ${r.enable.text}` : undefined}
       >
         <div className="sl">
-          <b>{r.name}</b>
+          <b>
+            {r.name}
+            {isSet && <i className="set-dot" role="img" aria-label="Set here" />}
+          </b>
           {r.comment && <small title={r.comment}>{r.comment}</small>}
         </div>
         <div className="sctl">
@@ -264,19 +270,17 @@ export function ComponentDialog({
           {changes} change{changes === 1 ? "" : "s"} · one undo step
         </span>
       }
-      actions={
-        <>
-          <Key onClick={onClose}>Cancel</Key>
-          <Key
-            kind="primary"
-            disabled={!!ro || busy || !changes || !!mods.error}
-            title={ro}
-            busy={busy}
-            onClick={() => void ok()}
-          >
-            OK
-          </Key>
-        </>
+      mainKey={
+        <Key
+          size="sm"
+          kind="primary"
+          disabled={!!ro || busy || !changes || !!mods.error}
+          title={ro}
+          busy={busy}
+          onClick={() => void ok()}
+        >
+          OK
+        </Key>
       }
     >
       <div className="cd-sub">

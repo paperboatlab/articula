@@ -210,8 +210,8 @@ export type Actions = {
   /** Writes what Arrange found (canvas/arrange.ts), as one edit: parts' places, wires' points and the diagram's own
    *  graphics. */
   arrange(plan: Plan): Promise<void>;
-  /** Redraws a wire through `points` (its bends, a end first). */
-  bend(wire: Connection, points: [number, number][]): Promise<void>;
+  /** `wire` drawn through `line`: its two ports and the corners between, from its `a` end. */
+  bend(wire: Connection, line: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[], drawings?: number[]): Promise<void>;
   /** The middle of the diagram's view, set by the canvas that shows the model. */
   centre: { current: (() => { x: number; y: number }) | null };
@@ -1970,19 +1970,10 @@ export function useStudioStore(
         const m = current.current;
         if (m) await edit((now) => graphicEdits(m, now, [[at, to]])).catch(() => undefined);
       },
-      async bend(wire, points) {
-        const m = current.current;
-        if (!m) return;
+      async bend(wire, line) {
+        if (!current.current) return;
         if (!x.isNamed(wire)) return setNotice({ text: unnamedWords(wire, "change"), failed: true });
-        await edit((now) => [
-          x.deleteConnection(now.name, wire.a, wire.b),
-          x.addConnection(
-            now.name,
-            wire.a,
-            wire.b,
-            points.map(([px, py]) => [x.snap(px), x.snap(py)]),
-          ),
-        ]).catch(() => undefined);
+        await edit((now) => [x.routeConnection(now.name, wire, line)]).catch(() => undefined);
       },
       async remove(names, wires, drawings = []) {
         const m = current.current;

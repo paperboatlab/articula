@@ -60,7 +60,7 @@ test("Simulation setup (#111): Output and Simulation flags beside the solver, ke
       /experiment\(StartTime=0, StopTime=1, Tolerance=1e-6, Interval=0\.002\),\s*__OpenModelica_simulationFlags\(s="dassl", lv="LOG_INIT", override="k=1"\)/,
     );
     await shot(page, "setup-flags");
-    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.getByRole("button", { name: "Close" }).click();
     await dlg.waitFor({ state: "detached" });
 
     // written into the model (an edit, so the model is unsaved), and Save writes the file
@@ -106,7 +106,7 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
   try {
     const dlg = page.getByRole("dialog", { name: "Simulation setup" });
     const intervals = dlg.getByRole("textbox", { name: "Output intervals" }),
-      heun = dlg.getByRole("radio", { name: /Heun/ }),
+      solver = dlg.getByRole("button", { name: "Solver", exact: true }),
       keep = dlg.getByRole("switch", { name: "Keep in the model" });
     const open = async () => {
       await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
@@ -121,15 +121,16 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
     await shot(page, "setup-own");
     // not in the model: another solver and more intervals
     await keep.click();
-    await heun.click();
+    await solver.click();
+    await page.getByRole("menuitemcheckbox", { name: /Heun/ }).click();
     await intervals.fill("40");
     await intervals.press("Tab");
-    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.getByRole("button", { name: "Close" }).click();
     await dlg.waitFor({ state: "detached" });
     await page.reload();
     await open();
     assert.equal(await keep.getAttribute("aria-checked"), "false");
-    assert.equal(await heun.getAttribute("aria-checked"), "true");
+    assert.equal(await solver.getAttribute("data-value"), "heun");
     assert.equal(await intervals.inputValue(), "40");
     await dlg.getByRole("button", { name: "Simulate", exact: true }).click();
     await ended(page, 1);
@@ -158,13 +159,13 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
       await dlg.locator(".setup-note").innerText(),
       "Not kept in the model: -gbm=esdirk3 is the setup's own: set it there.",
     );
-    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.getByRole("button", { name: "Close" }).click();
     await dlg.waitFor({ state: "detached" });
     // put right it is kept, and it is the first change that the model has had
     await open();
     await dlg.getByRole("tab", { name: "Simulation flags" }).click();
     await more.fill("-noRestart");
-    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.getByRole("button", { name: "Close" }).click();
     await dlg.waitFor({ state: "detached" });
     await page.keyboard.press("ControlOrMeta+s");
     for (let i = 0; i < 100 && fs.readFileSync(file, "utf8") === text; i++)
@@ -177,7 +178,7 @@ test("a model's experiment is the setup it opens with, and a choice kept in this
   }
 });
 
-test("an override in the model that is no number is told, and Done leaves the model what it says", {
+test("an override in the model that is no number is told, and closing leaves the model what it says", {
   skip,
   timeout: 600_000,
 }, async () => {
@@ -210,13 +211,13 @@ test("an override in the model that is no number is told, and Done leaves the mo
     await intervals.press("Tab");
     await dlg.getByRole("tab", { name: "Simulation flags" }).click();
     await dlg.getByText("name = number, comma-separated: k=2*3 isn't").waitFor();
-    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.getByRole("button", { name: "Close" }).click();
     await dlg.waitFor({ state: "detached" });
     // put right it is kept, and it is the first change that the model has had
     await open();
     await dlg.getByRole("tab", { name: "Simulation flags" }).click();
     await dlg.getByRole("textbox", { name: "Override" }).fill("k=6");
-    await dlg.getByRole("button", { name: "Done" }).click();
+    await dlg.getByRole("button", { name: "Close" }).click();
     await dlg.waitFor({ state: "detached" });
     await page.keyboard.press("ControlOrMeta+s");
     for (let i = 0; i < 100 && fs.readFileSync(file, "utf8") === text; i++)

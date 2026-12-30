@@ -2097,25 +2097,16 @@ body.dragging-card .library {
   margin: 0;
   flex: none;
 }
-.solver-settings.setup .solver-body,
 .setup-pane {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
 }
-/* room for the focus ring of a solver at its left edge, which it would cut off */
-.solver-settings.setup .solver-body {
-  margin-left: -4px;
-  padding-left: 4px;
-}
-.setup-keep,
-.solver-settings.setup .dialog-actions {
-  flex: none;
-}
 .setup-pane .well {
   min-width: 200px;
 }
 .setup-keep {
+  flex: none;
   border-top: 1px solid var(--line);
   margin-top: 12px;
   padding-top: 10px;
@@ -2147,140 +2138,6 @@ body.dragging-card .library {
   font-size: var(--size-2xs);
   color: var(--text-muted);
 }
-/* Solver settings (SolverSettings.tsx): solvers by family on the left, the chosen one's options right */
-.solver-body {
-  display: grid;
-  grid-template-columns: minmax(220px, 270px) 1fr;
-  gap: 18px;
-  min-height: 0;
-}
-.solver-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-right: 14px;
-  border-right: 1px solid var(--line);
-}
-.solver-intro,
-.solver-about {
-  margin: 0;
-  font-size: var(--size-2xs);
-  color: var(--text-muted);
-}
-.solver-about b {
-  color: var(--text);
-  font-weight: 600;
-}
-.solver-family {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.solver-family h3 {
-  margin: 0 0 4px;
-  font: 500 var(--size-label) var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.solver-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  padding: 6px 8px;
-  text-align: left;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.solver-pick:hover {
-  background: var(--surface-sunken);
-}
-.solver-pick.on {
-  background: color-mix(in srgb, var(--accent) var(--tint), transparent);
-}
-.solver-pick:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-.solver-name {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  font-size: var(--size-xs);
-  font-weight: 500;
-}
-.solver-pick.on .solver-name {
-  color: var(--accent-text);
-  font-weight: 600;
-}
-.solver-badge {
-  font: var(--size-3xs) var(--font-mono);
-  color: var(--text-muted);
-}
-.solver-blurb {
-  font-size: var(--size-meta);
-  color: var(--text-muted);
-}
-.solver-options {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-.solver-group {
-  margin: 0;
-  padding: 8px 0 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: 10px;
-}
-.solver-group legend {
-  padding: 0 8px 0 0;
-  font: 500 var(--size-label) var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.solver-field {
-  display: grid;
-  grid-template-columns: 1fr 110px 58px;
-  align-items: center;
-  gap: 8px;
-}
-.solver-row {
-  display: contents;
-}
-.solver-label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: var(--size-xs);
-}
-.solver-unit,
-.solver-hint {
-  color: var(--text-muted);
-}
-.solver-hint {
-  font-size: var(--size-meta);
-}
-.solver-field.changed .solver-label > span:first-child {
-  font-weight: 600;
-}
-.solver-field .well {
-  width: 100%;
-  height: 26px;
-}
-.solver-undo:disabled {
-  visibility: hidden;
-}
-
 /* the wait while omc starts and the model opens (Opening.tsx): the kit's splash, omc's messages under it */
 .opening {
   min-height: 0;

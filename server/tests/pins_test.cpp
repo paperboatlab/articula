@@ -597,7 +597,7 @@ TEST_CASE("a folder made a hub keeps its pinned runs: they move as the hub opens
   CHECK(mo::server_state().kept.list("Decay", {})["runs"].size() == 3);
 }
 
-TEST_CASE("a pinned run's meshes are named anew by the server that reads it", "[kept][pins]") {
+TEST_CASE("a pinned run's meshes are named anew by the server that reads it", "[kept][pins][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   mo::Omc omc(in_tmp());
   omc.call("getVersion()");  // started before the lab's Paperboat home stands in
@@ -892,7 +892,7 @@ TEST_CASE("run_pin writes into the open folder's own place, and an example keeps
   CHECK(lab.files(store.example).empty());
 }
 
-TEST_CASE("a pinned run is a results file that Paperboat reads", "[kept][pins]") {
+TEST_CASE("a pinned run is a results file that Paperboat reads", "[kept][pins][paperboat]") {
   const std::string real = real_paperboat();
   if (real.empty() || std::system(("'" + real + "' help pbr export > /dev/null 2>&1").c_str()) != 0)
     SKIP("no paperboat with pbr export");

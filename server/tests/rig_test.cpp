@@ -83,7 +83,7 @@ TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
   CHECK(mo::board_library(installed.home / "none").files.empty());
 }
 
-TEST_CASE("a model that names an installed board loads as omc starts, with its pins", "[rig]") {
+TEST_CASE("a model that names an installed board loads as omc starts, with its pins", "[rig][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
   { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
@@ -130,7 +130,7 @@ end Wired;
   CHECK(std::ranges::none_of(searched, [](const std::string& name) { return name.ends_with(".Pin"); }));
 }
 
-TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' library follows", "[rig]") {
+TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' library follows", "[rig][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
   { mo::Omc(in_tmp()).call("getVersion()"); }
@@ -164,7 +164,7 @@ TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' l
   CHECK(omc.call("getClassNames()").find("Wired") != std::string::npos);  // the model stays as it was
 }
 
-TEST_CASE("a board's pin, and what is wired to pins", "[rig]") {
+TEST_CASE("a board's pin, and what is wired to pins", "[rig][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
   const fs::path dir = fs::temp_directory_path() / "articula-rig-parts-test";
@@ -250,7 +250,7 @@ end Bench;
   fs::remove_all(dir);
 }
 
-TEST_CASE("a run drives a board's wired pins as inputs, and none of them without a signal", "[rig]") {
+TEST_CASE("a run drives a board's wired pins as inputs, and none of them without a signal", "[rig][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
   { mo::Omc(in_tmp()).call("getVersion()"); }

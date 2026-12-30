@@ -81,7 +81,7 @@ TEST_CASE("a shape that is a file has what the page asks for it by, or why it is
     CHECK(bytes_of(no) == "articula.msg.no-file");
 }
 
-TEST_CASE("a guest's model draws a mesh of the hub, and none of the host's", "[shapes][shared]") {
+TEST_CASE("a guest's model draws a mesh of the hub, and none of the host's", "[shapes][shared][omc]") {
   const Lab lab;
   fs::create_directories(lab.base / "private");
   std::ofstream(lab.base / "private" / "part.stl") << "solid part";

@@ -887,21 +887,24 @@ namespace {
 struct Wired {
   Rig rig;
   std::optional<RigClass> made;
-  std::string of;
+  std::string of, refused;  // `refused`: why export won't make a station of it
   Wired(Omc& omc, const std::string& model) : of(model) {
     try {
       rig = rig_of(omc, model);
       if (!rig.board) return;
       made.emplace(omc, rig, model);
       of = made->around(model);
-    } catch (const GenerateError&) {}
+    } catch (const GenerateError& e) {
+      refused = e.what();
+    }
   }
 };
 
 }  // namespace
 
 /** What a run holds each Real, Integer and Boolean input at while no stimulus is set, for its row: {"u": [5]}, an array's
-    elements in order, 1 for true; with a board, its `pins` that are inputs too, and their `units` where they have one.
+    elements in order, 1 for true; with a board, the pins its station gets as inputs (`pins`) and as outputs (`outs`),
+    their `units` where they have one, or `refused`, why it gets none.
     Worked out once for the code as omc holds it: a large model takes omc seconds, and each window that shows the rows
     asks. */
 json op_inputs(Omc& omc, const json& in) {
@@ -923,11 +926,15 @@ json op_inputs(Omc& omc, const json& in) {
   }
   json reply{{"inputs", held}};
   if (wired.made) {
-    // in the board's order, the model's own inputs not among them
-    for (const std::string& port : wired.rig.variables)
+    // in the board's order, the model's own inputs and outputs not among them
+    for (const std::string& port : wired.rig.variables) {
+      const auto named = wired.rig.ports.find(port);
       if (wired.rig.open.contains(port)) reply["pins"].push_back(port);
+      else reply["outs"].push_back(named == wired.rig.ports.end() ? port : named->second);
+    }
     if (!wired.rig.units.empty()) reply["units"] = wired.rig.units;
   }
+  if (!wired.refused.empty()) reply["refused"] = wired.refused;
   if (!held.empty()) {  // none may be for want of a library, which is no part of the state
     const std::lock_guard lock(simulate.held_mutex);
     simulate.held[model] = {state, reply};

@@ -412,7 +412,14 @@ export type Actions = {
 
 /** The server's `inputs`: with a board, `pins` are its wired pins (and a servo's), which a run can drive as inputs
  *  although the model has none of them, held at -1 as open ones; `units`, those of them that have one. */
-export type HeldInputs = { inputs: Record<string, number[]>; pins?: string[]; units?: Record<string, string> };
+export type HeldInputs = {
+  inputs: Record<string, number[]>;
+  /** With a board: the pins its station gets as inputs and as outputs, or why export won't make one of it. */
+  pins?: string[];
+  outs?: string[];
+  refused?: string;
+  units?: Record<string, string>;
+};
 
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */
 export type Trashed = { id: string; path: string; kind: "file" | "folder" };

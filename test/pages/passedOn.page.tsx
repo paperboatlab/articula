@@ -1,4 +1,5 @@
-// passedOn.test.ts's page: Export station's ticks and pins, on a model that extends another.
+// passedOn.test.ts's page: Export station's ticks and pins, on a model that extends another; with `#board=…`, on a rig,
+// whose pins the server says as the hash has it.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -8,7 +9,8 @@ import type { ModelVar, StudioApi, StudioModel } from "../../src/model/types.ts"
 import { StationAsks } from "../../src/transfer/Station.tsx";
 
 document.documentElement.dataset.app = "articula";
-document.documentElement.dataset.theme = location.hash.slice(1) || "light";
+const said = location.hash.startsWith("#board=") ? decodeURIComponent(location.hash.slice(7)) : "";
+document.documentElement.dataset.theme = (!said && location.hash.slice(1)) || "light";
 const own: ModelVar = {
   name: "damping",
   type: "Real",
@@ -64,12 +66,22 @@ const refused = () => {
 };
 type Port = { id: string; class: string; side: string; at: number };
 
+const rig = {
+  name: "MotorRig",
+  components: [{ name: "uno", class: "PaperboatHardware.ArduinoUnoR3", params: {} }],
+  connections: [],
+  entries: [],
+  params: [],
+} as unknown as StudioModel;
+
 function Page() {
   // the model changes as it is written, as the store's does
-  const [now, setNow] = useState(model);
+  const [now, setNow] = useState(said ? rig : model);
   const api = {
     model: now,
     iconDraft: null,
+    onFile: (job: (of: { model: string }) => Promise<unknown>) => job({ model: now.name }),
+    omc: { op: async () => JSON.parse(said) },
     setPrivate: async (name: string, isPrivate: boolean) => {
       refused();
       written.push(["private", name, isPrivate]);

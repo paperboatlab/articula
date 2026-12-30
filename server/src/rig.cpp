@@ -216,8 +216,8 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
   out += "    Modelica.Electrical.Analog.Interfaces.NegativePin GND" + placed(at.at("GND"));
   out += positive + supply + " \"The board's supply\"" + placed(at.at(supply));
   for (const std::string& pin : pins)
-    out += "    PaperboatHardware.Parts.Pin pin" + pin + "(volts = volts, amps = amps" +
-           (analog.contains(pin) ? ", analog = true" : "") + ");\n";
+    out +=
+        "    Pin pin" + pin + "(volts = volts, amps = amps" + (analog.contains(pin) ? ", analog = true" : "") + ");\n";
   out += "  protected\n    Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = volts);\n  equation\n";
   for (const std::string& pin : pins)
     out += "    connect(pin" + pin + ".p, " + pin + ");\n    connect(pin" + pin + ".n, GND);\n";
@@ -255,7 +255,9 @@ Part part_of(const nlohmann::json& cls) {
   if (name == "PaperboatHardware.Parts.Encoder") return Part::encoder;
   if (name == "PaperboatHardware.Parts.Servo") return Part::servo;
   if (name == "PaperboatHardware.Parts.DistanceSensor") return Part::sensor;
-  if (name.starts_with("PaperboatHardware.") && !name.starts_with("PaperboatHardware.Parts.")) return Part::board;
+  if (name.starts_with("PaperboatHardware.") && !name.starts_with("PaperboatHardware.Parts.") &&
+      name != "PaperboatHardware.Pin")
+    return Part::board;
   for (const nlohmann::json& e : elements(cls))
     if (const nlohmann::json* base = base_of(e))
       if (const Part part = part_of(*base); part != Part::other) return part;
@@ -361,8 +363,8 @@ BoardLibrary board_library(const fs::path& toolkits) {
       const std::string title = board["name"].value_or(id);
       const std::string cls = class_of(title);
       const auto first = taken.find(cls);  // of two boards of one name, the first package's has the part
-      const Board made = !modelica_name(cls)    ? Board{.why = "no class can be named after it"}
-                         : cls == "Parts"       ? Board{.why = "a board can't be called Parts"}
+      const Board made = !modelica_name(cls)              ? Board{.why = "no class can be named after it"}
+                         : cls == "Parts" || cls == "Pin" ? Board{.why = "a board can't be called " + cls}
                          : first != taken.end() ? Board{.why = first->second + " has the part " + cls + " already"}
                                                 : board_of(board, cls, title);
       if (made.model.empty()) {
@@ -374,8 +376,8 @@ BoardLibrary board_library(const fs::path& toolkits) {
       models += made.model;
     }
   if (!models.empty()) {
-    std::string package(kBoardsPackage);  // the boards go into the library's own file, before what it uses
-    package.insert(package.find("  annotation("), models);
+    std::string package(kBoardsPackage);  // the boards go into the library's own file, before what it hides
+    package.insert(package.find("\nprotected\n") + 1, models);
     out.files.emplace_back("package.mo", std::move(package));
     out.files.emplace_back("Parts.mo", std::string(kBoardsParts));
   }

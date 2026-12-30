@@ -112,6 +112,22 @@ end Wired;
   CHECK(at(omc, "board.D2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
   // a new one on a diagram is called after the board
   CHECK(op(omc, {{"op", "icon"}, {"class", "PaperboatHardware.RoverMk2"}})["result"]["named"] == "mk2");
+  // the Library lists the boards and what is wired to them, not the pin that boards are made of
+  const json listed = op(omc, {{"op", "parts"}, {"package", "PaperboatHardware"}})["result"]["names"];
+  INFO(listed.dump());
+  CHECK(std::ranges::find(listed, "PaperboatHardware.RoverMk2") != listed.end());
+  CHECK(std::ranges::find(listed, "PaperboatHardware.Parts.Servo") != listed.end());
+  CHECK(std::ranges::none_of(listed, [](const json& name) { return name.get<std::string>().ends_with(".Pin"); }));
+  // and Ctrl K and `/`, which read the libraries' text, list the same
+  const json read = op(omc, {{"op", "library_parts"}})["result"]["libraries"];
+  INFO(read.dump().substr(0, 600));
+  std::vector<std::string> searched;
+  for (const json& library : read)
+    if (library["name"] == "PaperboatHardware")
+      for (const json& part : library["parts"]) searched.push_back(part[0]);
+  CHECK(std::ranges::find(searched, "PaperboatHardware.RoverMk2") != searched.end());
+  CHECK(std::ranges::find(searched, "PaperboatHardware.Parts.Servo") != searched.end());
+  CHECK(std::ranges::none_of(searched, [](const std::string& name) { return name.ends_with(".Pin"); }));
 }
 
 TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' library follows", "[rig]") {
@@ -155,13 +171,15 @@ TEST_CASE("a board's pin, and what is wired to pins", "[rig]") {
   fs::remove_all(dir);
   fs::create_directories(dir);
   fs::copy(fs::path(ARTICULA_MODELICA) / "PaperboatHardware", dir / "PaperboatHardware", fs::copy_options::recursive);
-  std::ofstream(dir / "Bench.mo") << R"(model Bench
-  PaperboatHardware.Parts.Pin driven(drive = 1), pulled(drive = -2), open_, one(drive = 0.6), back(drive = 0.6);
-  PaperboatHardware.Parts.Pin below(drive = -0.2), button(drive = -2);
+  // in the library itself, which its pin is for
+  std::ofstream(dir / "PaperboatHardware" / "Bench.mo") << R"(within PaperboatHardware;
+model Bench
+  Pin driven(drive = 1), pulled(drive = -2), open_, one(drive = 0.6), back(drive = 0.6);
+  Pin below(drive = -0.2), button(drive = -2);
   // a button from a pin to ground, pressed from 1 s to 2 s
   Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
   Modelica.Blocks.Sources.BooleanPulse finger(width = 25, period = 4, startTime = 1);
-  PaperboatHardware.Parts.Pin switched(drive = if time < 1 then 0.5 elseif time < 2 then -1 else 1);
+  Pin switched(drive = if time < 1 then 0.5 elseif time < 2 then -1 else 1);
   Modelica.Electrical.Analog.Basic.Resistor load(R = 100), loadSwitched(R = 100), likePullUp(R = 35000);
   PaperboatHardware.Parts.Driver forth, reverse;  // each with one input that nothing is wired to
   PaperboatHardware.Parts.Encoder encoder;
@@ -202,8 +220,7 @@ end Bench;
 )";
   mo::Omc omc(in_tmp());
   REQUIRE(omc.call("loadFile(" + mo::quote((dir / "PaperboatHardware" / "package.mo").string()) + ")") == "true");
-  REQUIRE(omc.call("loadFile(" + mo::quote((dir / "Bench.mo").string()) + ")") == "true");
-  const std::string run = omc.call("simulate(Bench, stopTime = 4, numberOfIntervals = 400)");
+  const std::string run = omc.call("simulate(PaperboatHardware.Bench, stopTime = 4, numberOfIntervals = 400)");
   INFO(run << omc.call("getErrorString()"));
   REQUIRE(run.find("The simulation finished successfully") != std::string::npos);
 

@@ -50,6 +50,42 @@ end Interfaces;
 
 }  // namespace
 
+TEST_CASE("a class in a protected section is listed as hidden, and so is what it holds", "[articula][screen]") {
+  const fs::path dir = fs::temp_directory_path() / ("articula-hidden-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  write(dir / "package.mo", R"(within ;
+package P
+  model Shown end Shown;
+protected
+  package Inner
+    model Deep end Deep;
+  end Inner;
+  type Kept = Real;
+end P;
+)");
+  write(dir / "Later.mo", R"(within P;
+model Later
+protected
+  model Own end Own;
+public
+  model Open end Open;
+end Later;
+)");
+  std::map<std::string, bool> hidden;
+  for (const mo::screen::Listed& one : mo::screen::listed({dir / "package.mo", dir / "Later.mo"}))
+    hidden.emplace(one.name, one.hidden);
+  CHECK(hidden == std::map<std::string, bool>{{"P", false},
+                                              {"P.Shown", false},
+                                              {"P.Inner", true},
+                                              {"P.Inner.Deep", true},
+                                              {"P.Kept", true},
+                                              // a file of its own, though the package's own file ends protected
+                                              {"P.Later", false},
+                                              {"P.Later.Own", true},
+                                              {"P.Later.Open", false}});
+  fs::remove_all(dir);
+}
+
 TEST_CASE("the classes a file declares are listed with their kind, sentence, bases and parts' types",
           "[articula][screen]") {
   const fs::path dir = fs::temp_directory_path() / ("articula-listed-" + std::to_string(getpid()));

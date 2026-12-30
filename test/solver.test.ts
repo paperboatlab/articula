@@ -40,6 +40,18 @@ test("a model's solver saved under Articula's old name is still its solver, and 
   assert.deepEqual(loadSolver("Pump"), { method: "dassl" });
 });
 
+test("a full or blocked storage drops a solver's choice without an error (paperboat-ui#911)", () => {
+  const { setItem } = localStorage;
+  localStorage.setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
+  try {
+    saveSolver("Tank", { method: "ida" });
+  } finally {
+    localStorage.setItem = setItem;
+  }
+});
+
 test("the dock's summary of a solver", () => {
   assert.equal(summary({ method: "cvode", tolerance: 1e-8 }), "CVODE · 1e-8");
   assert.equal(summary({ method: "dassl" }), "DASSL · 1e-6");

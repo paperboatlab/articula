@@ -22,6 +22,7 @@ import { createPortal } from "react-dom";
 import { EditorSelection, Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
 import { composing, commandKey, copyText, DraftKeys, Key, LiveStatus, Segmented } from "@paperboatlab/ui";
+import { baseName } from "@paperboatlab/ui/workspace";
 import { merge3 } from "@paperboatlab/collab/merge";
 import {
   Editor as CodeEditor,
@@ -173,8 +174,7 @@ const TEXTS: { value: TextView; label: string; hint: string }[] = [
   { value: "cpp", label: "C++", hint: "The code of the model's station" },
 ];
 
-const lastOf = (path?: string) => path?.split(/[\\/]/).pop();
-const fileOf = (model: StudioModel) => lastOf(model.file) || `${model.name}.mo`;
+const fileOf = (model: StudioModel) => (model.file && baseName(model.file)) || `${model.name}.mo`;
 
 const READING = <p className="code-reading">reading…</p>;
 
@@ -323,7 +323,7 @@ export function TextStage({ coming: next, ...props }: Props) {
   useEffect(() => () => handOver.current?.release?.(), []);
   const { live } = props.actions;
   const made = useGenerated(props);
-  const coming = next?.late ? lastOf(next.file) : undefined;
+  const coming = next?.late && next.file ? baseName(next.file) : undefined;
   const shown: Shown = {
     ...props,
     made: coming ? { body: READING } : made,

@@ -3,7 +3,7 @@
 import type { Log, useToasts } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
 import { editUndoLabels, type FileOps, type FileStep, type TreeDrops, useFileHistory } from "@paperboatlab/ui/files";
-import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { baseName, under, type Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef } from "react";
 import { inHub } from "../live/hub.ts";
 import { type Binned, moveLive, watchBinned, watchMoved } from "../live/open.ts";
@@ -179,7 +179,6 @@ export function useFiles(o: FilesOf) {
   openNow.current = openDocument;
   // the trash names a path from the root; a drop's step holds the tree's, a whole one
   const abs = (p: string) => (p.startsWith("/") ? p : `${workspace?.root ?? ""}/${p}`);
-  const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
   const wasOpen = useRef(new Set<string>());
   // the trash, for Files › ⋯ › Trash (n)… and its dialog
   const { trash, changed: trashChanged } = useTrash(() => actions.trashList(), workspace, !!readOnly);
@@ -192,7 +191,7 @@ export function useFiles(o: FilesOf) {
   /** What follows the trash: its documents close (remembered, to open again if it comes back), their kept states go. */
   const trashedHere = async (...rels: string[]) => {
     const paths = rels.map(abs);
-    const went = (file: string) => paths.some((p) => within_(file, p));
+    const went = (file: string) => paths.some((p) => under(file, p));
     for (const d of docsRef.current.filter((d) => went(d.file))) {
       wasOpen.current.add(d.file);
       modelCache.current.delete(d.file);
@@ -214,7 +213,7 @@ export function useFiles(o: FilesOf) {
     refreshWorkspace();
     const p = abs(rel);
     for (const f of [...wasOpen.current])
-      if (within_(f, p)) {
+      if (under(f, p)) {
         wasOpen.current.delete(f);
         void openDocument(f);
       }
@@ -240,10 +239,10 @@ export function useFiles(o: FilesOf) {
    *  open here, or something of the shown one is unsaved, which only the line above the diagram answers. */
   const followMoved = (from: string, to: string) => {
     if (onTheWay.current.has(from)) return true;
-    const went = docsRef.current.filter((d) => within_(d.file, from));
+    const went = docsRef.current.filter((d) => under(d.file, from));
     if (!went.length || own.current.has(from)) return false;
     const shown = shownFile.current;
-    const here = shown && within_(shown, from) ? to + shown.slice(from.length) : undefined;
+    const here = shown && under(shown, from) ? to + shown.slice(from.length) : undefined;
     if (here && (actions.dirty || editorHandle.current?.dirty)) return false;
     for (const { file } of went) {
       const now = to + file.slice(from.length);
@@ -254,7 +253,7 @@ export function useFiles(o: FilesOf) {
     docStates.rename(from, to);
     setDocs((list) =>
       list.map((doc) => {
-        if (!within_(doc.file, from)) return doc;
+        if (!under(doc.file, from)) return doc;
         const name = doc.file === from && to.endsWith(".mo") ? classIn(baseName(to).slice(0, -3)) : doc.name;
         return { file: to + doc.file.slice(from.length), name };
       }),
@@ -341,7 +340,7 @@ export function useFiles(o: FilesOf) {
     };
     // of another class it is no matter: the window has the shown one till it opens the moved one, saved first
     const dir = file.replace(/\/package\.mo$/, "");
-    return shownFile.current && within_(shownFile.current, dir) ? actions.holding(file, move) : move();
+    return shownFile.current && under(shownFile.current, dir) ? actions.holding(file, move) : move();
   };
   const fileOps: FileOps = {
     move: () => Promise.reject(new Error("Articula moves a class as a step of its own")),

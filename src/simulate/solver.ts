@@ -2,6 +2,7 @@
 // kept per model in localStorage, or in the model itself (articula#111): `experiment(…)` and
 // `__OpenModelica_simulationFlags(…)`, as OMEdit keeps them.
 
+import { writeStored } from "@paperboatlab/ui";
 import { say } from "../messages.ts";
 import { isOtherFile } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
@@ -319,7 +320,7 @@ export function loadSolver(model: string): SolverChoice {
 }
 
 export function saveSolver(model: string, v: SolverChoice): void {
-  localStorage.setItem(key(model), JSON.stringify(v));
+  writeStored(key(model), v);
 }
 
 /** The dock's one-line summary: "DASSL · 1e-6". */

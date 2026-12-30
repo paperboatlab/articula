@@ -216,8 +216,8 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
   out += "    Modelica.Electrical.Analog.Interfaces.NegativePin GND" + placed(at.at("GND"));
   out += positive + supply + " \"The board's supply\"" + placed(at.at(supply));
   for (const std::string& pin : pins)
-    out += "    Pin pin" + pin + "(volts = volts, amps = amps" +
-           (analog.contains(pin) ? ", analog = true" : "") + ");\n";
+    out +=
+        "    Pin pin" + pin + "(volts = volts, amps = amps" + (analog.contains(pin) ? ", analog = true" : "") + ");\n";
   out += "  protected\n    Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = volts);\n  equation\n";
   for (const std::string& pin : pins)
     out += "    connect(pin" + pin + ".p, " + pin + ");\n    connect(pin" + pin + ".n, GND);\n";
@@ -363,7 +363,7 @@ BoardLibrary board_library(const fs::path& toolkits) {
       const std::string title = board["name"].value_or(id);
       const std::string cls = class_of(title);
       const auto first = taken.find(cls);  // of two boards of one name, the first package's has the part
-      const Board made = !modelica_name(cls)    ? Board{.why = "no class can be named after it"}
+      const Board made = !modelica_name(cls)              ? Board{.why = "no class can be named after it"}
                          : cls == "Parts" || cls == "Pin" ? Board{.why = "a board can't be called " + cls}
                          : first != taken.end() ? Board{.why = first->second + " has the part " + cls + " already"}
                                                 : board_of(board, cls, title);

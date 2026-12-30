@@ -3,7 +3,7 @@ import { copyText, type Log, type usePanelFit, type useToasts } from "@paperboat
 import { type FileHistory, fileStepMenu, trashMenuItem } from "@paperboatlab/ui/files";
 import type { SharedHub } from "@paperboatlab/ui/workspace";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import type { ClassIndex } from "../library/classIndex.ts";
+import type { Parts } from "../library/found.ts";
 import { Library } from "../library/Library.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -32,7 +32,7 @@ export type FilesRailProps = {
   filesW: number;
   fit: ReturnType<typeof usePanelFit>;
   git: GitState | null;
-  classes: ClassIndex;
+  classes: Parts;
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;

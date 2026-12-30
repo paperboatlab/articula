@@ -3791,10 +3791,10 @@ constexpr std::string_view kRigs = R"(package Rigs
   end Motor;
 
   model Wiring
-    PaperboatBoards.rover.uno board;
-    PaperboatBoards.Parts.Driver driver;
+    PaperboatHardware.Uno board;
+    PaperboatHardware.Parts.Driver driver;
     Motor motor;
-    PaperboatBoards.Parts.Encoder encoder;
+    PaperboatHardware.Parts.Encoder encoder;
     Modelica.Electrical.Analog.Basic.Resistor upper(R = 1000), lower(R = 1000);
     Modelica.Electrical.Analog.Basic.Ground ground;
   equation
@@ -3822,7 +3822,7 @@ constexpr std::string_view kRigs = R"(package Rigs
   end Moved;
 
   model Button "from D9 to ground, pressed from 1 s on"
-    PaperboatBoards.rover.uno board;
+    PaperboatHardware.Uno board;
     Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
     Modelica.Blocks.Sources.BooleanStep finger(startTime = 1);
     Modelica.Electrical.Analog.Basic.Ground ground;
@@ -3838,7 +3838,7 @@ constexpr std::string_view kRigs = R"(package Rigs
     Modelica.Blocks.Interfaces.RealOutput D2;
     Modelica.Electrical.Analog.Sources.SignalVoltage source;
     Motor motor;
-    PaperboatBoards.Parts.Encoder encoder;
+    PaperboatHardware.Parts.Encoder encoder;
     Modelica.Electrical.Analog.Basic.Ground ground;
   equation
     source.v = 12*noEvent(max(0.0, min(1.0, D9)))*1e5/(1e5 + 25);
@@ -3851,7 +3851,7 @@ constexpr std::string_view kRigs = R"(package Rigs
 
   model Two
     extends Bench;
-    PaperboatBoards.rover.uno second;
+    PaperboatHardware.Uno second;
   end Two;
 
   model Both "D2 is the encoder's, and wired"
@@ -3896,7 +3896,7 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   fs::remove_all(dir);
   fs::create_directories(dir);
   std::ofstream(dir / "Rigs.mo") << kRigs;
-  std::ofstream(dir / "Lost.mo") << "model Lost\n  PaperboatBoards.mega.big board;\nend Lost;\n";
+  std::ofstream(dir / "Lost.mo") << "model Lost\n  PaperboatHardware.MegaBig board;\nend Lost;\n";
   mo::Omc omc(in_tmp());
   const auto exported = [&](const std::string& model, const std::string& out) {
     return mo::generate(omc, {.source = dir / "Rigs.mo", .model = "Rigs." + model, .out = dir / out});

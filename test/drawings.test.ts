@@ -149,8 +149,16 @@ test(
 
       // T, then a click on the plate: it goes there, and is the one selected
       await page.getByRole("button", { name: "Text on the diagram", exact: true }).click();
+      // while a tool is chosen the canvas shows a crosshair, and a press goes through what is drawn already
+      const armed = () =>
+        page.evaluate(() => [
+          getComputedStyle(document.querySelector(".react-flow__pane")!).cursor,
+          getComputedStyle(document.querySelector(".diagram-press *")!).pointerEvents,
+        ]);
+      assert.deepEqual(await armed(), ["crosshair", "none"]);
       await page.mouse.click(...(await at(150, 30)));
       await settle(page);
+      assert.notEqual((await armed())[0], "crosshair");
       assert.equal((await graphics(page)).g.length, 6);
       assert.deepEqual((await graphics(page)).selection, ["drawing:5"]);
 

@@ -1918,11 +1918,11 @@ export function useStudioStore(
           return back;
         };
         return edit(async (m) => {
-          const { inner } = await classLook(omc, looks.current, cls, "");
+          const { inner, named } = await classLook(omc, looks.current, cls, "");
           name = freshName(
             cls,
             m.components.map((c) => c.name),
-            inner,
+            inner ?? named,
           );
           return [x.addComponent(m.name, cls, name, freeSpot(m, from ?? centre.current?.(), dropped))];
         }, second).then(

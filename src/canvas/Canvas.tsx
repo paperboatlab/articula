@@ -498,6 +498,12 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     if (instead) void actions.wire(a, b, undefined, instead);
     else void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
   };
+  /** Where a wire ends on a port: the middle of its handle. */
+  const endAt = (part: string, handle?: string | null): [number, number] => {
+    const { positionAbsolute: at, handleBounds } = flow.getInternalNode(part)!.internals;
+    const on = [...(handleBounds?.source ?? []), ...(handleBounds?.target ?? [])].find((h) => h.id === handle)!;
+    return [Math.round(at.x + on.x + on.width / 2), Math.round(at.y + on.y + on.height / 2)];
+  };
   const wires = useCanvasWires<Wire>({
     edges,
     wire: ({ data }) => ({
@@ -512,7 +518,13 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     locked,
     make: (c, origin) => join(...ends(c), { branch: wireOf(origin?.branchOf)?.data?.wire }),
     move: (edge, c) => join(...movedEnds(edge, c), { instead: edge.data!.wire }),
-    bend: ({ data }, bends) => actions.bend(data!.wire, data!.flipped ? [...bends].reverse() : bends),
+    // The kit says the corners between the ports. The class's Line has the ports at its ends too: read without them, its
+    // first and last corner would pass for them
+    bend: ({ data, source, sourceHandle, target, targetHandle }, bends) => {
+      const corners = bends.map(([x, y]): [number, number] => [snap(x), snap(y)]);
+      const line = [endAt(source, sourceHandle), ...corners, endAt(target, targetHandle)];
+      return actions.bend(data!.wire, data!.flipped ? line.reverse() : line);
+    },
     remove: ({ data }) => {
       setWire(null);
       void actions.remove([], [data!.wire]);

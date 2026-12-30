@@ -25,7 +25,8 @@ import {
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { type ClassIndex, indexRow } from "../library/classIndex.ts";
+import { indexRow } from "../library/classIndex.ts";
+import type { Parts } from "../library/found.ts";
 import { MslOffer } from "../library/MslOffer.tsx";
 import { Packages } from "../library/Packages.tsx";
 import { PartSays } from "../library/PartSays.tsx";
@@ -73,7 +74,7 @@ export type WindowDialogsProps = {
   runCheck: (quiet?: boolean) => Promise<unknown>;
   say: (text: string, level?: Log["level"]) => void;
   searchItems: SearchItem[];
-  classes: ClassIndex;
+  classes: Parts;
   selectedMessage: Message | null;
   set: ReturnType<typeof useSettings>[1];
   setEditor: (next: EditorSettings) => void;

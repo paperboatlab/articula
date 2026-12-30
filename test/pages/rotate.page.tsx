@@ -9,7 +9,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas } from "../../src/canvas/Canvas.tsx";
-import { NO_INDEX } from "../../src/library/classIndex.ts";
+import { NO_PARTS } from "../../src/library/found.ts";
 import type { ArtLayer, ComponentInst, Placement, StudioApi, StudioModel } from "../../src/model/types.ts";
 import type { Actions } from "../../src/store/index.tsx";
 import { connectors } from "../fixtures/icons.ts";
@@ -158,7 +158,7 @@ function Page() {
   return (
     <div style={{ width: 900, height: 600 }}>
       <ReactFlowProvider>
-        <Canvas api={api} actions={actions} classes={NO_INDEX} onOpen={() => {}} onEdit={() => {}} />
+        <Canvas api={api} actions={actions} classes={NO_PARTS} onOpen={() => {}} onEdit={() => {}} />
       </ReactFlowProvider>
     </div>
   );

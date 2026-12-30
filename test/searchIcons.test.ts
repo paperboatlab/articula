@@ -114,6 +114,11 @@ test("a part's row has its own icon and the highlighted one its drawing; rows ou
     assert.ok((await rows(page).count()) > 3 * first.length, "the search found many more than show");
     assert.deepEqual([...asked].sort(), [...first].sort(), "asked for the rows in view and no others");
     for (const cls of first) assert.equal(await row(page, cls).locator(".part-mark .icon-art").count(), 1, cls);
+    // what is drawn fills the row's place, not the plate with its margin: this box, wider than high, goes across it
+    const shape = row(page, WIDGETS[0]).locator(".part-mark .icon-art rect");
+    const drawn = (await shape.boundingBox())!;
+    assert.ok(drawn.width > 23 && drawn.width < 25 && drawn.height <= 22, `${drawn.width} by ${drawn.height}`);
+    assert.equal(await shape.evaluate((e) => getComputedStyle(e).strokeWidth), "1px");
 
     // the highlighted row's drawing: the icon and the ports a new part has, by name
     const drawing = page.locator(".search-help-drawing .part-drawing");

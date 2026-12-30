@@ -244,6 +244,16 @@
       "title": "Loading {library}"
     },
     {
+      "id": "articula.msg.library-reading",
+      "kind": "message",
+      "title": "Reading {library}…"
+    },
+    {
+      "id": "articula.msg.part-not-read",
+      "kind": "message",
+      "title": "{cls} couldn't be read: the Console says why"
+    },
+    {
       "id": "articula.msg.library-loaded",
       "kind": "message",
       "title": "Loaded {library}"

@@ -74,6 +74,7 @@ import { opened, type PlaceExample, usePlace } from "./shell/place.tsx";
 import type { RailTab } from "./shell/Rail.tsx";
 import { usePaperboatRows } from "./shell/paperboatRows.ts";
 import { useServerEvents } from "./shell/serverEvents.ts";
+import { isLong, useIndexAhead } from "./shell/searchAhead.ts";
 import { SETTING_PAGES } from "./shell/SettingsDialog.tsx";
 import { settingsIO, useStudioSettings } from "./shell/settings.ts";
 import { isLib, lastModel, type LibTab } from "./shell/strip.ts";
@@ -720,7 +721,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     workspace,
   });
 
-  const { commands, helpProvider, searchItems, shot, textKeys } = useStudioCommands({
+  const { commands, helpProvider, parts, searchItems, shot, textKeys } = useStudioCommands({
     actions,
     api,
     boards,
@@ -798,6 +799,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     omc,
     guest: !!guest,
     searching: dialogs.search,
+    ahead: isLong(searchItems),
     root: place?.root,
     labels: Object.fromEntries(apps.map((a) => [a.name, a.label])),
     openExample,
@@ -821,6 +823,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const live = running || status.state === "checking";
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();
+
+  // every row of Ctrl K
+  const found = [...searchItems, ...fromPaperboat.items, ...settingItems(SETTING_PAGES, openSettings), ...GUIDE_ITEMS];
+  useIndexAhead(found, parts);
 
   const page = (
     <StudioContext.Provider value={api}>
@@ -1163,12 +1169,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               place,
               runCheck,
               say,
-              searchItems: [
-                ...searchItems,
-                ...fromPaperboat.items,
-                ...settingItems(SETTING_PAGES, openSettings),
-                ...GUIDE_ITEMS,
-              ],
+              searchItems: found,
               classes,
               selectedMessage,
               set,

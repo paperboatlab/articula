@@ -229,7 +229,7 @@ const EDITS: [string, (page: Page) => Promise<unknown>, RegExp][] = [
       const setup = p.getByRole("dialog", { name: "Simulation setup" });
       await setup.getByRole("tab", { name: "Simulation flags" }).click();
       await setup.getByRole("textbox", { name: "Override" }).fill("k=3");
-      await setup.getByRole("button", { name: "Done" }).click();
+      await setup.getByRole("button", { name: "Close" }).click(); // closing keeps it in the model
     },
     /experiment\(StartTime = 0, StopTime = 1.*\)[\s\S]*override = "k=3"/,
   ],

@@ -115,6 +115,7 @@ for (const eol of ["\n", "\r\n"])
     const { page, url, close } = await startApp(file, tmp, { go: false });
     const asked = new Set<unknown>(); // what the page asked the server for and has no answer to
     page.on("websocket", (w) => {
+      if (/\/events\b/.test(w.url())) return; // an event stream is read over a socket too: its text is no answer
       w.on("framesent", (f) => void asked.add(JSON.parse(String(f.payload)).id));
       w.on("framereceived", (f) => {
         const { id, ok } = JSON.parse(String(f.payload));

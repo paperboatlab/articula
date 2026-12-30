@@ -15,12 +15,21 @@ const listen = (page: Page) =>
   page.evaluate(async () => {
     const heard = ((globalThis as Listening).moves = [] as Listening["moves"]);
     const { actor } = (await (await fetch("live/access")).json()) as { actor: string };
-    const stream = new EventSource(`live/events?${new URLSearchParams({ window: crypto.randomUUID(), actor })}`);
-    stream.onmessage = (e) => {
-      const said = JSON.parse(e.data) as { type: string; moved?: Listening["moves"] };
-      if (said.type === "moved") heard.push(...(said.moved ?? []));
-    };
-    await new Promise((done, refused) => Object.assign(stream, { onopen: done, onerror: refused }));
+    const url = new URL(`live/events?${new URLSearchParams({ window: crypto.randomUUID(), actor })}`, location.href);
+    url.protocol = "ws:";
+    const stream = new WebSocket(url);
+    await new Promise<void>((done, refused) => {
+      stream.onerror = () => refused(new Error("no event stream"));
+      // the stream's own text, a message for each write: the first says that the share has it
+      stream.onmessage = (e) => {
+        for (const line of String(e.data).split("\n")) {
+          if (!line.startsWith("data: ")) continue;
+          const said = JSON.parse(line.slice(6)) as { type: string; moved?: Listening["moves"] };
+          if (said.type === "moved") heard.push(...(said.moved ?? []));
+        }
+        done();
+      };
+    });
   });
 const heard = (page: Page) => page.evaluate(() => (globalThis as Listening).moves);
 

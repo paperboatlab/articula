@@ -208,6 +208,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   } | null>(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
+  const store = useStoreApi<CanvasNode, Wire>();
   const root = useRef<HTMLDivElement>(null);
   const [wire, setWire] = useState<Connection | null>(null);
   const [quick, setQuick] = useState(false);
@@ -295,14 +296,28 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   const plates = useMemo(() => plated(model.connectors), [model.connectors]);
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [laid, relay] = useReducer((n: number) => n + 1, 0);
-  // the view is fitted once, to a model that opens with something on it; after that it is the user's. Asked for as soon as
-  // the canvas has the model's nodes, it is done before they show: a click on a part is where the part stays
+  // the view is fitted to a model that opens with something on it, and after an Arrange that pushed a drawing out of it;
+  // else it is the user's. Asked for as soon as the canvas has the model's nodes, the first is done before they show: a
+  // click on a part is where the part stays
   const fit = useRef({ of: "", due: false });
+  // of an Arrange pressed with all of the drawing in view: "asked" once it is written, "built" with nodes made of that
+  const arrangement = useRef<"" | "asked" | "built">("");
+  const allInView = useCallback(() => {
+    const { width, height, transform } = store.getState();
+    const [left, top, zoom] = transform;
+    const box = flow.getNodesBounds(flow.getNodes());
+    const [x, y] = [left + box.x * zoom, top + box.y * zoom];
+    return x >= -1 && y >= -1 && x + box.width * zoom <= width + 1 && y + box.height * zoom <= height + 1;
+  }, [flow, store]);
   useEffect(() => {
+    if (arrangement.current === "built") {
+      arrangement.current = "";
+      if (!allInView()) void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 200 });
+    }
     if (!fit.current.due || !nodes.length) return;
     fit.current.due = false;
     void flow.fitView({ padding: 0.25, maxZoom: 1 });
-  }, [nodes, flow]);
+  }, [nodes, flow, allInView]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
   useEffect(() => {
     // a node keeps its size: one without `measured` is hidden until measured again, and a double-click's second press
@@ -337,6 +352,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     ]);
     if (fit.current.of !== model.name)
       fit.current = { of: model.name, due: !!(model.components.length || model.diagram?.length) };
+    if (arrangement.current === "asked") arrangement.current = "built";
   }, [model, plates, selection, laid]);
 
   const edges = useMemo<Wire[]>(() => {
@@ -387,7 +403,6 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     return out;
   }, [model, plates, wire]);
   // --- interaction ---
-  const store = useStoreApi<CanvasNode, Wire>();
   const onNodesChange = useCallback(
     (changes: NodeChange<CanvasNode>[]) => setNodes((n) => applyNodeChanges(changes, n)),
     [],
@@ -616,7 +631,13 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
         flipped: e.data!.flipped,
       })),
     });
-    if (plan) void actions.arrange(plan);
+    if (!plan) return;
+    const whole = allInView();
+    void actions.arrange(plan).then(() => {
+      if (!whole) return;
+      arrangement.current = "asked";
+      relay();
+    });
   };
   useEffect(() => {
     const on = () => arranging.current();

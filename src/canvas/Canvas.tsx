@@ -49,11 +49,13 @@ import {
   type CSSProperties,
   type DragEvent,
 } from "react";
+import { opensOnly } from "../library/classes.ts";
 import type { Parts } from "../library/found.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
 import { say } from "../messages.ts";
 import type { ArtGraphic, ComponentInst, Connection, Placement, StudioApi, StudioModel, Xy } from "../model/types.ts";
 import { snap, toUnits } from "../store/exprs.ts";
+import { short } from "../store/looks.ts";
 import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import { intoBus } from "../store/bus.ts";
@@ -453,6 +455,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     if (!cls) return;
     if (locked) return void (e.preventDefault(), actions.say(api.readOnly!, true));
     e.preventDefault();
+    // an example, an interface, a type (#170): in the Library to be opened
+    if (opensOnly(cls)) return actions.say(say("articula.msg.not-a-part", { cls: short(cls) }).title, true);
     const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     place(cls, { x: snap(p.x), y: snap(p.y) }, true);
   };

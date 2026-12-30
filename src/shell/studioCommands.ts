@@ -29,7 +29,7 @@ import { allParts, type Parts } from "../library/found.ts";
 import type { Offer } from "../library/examples.ts";
 import { sharedPage } from "../live/hub.ts";
 import { MAKE_WHY } from "../library/make.ts";
-import { partItems } from "../library/partItems.ts";
+import { classItems, partItems } from "../library/partItems.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -82,6 +82,8 @@ export type StudioCommandsOf = {
   openExample: (id: string) => Promise<void>;
   openFile: () => void;
   openHelp: (query: string) => void;
+  /** A library class read-only, in a tab of its own. */
+  openLib: (lib: { cls: string }) => void;
   openNewClass: (entry?: WorkspaceEntry) => void;
   openSettings: (page: string) => void;
   openSwitcher: () => void;
@@ -154,6 +156,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     openExample,
     openFile,
     openHelp,
+    openLib,
     openNewClass,
     openSettings,
     openSwitcher,
@@ -429,10 +432,20 @@ export function useStudioCommands(o: StudioCommandsOf) {
       ),
     [classes.names, classes.found, model?.name, off, !model, omc],
   );
+  const look = useRef<(cls: string) => void>(() => {});
+  look.current = (cls) => {
+    boards.close();
+    openLib({ cls });
+  };
+  const opened = useMemo<SearchItem[]>(
+    () => classItems(classes.open, (cls) => look.current(cls), partDrawn(omc)),
+    [classes.open, omc],
+  );
   const searchItems = useMemo<SearchItem[]>(
     () => [
       ...commandRows(commands),
       ...parts,
+      ...opened,
       ...(workspace?.entries ?? [])
         .filter((e) => e.kind === "class")
         .map(
@@ -462,7 +475,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
           }),
         ),
     ],
-    [boards.close, commands, parts, workspace],
+    [boards.close, commands, parts, opened, workspace],
   );
   return { commands, helpProvider, parts, searchItems, shot, textKeys };
 }

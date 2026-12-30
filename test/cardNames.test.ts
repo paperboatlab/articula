@@ -33,6 +33,11 @@ test("a card's name is whole; the library's name takes what is left, and goes fr
     assert.equal(await cut(), 0);
     assert.equal(await cards.locator(".card-badge").count(), 0, "the list says whose parts these are");
     assert.deepEqual(await cards.locator(".card-sub").allInnerTexts(), ["Parts"]);
+    // a card is still found by its whole class where no line under the name says it
+    assert.equal(
+      await cards.filter({ has: page.getByTitle("PaperboatHardware.ArduinoUnoR3", { exact: true }) }).count(),
+      1,
+    );
 
     // a search of every library says each card's
     await page.getByRole("button", { name: "Close components" }).click();

@@ -213,13 +213,10 @@ export function ComponentCard({
     >
       <div className="card-head">
         <Thumb omc={omc} cls={item.full} onLoaded={handlePortsLoaded} />
-        <div className="card-title-col">
+        {/* the whole class on every card, one library's list too */}
+        <div className="card-title-col" title={item.full}>
           <b className="card-name">{item.name}</b>
-          {item.subpackage !== unsaid && (
-            <span className="card-sub" title={item.full}>
-              {item.subpackage}
-            </span>
-          )}
+          {item.subpackage !== unsaid && <span className="card-sub">{item.subpackage}</span>}
         </div>
         {item.category !== unsaid && (
           <span className="lbl card-badge" title={item.category}>

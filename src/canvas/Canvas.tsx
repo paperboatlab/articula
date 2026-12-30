@@ -782,6 +782,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       )}
       {quick && (
         <QuickAdd
+          omc={api.omc}
           index={classes}
           wire={selectedWire}
           plan={plan}

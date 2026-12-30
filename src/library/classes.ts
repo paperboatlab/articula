@@ -4,6 +4,7 @@
 import { indexRows, searchRows, type SearchIndex, type SearchRow } from "@paperboatlab/ui";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
+import { forgetIcons } from "./classIcon.ts";
 
 export type Kind = "package" | "part";
 export type Entry = { name: string; full: string; kind: Kind; comment: string };
@@ -378,6 +379,7 @@ export function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
 export function forgetLibrary(omc: OmcCalls) {
   flats.delete(omc);
   seen.clear();
+  forgetIcons(omc);
 }
 
 async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {

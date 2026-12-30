@@ -815,6 +815,49 @@ body.dragging-card .library {
   position: absolute;
 }
 
+/* a part's row in the search: its icon where the row's mark stands, as large as Simplicial's block marks */
+.part-mark {
+  position: relative; /* the list clips its art with the row */
+  width: 22px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+}
+.part-mark .icon-art {
+  position: absolute;
+  transform: scale(var(--part-scale));
+}
+/* and in the line of help, the part as on the canvas, its ports by name */
+.part-drawing {
+  padding-block: 1px;
+}
+.part-drawing .plate {
+  cursor: default;
+}
+.part-port {
+  position: absolute;
+  font: 400 11px / 1 var(--font-sans);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.part-port.left {
+  right: calc(100% + 9px);
+  translate: 0 -50%;
+}
+.part-port.right {
+  left: calc(100% + 9px);
+  translate: 0 -50%;
+}
+/* above or below the plate, beside its mark */
+.part-port.top {
+  bottom: calc(100% - 1px);
+  translate: 9px 0;
+}
+.part-port.bottom {
+  top: calc(100% - 1px);
+  translate: 9px 0;
+}
+
 .card-title-col {
   flex: 1;
   min-width: 0;
@@ -1086,32 +1129,32 @@ body.dragging-card .library {
   cursor: default;
 }
 
-.canvas .react-flow__handle.ip.k-input,
-.canvas .react-flow__handle.ip.k-output {
+:is(.canvas, .part-drawing) .react-flow__handle.ip.k-input,
+:is(.canvas, .part-drawing) .react-flow__handle.ip.k-output {
   --ink: var(--dom-signal);
 }
-.canvas .react-flow__handle.ip {
+:is(.canvas, .part-drawing) .react-flow__handle.ip {
   border-color: var(--ip-color, var(--ink, var(--line-ink)));
 }
-.canvas .react-flow__handle.ip-filled,
-.canvas .react-flow__handle.ip-triangle {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-filled,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle {
   background: var(--ip-color, var(--ink, var(--line-ink)));
 }
 /* a signal's triangle is its wire's arrow, whichever side of its block it stands on: into a part that takes the signal,
    out of the model's own input. On the left of the one and the right of the other it is the kit's */
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-right,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-left {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-right,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-left {
   clip-path: polygon(100% 0, 0 50%, 100% 100%);
 }
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-top,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-bottom {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-top,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-bottom {
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-bottom,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-top {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-bottom,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-top {
   clip-path: polygon(0 100%, 50% 0, 100% 100%);
 }
-.canvas .react-flow__handle.ip-ring2 {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-ring2 {
   box-shadow:
     0 0 0 2px var(--surface-raised),
     0 0 0 3.5px var(--ip-color, var(--ink, var(--line-ink)));

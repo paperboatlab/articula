@@ -47,6 +47,7 @@ import {
 } from "./diff.ts";
 import { busesAt, intoBus, namedEnds, nameIn } from "./bus.ts";
 import * as x from "./exprs.ts";
+import { forgetIcons } from "../library/classIcon.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { goneWords, paced, pointerWatch } from "./follow.ts";
 import { type Gone, goneRefused } from "./gone.ts";
@@ -561,7 +562,8 @@ export function useStudioStore(
     const own = (cls: string) => !/^Modelica(Services)?\./.test(cls);
     for (const cls of looks.current.keys()) if (own(cls)) looks.current.delete(cls);
     forgetClasses(own);
-  }, []);
+    forgetIcons(omc, own);
+  }, [omc]);
   /** How often one's own classes were written since the window opened, and how often by when each model was read. A
    *  model read before the last write may show a part as it was. */
   const writes = useRef(0);
@@ -1493,6 +1495,7 @@ export function useStudioStore(
       // what the dropped reading was refused is kept for no class
       looks.current = new Map();
       forgetClasses();
+      forgetIcons(omc);
       if (!omc.away) void first();
     };
     void first();

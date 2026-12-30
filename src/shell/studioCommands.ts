@@ -24,6 +24,7 @@ import type { FileHistory } from "@paperboatlab/ui/files";
 import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
 import type { Boards } from "../boards/useBoards.ts";
+import { partDrawn } from "../library/ClassArt.tsx";
 import type { ClassIndex } from "../library/classIndex.ts";
 import type { Offer } from "../library/examples.ts";
 import { sharedPage } from "../live/hub.ts";
@@ -407,8 +408,9 @@ export function useStudioCommands(o: StudioCommandsOf) {
         classes.names,
         (cls) => add.current(cls),
         off === undefined ? undefined : { why: off, first: model ? undefined : "file.new" },
+        partDrawn(omc),
       ),
-    [classes.names, off, !model],
+    [classes.names, off, !model, omc],
   );
   const searchItems = useMemo<SearchItem[]>(
     () => [

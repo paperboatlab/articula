@@ -78,8 +78,9 @@ test("where quick add stands: under or over a wire, else at its side, else the c
   assert.deepEqual(beside(300, 600, 400, 680), { line: { top: 600 - gap, bottom: 680 + gap, left: 300 + gap } });
   assert.deepEqual(beside(600, 150, 800, 650), { at: { x: 800 + gap, y: 150 - gap } }, "its right side");
   assert.deepEqual(beside(800, 150, 1000, 650), { at: { x: 800 - gap - 400, y: 150 - gap } }, "its left side");
-  // the page's own px are 1.25 of the screen's
-  assert.deepEqual(beside(600, 150, 800, 650, 1.25), { at: { x: (800 + gap) / 1.25, y: (150 - gap) / 1.25 } });
+  // at 125 % the box is that much wider in the viewport
+  assert.deepEqual(beside(600, 150, 800, 650, 1.25), { at: { x: 800 + gap, y: 150 - gap } });
+  assert.deepEqual(beside(800, 150, 1000, 650, 1.25), { at: { x: 800 - gap - 500, y: 150 - gap } });
   assert.equal(beside(320, 110, 1090, 690), undefined, "no room anywhere");
   assert.equal(beside(600, 720, 800, 780), undefined, "scrolled out of the canvas");
 });

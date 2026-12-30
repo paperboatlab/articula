@@ -52,7 +52,7 @@ export function besideWire(
   if (Math.max(top, view.height - bottom) >= LOW * z)
     return { line: { top, bottom, left: Math.max(canvas.left + GAP, (left + right - WIDTH * z) / 2) } };
   const x = view.width - right >= (WIDTH + 2 * GAP) * z ? right : left - WIDTH * z;
-  return x < 0 ? undefined : { at: { x: x / z, y: top / z } };
+  return x < 0 ? undefined : { at: { x, y: top } };
 }
 
 export function QuickAdd({ omc, index, model, wire, plan, onPlace, onRefused, at, around, onClose }: Props) {
@@ -75,12 +75,13 @@ export function QuickAdd({ omc, index, model, wire, plan, onPlace, onRefused, at
       ),
     [index, model, wire, plan, onPlace, onRefused, omc],
   );
-  // beside the wire, or at the canvas's top, centred, in the page's own px (CSS zoom at interface scale)
+  // beside the wire, or at the canvas's top, centred. In the viewport's px, as the kit's Search takes them: at interface
+  // scale (CSS zoom) its box is z times as wide there
   const [place] = useState((): Place => {
     if (!at) return {};
     const z = pageZoom(),
       beside = around && besideWire(around, at, { width: window.innerWidth, height: window.innerHeight }, z);
-    return beside ?? { at: { x: (at.left + at.width / 2) / z - WIDTH / 2, y: (at.top + at.height * 0.18) / z } };
+    return beside ?? { at: { x: at.left + at.width / 2 - (WIDTH * z) / 2, y: at.top + at.height * 0.18 } };
   });
   return (
     <Search

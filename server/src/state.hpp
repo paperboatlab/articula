@@ -35,6 +35,7 @@ struct PackageJob {
 // The last build of a model (articula#109): Re-simulate runs its executable again with -override, no compile.
 struct Built {
   std::string result, prefix, signature, fingerprint;
+  Sizes sizes;  // those it was built with
 };
 
 // A station that "serve" started: `paperboat run`, its log, and the folder of its export, which goes with it.

@@ -497,6 +497,44 @@ TEST_CASE("in a shared hub a run is of the file it names", "[shared][omc]") {
           "articula.msg.other-file");
 }
 
+// Two people of a shared hub with sizes of their own don't take each other's build (#636).
+TEST_CASE("in a shared hub each person's size gets its own build", "[shared][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Hub hub(true);
+  const std::string file = (hub.root / "Sizes.mo").string();
+  std::ofstream(file) << "model Sizes\n  parameter Integer n = 2;\n  Real x[n](each start = 1, each fixed = true);\n"
+                         "equation\n  der(x) = -x;\nend Sizes;\n";
+  mo::Omc omc(mo::Omc::Options{.project = hub.root});
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", hub.root.string()}})["ok"] == true);
+  struct Served {
+    ~Served() { mo::server_state().shared.reset(); }
+  } served;
+  mo::server_state().shared = hub.shared;
+  const mo::Session ada{{}, {}, {"a1", "Ada", 2}}, bo{{}, {}, {"b1", "Bo", 3}};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file}}, ada)["ok"] == true);
+  const auto with = [&](const mo::Session& who, int n) {
+    const json r = op(omc,
+                      {{"id", 2},
+                       {"op", "simulate"},
+                       {"model", "Sizes"},
+                       {"stop", 1},
+                       {"from", file},
+                       {"overrides", {{"n", n}}},
+                       {"rerun", true}},
+                      who);
+    INFO(who.person.name << " " << n << " " << r.dump().substr(0, 600));
+    REQUIRE(r["ok"] == true);
+    const json& series = r["result"]["series"];
+    CHECK(series.contains("x[" + std::to_string(n) + "]"));
+    CHECK_FALSE(series.contains("x[" + std::to_string(n + 1) + "]"));
+    return r["result"]["rebuilt"].get<bool>();
+  };
+  CHECK(with(ada, 3));
+  CHECK_FALSE(with(bo, 3));  // the same size: the same build
+  CHECK(with(bo, 4));
+  CHECK(with(ada, 3));
+}
+
 // OpenModelica does one thing at a time, so one person's export or run waits for the other's (#651).
 TEST_CASE("each person stops their own export or run, never the one it waits for", "[shared][omc]") {
   if (!have_omc()) SKIP("omc not installed");

@@ -264,6 +264,8 @@ export type Actions = {
     said?: Message[];
     /** The overrides that OpenModelica didn't take, and why (articula#633): the run has the model's own values there. */
     unused?: { name: string; value: number; why: string }[];
+    /** The parameters that are fixed in this build: a run with another value of one builds again (articula#636). */
+    builds?: string[];
     /** The parameters it had, those that can be set for a run. */
     parameters?: Record<string, { value: number | boolean | string; unit?: string }>;
     /** The units of its variables, of those that have one. */

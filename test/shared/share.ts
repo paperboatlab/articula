@@ -30,7 +30,8 @@ export function needsShare(...parts: Part[]): string | false {
 }
 
 /** The apps a share opens a hub with, in this sandbox's Paperboat: this checkout and the two beside it. Answers what
- *  takes them out again. */
+ *  takes them out again. Throws where the sandbox has another one of them installed: the share would run that, and its
+ *  results would pass for this checkout's. */
 function installApps(home: string) {
   const apps = path.join(home, "apps");
   const made: string[] = [];
@@ -41,7 +42,10 @@ function installApps(home: string) {
     ["simplicial", path.join(appsDir!, "simplicial")],
   ] as const) {
     const at = path.join(apps, name);
-    if (fs.existsSync(at)) continue;
+    if (fs.existsSync(at)) {
+      if (fs.realpathSync(at) === fs.realpathSync(from)) continue;
+      throw new Error(`${at} is another ${name} than the one under test (${from}): remove it, then run again`);
+    }
     fs.symlinkSync(from, at);
     made.push(at);
   }

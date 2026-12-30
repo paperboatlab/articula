@@ -219,6 +219,17 @@ async function until(done: () => boolean) {
 
 const model = "model Pendulum\r\n  Real phi;\r\nend Pendulum;\r\n";
 
+/** The status a window's event stream is answered with: it is read over a socket, open until the test ends. */
+function listen(t: TestContext, at: string, query: string, who: string) {
+  const socket = new WebSocket(`${at.replace("http", "ws")}/live/events?${query}`, { headers: { "x-who": who } });
+  t.after(() => socket.terminate());
+  return new Promise<number>((resolve, reject) => {
+    socket.once("message", () => resolve(200));
+    socket.once("close", (code) => resolve(code - 4000));
+    socket.once("error", reject);
+  });
+}
+
 /** A hub on disk holding `files`, shared, and Ada with a page open. */
 async function typing(t: TestContext, files: Record<string, string>, execute = false) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "share-")));
@@ -230,9 +241,7 @@ async function typing(t: TestContext, files: Record<string, string>, execute = f
   const { share, at, sessions } = await shared(t, execute, root);
   const headers = { "x-who": "ada" };
   const window = crypto.randomUUID();
-  const stream = await fetch(`${at}/live/events?window=${window}&actor=ada`, { headers });
-  assert.equal(stream.status, 200);
-  t.after(() => stream.body?.cancel());
+  assert.equal(await listen(t, at, `window=${window}&actor=ada`, "ada"), 200);
   const post = async (route: string, body: Record<string, unknown>) => {
     const reply = await fetch(`${at}/live/${route}`, {
       method: "POST",
@@ -255,10 +264,10 @@ test("what a signed-in person types reaches the model's file, its line ends as t
   const hub = await typing(t, { "Models/Pendulum.mo": model });
   assert.equal((await fetch(`${hub.at}/live/access`)).status, 401);
   assert.equal((await fetch(`${hub.at}/live/access`, { headers: { "x-who": "ada" } })).status, 200);
-  const other = await fetch(`${hub.at}/live/events?window=${crypto.randomUUID()}&actor=bob`, {
-    headers: { "x-who": "ada" },
-  });
-  assert.equal(other.status, 403);
+  assert.equal(await listen(t, hub.at, `window=${crypto.randomUUID()}&actor=bob`, "ada"), 403);
+  // a plain request is never held: it would keep one of the few connections a browser has to the hub
+  const held = `${hub.at}/live/events?window=${crypto.randomUUID()}&actor=ada`;
+  assert.equal((await fetch(held, { headers: { "x-who": "ada" } })).status, 426);
   const join = await hub.post("join", { path: "Models/Pendulum.mo" });
   assert.equal(join.status, 200);
   assert.equal(join.body.text, model);
@@ -427,9 +436,7 @@ test("typing and pointers go over a window's socket, and end with the sign-in", 
   const hub = await typing(t, { "A.mo": model });
   const second = crypto.randomUUID();
   const headers = { "x-who": "ada" };
-  const events = await fetch(`${hub.at}/live/events?window=${second}&actor=ada`, { headers });
-  const stream = events.body?.getReader();
-  t.after(() => stream?.cancel());
+  assert.equal(await listen(t, hub.at, `window=${second}&actor=ada`, "ada"), 200);
   const join = await hub.post("join", { path: "A.mo" });
   await fetch(`${hub.at}/live/join`, {
     method: "POST",

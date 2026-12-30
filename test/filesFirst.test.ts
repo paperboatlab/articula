@@ -111,6 +111,7 @@ test("a window lists its folder's files before omc has started and before the hu
     const asked: Asked[] = [],
       heard: number[] = [];
     app.page.on("websocket", (ws) => {
+      if (/\/events\b/.test(ws.url())) return; // an event stream is read over a socket too: its text is no answer
       ws.on("framesent", (f) => {
         const m = JSON.parse(String(f.payload)) as Asked;
         if (m.op && m.id) asked.push(m);

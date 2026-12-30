@@ -4,12 +4,15 @@
 
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Search, pageZoom, type SearchItem } from "@paperboatlab/ui";
+import { partDrawn } from "../library/ClassArt.tsx";
 import { type ClassIndex, indexRow, indexWords } from "../library/classIndex.ts";
 import { partItems } from "../library/partItems.ts";
+import type { OmcClient } from "../omc/omc.ts";
 
 export type SplicePlan = { line: string; apply(): Promise<void> } | { why: string };
 
 type Props = {
+  omc: OmcClient;
   index: ClassIndex;
   /** The selected wire, as "R1.n - L1.p", when there is one. */
   wire?: string;
@@ -49,17 +52,22 @@ export function besideWire(
   return x < 0 ? undefined : { at: { x: x / z, y: top / z } };
 }
 
-export function QuickAdd({ index, wire, plan, onPlace, onRefused, at, around, onClose }: Props) {
+export function QuickAdd({ omc, index, wire, plan, onPlace, onRefused, at, around, onClose }: Props) {
   const items = useMemo<SearchItem[]>(
     () =>
-      partItems(index.names, (cls) => {
-        if (!wire) return onPlace(cls);
-        void plan(cls).then(
-          (p) => ("apply" in p ? p.apply() : onRefused(p.why)),
-          (e: Error) => onRefused(e.message),
-        );
-      }),
-    [index.names, wire, plan, onPlace, onRefused],
+      partItems(
+        index.names,
+        (cls) => {
+          if (!wire) return onPlace(cls);
+          void plan(cls).then(
+            (p) => ("apply" in p ? p.apply() : onRefused(p.why)),
+            (e: Error) => onRefused(e.message),
+          );
+        },
+        undefined,
+        partDrawn(omc),
+      ),
+    [index.names, wire, plan, onPlace, onRefused, omc],
   );
   // beside the wire, or at the canvas's top, centred, in the page's own px (CSS zoom at interface scale)
   const [place] = useState((): Place => {

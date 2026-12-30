@@ -63,13 +63,31 @@ pbr::Relay::Options asks(bool read) {
 
 Results::Results(int port) : port_(port), reading_(service(), asks(true)), writing_(service(), asks(false)) {}
 
-ix::HttpResponsePtr Results::answer(const ix::HttpRequestPtr& request, const std::string& person) {
-  pbr::Relay::Request asked{.method = request->method, .target = request->uri, .headers = {}, .body = request->body};
-  asked.port = static_cast<std::uint16_t>(port_);
-  for (const auto& [name, value] : request->headers) asked.headers[lower(name)] = value;
+namespace {
+
+pbr::Relay::Request request_of(const std::string& method, const std::string& uri,
+                               const ix::WebSocketHttpHeaders& headers, const std::string& body, int port,
+                               const std::string& person) {
+  pbr::Relay::Request asked{.method = method, .target = uri, .headers = {}, .body = body};
+  asked.port = static_cast<std::uint16_t>(port);
+  for (const auto& [name, value] : headers) asked.headers[lower(name)] = value;
   asked.person = person;
+  return asked;
+}
+
+}  // namespace
+
+ix::HttpResponsePtr socket_only() {
+  const ix::WebSocketHttpHeaders headers{{"upgrade", "websocket"}, {"content-type", "text/plain; charset=utf-8"}};
+  return std::make_shared<ix::HttpResponse>(426, "Upgrade Required", ix::HttpErrorCode::Ok, headers,
+                                            "An event stream is read over a WebSocket.");
+}
+
+ix::HttpResponsePtr Results::answer(const ix::HttpRequestPtr& request, const std::string& person) {
+  const auto asked = request_of(request->method, request->uri, request->headers, request->body, port_, person);
   const bool reads = request->method == "GET" || request->method == "HEAD";
   const auto answer = std::make_shared<pbr::ServiceAnswer>((reads ? reading_ : writing_).answer(asked));
+  if (news(request->uri) && answer->status == 200) return socket_only();
   auto out = std::make_shared<ix::HttpResponse>(answer->status, answer->status < 400 ? "OK" : "Refused");
   for (const auto& [name, value] : answer->headers)
     if (name != "content-length" && name != "trailer")
@@ -81,6 +99,13 @@ ix::HttpResponsePtr Results::answer(const ix::HttpRequestPtr& request, const std
       return true;
     };
   return out;
+}
+
+std::unique_ptr<pbr::ServiceAnswer> Results::events(const std::string& uri, const ix::WebSocketHttpHeaders& headers,
+                                                    const std::string& person) {
+  auto asked = request_of("GET", uri, headers, "", port_, person);
+  asked.headers["accept"] = "text/event-stream";  // as a page's EventSource asked
+  return std::make_unique<pbr::ServiceAnswer>(reading_.answer(asked));
 }
 
 }  // namespace articula

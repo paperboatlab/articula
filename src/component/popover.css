@@ -243,9 +243,8 @@
   color: var(--text-muted);
 }
 
-/* The component dialog: the kit's Dialog .tall, Tabs, settings sections and wells (gap 01). */
+/* The component dialog: the kit's Dialog, a sheet, with Tabs, settings sections and wells (gap 01). */
 .cdlg .cd-sub {
-  padding: 8px 16px 0;
   font-size: var(--size-xs);
   color: var(--text-muted);
   display: flex;
@@ -257,15 +256,16 @@
   font: var(--size-2xs) var(--font-mono);
 }
 .cdlg .tabs {
-  --panel-pad: 16px;
-  margin-top: 4px;
+  --panel-pad: 0;
+  margin: 0;
 }
+/* the parameters scroll, so that the line they write stays in sight; to the window's sides, where the kit's body scrolls */
 .cdlg .cd-body {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 96px;
   overflow: auto;
-  padding: 12px 16px 4px;
-  background: var(--surface-panel);
+  margin: 0 -22px;
+  padding: 2px 22px;
 }
 .cdlg .settings-section h3 {
   display: flex;
@@ -396,8 +396,7 @@
   flex: none;
 }
 .cdlg .cd-mods {
-  padding: 10px 16px 0;
-  background: var(--surface-panel);
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 .cdlg .cd-mods .cd-lab {
@@ -439,12 +438,13 @@
   border-color: var(--line-strong);
 }
 .cdlg .cd-livecap {
-  margin: 6px 16px 0;
+  margin: -6px 0 0;
   font: var(--size-3xs) var(--font-mono);
   color: var(--text-muted);
 }
 .cdlg .cd-live {
-  margin: 4px 16px 8px;
+  flex: none; /* it scrolls past its own height, never because the window is low */
+  margin: -8px 0 0;
   padding: 8px 10px;
   border-radius: var(--radius-md);
   background: var(--syn-bg);
@@ -469,7 +469,7 @@
   padding: 0 1px;
 }
 .cdlg .cd-error {
-  margin: 0 16px 8px;
+  margin: 0;
   font: var(--size-2xs) var(--font-mono);
   color: var(--danger-text);
   white-space: pre-wrap;

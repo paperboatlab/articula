@@ -98,7 +98,7 @@ export function SolverSettings({
     <Dialog
       help={HELP["simulation-setup"]}
       title={title}
-      wide
+      type="sheet"
       className={`solver-settings${tabs.length ? " setup" : ""}`}
       onClose={onClose}
       actions={

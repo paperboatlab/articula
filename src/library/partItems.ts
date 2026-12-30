@@ -4,11 +4,13 @@ import type { SearchItem } from "@paperboatlab/ui";
 import { PART_WORDS } from "../shell/searchWords.ts";
 import { KNOWN_METADATA } from "./classes.ts";
 
-/** `add` puts one in the model; `off` is why none can be added now, and the row that comes first. */
+/** `add` puts one in the model; `off` is why none can be added now, and the row that comes first; `drawn` is what the
+ *  row has of the part's icon (ClassArt.tsx). */
 export const partItems = (
   classes: readonly string[],
   add: (cls: string) => void,
   off?: { why: string; first?: string },
+  drawn?: (cls: string) => Pick<SearchItem, "glyph" | "drawing">,
 ): SearchItem[] =>
   classes.map((cls) => {
     const dot = cls.lastIndexOf(".");
@@ -20,6 +22,7 @@ export const partItems = (
       detail: cls.slice(0, dot).replace(/^Modelica\./, ""),
       group: "Parts",
       icon: "a-library",
+      ...drawn?.(cls),
       disabled: !!off,
       ...off,
       run: () => add(cls),

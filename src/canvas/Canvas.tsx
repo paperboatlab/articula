@@ -10,6 +10,8 @@ import {
   ReactFlow,
   applyNodeChanges,
   useReactFlow,
+  type EdgeMouseHandler,
+  type NodeMouseHandler,
   useStoreApi,
   type Connection as PortPair,
   type Edge,
@@ -57,7 +59,8 @@ import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import { intoBus } from "../store/bus.ts";
 import type { Actions } from "../store/index.tsx";
 import { endOf, hasWire, isConnector, pathOf, portOf, split, wireError, without } from "../store/wires.ts";
-import { domainColor, domainOf } from "./domain.ts";
+import { BoardArt, nearestPlace, portAt } from "./board.tsx";
+import { domainColor, domainOf, inked } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
 import { DiagramPeers } from "./DiagramPeers.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
@@ -88,7 +91,8 @@ type Wire = Edge<WireData, "wire">;
 /** The path in the model of the whole port a handle stands for. */
 const handlePath = (model: StudioModel, nodeId: string, handle: string | null | undefined) => {
   const part = model.components.find((c) => c.name === nodeId);
-  return part ? pathOf(part, handle ?? "") : `${nodeId}.${handle ?? ""}`;
+  const port = portAt(handle ?? "");
+  return part ? pathOf(part, port) : `${nodeId}.${port}`;
 };
 
 /** The connectors as the plates draw them: a bus takes a wire at either end, as an acausal port does (the kit draws no
@@ -121,7 +125,11 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
     [part.class, part.name, icon],
   );
   const params = { ...part.defaults, ...part.params };
-  const art = part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={params} />;
+  const art = part.picture ? (
+    <BoardArt part={part} picture={part.picture} connectors={connectors} />
+  ) : (
+    part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={{ ...part.words, ...params }} />
+  );
   const { dims, condition } = part;
   return (
     <>
@@ -141,6 +149,17 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
 }
 
 const nodeTypes = { part: PartView, drawing: DrawingView };
+/** What a press on a part or a wire does. */
+type Presses = {
+  onNodeClick: NodeMouseHandler<CanvasNode>;
+  onNodeDoubleClick: NodeMouseHandler<CanvasNode>;
+  onEdgeClick: EdgeMouseHandler<Wire>;
+};
+// The overview's squares: the parts, as a frame round them would cover them. Kept between renders, or every square is
+// drawn again at each move of a part.
+const overviewFill = (n: CanvasNode) =>
+  n.type === "drawing" ? "transparent" : n.selected ? "var(--text)" : "var(--line-strong)";
+const overviewStroke = (n: CanvasNode) => (n.type === "drawing" ? "transparent" : "var(--line-strong)");
 const edgeTypes = { wire: WireEdge };
 
 /** The model's own graphics, for the canvas: under the parts, and with them for Fit to view. */
@@ -329,7 +348,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
           data: {
             part,
             icon: placedIcon(part),
-            connectors: isConnector(part) ? inside(plates, part) : plates,
+            connectors: inked(part.class, isConnector(part) ? inside(plates, part) : plates),
           },
         };
       }),
@@ -357,8 +376,16 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       const off = (part: string) => model.components.find((p) => p.name === part)?.condition?.on === false;
       const { kind, color } = wireLook(model, plates, a, b);
       // u[2] of an array port (a loop's u[i]) is drawn to the port u, and a bus's signal to the bus
-      const sourceHandle = portOf(model, a)?.port.id ?? pa.port.replace(/\[[^\]]*\]$/, "");
-      const targetHandle = portOf(model, b)?.port.id ?? pb.port.replace(/\[[^\]]*\]$/, "");
+      const points = c.points && (flipped ? [...c.points].reverse() : c.points);
+      // of a pin that a board has twice, the one nearest to where the wire comes from
+      const handle = (path: string, own: string, other: string, next?: WirePoint) => {
+        const port = portOf(model, path)?.port.id ?? split(path).port.replace(/\[[^\]]*\]$/, "");
+        const part = model.components.find((p) => p.name === own);
+        const from = model.components.find((p) => p.name === other)?.placement;
+        return part ? nearestPlace(part, port, next ?? [from?.x ?? 0, from?.y ?? 0]) : port;
+      };
+      const sourceHandle = handle(a, pa.part, pb.part, points?.[0]);
+      const targetHandle = handle(b, pb.part, pa.part, points?.at(-1));
       // wires share a line out of a port only where they are of the same element, or the same signal
       const named = (path: string, part: string, handle: string) =>
         path === handlePath(model, part, handle) ? undefined : path;
@@ -372,7 +399,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
         targetHandle,
         selected: wire?.a === c.a && wire.b === c.b,
         data: {
-          ...(c.points ? { points: flipped ? [...c.points].reverse() : c.points } : {}),
+          ...(points ? { points } : {}),
           wire: c,
           flipped,
           kind,
@@ -434,7 +461,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   const wireOf = (id?: string) => edges.find((e) => e.id === id);
   const check = (c: NamedConnection, origin?: WireOrigin) => {
     // let go on the port it was pulled from: the pull is given up, with no words
-    if (c.source === c.target && c.sourceHandle === c.targetHandle) return "";
+    if (c.source === c.target && portAt(c.sourceHandle ?? "") === portAt(c.targetHandle ?? "")) return "";
     const moved = wireOf(origin?.moved);
     const [a, b] = moved ? movedEnds(moved, c) : ends(c);
     // the wire whose end is moved is not in the way of where it goes
@@ -489,7 +516,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     (to: (now: Placement) => Partial<Placement>) =>
       actions.move(
         model.components
-          .filter((c) => selection.includes(c.name))
+          .filter((c) => selection.includes(c.name) && !c.picture) // a board's drawing doesn't turn
           .map((part) => [part.name, { ...part.placement, ...to(part.placement) }]),
       ),
     [selection, model.components, actions],
@@ -569,6 +596,41 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     [locked, selection, rewording, actions],
   );
 
+  // React Flow hands these to every part and wire: one that is new at a render draws them all again, at each move of a
+  // dragged part. So they stay the same, and read what the last render had
+  const pressed = useRef<Presses>(null!);
+  pressed.current = {
+    onNodeClick: (e, n) => {
+      // the store is the one source of what is selected; a click says what changes
+      setWire(null);
+      api.select(
+        e.ctrlKey || e.metaKey
+          ? selection.includes(n.id)
+            ? selection.filter((s) => s !== n.id)
+            : [...selection, n.id]
+          : [n.id],
+      );
+      if (n.type === "part") onOpen(n.id);
+    },
+    onNodeDoubleClick: (_, n) => {
+      if (n.type === "part") return onEdit(n.id);
+      const at = drawingAt(n.id);
+      const words = at === null ? undefined : model.drawn?.[at];
+      if (locked || words === undefined || n.data.g.t !== "Text") return;
+      setHeld({ at: at!, words, g: n.data.g, model: model.name, key: ++opened.current });
+    },
+    onEdgeClick: (_, e) => {
+      const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
+      setWire(c ?? null);
+      api.select([]);
+    },
+  };
+  const [presses] = useState<Presses>(() => ({
+    onNodeClick: (e, n) => pressed.current.onNodeClick(e, n),
+    onNodeDoubleClick: (e, n) => pressed.current.onNodeDoubleClick(e, n),
+    onEdgeClick: (e, edge) => pressed.current.onEdgeClick(e, edge),
+  }));
+
   const selectedWire = wire ? `${wire.a} - ${wire.b}` : undefined;
   const latest = useRef(actions);
   latest.current = actions;
@@ -601,30 +663,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
             nodesDraggable={!locked}
             proOptions={{ hideAttribution: true }}
             {...wires.flow}
-            onNodeClick={(e, n) => {
-              // the store is the one source of what is selected; a click says what changes
-              setWire(null);
-              api.select(
-                e.ctrlKey || e.metaKey
-                  ? selection.includes(n.id)
-                    ? selection.filter((s) => s !== n.id)
-                    : [...selection, n.id]
-                  : [n.id],
-              );
-              if (n.type === "part") onOpen(n.id);
-            }}
-            onNodeDoubleClick={(_, n) => {
-              if (n.type === "part") return onEdit(n.id);
-              const at = drawingAt(n.id);
-              const words = at === null ? undefined : model.drawn?.[at];
-              if (locked || words === undefined || n.data.g.t !== "Text") return;
-              setHeld({ at: at!, words, g: n.data.g, model: model.name, key: ++opened.current });
-            }}
-            onEdgeClick={(_, e) => {
-              const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
-              setWire(c ?? null);
-              api.select([]);
-            }}
+            {...presses}
             onPaneClick={(e) => {
               if (tool) {
                 // T, ▭ or ╱ armed: the press places it
@@ -659,11 +698,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
               pannable
               zoomable
               ariaLabel="Overview of the diagram: click or drag to move the view"
-              // the parts: a frame round them would cover them
-              nodeColor={(n) =>
-                n.type === "drawing" ? "transparent" : n.selected ? "var(--text)" : "var(--line-strong)"
-              }
-              nodeStrokeColor={(n) => (n.type === "drawing" ? "transparent" : "var(--line-strong)")}
+              nodeColor={overviewFill}
+              nodeStrokeColor={overviewStroke}
               nodeStrokeWidth={3}
               nodeBorderRadius={2}
               maskColor="var(--surface-float)"
@@ -782,6 +818,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       )}
       {quick && (
         <QuickAdd
+          omc={api.omc}
           index={classes}
           wire={selectedWire}
           plan={plan}

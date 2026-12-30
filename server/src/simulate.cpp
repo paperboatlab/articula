@@ -1464,6 +1464,45 @@ Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::ato
 
 }  // namespace
 
+SetRun simulate_as_set(Omc& omc, const std::string& model) {
+  json in{{"model", model}};
+  // The experiment it names, as the page reads it (solver.ts, readSetup): {startTime, stopTime, tolerance,
+  // numberOfIntervals, interval}, the annotation's, else omc's own. What it doesn't name is as in any new window.
+  const std::string of = "(" + model + ", \"experiment\")";
+  std::set<std::string> named;
+  if (const std::string all = omc.call("getAnnotationNamedModifiers" + of); !trim(all).empty())
+    for (const auto& one : parse_value(all).items) named.insert(one.atom);
+  if (!named.empty()) {
+    const OmValue options = parse_value(omc.call("getSimulationOptions(" + model + ")"));
+    const auto number = [&](std::size_t i) { return std::stod(options[i].atom); };
+    if (named.contains("StartTime")) in["start"] = number(0);
+    if (named.contains("StopTime")) in["stop"] = number(1);
+    if (named.contains("Tolerance")) in["tolerance"] = number(2);
+    if ((named.contains("Interval") || named.contains("NumberOfIntervals")) && number(3) >= 1)
+      in["intervals"] = static_cast<int>(number(3));
+  }
+  json given = json::object();
+  const RunFlags flags = own_flags(omc, model, given);
+  in["method"] = flags.method;
+  in["overrides"] = given;
+  std::string more;
+  for (const std::string& flag : flags.more)
+    // which variables are written is a setting of the run, not a flag of the program (".*": all of them, no filter)
+    if (flag.starts_with("-variableFilter=")) {
+      if (const std::string filter = flag.substr(flag.find('=') + 1); filter != ".*") in["filter"] = filter;
+    } else {
+      more += (more.empty() ? "" : " ") + flag;
+    }
+  in["flags"] = more;
+  RunLog log;
+  const std::atomic<bool> gone = false;
+  std::optional<bool> stopped;
+  Stops::Going going(server_state().stops, {}, std::nullopt, false);
+  const auto alone = omc.alone();  // omc holds one class of a name: none of another file comes in during the run
+  Simulated run = simulate_run(omc, in, log, gone, going, stopped);
+  return {std::move(run.result), std::move(run.values)};
+}
+
 nlohmann::json visual_shapes(const std::string& xml, const std::function<json(const std::string&)>& resolve) {
   // ponytail: a scan for omc's fixed layout, not an XML parser; fine for what omc writes
   const auto inner = [](const std::string& text, const std::string& tag, std::size_t from = 0) -> std::string {

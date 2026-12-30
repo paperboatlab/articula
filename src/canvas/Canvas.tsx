@@ -10,6 +10,8 @@ import {
   ReactFlow,
   applyNodeChanges,
   useReactFlow,
+  type EdgeMouseHandler,
+  type NodeMouseHandler,
   useStoreApi,
   type Connection as PortPair,
   type Edge,
@@ -147,6 +149,17 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
 }
 
 const nodeTypes = { part: PartView, drawing: DrawingView };
+/** What a press on a part or a wire does. */
+type Presses = {
+  onNodeClick: NodeMouseHandler<CanvasNode>;
+  onNodeDoubleClick: NodeMouseHandler<CanvasNode>;
+  onEdgeClick: EdgeMouseHandler<Wire>;
+};
+// The overview's squares: the parts, as a frame round them would cover them. Kept between renders, or every square is
+// drawn again at each move of a part.
+const overviewFill = (n: CanvasNode) =>
+  n.type === "drawing" ? "transparent" : n.selected ? "var(--text)" : "var(--line-strong)";
+const overviewStroke = (n: CanvasNode) => (n.type === "drawing" ? "transparent" : "var(--line-strong)");
 const edgeTypes = { wire: WireEdge };
 
 /** The model's own graphics, for the canvas: under the parts, and with them for Fit to view. */
@@ -583,6 +596,41 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     [locked, selection, rewording, actions],
   );
 
+  // React Flow hands these to every part and wire: one that is new at a render draws them all again, at each move of a
+  // dragged part. So they stay the same, and read what the last render had
+  const pressed = useRef<Presses>(null!);
+  pressed.current = {
+    onNodeClick: (e, n) => {
+      // the store is the one source of what is selected; a click says what changes
+      setWire(null);
+      api.select(
+        e.ctrlKey || e.metaKey
+          ? selection.includes(n.id)
+            ? selection.filter((s) => s !== n.id)
+            : [...selection, n.id]
+          : [n.id],
+      );
+      if (n.type === "part") onOpen(n.id);
+    },
+    onNodeDoubleClick: (_, n) => {
+      if (n.type === "part") return onEdit(n.id);
+      const at = drawingAt(n.id);
+      const words = at === null ? undefined : model.drawn?.[at];
+      if (locked || words === undefined || n.data.g.t !== "Text") return;
+      setHeld({ at: at!, words, g: n.data.g, model: model.name, key: ++opened.current });
+    },
+    onEdgeClick: (_, e) => {
+      const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
+      setWire(c ?? null);
+      api.select([]);
+    },
+  };
+  const [presses] = useState<Presses>(() => ({
+    onNodeClick: (e, n) => pressed.current.onNodeClick(e, n),
+    onNodeDoubleClick: (e, n) => pressed.current.onNodeDoubleClick(e, n),
+    onEdgeClick: (e, edge) => pressed.current.onEdgeClick(e, edge),
+  }));
+
   const selectedWire = wire ? `${wire.a} - ${wire.b}` : undefined;
   const latest = useRef(actions);
   latest.current = actions;
@@ -615,30 +663,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
             nodesDraggable={!locked}
             proOptions={{ hideAttribution: true }}
             {...wires.flow}
-            onNodeClick={(e, n) => {
-              // the store is the one source of what is selected; a click says what changes
-              setWire(null);
-              api.select(
-                e.ctrlKey || e.metaKey
-                  ? selection.includes(n.id)
-                    ? selection.filter((s) => s !== n.id)
-                    : [...selection, n.id]
-                  : [n.id],
-              );
-              if (n.type === "part") onOpen(n.id);
-            }}
-            onNodeDoubleClick={(_, n) => {
-              if (n.type === "part") return onEdit(n.id);
-              const at = drawingAt(n.id);
-              const words = at === null ? undefined : model.drawn?.[at];
-              if (locked || words === undefined || n.data.g.t !== "Text") return;
-              setHeld({ at: at!, words, g: n.data.g, model: model.name, key: ++opened.current });
-            }}
-            onEdgeClick={(_, e) => {
-              const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
-              setWire(c ?? null);
-              api.select([]);
-            }}
+            {...presses}
             onPaneClick={(e) => {
               if (tool) {
                 // T, ▭ or ╱ armed: the press places it
@@ -673,11 +698,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
               pannable
               zoomable
               ariaLabel="Overview of the diagram: click or drag to move the view"
-              // the parts: a frame round them would cover them
-              nodeColor={(n) =>
-                n.type === "drawing" ? "transparent" : n.selected ? "var(--text)" : "var(--line-strong)"
-              }
-              nodeStrokeColor={(n) => (n.type === "drawing" ? "transparent" : "var(--line-strong)")}
+              nodeColor={overviewFill}
+              nodeStrokeColor={overviewStroke}
               nodeStrokeWidth={3}
               nodeBorderRadius={2}
               maskColor="var(--surface-float)"

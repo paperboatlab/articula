@@ -119,8 +119,10 @@ end Wired;
   CHECK(std::ranges::find(listed, "PaperboatHardware.Parts.Servo") != listed.end());
   CHECK(std::ranges::none_of(listed, [](const json& name) { return name.get<std::string>().ends_with(".Pin"); }));
   // and Ctrl K and `/`, which read the libraries' text, list the same
+  const json read = op(omc, {{"op", "library_parts"}})["result"]["libraries"];
+  INFO(read.dump().substr(0, 600));
   std::vector<std::string> searched;
-  for (const json& library : op(omc, {{"op", "library_parts"}})["result"]["libraries"])
+  for (const json& library : read)
     if (library["name"] == "PaperboatHardware")
       for (const json& part : library["parts"]) searched.push_back(part[0]);
   CHECK(std::ranges::find(searched, "PaperboatHardware.RoverMk2") != searched.end());

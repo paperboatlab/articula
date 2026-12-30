@@ -61,6 +61,7 @@ export function NewClassSheet({
 
   return (
     <Dialog
+      type="sheet"
       help={HELP["new-class"]}
       title="New class"
       tags={[within || "workspace root"]}
@@ -69,11 +70,11 @@ export function NewClassSheet({
       onClose={() => !busy && onClose()}
       actions={
         <>
-          <Key type="submit" form="new-class-form" kind="primary" disabled={!valid || busy} busy={busy}>
-            {busy ? "Creating…" : "Create class"}
-          </Key>
           <Key onClick={onClose} disabled={busy}>
             Cancel
+          </Key>
+          <Key type="submit" form="new-class-form" kind="primary" disabled={!valid || busy} busy={busy}>
+            {busy ? "Creating…" : "Create class"}
           </Key>
         </>
       }

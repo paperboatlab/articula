@@ -52,16 +52,17 @@ export function RenameDialog({ ask, onClose }: { ask: RenameAsk; onClose: () => 
   };
   return (
     <Dialog
+      type="form"
       help={ask.help}
       title={ask.title}
       onClose={onClose}
       actions={
         <>
-          <Key kind="primary" disabled={waits} onClick={answer}>
-            Rename
-          </Key>
           <Key shortcut="Esc" onClick={onClose}>
             Cancel
+          </Key>
+          <Key kind="primary" disabled={waits} onClick={answer}>
+            Rename
           </Key>
         </>
       }

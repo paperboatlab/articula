@@ -1,6 +1,7 @@
 // boards.test.ts's page: the Simulate pane of Drive beside its place in the window, and the Boards, with a stand-in for
 // Articula's server that keeps runs of Drive and the Boards' texts (window.disk). window.run(over) is one run more,
-// window.drop(run) deletes one; ?kept has a Board of three cards already, and ?lost has it without one's copy.
+// window.drop(run) deletes one; ?kept has a Board of three cards already, ?lost has it without one's copy, and ?small
+// has its cards S and M, each with more variables than a line of it has room for.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "@paperboatlab/ui/window.css";
@@ -61,7 +62,9 @@ w.drop = (run) =>
     all[DRIVE].runs.filter((r) => r.run !== run),
     all[DRIVE].next,
   );
-const NAMES = ["time", "load.w", "load.phi", "motor.i"];
+const SMALL = location.search.includes("small");
+const MORE = SMALL ? ["load.flange_b.tau", "controller.gain.y"] : [];
+const NAMES = ["time", "load.w", "load.phi", "motor.i", ...MORE];
 const curves = (run: number, names: string[]) => {
   const t = Array.from({ length: 101 }, (_, i) => i / 50);
   const { J = 0.1, d = 0.1 } = (all[DRIVE].runs.find((r) => r.run === run)?.over ?? {}) as Record<string, number>;
@@ -75,11 +78,13 @@ w.disk = {};
 const revOf = (text: string) => String([...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
 if (location.search.includes("kept")) {
   const runs = all[DRIVE].runs;
+  const vars = SMALL ? NAMES.slice(1) : ["load.w"];
   const cards = [[runs[0], runs[1]], [runs[1]], [runs[2]]].map((of, i): BoardCard => {
     const id = `c${i + 1}`;
-    const kept = of.map((r) => copyOf(r, curves(r.run, ["load.w"])));
+    const kept = of.map((r) => copyOf(r, curves(r.run, vars)));
     w.disk[`heavier-load/${id}.json`] = JSON.stringify({ runs: kept });
-    return { id, kind: "run", model: "Drive", file: "Drive.mo", vars: ["load.w"], size: "L", pinned: pinnedTo(of) };
+    const size = SMALL ? (["S", "M", "S"] as const)[i] : "L";
+    return { id, kind: "run", model: "Drive", file: "Drive.mo", vars, size, pinned: pinnedTo(of) };
   });
   const text = (name: string, of: BoardCard[]) => BOARDS.writeBoard(BOARDS.readBoard({ name, columns: 6, cards: of }));
   if (location.search.includes("lost")) delete w.disk["heavier-load/c2.json"];

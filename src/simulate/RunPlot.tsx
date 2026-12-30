@@ -28,6 +28,7 @@ import {
   signalOf,
   unitOf,
 } from "./plots.ts";
+import { useNamesLine } from "./namesLine.ts";
 import { fmt, runColour } from "./runWords.ts";
 
 const PICKER_W = 288;
@@ -435,6 +436,8 @@ export type RunPlotProps = {
   /** What an export from the plot did, or why it failed. */
   onNotice?: Notice;
   className?: string;
+  /** A small Board card: its names are one line over the plot (namesLine.ts), and it has one plot. */
+  small?: boolean;
 };
 
 /** One plot with its variable chips over it and the variable picker opened beside it (+). */
@@ -450,8 +453,10 @@ export function RunPlot({
   plotKey = "",
   onNotice,
   className,
+  small = false,
 }: RunPlotProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
   const addBtnRef = useRef<HTMLButtonElement>(null);
   const [picker, setPicker] = useState<{ open: boolean; swapFor: string | null }>({ open: false, swapFor: null });
 
@@ -517,9 +522,29 @@ export function RunPlot({
 
   const key = `${plotKey} ${plot.kind}`;
 
+  // A small card has room for one plot: of several runs' plots, one for each variable, it draws the first.
+  const only = small && several && !xy ? made[0]?.name : undefined;
+  const marks = legend && several && !empty;
+  const fit = useNamesLine(
+    rootRef,
+    lineRef,
+    small,
+    JSON.stringify([called, [...lostByName.keys()], unitDiffs, only, marks && shownRuns.map((r) => r.id)]),
+    visiblePicks.some((n) => unitOf(plot, runs, fig, n)),
+  );
+  // names that wait at the line's end: all but the one drawn, or those that don't fit
+  const waits = (n: string, i: number) => (only !== undefined ? n !== only : small && i >= fit.names);
+  const waitingNames = visiblePicks.filter(waits).length;
+
   return (
     <div className={`run-plot${className ? ` ${className}` : ""}`} ref={rootRef} data-plot="">
-      <div className="chips" role="list" aria-label="Plotted variables">
+      <div
+        className="chips"
+        ref={lineRef}
+        role="list"
+        aria-label="Plotted variables"
+        title={waitingNames ? called.slice(0, visiblePicks.length).join(", ") : undefined}
+      >
         {visiblePicks.map((n, i) => {
           const here = (newest && nameIn(newest, plot, n)) || n;
           const m = lostByName.get(n);
@@ -529,7 +554,12 @@ export function RunPlot({
           const chipStyle =
             !several && !xy && !m ? ({ "--trace": `var(--series-${(i % COLOURS) + 1})` } as CSSProperties) : undefined;
           return (
-            <span key={n} role="listitem" className={`chip${m ? " gone" : ""}`} style={chipStyle}>
+            <span
+              key={n}
+              role="listitem"
+              className={`chip${m ? " gone" : ""}${waits(n, i) ? " waits" : ""}`}
+              style={chipStyle}
+            >
               {m ? (
                 <button
                   type="button"
@@ -573,6 +603,21 @@ export function RunPlot({
             </span>
           );
         })}
+        {small && visiblePicks.length > 1 && (
+          <span className={`chips-more${waitingNames ? "" : " waits"}`} aria-hidden={!waitingNames}>
+            and <span style={{ minWidth: `${String(visiblePicks.length).length}ch` }}>{waitingNames || 1}</span> more
+          </span>
+        )}
+        {small &&
+          marks &&
+          shownRuns.map((r) => (
+            <span key={r.id} className={`chips-run${fit.runs ? "" : " waits"}`}>
+              <svg viewBox="0 0 14 4" aria-hidden="true">
+                <path d="M0 2h14" className="run-trace" style={runColour(fig.places[r.id])} />
+              </svg>
+              Run {r.id}
+            </span>
+          ))}
         <button
           ref={addBtnRef}
           type="button"
@@ -595,7 +640,7 @@ export function RunPlot({
           {why}
         </p>
       ))}
-      {legend && several && !empty && (
+      {marks && !small && (
         <p className="fig-legend">
           {shownRuns.map((r) => (
             <span key={r.id}>
@@ -611,7 +656,7 @@ export function RunPlot({
       {several && !xy && !empty ? (
         <Compared
           key={key}
-          plots={made}
+          plots={small ? made.slice(0, 1) : made}
           unit={(name) => unitOf(plot, runs, fig, name) || undefined}
           onNotice={onNotice}
         />

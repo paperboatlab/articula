@@ -2,7 +2,7 @@
 // search's line of help.
 import { Icon, type SearchItem } from "@paperboatlab/ui";
 import { BlockIcon, iconPortPoint, placeIconPorts, plateSize, type IconDef } from "@paperboatlab/ui/canvas";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { IconArt } from "../icon/art.tsx";
 import type { OmcClient } from "../omc/omc.ts";
 import { BUILTIN, short } from "../store/looks.ts";
@@ -16,9 +16,23 @@ export function ClassArt({ cls, got, none = null }: { cls: string; got: ClassIco
   return none;
 }
 
-/** A search row's head, as large as Simplicial's block marks: the part's icon once its row has been in view and its
- *  turn has come, else the library's mark, in the same place. A kept one is drawn a moment after its row, and the mark
- *  doesn't show in between. */
+/** A search row's place for a part's icon, in px (styles.css .part-mark). */
+const PLACE = { w: 24, h: 22 };
+
+/** Shows of `art` what it draws, without the margin of its plate, as large as the place takes it. */
+function fill(art: SVGSVGElement) {
+  const drawn = art.getBBox();
+  if (!drawn.width && !drawn.height) return;
+  // a level or upright line has no height or no width: it counts as 1 of its units, so that it still shows
+  const [w, h] = [Math.max(drawn.width, 1), Math.max(drawn.height, 1)];
+  const k = Math.min(PLACE.w / w, PLACE.h / h);
+  art.setAttribute("viewBox", `${drawn.x - (w - drawn.width) / 2} ${drawn.y - (h - drawn.height) / 2} ${w} ${h}`);
+  art.setAttribute("width", String(w * k));
+  art.setAttribute("height", String(h * k));
+}
+
+/** A search row's head: the part's icon once its row has been in view and its turn has come, else the library's mark,
+ *  in the same place. A kept one is drawn a moment after its row, and the mark doesn't show in between. */
 export function PartMark({ omc, cls }: { omc: OmcClient; cls: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const [view, setView] = useState(false);
@@ -30,11 +44,15 @@ export function PartMark({ omc, cls }: { omc: OmcClient; cls: string }) {
     return () => watch.disconnect();
   }, []);
   const got = useClassIcon(omc, cls, view);
-  const { w, h } = plateSize(got?.icon ?? {});
+  // once the icon is in the row, and again after whatever drew it anew
+  useLayoutEffect(() => {
+    const art = box.current!.querySelector<SVGSVGElement>("svg.icon-art");
+    if (art) fill(art);
+  });
   const mark = <Icon name="a-library" />;
   const coming = !seen.current && !!(got?.art?.length || got?.icon?.g.length);
   return (
-    <span className="part-mark" ref={box} style={{ "--part-scale": Math.min(22 / w, 20 / h) } as object}>
+    <span className="part-mark" ref={box}>
       {seen.current ? <ClassArt cls={cls} got={got} none={mark} /> : coming ? null : mark}
     </span>
   );

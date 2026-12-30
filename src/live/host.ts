@@ -1,9 +1,10 @@
 // This computer's own window while `paperboat share` shares its open hub. The shown file is then the same live text the
 // guests type in: the window's server passes its live requests and sockets on to the share (server/src/live_share.hpp).
 // This is the page's way to the share, and what goes from the live text to the file's own view when the share ends.
-import { connect, FileTextSession, type Reach, reachBeside } from "@paperboatlab/collab/client";
+import { connect, type Reach, reachBeside } from "@paperboatlab/collab/client";
 import { merge3 } from "@paperboatlab/collab/merge";
 import { eventSocket } from "@paperboatlab/ui/workspace";
+import { DrawnSession } from "./drawnSession.ts";
 import { closeLive, heardMoved, openLives } from "./open.ts";
 import type { LiveFile, Link } from "./types.ts";
 
@@ -24,9 +25,9 @@ function shareReach(hub: string, opened: () => void): Reach {
 }
 
 /** A session that knows what the file holds: the share says when it has written. */
-export class HostSession extends FileTextSession {
+export class HostSession extends DrawnSession {
   private file?: string;
-  protected put(model: Parameters<FileTextSession["put"]>[0]) {
+  protected put(model: Parameters<DrawnSession["put"]>[0]) {
     super.put(model);
     // not before the join: the two are alike then too, and the text is empty
     if (this.live.version >= 0 && this.live.written === this.live.version) this.file = this.prefix(0);

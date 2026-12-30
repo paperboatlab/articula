@@ -39,7 +39,7 @@ import type { StudioModel } from "../model/types.ts";
 import { goneRefused } from "../store/gone.ts";
 import { type Actions, notWritten, written } from "../store/index.tsx";
 import { endedWords } from "../live/hub.ts";
-import { between } from "../live/draw.ts";
+import { between } from "../live/lines.ts";
 import { carriedOf, closedWith, inFile, textHeld, tookCarried } from "../live/host.ts";
 import { minimal } from "../live/liveText.ts";
 import type { LiveFile } from "../live/types.ts";

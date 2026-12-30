@@ -6,6 +6,7 @@ import { goneBy, hubGoneWords } from "@paperboatlab/ui/gone-words";
 import { eventSocket, sharedHubPage } from "@paperboatlab/ui/workspace";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { OmcCalls, OmcClient } from "../omc/omc.ts";
+import { DrawnSession } from "./drawnSession.ts";
 import { endLive, endShare, hostLink } from "./host.ts";
 import { closeLive, connectWith, heardMoved, leaveLive, refused, resumeLive, showLive, unwritten } from "./open.ts";
 import type { LiveFile } from "./types.ts";
@@ -52,8 +53,9 @@ function guestLink(path: string) {
   let revoked = () => {};
   /** Who this text asks the hub as. */
   let as = actor;
-  const c = connect({
+  const c = connect<DrawnSession>({
     path,
+    open: (options) => new DrawnSession(options),
     reach: {
       ...reachBeside("live/"),
       // the event stream over a socket: it holds none of the six connections a browser has to the hub's address

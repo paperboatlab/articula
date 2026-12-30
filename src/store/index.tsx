@@ -52,7 +52,7 @@ import { forgetIcons } from "../library/classIcon.ts";
 import { classLook, type IconCache } from "./looks.ts";
 import { goneWords, paced, pointerWatch } from "./follow.ts";
 import { type Gone, goneRefused } from "./gone.ts";
-import { drawLive, type IconEdit, type LiveModel, useDraws } from "../live/draw.ts";
+import { drawLive, type IconEdit, type LiveModel, Overtaken, useDraws } from "../live/draw.ts";
 import { inSharedHub, saveUnwritten, useLiveFile } from "../live/hub.ts";
 import { inTrash, rejoinLive } from "../live/open.ts";
 import { closedWith, forgetClosed, typingFits } from "../live/host.ts";
@@ -1201,6 +1201,7 @@ export function useStudioStore(
       if (!live || live === "wait") throw new Error("Nothing changed: the shared hub doesn't answer");
       await change(live);
       const { saved, movedOn, why } = await live.save();
+      if (live.overtaken()) throw new Overtaken();
       await own(refresh);
       // moved on: the hub has this change, and somebody's newer words are on their way to the file
       if (!saved && !movedOn) throw new Error(`Not in the file yet: ${why ?? "the shared hub doesn't answer"}`);
@@ -1223,11 +1224,17 @@ export function useStudioStore(
         const calls: string[] = [];
         const graphics: GraphicEdit[] = [];
         const free: string[] = [];
+        // a part that another took out meanwhile has nothing left to move
+        const gone = (move: Move) =>
+          current.current?.name === cls && !current.current.components.some((c) => c.name === move.part);
+        const there = (move: Move) => !stays(move) && !gone(move);
         for (const one of due())
-          if (typeof one === "string" || "part" in one) calls.push(await callOf(one, of));
-          else if ("graphic" in one) graphics.push(one.graphic);
+          if (typeof one === "string") calls.push(await callOf(one, of));
+          else if ("part" in one) {
+            if (there(one)) calls.push(await callOf(one, of));
+          } else if ("graphic" in one) graphics.push(one.graphic);
           else if ("diagram" in one) {
-            for (const move of one.diagram.moves) if (!stays(move)) calls.push(await callOf(move, of));
+            for (const move of one.diagram.moves) if (there(move)) calls.push(await callOf(move, of));
             calls.push(...one.diagram.exprs);
             graphics.push(...one.diagram.graphics);
           } else if ("free" in one) free.push(...one.free);
@@ -1369,22 +1376,29 @@ export function useStudioStore(
   );
   /** `edit` and `save` as they are by now: what waited for a move goes through them (the file's live text is another). */
   const editNow =
-    useRef<
-      (
-        exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>),
-        again?: () => Promise<boolean>,
-      ) => Promise<void>
-    >(undefined);
-  /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it.
-   *  `again`: given for a part added, asked once it is in: true when it was taken back and is to be added anew, from the
-   *  model as it is then. */
+    useRef<(exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>)) => Promise<void>>(undefined);
+  /** `job`, and again while it was overtaken in a shared hub: another's change of the same lines was taken first, or of
+   *  the name it gave (#629). What is there is read, and the job works its change out again on it. */
+  const inTurns = useCallback(
+    async <T,>(job: () => Promise<T>): Promise<T> => {
+      for (let turn = 1; ; turn++) {
+        try {
+          return await job();
+        } catch (e) {
+          const theirs = e instanceof Overtaken || (!!live && / is taken$/.test((e as Error).message));
+          if (turn === 4 || !theirs) throw e;
+          await own(refresh);
+        }
+      }
+    },
+    [live, own, refresh],
+  );
+
+  /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it. */
   const edit = useCallback(
-    (
-      exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>),
-      again?: () => Promise<boolean>,
-    ): Promise<void> => {
+    (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>)): Promise<void> => {
       // worked out once the model is in its file's new place, where this waited for one
-      if (onTheWay.current) return inPlace(() => editNow.current!(exprs, again));
+      if (onTheWay.current) return inPlace(() => editNow.current!(exprs));
       // the class and file as the edit was made, not as they are when its turn comes
       const m = current.current;
       const of = m ? { model: m.name, from: m.file } : undefined;
@@ -1394,22 +1408,9 @@ export function useStudioStore(
         const asked = m ? await atHome(async () => exprs(shows(of) ? current.current! : m)) : [];
         return asked.length ? run(asked, of) : "";
       };
-      const inItsTurn = async () => {
-        for (let turn = 0; ; turn++) {
-          const last = !again || turn === 2;
-          try {
-            const words = await once();
-            if (last || !(await again())) return words;
-          } catch (e) {
-            // somebody took the name while the server answered (#629): what is there is read, and the part named anew
-            if (last || !/ is taken$/.test((e as Error).message)) throw e;
-            await own(refresh);
-          }
-        }
-      };
       return locked.current
         ? writable()
-        : change(inItsTurn, of).then(
+        : change(() => inTurns(once), of).then(
             (words) => say(words),
             (e: Error) => {
               failed(e);
@@ -1417,7 +1418,7 @@ export function useStudioStore(
             },
           );
     },
-    [change, failed, inPlace, atHome, own, refresh, run, say, shows, writable],
+    [change, failed, inPlace, inTurns, atHome, run, say, shows, writable],
   );
   editNow.current = edit;
 
@@ -1441,9 +1442,11 @@ export function useStudioStore(
           ...{ was: { ...was, g: was.g.map(unnumbered) }, now: drawnOn(was, clean), bases: d.of.iconBases ?? [] },
           ...{ extent: d.of.iconExtent ?? plateExtent(d.of.icon), old: ledger.current.shapes },
         };
-        if (live)
-          await inLive(async (text) => isIn(await drawLive(omc, text, m.file!, m.name, { exprs, icon }, "typed")));
-        else {
+        if (live) {
+          const draw = async (text: LiveFile) =>
+            isIn(await drawLive(omc, text, m.file!, m.name, { exprs, icon }, "typed"));
+          await inTurns(() => inLive(draw));
+        } else {
           const set = () => omc.op<{ gone: string[] }>("set_icon", { ...at, icon, calls: calls() });
           isIn((await own(set)).gone);
           journal.current.steps.push({ icon });
@@ -1469,7 +1472,7 @@ export function useStudioStore(
         else if (made) redraw(); // drawn on while this was written
       }
     },
-    [omc, live, inLive, own, atHome, placeOf, redraw, refresh, setDirty, setDrawn, textOfModel],
+    [omc, live, inLive, inTurns, own, atHome, placeOf, redraw, refresh, setDirty, setDrawn, textOfModel],
   );
 
   /** A save wrote `into`: what it wrote over what (`wrote`), and the texts kept of it. Nothing is unsaved. */
@@ -1646,8 +1649,9 @@ export function useStudioStore(
   const again = useCallback(
     (which: "undoDraw" | "redoDraw") =>
       void enqueue(() =>
-        inLive((text) => {
+        inLive(async (text) => {
           if (!text[which === "undoDraw" ? "canUndoDraw" : "canRedoDraw"]()) return; // pressed once more than there is
+          if (!(await text.flush())) throw new Error("Nothing changed: the shared hub doesn't answer");
           if (!text[which]()) throw new Error("Nothing changed: somebody else has changed those lines since");
         }),
       ).then(
@@ -1914,18 +1918,7 @@ export function useStudioStore(
           const now = nameIn(without(m, instead), into.signal, into.bus, name);
           return !now.why && (joins || !now.joins);
         };
-        // two people who name a signal at the same moment (as in `place`): the one the shared hub took second is asked again
-        const second = async () => {
-          const m = current.current;
-          const into = m && intoBus(m, a, b);
-          if (again || !into || typeof live !== "object" || !live.overtaken()) return false;
-          const [from, to] = namedEnds(m, into, name);
-          const theirs = { ...m, connections: m.connections.filter((w) => w.a !== from || w.b !== to) };
-          if (asTold(theirs, into)) return false;
-          let back = false;
-          await inLive((text) => (back = text.undoDraw()));
-          return back;
-        };
+        // two people who name a signal at the same moment: the one the shared hub took second is asked again
         await edit((m) => {
           const into = intoBus(m, a, b);
           if (into && !asTold(m, into)) {
@@ -1937,7 +1930,7 @@ export function useStudioStore(
           return into && !joins
             ? [{ free: busesAt(m, into.bus).map((bus) => `${bus}.${name}`) }, ...plan.exprs]
             : plan.exprs;
-        }, second).catch(() => undefined);
+        }).catch(() => undefined);
         return !again;
       },
       async draw(tool, at, y) {
@@ -1960,7 +1953,10 @@ export function useStudioStore(
           {
             diagram: {
               moves: parts,
-              exprs: lines.map(([wire, line]) => x.routeConnection(now.name, wire, line)),
+              // a wire that another took out meanwhile isn't routed
+              exprs: lines
+                .filter(([wire]) => now.connections.some((w) => w.a === wire.a && w.b === wire.b))
+                .map(([wire, line]) => x.routeConnection(now.name, wire, line)),
               graphics: graphicEdits(m, now, changes).map((one) => one.graphic),
             },
           },
@@ -1982,7 +1978,12 @@ export function useStudioStore(
         const gone = [...drawings].sort((a, b) => b - a).map((at): [number, GraphicChange] => [at, { now: null }]);
         try {
           removeExprs(m, names, wires); // what it refuses, it says before anything goes
-          await edit((now) => [...removeExprs(now, names, wires), ...graphicEdits(m, now, gone)]);
+          await edit((now) => {
+            // what another took out meanwhile is gone already
+            const parts = names.filter((n) => now.components.some((c) => c.name === n));
+            const still = wires.filter((w) => now.connections.some((o) => o.a === w.a && o.b === w.b));
+            return [...removeExprs(now, parts, still), ...graphicEdits(m, now, gone)];
+          });
         } catch (e) {
           setNotice({ text: (e as Error).message, failed: true });
         }
@@ -1990,15 +1991,8 @@ export function useStudioStore(
       },
       async place(cls, from, dropped) {
         let name: string | null = null;
-        // two people who add at the same moment pick one name (#629): the one the shared hub took second takes theirs
-        // back, to add it anew
-        const second = async () => {
-          if (typeof live !== "object" || !live.overtaken()) return false;
-          if ((current.current?.components.filter((c) => c.name === name).length ?? 0) < 2) return false;
-          let back = false;
-          await inLive((text) => (back = text.undoDraw()));
-          return back;
-        };
+        // two people who add at the same moment pick one name (#629): the one the shared hub took second is worked out
+        // again, and picks another
         return edit(async (m) => {
           const { inner, named } = await classLook(omc, looks.current, cls, "");
           name = freshName(
@@ -2007,7 +2001,7 @@ export function useStudioStore(
             inner ?? named,
           );
           return [x.addComponent(m.name, cls, name, freeSpot(m, from ?? centre.current?.(), dropped))];
-        }, second).then(
+        }).then(
           () => name,
           () => null,
         );

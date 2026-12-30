@@ -144,3 +144,85 @@ test("a drawing whose lines somebody changed is not taken back, and is no step a
   assert.equal(file(), now);
   assert.equal(ada.canUndoDraw(), false);
 });
+
+/** Ada's and Ben's windows of one text, each with a server that writes what it is asked over the part's line in the text
+ *  it is sent. Neither hears of the other until the hub settles: what both draw before that, they draw at once. */
+async function two() {
+  const hub = memoryHub({ "Rig.mo": RIG });
+  const ada = liveText("Rig.mo", hub.window("Rig.mo", "Ada", 1));
+  const ben = liveText("Rig.mo", hub.window("Rig.mo", "Ben", 2));
+  await hub.settle();
+  const server = async (_: string, said: Record<string, unknown>) => {
+    const [part, now] = (said.edit as { exprs: string[] }).exprs as [string, string];
+    return { text: String(said.text).replace(new RegExp(` {2}Amp ${part}\\b.*\\n`), now) };
+  };
+  /** As the store draws: the drawing made, then saved. Answers whether it was taken back. */
+  const draw = async (live: ReturnType<typeof liveText>, part: string, now: string) => {
+    await drawLive({ op: server } as unknown as OmcCalls, live, "/lab/Rig.mo", "Rig", { exprs: [part, now] });
+    await live.save();
+    return live.overtaken();
+  };
+  return { hub, ada, ben, draw, file: () => hub.text("Rig.mo") };
+}
+const at = (part: string, x: number) => `  Amp ${part}(x = ${x}) "moved";\n`;
+
+test("of two drawings of the same part at once, the second is taken back whole and not written into the first", async () => {
+  const { hub, ada, ben, draw, file } = await two();
+  assert.equal(await draw(ada, "b", at("b", 1111)), false);
+  assert.equal(await draw(ben, "b", at("b", 2222)), true);
+  await hub.settle();
+  const adas = RIG.replace("  Amp b;\n", at("b", 1111));
+  assert.deepEqual([file(), ada.text(), ben.text()], [adas, adas, adas]);
+  assert.equal(ben.canUndoDraw(), false, "what was taken back is no step");
+
+  // worked out again on what is there, the later one wins, and the first can't take it back
+  assert.equal(await draw(ben, "b", at("b", 2222)), false);
+  await hub.settle();
+  const bens = RIG.replace("  Amp b;\n", at("b", 2222));
+  assert.deepEqual([file(), ada.text(), ben.text()], [bens, bens, bens]);
+  assert.equal(ada.undoDraw(), false);
+});
+
+test("of a part taken out and moved at once, neither is written into the other", async () => {
+  const { hub, ada, ben, draw, file } = await two();
+  await draw(ada, "b", "");
+  assert.equal(await draw(ben, "b", at("b", 2222)), true);
+  await hub.settle();
+  assert.equal(file(), RIG.replace("  Amp b;\n", ""));
+  assert.equal(ben.text(), file());
+});
+
+test("drawings of different parts at once both stand", async () => {
+  const { hub, ada, ben, draw, file } = await two();
+  await draw(ada, "a", at("a", 1111));
+  await draw(ben, "b", at("b", 2222));
+  await hub.settle();
+  assert.equal(file(), RIG.replace("  Amp a(k = 2);\n", at("a", 1111)).replace("  Amp b;\n", at("b", 2222)));
+  assert.deepEqual([ada.text(), ben.text()], [file(), file()]);
+  assert.deepEqual([ada.canUndoDraw(), ben.canUndoDraw()], [true, true]);
+});
+
+test("an undo that another's drawing of the same lines came before is not made", async () => {
+  const { hub, ada, ben, draw, file } = await two();
+  await draw(ada, "b", at("b", 1111));
+  await hub.settle();
+  await draw(ben, "b", at("b", 2222));
+  assert.equal(ada.undoDraw(), true, "Ada hasn't heard of Ben's yet");
+  await ada.save();
+  assert.equal(ada.overtaken(), true);
+  await hub.settle();
+  assert.equal(file(), RIG.replace("  Amp b;\n", at("b", 2222)));
+  assert.equal(ada.text(), file());
+  assert.equal(ada.undoDraw(), false);
+});
+
+test("of two drawings that say the same, the second finds nothing left to do", async () => {
+  const { hub, ada, ben, draw, file } = await two();
+  await draw(ada, "b", at("b", 1111));
+  assert.equal(await draw(ben, "b", at("b", 1111)), true);
+  await hub.settle();
+  assert.equal(await draw(ben, "b", at("b", 1111)), false);
+  await hub.settle();
+  assert.equal(file(), RIG.replace("  Amp b;\n", at("b", 1111)));
+  assert.equal(ben.canUndoDraw(), false);
+});

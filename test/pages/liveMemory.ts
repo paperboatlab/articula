@@ -1,10 +1,10 @@
 // A shared hub's live text in memory, for tests of src/live and of what draws into it: one ordered session per file, and
 // each `window()` a page's connection to it. `await hub.settle()` delivers what is on the way.
-import { FileTextSession } from "@paperboatlab/collab/client";
 import { type Batch, matchesPosition, OrderedSession } from "@paperboatlab/collab/core";
 import { TextPresenceRelay } from "@paperboatlab/collab/presence";
 import type { Ask } from "@paperboatlab/collab/session";
 import { fileText } from "@paperboatlab/collab/text";
+import { DrawnSession } from "../../src/live/drawnSession.ts";
 import type { Link } from "../../src/live/types.ts";
 
 type Frame = Record<string, unknown>;
@@ -84,7 +84,7 @@ export function memoryHub(files: Record<string, string>) {
         }
         return { status: 200, body: at() };
       };
-      const session = new FileTextSession({
+      const session = new DrawnSession({
         window: id,
         path,
         text: "",

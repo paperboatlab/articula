@@ -1,63 +1,24 @@
 // This computer's own window while `paperboat share` shares its open hub. The shown file is then the same live text the
 // guests type in: the window's server passes its live requests and sockets on to the share (server/src/live_share.hpp).
 // This is the page's way to the share, and what goes from the live text to the file's own view when the share ends.
-import { connect, FileTextSession, type LiveStream, type Reach, reachBeside } from "@paperboatlab/collab/client";
+import { connect, FileTextSession, type Reach, reachBeside } from "@paperboatlab/collab/client";
 import { merge3 } from "@paperboatlab/collab/merge";
+import { eventSocket } from "@paperboatlab/ui/workspace";
 import { closeLive, heardMoved, openLives } from "./open.ts";
 import type { LiveFile, Link } from "./types.ts";
 
 const lines = (text: string) => text.replace(/\r\n?/g, "\n");
 
-/** The share's event stream as one of the server's WebSockets, as the server closes a connection after each answer. Like
- *  an `EventSource` it opens again by itself, and is closed for good when the share lets this window in no more. `opened`
- *  hears of each time it opens: nothing said while it was down is said again. */
-export function eventSocket(url: URL, opened?: () => void): LiveStream {
-  let state = 0, // an EventSource's: 0 connecting, 1 open, 2 closed
-    socket: WebSocket,
-    again: ReturnType<typeof setTimeout> | undefined;
-  const stream: LiveStream = {
-    get readyState() {
-      return state;
-    },
-    onopen: null,
-    onmessage: null,
-    onerror: null,
-    close() {
-      state = 2;
-      clearTimeout(again);
-      socket.close();
-    },
-  };
-  const dial = () => {
-    socket = new WebSocket(url);
-    socket.onmessage = ({ data }) => {
-      if (state === 2) return;
-      // the server's word that the share has the stream; an event is JSON
-      if (data !== "open") return stream.onmessage?.({ data: String(data) });
-      state = 1;
-      stream.onopen?.();
-      opened?.();
-    };
-    socket.onclose = ({ code }) => {
-      if (state === 2) return;
-      state = code === 4401 || code === 4403 ? 2 : 0;
-      stream.onerror?.();
-      if (state === 0) again = setTimeout(dial, 1000);
-    };
-  };
-  dial();
-  return stream;
-}
-
-/** The share's live routes for the hub `hub`, passed on by this window's server. */
+/** The share's live routes for the hub `hub`, passed on by this window's server. `opened` hears of each time the event
+ *  stream opens: nothing said while it was down is said again. */
 function shareReach(hub: string, opened: () => void): Reach {
   const base = `live/${hub}/`;
   return {
     ...reachBeside(base),
     events(window) {
-      const url = new URL(`${base}events?window=${window}`, location.href);
-      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-      return eventSocket(url, opened);
+      const stream = eventSocket(`${base}events?window=${window}`);
+      stream.addEventListener("open", opened);
+      return stream;
     },
   };
 }

@@ -166,7 +166,7 @@ json pack_station(Omc& omc, const json& in, const Session& session, const fs::pa
 // "status": it builds first, minutes); "stop" ends one.
 json op_export(Omc& omc, const json& in, const Session& session) {
   const std::string mode = in.value("mode", "");
-  if (mode == "status") return serve_status(in.value("port", 0), in.value("offset", 0));
+  if (mode == "status") return serve_status(in.value("port", 0), static_cast<std::size_t>(in.value("offset", 0)));
   if (mode == "stop") return serve_stop(in.value("port", 0));
   if (mode != "serve") throw say("articula.msg.bad-request", {{"why", "export mode is serve, status or stop"}});
   auto at = std::make_unique<TempDir>(kExportFolder);

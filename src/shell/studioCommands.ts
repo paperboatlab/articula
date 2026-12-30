@@ -450,5 +450,5 @@ export function useStudioCommands(o: StudioCommandsOf) {
     ],
     [boards.close, commands, parts, workspace],
   );
-  return { commands, helpProvider, searchItems, shot, textKeys };
+  return { commands, helpProvider, parts, searchItems, shot, textKeys };
 }

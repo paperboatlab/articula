@@ -6,6 +6,7 @@ import type { ClassUses, Renamed } from "../rename.ts";
 import type { Shape } from "../viewport3d/shapes.ts";
 import { tookFile, type TrashItem } from "@paperboatlab/ui/files";
 import { forOmc, type ModelSetup, readSetup, type SolverChoice } from "../simulate/solver.ts";
+import { say as words } from "../messages.ts";
 import { useUndo, type IconDef } from "@paperboatlab/ui/canvas";
 import type { Message } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
@@ -23,7 +24,7 @@ import type {
   Xy,
 } from "../model/types.ts";
 import { drawingAt, drawingId } from "../model/drawings.ts";
-import { type FilesNews, isOtherFile, type KeptRuns, type Of, ofFile, type OmcCalls } from "../omc/omc.ts";
+import { type FilesNews, isOtherFile, type KeptRuns, type Of, ofFile, type OmcCalls, type OpArgs } from "../omc/omc.ts";
 import type { KeptRun, OmcClient, OmcStatus, SharedRun } from "../omc/omc.ts";
 import type { Curves, Read } from "../simulate/plots.ts";
 import type { OpenRun } from "../simulate/runFiles.ts";
@@ -471,6 +472,9 @@ export const exampleWords = (name: string) =>
  *  history it is of (#607), and a question, which would load the file again that the window left, as by a Save as. */
 const LEFT = new Error("another model shows");
 
+/** The server's refusal of a window whose folder or hub isn't the open one. */
+const OTHER_HUB = "articula.msg.other-hub";
+
 /** Two windows with a class of one name in two files take it from each other: how often each is at it again. */
 const TURNS = 5;
 const WRITES_HELD = 50; // of those that the Text view hasn't taken in
@@ -859,6 +863,23 @@ export function useStudioStore(
 
   /** `job`, and once more on this window's own file when omc's class of that name is another file's. */
   const own = useCallback(<T,>(job: () => Promise<T>) => byTurns(job, reload), [reload]);
+  /** `job`, a part of a change to the shown model. Refused because another window opened another folder or hub, the
+   *  change is not dropped: it waits for this window's own, unsaved meanwhile, and `job` is asked again on the model
+   *  loaded anew. Only the window's Discard lets it go. */
+  const atHome = useCallback(
+    async <T,>(job: () => Promise<T>): Promise<T> => {
+      for (let left = false; ; left = true) {
+        try {
+          if (left) await reload();
+          return await job();
+        } catch (e) {
+          if ((e as { id?: string }).id !== OTHER_HUB || !omc.away) throw e;
+          await omc.home();
+        }
+      }
+    },
+    [omc, reload],
+  );
   /** `job`, which names the class `of` and its file, for what isn't in the queue. Where omc holds another file's class of
    *  that name: the shown model is loaded again, then `job` once more; another tab's is loaded for `job` alone, and the
    *  shown one after it. Not for a `question` of the shown model alone, nor from a folder that the window has left: its
@@ -918,11 +939,11 @@ export function useStudioStore(
   /** The class's text as omc has it, or null when omc can't say. */
   const textOfModel = useCallback(
     async (of: Of) =>
-      own(() => omc.call(`list(${of.model})`, of)).then(
+      atHome(() => own(() => omc.call(`list(${of.model})`, of))).then(
         (t) => String(parseValue(t)),
         () => null,
       ),
-    [omc, own],
+    [omc, own, atHome],
   );
 
   /** The class's text, before this window changes it: what another window has changed by now is read first, so that it
@@ -931,22 +952,22 @@ export function useStudioStore(
     async (of: Of) => {
       const text = await textOfModel(of);
       const m = current.current;
-      if (text !== null && m?.name === of.model && texts.current.get(m) !== text) await refresh();
+      if (text !== null && m?.name === of.model && texts.current.get(m) !== text) await atHome(() => refresh());
       return text;
     },
-    [refresh, textOfModel],
+    [atHome, refresh, textOfModel],
   );
 
   /** The part's Placement as its class has it now, kept for an undo to put it back as it is written. */
   const placeOf = useCallback(
     async (of: Of, part: string) => {
-      const annotation = await own(() => omc.call(`getElementAnnotation(${of.model}.${part})`, of));
+      const annotation = await atHome(() => own(() => omc.call(`getElementAnnotation(${of.model}.${part})`, of)));
       const written = x.recordIn(String(parseValue(annotation)), "Placement");
       const at = current.current?.components.find((c) => c.name === part)?.placement;
       if (at) asWritten.set(at, written);
       return written;
     },
-    [omc, own],
+    [omc, own, atHome],
   );
 
   // what a shared hub wrote of the live text is read back into the model: a guest's server has the file already and
@@ -1140,12 +1161,16 @@ export function useStudioStore(
       const each = asked.map(async (one): Promise<(T | string)[]> => {
         const [, part, cls, of] =
           (typeof one === "string" && /^addComponent\((\w+), ([\w.]+), ([\w.]+), annotate=/.exec(one)) || [];
-        const asks = cls && (await classLook(omc, looks.current, cls, "")).inner !== undefined;
+        const asked: OmcCalls = {
+          call: (expr, of) => atHome(() => omc.call(expr, of)),
+          op: <T,>(name: string, args?: OpArgs) => atHome(() => omc.op<T>(name, args)),
+        };
+        const asks = cls && (await classLook(asked, looks.current, cls, "")).inner !== undefined;
         return asks ? [one, x.setInner(of!, part!)] : [one];
       });
       return (await Promise.all(each)).flat();
     },
-    [omc],
+    [omc, atHome],
   );
 
   /** `change` made in the shared hub's live text, then written and read back. */
@@ -1216,9 +1241,9 @@ export function useStudioStore(
           // without that edit, the changes are the file's own text with these calls in it
           const left = takenBack(journal.current, saves, changes);
           const ask = { ...of, ...back, ...(left ? { calls: callsOf(left.journal, saves) } : {}) };
-          const kept = await own(() => omc.op<{ own: boolean }>("put_back", ask));
+          const put = await atHome(() => own(() => omc.op<{ own: boolean }>("put_back", ask)));
           still();
-          if (left && kept.own) {
+          if (left && put.own) {
             journal.current = left.journal;
             did.sent.push(...left.did.sent);
             did.took.push(...left.did.took);
@@ -1227,7 +1252,7 @@ export function useStudioStore(
         }
         if (typeof one !== "string" && "graphic" in one) {
           // the server writes it into the Diagram as its source has it
-          await own(() => omc.op("set_graphic", { ...of, ...one, calls: calls() }));
+          await atHome(() => own(() => omc.op("set_graphic", { ...of, ...one, calls: calls() })));
           still();
           note(one);
           continue;
@@ -1240,7 +1265,7 @@ export function useStudioStore(
             ? await iconPortExprs(had, { ...(had.icon ?? NO_ICON), ports }, (part) => placeOf(of!, part))
             : [];
           if (!expr) continue;
-          const answer = await own(() => omc.call(expr, of));
+          const answer = await atHome(() => own(() => omc.call(expr, of)));
           if (answer === "false" || answer === "") {
             const why = (await omc.call("getErrorString()").catch(() => ""))
               .replace(/^"|"$/g, "")
@@ -1253,7 +1278,7 @@ export function useStudioStore(
           continue;
         }
         const expr = await callOf(one, of);
-        const answer = await own(() => omc.call(expr, of));
+        const answer = await atHome(() => own(() => omc.call(expr, of)));
         if (answer === "false" || answer === "") {
           const why = (await omc.call("getErrorString()").catch(() => ""))
             .replace(/^"|"$/g, "")
@@ -1287,16 +1312,16 @@ export function useStudioStore(
         still();
         const kept = omc.op<{ token?: string }>("prepare_save", { ...of, calls: calls() });
         ahead.prepared((await kept.catch((): { token?: string } => ({}))).token ?? "");
-        await refresh(step ?? true);
+        await atHome(() => refresh(step ?? true));
         still();
       } else {
-        const now = await refresh(step ?? true);
+        const now = await atHome(() => refresh(step ?? true));
         still();
         made(now);
       }
       return step && !edits.length ? "Nothing to take back: it was changed elsewhere since" : "";
     },
-    [omc, live, inLive, own, calls, callOf, withInner, refresh, catchUp, textOfModel, setDirty, keepEdited],
+    [omc, live, inLive, own, atHome, calls, callOf, withInner, refresh, catchUp, textOfModel, setDirty, keepEdited],
   );
 
   const failed = useCallback(
@@ -1329,7 +1354,8 @@ export function useStudioStore(
       const of = m ? { model: m.name, from: m.file } : undefined;
       const once = async () => {
         if (typeof exprs !== "function") return run(exprs, of);
-        const asked = m ? await exprs(shows(of) ? current.current! : m) : [];
+        // what an edit is made of may be asked of the server, too
+        const asked = m ? await atHome(async () => exprs(shows(of) ? current.current! : m)) : [];
         return asked.length ? run(asked, of) : "";
       };
       const inItsTurn = async () => {
@@ -1355,7 +1381,7 @@ export function useStudioStore(
             },
           );
     },
-    [change, failed, inPlace, own, refresh, run, say, shows, writable],
+    [change, failed, inPlace, atHome, own, refresh, run, say, shows, writable],
   );
   editNow.current = edit;
 
@@ -1387,11 +1413,11 @@ export function useStudioStore(
           journal.current.steps.push({ icon });
           setDirty(true); // omc's model has it, the file not yet
           for (const expr of exprs) {
-            await own(() => omc.call(expr, at));
+            await atHome(() => own(() => omc.call(expr, at)));
             journal.current.steps.push({ expr });
           }
           changed.current = await textOfModel(at);
-          await refresh(ownPins || undefined);
+          await atHome(() => refresh(ownPins || undefined));
         }
       } catch (e) {
         if ((e as { id?: string }).id !== "articula.msg.draw-gone") throw e;
@@ -1407,7 +1433,7 @@ export function useStudioStore(
         else if (made) redraw(); // drawn on while this was written
       }
     },
-    [omc, live, inLive, own, placeOf, redraw, refresh, setDirty, setDrawn, textOfModel],
+    [omc, live, inLive, own, atHome, placeOf, redraw, refresh, setDirty, setDrawn, textOfModel],
   );
 
   /** A save wrote `into`: what it wrote over what (`wrote`), and the texts kept of it. Nothing is unsaved. */
@@ -1759,6 +1785,9 @@ export function useStudioStore(
       // A save to the model's own file is in place even when a caller passed that same path.
       const destination = file && file !== m.file ? file : undefined;
       await writable();
+      // nothing is written while another folder or hub is open. Said at once: a change that waits for this window's own
+      // (`atHome`) would keep a save asked now waiting with it, and the question that closes the window with it
+      if (omc.away) throw Object.assign(new Error(words("articula.msg.other-hub").title), { id: OTHER_HUB });
       const saved = () => say(`Saved ${m.name}${target ? ` to ${target}` : ""}`);
       const saveInPlace = async (ahead?: Promise<boolean>) => {
         if (await ahead) return; // written while omc read the model
@@ -1793,7 +1822,7 @@ export function useStudioStore(
       const inPlace = trackQueue.fallback(() => saveInPlace(early), early);
       await early.then((written) => (written ? undefined : inPlace));
     },
-    [enqueue, say, trackQueue, writable, write, writeAhead],
+    [omc, enqueue, say, trackQueue, writable, write, writeAhead],
   );
   const saveNow = useRef(save);
   saveNow.current = save;

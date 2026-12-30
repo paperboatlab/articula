@@ -2009,7 +2009,7 @@ std::vector<std::string> flat_statements(const std::string& text) {
     const char c = text[i];
     if (c == '"') {
       std::size_t j = i + 1;
-      while (j < text.size() && text[j] != '"') j += text[j] == '\\' ? 2 : 1;
+      while (j < text.size() && text[j] != '"') j += text[j] == '\\' ? 2U : 1U;
       if (depth > 0) now += text.substr(i, j + 1 - i);
       i = j;
       continue;

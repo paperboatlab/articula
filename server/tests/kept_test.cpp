@@ -520,6 +520,23 @@ TEST_CASE("a long run is kept whole, capped at 10,001 rows for the page, and str
   CHECK(alone.str().starts_with("time,k\n0,7\n1,7\n"));
 }
 
+// Headed as the kit's Export CSV heads its columns, so that another app reads the units (articula#341).
+TEST_CASE("a results CSV says each column's unit, as name (unit), and the time as t (s)", "[kept]") {
+  const Home home("articula_kept_units");
+  const fs::path root = home.at / "folder";
+  fs::create_directories(root);
+  mo::Omc omc;  // never started
+  const ServerKeeps keeps;
+  auto& kept = mo::server_state().kept;
+  kept.add(kept.began(), {.model = "M"},
+           {{"t", {0.0, 1.0}},
+            {"series", {{"x", {1.0, 2.0}}, {"R.T[1,1]", {290.0, nullptr}}, {"u", {0.0, 0.0}}}},
+            {"names", {"x", "R.T[1,1]", "u"}},
+            {"units", {{"x", "m"}, {"R.T[1,1]", "K"}}}});
+  mo::transfer_export(omc, {{"kind", "results"}, {"model", "M"}, {"run", 1}, {"out", "run.csv"}}, root, false);
+  CHECK(read_text(root / "run.csv") == "t (s),x (m),\"R.T[1,1] (K)\",u\n0,1,290,0\n1,2,,0\n");
+}
+
 TEST_CASE("a CSV that is stopped ends between two blocks of its rows", "[kept]") {
   std::stop_source stop;
   std::size_t blocks = 0;

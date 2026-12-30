@@ -40,6 +40,7 @@ export type Run = {
   series: Record<string, (number | null)[]>;
   /** Every variable it has; of a kept run `series` holds only what was asked for. */
   names?: string[];
+  units?: Record<string, string>;
   kept?: { run: number };
 };
 /** What Export says of the results it writes. */
@@ -224,8 +225,14 @@ export function defaultOut(kind: string, model: string, modelDir: string, lang: 
   }
 }
 
-/** The run's variables but its time, which the file and the preview put first. */
-const besideTime = (run: Run) => (run.names ?? Object.keys(run.series)).filter((n) => n !== "time");
+/** What the results CSV has above its columns, as the server writes it and the kit's Export CSV does: `t (s)`, then
+ *  each variable as `name (unit)`, or its name alone where it has no unit. */
+export const csvColumns = (run: Run) => [
+  "t (s)",
+  ...(run.names ?? Object.keys(run.series))
+    .filter((n) => n !== "time")
+    .map((n) => (run.units?.[n] ? `${n} (${run.units[n]})` : n)),
+];
 
 /** Modelica's matrix literal: [1, 2; 3, 4]. */
 export function moMatrix(v: TomlValue): string {
@@ -914,7 +921,7 @@ export function ArticulaTransfer({
             <SettingsSection title="Results">
               <TransferPreview>
                 {run
-                  ? `${["time", ...besideTime(run)].join(", ")}\n${run.rows ?? run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
+                  ? `${csvColumns(run).join(", ")}\n${run.rows ?? run.t.length} rows, ${run.t[0]} to ${run.t[run.t.length - 1]} s`
                   : "Simulate first"}
               </TransferPreview>
             </SettingsSection>

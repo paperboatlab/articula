@@ -118,6 +118,7 @@ class Kept {
   // them is kept on the way. Waits as `result` does with `wait`; a `stop` that is asked for ends the reading, which throws.
   struct Table {
     std::vector<std::string> names;  // "time" first, then as the blocks have their columns
+    std::vector<std::string> units;  // of each of `names`; "" for one the run says none of
     std::size_t rows = 0;
     Blocks next;
   };

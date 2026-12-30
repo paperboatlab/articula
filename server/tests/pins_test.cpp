@@ -188,6 +188,9 @@ TEST_CASE("a pinned run stays with the folder, and is there as it was when that 
   whole.erase("kept");
   CHECK(whole.dump() == run.dump());  // to the last digit and the sign of 0
   CHECK(kept.result("Drive", 1, ada, {"load.w"})["series"] == json{{"load.w", run["series"]["load.w"]}});
+  // a CSV of it has its units above the columns (articula#341)
+  CHECK(kept.table("Drive", 1, [](const std::string&) { return true; }).units ==
+        std::vector<std::string>{"s", "rad/s", "kg.m2/(s.rad)", "", ""});
   CHECK(kept.add(kept.began(), {.model = "Drive"}, a_run(1))["run"] == 2);
   kept.written();
 

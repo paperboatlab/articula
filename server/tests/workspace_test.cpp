@@ -87,12 +87,12 @@ TEST_CASE("an export of any kind goes through no link in the folder or hub", "[t
   CHECK(std::distance(fs::directory_iterator(away), fs::directory_iterator{}) == 1);
 
   // a real folder, made as it is named: the file and nothing beside it
-  CHECK(exported("results", "real/deep/run.csv", true)["bytes"] == 11);
-  CHECK(read_text(root / "real" / "deep" / "run.csv") == "time,x\n0,1\n");
+  CHECK(exported("results", "real/deep/run.csv", true)["bytes"] == 12);
+  CHECK(read_text(root / "real" / "deep" / "run.csv") == "t (s),x\n0,1\n");
   CHECK(std::distance(fs::directory_iterator(root / "real" / "deep"), fs::directory_iterator{}) == 1);
   // outside the folder, a path the person typed goes as they typed it
   exported("results", (base / "shortcut" / "run.csv").string(), false);
-  CHECK(read_text(away / "run.csv") == "time,x\n0,1\n");
+  CHECK(read_text(away / "run.csv") == "t (s),x\n0,1\n");
   fs::remove_all(base);
 }
 

@@ -8,6 +8,7 @@ import { serverBin, skipServer, tempDir } from "./browser.ts";
 import {
   relPath,
   defaultOut,
+  csvColumns,
   resultsSay,
   exportKinds,
   importKinds,
@@ -232,6 +233,13 @@ test("an FMU gets the file name that a person gives it, whatever is in it (#655)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Export shows the headings the results CSV has: `name (unit)`, and `t (s)` first", () => {
+  const run = { t: [0], series: { x: [1], "R.T[1,1]": [290], u: [0] } };
+  assert.deepEqual(csvColumns({ ...run, units: { x: "m", "R.T[1,1]": "K" } }), ["t (s)", "x (m)", "R.T[1,1] (K)", "u"]);
+  // of a kept run, every variable it has, not only those read
+  assert.deepEqual(csvColumns({ ...run, names: ["time", "x", "y"], units: { y: "m/s" } }), ["t (s)", "x", "y (m/s)"]);
 });
 
 test("Export names the run whose results it writes", () => {

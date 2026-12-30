@@ -95,7 +95,7 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       await dlg.getByRole("switch", { name: "Keep in the model" }).click();
       await dlg.getByRole("tab", { name: "Simulation flags" }).click();
       await dlg.getByRole("textbox", { name: "Override" }).fill("masss=0.4");
-      await dlg.getByRole("button", { name: "Done" }).click();
+      await dlg.getByRole("button", { name: "Close" }).click();
       await dlg.waitFor({ state: "detached" });
       await run("Simulate", "masss = 0.4");
       assert.deepEqual(await cards(page), ["Run 3 · k = 2", "Run 2 · k = 2", "Run 1"]);

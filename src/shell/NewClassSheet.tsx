@@ -68,15 +68,10 @@ export function NewClassSheet({
       className="new-class"
       focus="#new-class-name"
       onClose={() => !busy && onClose()}
-      actions={
-        <>
-          <Key onClick={onClose} disabled={busy}>
-            Cancel
-          </Key>
-          <Key type="submit" form="new-class-form" kind="primary" disabled={!valid || busy} busy={busy}>
-            {busy ? "Creating…" : "Create class"}
-          </Key>
-        </>
+      mainKey={
+        <Key type="submit" form="new-class-form" kind="primary" disabled={!valid || busy} busy={busy}>
+          {busy ? "Creating…" : "Create class"}
+        </Key>
       }
     >
       <form id="new-class-form" className="new-class-body" onSubmit={submit}>

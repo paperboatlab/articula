@@ -265,7 +265,7 @@ std::optional<OmValue> annotated(std::string_view item, const IconExtent& extent
   const std::optional<Lexed> read = lex(item);
   if (!read || read->code.empty()) return std::nullopt;
   std::string code(item);  // omc's answers have no comments
-  for (const Token& comment : read->comments) std::ranges::fill_n(code.begin() + comment.at, comment.text.size(), ' ');
+  for (const Token& comment : read->comments) code.replace(comment.at, comment.text.size(), comment.text.size(), ' ');
   Item all{code};  // omc says a fill's colour where the text doesn't
   if (read->code.front().text != "Line" && !all.value("fillColor")) all.set("fillColor", "{0, 0, 0}");
   OmValue one, list, icon;

@@ -34,7 +34,7 @@ std::optional<Lexed> lex(std::string_view s) {
       out.comments.push_back({s.substr(i, end - i), i});
     } else {
       if (c == '"' || c == '\'') {
-        while (end < s.size() && s[end] != c) end += s[end] == '\\' ? 2 : 1;
+        while (end < s.size() && s[end] != c) end += s[end] == '\\' ? 2U : 1U;
         if (end >= s.size()) return std::nullopt;
         ++end;
       } else if (word_byte(c)) {

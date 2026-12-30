@@ -163,7 +163,8 @@ json op_app_open(const json& in) {
   if (url.empty()) throw say("articula.msg.app-no-page", {{"app", app}});
   if (path.empty()) return {{"url", url}};
   std::string open;  // the path, percent-encoded but for what a path keeps
-  for (const unsigned char c : rel.generic_string()) {
+  for (const char byte : rel.generic_string()) {
+    const auto c = static_cast<unsigned char>(byte);
     if (std::isalnum(c) || std::strchr("-._~/", c)) open += static_cast<char>(c);
     else open += "%" + std::string(1, "0123456789ABCDEF"[c >> 4]) + "0123456789ABCDEF"[c & 15];
   }

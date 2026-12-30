@@ -1,6 +1,6 @@
 // One plot with its variables as chips over it and the variable picker opened beside it (+).
 // Reusable by the figure pane (FigurePanel.tsx) and Board cards: takes `runs`, `plot`, and `onChange`.
-import { Icon, Key, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
+import { Icon, Key, pageZoom, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
 import { PlotLink, ResultsPlot } from "@paperboatlab/ui/plot";
 import type { RemoteResults } from "@paperboatlab/ui/results";
 import { type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -239,17 +239,19 @@ function VariablePicker({
   const end = Math.min(rows.length, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN);
   const slice = rows.slice(start, end);
 
-  const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
-  const vh = typeof window === "undefined" ? 800 : window.innerHeight;
-  const rightFits = at.right + 8 + PICKER_W <= vw - 8;
-  const leftFits = at.left - 8 - PICKER_W >= 8;
+  // the plot and the window are in the window's px, the picker stands in the page's: they differ at interface scale
+  const k = pageZoom();
+  const vw = (typeof window === "undefined" ? 1280 : window.innerWidth) / k;
+  const vh = (typeof window === "undefined" ? 800 : window.innerHeight) / k;
+  const rightFits = at.right / k + 8 + PICKER_W <= vw - 8;
+  const leftFits = at.left / k - 8 - PICKER_W >= 8;
   const left = rightFits
-    ? at.right + 8
+    ? at.right / k + 8
     : leftFits
-      ? at.left - PICKER_W - 8
-      : Math.max(8, Math.min(at.left, vw - PICKER_W - 8));
+      ? at.left / k - PICKER_W - 8
+      : Math.max(8, Math.min(at.left / k, vw - PICKER_W - 8));
   const H = Math.min(PICKER_MAX_H, vh - 90);
-  const top = Math.max(52, Math.min(at.top, vh - H - 12));
+  const top = Math.max(52, Math.min(at.top / k, vh - H - 12));
 
   const xy = plot.kind === "xy";
   const handleTick = (name: string) => {

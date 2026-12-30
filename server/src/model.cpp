@@ -481,6 +481,8 @@ std::string page_call(Omc& omc, const std::string& expr) {
     return omc.call(expr);
   const std::string answer = omc.call("getElementAnnotation(" + of + ")"), now = text_of(answer);
   if (now.empty()) return move ? omc.call(expr) : answer;  // no component of the class's own: omc says so
+  // a part with a place of its own: the class needn't be listed to say it, which Arrange asks of each part it moves
+  if (!move && now.find("Placement") != std::string::npos) return answer;
   std::string after, text;
   try {
     const std::string was = within(model) + listing(omc, model);

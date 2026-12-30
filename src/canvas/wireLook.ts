@@ -16,6 +16,8 @@ export function wireLook(model: StudioModel, plates: Connectors, a: string, b = 
   const bus = ea?.kind === "expandable" && (!b || eb?.kind === "expandable");
   const kind = physical ? netWireType(model.connectors[physical.cls]) : bus ? netWireType(plates[ea.cls]) : "signal";
   const owner = (path: string) => model.components.find((p) => p.name === split(path).part)?.class ?? "";
-  const color = domainColor(kind === "signal" ? "signal" : (domainOf(owner(a)) ?? domainOf(owner(b))));
+  // between two parts with no domain, the connector's: as their ports are inked
+  const domain = domainOf(owner(a)) ?? domainOf(owner(b)) ?? domainOf(physical?.cls ?? "");
+  const color = domainColor(kind === "signal" ? "signal" : domain);
   return { kind, color };
 }

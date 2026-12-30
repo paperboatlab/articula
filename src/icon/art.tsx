@@ -127,7 +127,7 @@ export function fillText(s: string, params?: Record<string, unknown>): string {
     if (k === "%") return "%";
     if (k === "name") return "";
     if (params[k] === undefined) missing = true;
-    return String(params[k]);
+    return String(params[k]).replace(/^"(.*)"$/s, "$1"); // a String is said without its quotes
   });
   return missing ? "" : out; // a parameter without a value hides its text, never prints its own name
 }

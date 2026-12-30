@@ -13,6 +13,7 @@ import {
   DocsScope,
   HelpScope,
   hubsWindow,
+  Key,
   NoConnection,
   type NotchHandle,
   type NotchOwner,
@@ -824,7 +825,16 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             <NoConnection up={!cut || ended || replaced} onTry={() => omc.tryNow()} />
             {ended && !replaced && <Banner float>{endedWords()}</Banner>}
             {takenBy !== undefined && !readTakenOut && (
-              <KitDialog title="Taken out of this hub" onClose={() => setReadTakenOut(true)}>
+              <KitDialog
+                type="question"
+                title="Taken out of this hub"
+                onClose={() => setReadTakenOut(true)}
+                actions={
+                  <Key kind="primary" onClick={() => setReadTakenOut(true)}>
+                    Close
+                  </Key>
+                }
+              >
                 <HubGone by={takenBy} />
               </KitDialog>
             )}

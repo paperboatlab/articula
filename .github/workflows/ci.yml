@@ -114,6 +114,13 @@ jobs:
           echo "ARTICULA_SHARE_GATEWAY=$PWD/apps/share/dist/main.mjs" >> "$GITHUB_ENV"
           echo "ARTICULA_SHARE_APPS=$RUNNER_TEMP/share" >> "$GITHUB_ENV"
       - run: scripts/test-shared.sh
+      # the search lists the Standard Library's parts, so the guest's search needs it. Installed only now: every window of
+      # a computer that has it reads it, which made each scenario above some seconds slower
+      - if: hashFiles('share/gateway.ts') != ''
+        name: A guest's search, with the Standard Library
+        run: |
+          scripts/sandbox.sh -- paperboat package install modelica-standard-library
+          scripts/sandbox.sh -- nice -n 15 node --test test/shared/search.test.ts
       - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
         uses: actions/cache/save@v4
         with:

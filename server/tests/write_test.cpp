@@ -1071,6 +1071,68 @@ TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#
   }
 }
 
+TEST_CASE("an arrangement is written in one go: places, wires and drawings, and no other byte", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "within ;\n// by hand\npackage Lab\n  connector In = input Real;\n  connector Out = output Real;\n"
+      "  block A\n    Out y = 1;\n  end A;\n  block B\n    In u;\n  end B;\n  model Rig\n"
+      "    Lab.A a annotation(Placement(transformation(extent={{-60,-10},{-40,10}}))); // the source\n"
+      "    Lab.B b annotation(Placement(transformation(extent={{40,-10},{60,10}})), Dialog(group=\"x\"));\n"
+      "  equation\n    // the signal\n"
+      "    connect(a.y, b.u) annotation(Line(points={{-39,0},{39,0}}, color={0,0,127}, thickness=0.5),\n"
+      "      Text(string=\"signal\"));\n"
+      "    annotation(Diagram(graphics={\n"
+      "      Text(extent={{-10,2},{10,12}}, textString=\"u\"), // beside it\n"
+      "      Line(points={{-30,0},{30,0}}, color={28,108,200})}));\n"
+      "  end Rig;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  const json diagram = {
+      {"exprs",
+       {"updateComponent(a, Lab.A, Lab.Rig, annotate=Placement(transformation(extent={{-60, 10}, {-40, 30}})))",
+        "updateConnection(Lab.Rig, \"a.y\", \"b.u\", annotate=Line(points={{-39, 20}, {0, 20}, {0, 0}, {39, 0}}))"}},
+      {"graphics",
+       {{{"at", 0}, {"was", "Text(extent={{-10,2},{10,12}}, textString=\"u\")"}, {"points", {{-10, 22}, {10, 32}}}},
+        {{"at", 1}, {"was", "Line(points={{-30,0},{30,0}}, color={28,108,200})"}, {"points", {{-30, 20}, {30, 20}}}}}}};
+  for (const bool windows : {false, true}) {  // with a BOM and CRLF
+    INFO(windows);
+    const auto as_file = [&](const std::string& text) {
+      return windows ? "\xEF\xBB\xBF" + std::regex_replace(text, std::regex("\n"), "\r\n") : text;
+    };
+    const fs::path file = ws / "Lab.mo";
+    put(file, as_file(by_hand));
+    run({{"op", "open"}, {"file", file.string()}});
+    const std::string was = mo::parse_value(omc.call("list(Lab.Rig)")).atom;
+    run({{"op", "set_diagram"}, {"model", "Lab.Rig"}, {"diagram", diagram}, {"calls", json::array()}});
+    CHECK(read_text(file) == as_file(by_hand));  // nothing is written before a save
+    const json calls = json::array({{{"diagram", diagram}}});
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", calls}});
+    std::string want = but(by_hand, "{{-60,-10},{-40,10}}", "{{-60,10},{-40,30}}");
+    want = but(want, "{{-39,0},{39,0}}", "{{-39, 20}, {0, 20}, {0, 0}, {39, 0}}");
+    want = but(want, "{{-10,2},{10,12}}", "{{-10,22},{10,32}}");
+    want = but(want, "{{-30,0},{30,0}}", "{{-30,20},{30,20}}");
+    CHECK(read_text(file) == as_file(want));
+    // one undo of it puts the class's text back, all at once
+    const std::string now = mo::parse_value(omc.call("list(Lab.Rig)")).atom;
+    json back = {{"op", "put_back"}, {"model", "Lab.Rig"}, {"was", was}, {"after", now}};
+    back["parts"] = back["wires"] = json::array();
+    run(back);
+    CHECK(mo::parse_value(omc.call("list(Lab.Rig)")).atom == was);
+  }
+}
+
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;

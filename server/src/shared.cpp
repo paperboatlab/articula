@@ -422,7 +422,7 @@ const std::map<std::string, Rule>& rules() {
     for (const char* op :
          {"board_forget_pin", "board_keep_pin", "board_pin", "board_put", "board_remove", "board_rename", "boards"})
       rows.emplace(op, boards);
-    for (const char* op : {"put_back", "save", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
+    for (const char* op : {"put_back", "save", "set_diagram", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",
                            "apps",

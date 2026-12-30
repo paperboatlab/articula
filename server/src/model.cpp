@@ -330,6 +330,12 @@ std::string with_call(const std::string& text, const std::string& model, const j
   }
   if (call.contains("graphic")) return graphic_in(text, model, call["graphic"]);
   if (call.contains("icon")) return icon_in(text, model, call["icon"], gone);
+  if (call.contains("diagram")) {
+    const json& edit = call["diagram"];
+    std::string out = drawn(text, model, edit.at("exprs").get<std::vector<std::string>>(), {});
+    for (const json& graphic : edit.at("graphics")) out = graphic_in(out, model, graphic);
+    return out;
+  }
   // the class as omc listed it: no text of the file's says that
   if (call.at("parts").empty() && call.at("wires").empty())
     throw say("articula.msg.draw-refused", {{"why", "an undo that the file's text doesn't know"}});
@@ -541,6 +547,18 @@ json op_set_graphic(Omc& omc, const json& in) {
     return json::object();
   } catch (const json::exception&) {
     throw say("articula.msg.bad-request", {{"why", "set_graphic needs a new graphic, or a change of one"}});
+  }
+}
+
+// Arrange: the parts it moved, the wires it routed and the model's own drawings, written into the class in one go. A
+// call of omc's for each would read and load the class again every time.
+json op_set_diagram(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  try {
+    made_in_text(omc, model, {{"diagram", in.at("diagram")}}, in.value("calls", json()));
+    return json::object();
+  } catch (const json::exception&) {
+    throw say("articula.msg.bad-request", {{"why", "set_diagram needs a diagram with exprs and graphics"}});
   }
 }
 

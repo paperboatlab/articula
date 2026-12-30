@@ -162,7 +162,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "board_keep_pin",
       "board_forget_pin"}},
     {"needs-run", {"allow_code", "export", "generate", "run_pin", "runs_remove", "simulate", "transfer"}},
-    {"use-draw", {"put_back", "save", "set_graphic", "set_icon"}},
+    {"use-draw", {"put_back", "save", "set_diagram", "set_graphic", "set_icon"}},
     {"host-only",
      {"app_open",
       "apps",

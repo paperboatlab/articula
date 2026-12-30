@@ -5,7 +5,7 @@
 import type { IconPort } from "@paperboatlab/ui/canvas";
 import type { Placement } from "../model/types.ts";
 import * as x from "./exprs.ts";
-import type { Change, GraphicEdit } from "./journal.ts";
+import type { Change, DiagramEdit, GraphicEdit } from "./journal.ts";
 
 export type PartSnap = { class: string; params: Record<string, string>; placement: Placement; each?: string[] };
 export type WireSnap = { a: string; b: string; points?: [number, number][]; line?: [number, number][] };
@@ -38,23 +38,24 @@ export type Move = { part: string; class: string; to: Placement; as?: string };
  *  it was before that edit. `changes`: what is taken back for it, the last one first. */
 export type Back = { of: Edited; changes: Change[]; parts: string[]; wires: [string, string][] };
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, a graphic of
- *  the diagram, or what an edit took. `free`: it changes nothing, but in a shared hub the edit is refused as taken where
- *  somebody has wired one of these signals of a bus meanwhile. */
+ *  the diagram, an arrangement of it, or what an edit took. `free`: it changes nothing, but in a shared hub the edit is
+ *  refused as taken where somebody has wired one of these signals of a bus meanwhile. */
 export type Edit =
   | string
   | Move
   | Back
   | { graphic: GraphicEdit }
+  | { diagram: DiagramEdit & { moves: Move[] } }
   | { pin: string; side: IconPort["side"]; at: number }
   | { free: string[] };
 /** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves of a part,
- *  Deletes and their undo. */
+ *  Deletes and their undo. An arrangement's too, whatever it moved: it is undone in one write, as it was made. */
 export const isAnew = (one: Edit) =>
   typeof one === "string"
     ? !/^(update(?!Connection)|delete)/.test(one)
     : "graphic" in one
       ? !("now" in one.graphic && one.graphic.now === null)
-      : "of" in one && !one.parts.length && !one.wires.length;
+      : "diagram" in one || ("of" in one && !one.parts.length && !one.wires.length);
 
 /** Each placement's text as its class had it, to put the part back so; "": it had none. By the placement of a step, not
  *  by where it is: a part turned four times stands where it began, written another way. Beside the placement and not in

@@ -112,12 +112,20 @@ end Wired;
   CHECK(at(omc, "board.D2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
   // a new one on a diagram is called after the board
   CHECK(op(omc, {{"op", "icon"}, {"class", "PaperboatHardware.RoverMk2"}})["result"]["named"] == "mk2");
-  // the Library and Ctrl K list the boards and what is wired to them, not the pin that boards are made of
+  // the Library lists the boards and what is wired to them, not the pin that boards are made of
   const json listed = op(omc, {{"op", "parts"}, {"package", "PaperboatHardware"}})["result"]["names"];
   INFO(listed.dump());
   CHECK(std::ranges::find(listed, "PaperboatHardware.RoverMk2") != listed.end());
   CHECK(std::ranges::find(listed, "PaperboatHardware.Parts.Servo") != listed.end());
   CHECK(std::ranges::none_of(listed, [](const json& name) { return name.get<std::string>().ends_with(".Pin"); }));
+  // and Ctrl K and `/`, which read the libraries' text, list the same
+  std::vector<std::string> searched;
+  for (const json& library : op(omc, {{"op", "library_parts"}})["result"]["libraries"])
+    if (library["name"] == "PaperboatHardware")
+      for (const json& part : library["parts"]) searched.push_back(part[0]);
+  CHECK(std::ranges::find(searched, "PaperboatHardware.RoverMk2") != searched.end());
+  CHECK(std::ranges::find(searched, "PaperboatHardware.Parts.Servo") != searched.end());
+  CHECK(std::ranges::none_of(searched, [](const std::string& name) { return name.ends_with(".Pin"); }));
 }
 
 TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' library follows", "[rig]") {

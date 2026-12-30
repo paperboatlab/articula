@@ -142,7 +142,7 @@ void told_guests(const json& libraries) {
 
 // {libraries: [{name, version, versions, parts: [[class, description]]}]}: of each installed library the version that
 // omc holds, else the one `versions` names ({name: version}), else the newest, and those there are. `parts`: its classes
-// in packages that are none.
+// in packages that are none, the `protected` ones left out, as the Library leaves them out.
 json op_library_parts(Omc& omc, const json& in) {
   const json asked = in.value("versions", json::object());
   // by name and version, where the first folder on omc's path has it, as omc takes it
@@ -178,7 +178,7 @@ json op_library_parts(Omc& omc, const json& in) {
     }
     json parts = json::array();
     for (const screen::Listed& cls : classes_of(root, name))
-      if (cls.kind != "package" && !cls.top && cls.packaged && cls.name.starts_with(name + "."))
+      if (cls.kind != "package" && !cls.top && cls.packaged && !cls.hidden && cls.name.starts_with(name + "."))
         parts.push_back({cls.name, cls.says});
     libraries.push_back({{"name", name}, {"version", version}, {"versions", all}, {"parts", std::move(parts)}});
   }
@@ -193,7 +193,7 @@ json op_folder_parts() {
     const std::vector<screen::Listed> classes = classes_of(root, "");
     std::set<std::string> ours;
     for (const screen::Listed& cls : classes)
-      if (cls.kind != "package" && (cls.top || cls.packaged)) ours.insert(cls.name);
+      if (cls.kind != "package" && !cls.hidden && (cls.top || cls.packaged)) ours.insert(cls.name);
     for (const screen::Listed& cls : classes) {
       if (!ours.contains(cls.name)) continue;
       parts.push_back({cls.name, cls.says});

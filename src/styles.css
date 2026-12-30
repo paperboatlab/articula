@@ -817,14 +817,19 @@ body.dragging-card .library {
 /* a part's row in the search: its icon where the row's mark stands, as large as Simplicial's block marks */
 .part-mark {
   position: relative; /* the list clips its art with the row */
-  width: 22px;
-  height: 20px;
+  width: 24px;
+  height: 22px;
   display: grid;
   place-items: center;
 }
 .part-mark .icon-art {
-  position: absolute;
-  transform: scale(var(--part-scale));
+  position: absolute; /* framed to what it draws (library/ClassArt.tsx) */
+  overflow: visible; /* the outer half of a line at the edge */
+}
+/* lines of 1 px at any scale: scaled with the icon, the thin ones would be lost */
+.part-mark .icon-art :is(path, line, polyline, polygon, rect, ellipse, circle):not(pattern *) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1px;
 }
 /* and in the line of help, the part as on the canvas, its ports by name */
 .part-drawing {

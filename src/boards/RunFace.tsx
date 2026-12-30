@@ -182,7 +182,7 @@ export function RunFace({
       name={name}
       detail={detail ? <span title={detail}>{detail}</span> : undefined}
       value={card.pinned ? <PinnedRun title={`Pinned to the run of ${began}`}>{time}</PinnedRun> : time}
-      className="board-run"
+      className="board-run pb-tile"
       label={`${name} of ${card.model}${card.vars.length ? `: ${card.vars.join(card.xy ? " and " : ", ")}` : ""}`}
     >
       <RunPlot

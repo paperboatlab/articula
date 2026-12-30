@@ -1,7 +1,7 @@
 // End to end in a browser, two made-up hubs that each hold a model Tank: a window on alpha's Tank with unsaved work
 // while another window opens beta. Nothing of the window's reaches beta's file, it keeps its work and says why, and
 // once alpha is open again it saves it into alpha's: a diagram's change, an icon's drawing, the Text view's typing, and
-// a save on its way as the hub changes. Needs the built page (npm run build), the built server (npm run build:server),
+// a save or a change that is still on its way as the hub changes. Needs the built page (npm run build), the built server (npm run build:server),
 // omc (paperboat's omc runtime) and a Chrome or Chromium; skipped without. PB_SHOTS=<dir> keeps the window's card.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -38,15 +38,75 @@ function hubs(tmp: string) {
   };
 }
 
-/** The server on alpha's Tank and a window on it (`init` runs in its page first). A sandbox has no Modelica library
- *  package: "Not now" to its offer. */
-async function start(h: ReturnType<typeof hubs>, tmp: string, init?: () => void) {
+/** The server on alpha's Tank and a window on it (`init` runs in its page first; `between` then holds what the page and
+ *  the server say to each other). A sandbox has no Modelica library package: "Not now" to its offer. */
+async function start(h: ReturnType<typeof hubs>, tmp: string, init?: () => void, between?: ReturnType<typeof line>) {
   const app = await startApp(path.join(h.alpha, "Tank.mo"), tmp, { go: false });
   await otherWindow(app.port, { op: "packages", action: "msl-answer", answer: "not-now" });
   if (init) await app.page.addInitScript(init);
+  await between?.watch(app.page, app.port);
   await app.page.goto(app.url);
   return app;
 }
+
+/** A request of the page's. */
+type Asked = { id?: number; op?: string; expr?: string };
+const isSave = (m: Asked) => m.op === "save" || m.op === "save_prepared";
+const isChange = (m: Asked) => /^set(Component|Element)ModifierValue\(/.test(m.expr ?? "");
+
+/** What the page and its server say to each other, to be held from one request on: what the page says (`answers`
+ *  false), or what the server says from that request's answer on, in the order it came. `there` once it is held. */
+function line() {
+  type Hold = { answers: boolean; pick: (m: Asked) => boolean; got: () => void; kept?: (() => void)[] };
+  const holds: Hold[] = [];
+  const say = (answers: boolean, of: Asked | undefined, pass: () => void) => {
+    const held = holds.find((h) => h.answers === answers && (h.kept || (of && h.pick(of))));
+    if (!held) return pass();
+    if (!held.kept) {
+      held.kept = [];
+      held.got();
+    }
+    held.kept.push(pass);
+  };
+  return {
+    hold(answers: boolean, pick: (m: Asked) => boolean) {
+      const held: Hold = { answers, pick, got: () => {} };
+      const there = new Promise<void>((done) => (held.got = done));
+      holds.push(held);
+      return {
+        there,
+        release() {
+          holds.splice(holds.indexOf(held), 1);
+          for (const pass of held.kept ?? []) pass();
+        },
+      };
+    },
+    watch: (page: Page, port: number) =>
+      page.routeWebSocket(new RegExp(`:${port}/?$`), (socket) => {
+        const server = socket.connectToServer();
+        const asked = new Map<number, Asked>();
+        socket.onMessage((said) => {
+          const m = JSON.parse(String(said)) as Asked;
+          asked.set(m.id!, m);
+          say(false, m, () => server.send(said));
+        });
+        server.onMessage((said) => {
+          const m = JSON.parse(String(said)) as Asked;
+          say(true, m.op === "progress" ? undefined : asked.get(m.id!), () => socket.send(said));
+        });
+      }),
+  };
+}
+
+/** Another window opens beta, and its Tank. */
+async function toBeta(port: number, h: ReturnType<typeof hubs>) {
+  await otherWindow(port, { op: "open_folder", path: h.beta });
+  await otherWindow(port, { op: "open", file: path.join(h.beta, "Tank.mo") });
+}
+
+/** Marks the window's page, and says whether it is still that page: not loaded anew since. */
+const mark = (page: Page) => page.evaluate(() => Object.assign(window, { first: true }));
+const same = (page: Page) => page.evaluate(() => "first" in window);
 
 /** What a test keeps of the Launcher's side of a Paperboat window. */
 type Launcher = {
@@ -54,6 +114,8 @@ type Launcher = {
   left: boolean;
   leave: (go: () => void) => void;
   closeHub: () => void;
+  /** The save the window gives the Launcher for its question as the window closes. */
+  save?: () => Promise<unknown>;
 };
 
 /** A Paperboat window as the Launcher makes one, its Hubs window's side kept for the test. */
@@ -67,6 +129,7 @@ function paperboatWindow() {
     toggleMaximize() {},
     close() {},
     onMaximized: () => () => {},
+    unsaved: (_files: string[], save?: () => Promise<unknown>) => (w.save = save),
     showHubs: (folder?: string) => w.asked.push(folder),
     onLeave: (ask: (go: () => void) => void) => {
       w.leave = ask;
@@ -214,23 +277,93 @@ test("a hub switched while a save is on its way: the save is its own hub's, whol
 }, async () => {
   const tmp = tempDir("articula-hubs-save-");
   const h = hubs(tmp);
-  const { page, port, close } = await start(h, tmp);
+  const between = line();
+  const { page, port, close } = await start(h, tmp, undefined, between);
   try {
     await shown(page);
     await setK(page, "5");
+
+    // still on its way to the server as the hub switches: refused, nothing written, and the window says so
+    const save = between.hold(false, isSave);
     await page.keyboard.press(`${KEY}+s`);
-    await otherWindow(port, { op: "open_folder", path: h.beta });
-    await otherWindow(port, { op: "open", file: path.join(h.beta, "Tank.mo") });
-    await page.waitForTimeout(3000);
+    await save.there;
+    await toBeta(port, h);
+    save.release();
+    await card(page).waitFor();
+    assert.equal(h.read(h.alpha), tank("alpha"), "not written by half");
     assert.equal(h.read(h.beta), tank("beta"), "nothing of alpha's save in beta");
-    if (!/k = 5/.test(h.read(h.alpha))) {
-      assert.equal(h.read(h.alpha), tank("alpha"), "not written by half");
-      await card(page).getByRole("button", { name: "Go back to alpha" }).click();
-      await card(page).waitFor({ state: "detached", timeout: 60_000 });
-      await page.keyboard.press(`${KEY}+s`);
-      await unmarked(page);
-      assert.match(h.read(h.alpha), /k = 5/);
-    }
+    await card(page).getByRole("button", { name: "Go back to alpha" }).click();
+    await card(page).waitFor({ state: "detached", timeout: 60_000 });
+    await page.keyboard.press(`${KEY}+s`);
+    await unmarked(page);
+    assert.match(h.read(h.alpha), /k = 5/);
+
+    // written before the hub switches, and the window not told yet: it takes it as saved, and is loaded for beta
+    await setK(page, "7");
+    await mark(page);
+    const answer = between.hold(true, isSave);
+    await page.keyboard.press(`${KEY}+s`);
+    await answer.there;
+    await toBeta(port, h);
+    const loaded = page.waitForEvent("load");
+    answer.release();
+    await loaded;
+    await shown(page);
+    assert.equal(await same(page), false);
+    assert.equal(await card(page).count(), 0);
+    assert.match(h.read(h.alpha), /k = 7/);
+    assert.equal(h.read(h.beta), tank("beta"));
+  } finally {
+    await close();
+  }
+});
+
+test("a change still on its way as the hub switches is kept, and made once its own is open again", {
+  skip,
+  timeout: 400_000,
+}, async () => {
+  const tmp = tempDir("articula-hubs-change-");
+  const h = hubs(tmp);
+  const between = line();
+  const { page, port, close } = await start(h, tmp, paperboatWindow, between);
+  try {
+    await shown(page);
+    await mark(page);
+    // the change is marked unsaved as soon as it is asked for, before the server has it
+    const change = between.hold(false, isChange);
+    await setK(page, "5");
+    await change.there;
+    await page.keyboard.press(`${KEY}+s`);
+    await toBeta(port, h);
+    const refused = between.hold(true, isChange);
+    change.release();
+    await refused.there;
+    refused.release();
+    await page.waitForTimeout(1500); // a window with nothing unsaved would be loaded for beta by now
+    assert.ok(await same(page), "not loaded anew");
+    assert.ok(await marked(page));
+    await card(page).waitFor();
+    assert.equal(h.read(h.alpha), tank("alpha"));
+    assert.equal(h.read(h.beta), tank("beta"));
+
+    // the Launcher closing the window meanwhile: its Save is told at once that nothing is written, and does not wait
+    const told = await page.evaluate(() =>
+      Promise.race([
+        (window as unknown as Launcher).save!().then(
+          () => "saved",
+          (e: Error) => e.message,
+        ),
+        new Promise((done) => setTimeout(done, 10_000, "still waiting")),
+      ]),
+    );
+    assert.equal(told, "another window opened another hub: nothing was read or written");
+
+    // made once alpha is open again, and saved, as was asked before
+    await card(page).getByRole("button", { name: "Go back to alpha" }).click();
+    await card(page).waitFor({ state: "detached", timeout: 60_000 });
+    await unmarked(page);
+    assert.match(h.read(h.alpha), /k = 5/);
+    assert.match(h.read(h.alpha), /Tank of alpha/);
     assert.equal(h.read(h.beta), tank("beta"));
   } finally {
     await close();

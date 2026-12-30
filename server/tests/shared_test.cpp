@@ -1396,7 +1396,8 @@ TEST_CASE("a new model that a shared server can't open goes again, and no other 
   for (int i = 0; i < Moving::kRounds; ++i) names.push_back("New" + std::to_string(i) + ".mo");
   Moving m(names);
   m.rounds([&](int i, bool still) {
-    const fs::path file = m.hub.root / "parts" / names[i];
+    const std::string& name = names[static_cast<std::size_t>(i)];
+    const fs::path file = m.hub.root / "parts" / name;
     json said;
     std::atomic<bool> answered = false;
     // the folder is still until the file is there, and changes places while it goes again
@@ -1407,7 +1408,7 @@ TEST_CASE("a new model that a shared server can't open goes again, and no other 
       --m.asked;
     }
     std::thread page([&] {
-      said = m.page->ask({{"op", "open"}, {"file", "/furuta-lab/parts/" + names[i]}, {"new", true}});
+      said = m.page->ask({{"op", "open"}, {"file", "/furuta-lab/parts/" + name}, {"new", true}});
       answered = true;
     });
     while (!answered && !fs::exists(file)) std::this_thread::yield();

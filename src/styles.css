@@ -44,6 +44,10 @@ body {
   flex: 1;
   min-height: 0;
 }
+/* a small card's plot takes what the card has, not the pane's 160 px */
+.board-run .sim-plot {
+  min-height: 0;
+}
 .board-run .chips {
   padding: 6px 8px 0;
 }
@@ -63,6 +67,32 @@ body {
 .board-run .fig-one:last-child > .sim-plot {
   flex-basis: 102px;
 }
+/* S and M cards: the variables are a line of text over the plot, their × and + under the pointer */
+.board-view :is(.size-compact, .size-normal) .board-run .chips {
+  gap: 4px;
+  padding-top: 2px;
+}
+.board-view :is(.size-compact, .size-normal) .board-run .chip:not(.add) {
+  height: 16px;
+  min-height: 16px;
+  padding-inline: 2px;
+  border-color: transparent;
+  background: none;
+}
+.board-view :is(.size-compact, .size-normal) .board-run :is(.chip-x, .chip.add) {
+  display: none;
+}
+.board-view :is(.size-compact, .size-normal) .board-run:is(:hover, :focus-within) :is(.chip-x, .chip.add) {
+  display: inline-flex;
+  height: 16px;
+  min-height: 16px;
+}
+.board-view :is(.size-compact, .size-normal) .board-run .fig-plots {
+  padding-top: 0;
+}
+.board-view :is(.size-compact, .size-normal) .board-run .sim-plot {
+  padding-bottom: 2px;
+}
 .board-run .pb-results {
   position: relative;
   background: none;
@@ -70,17 +100,9 @@ body {
 .board-run .pb-results-plot {
   min-height: 0;
 }
+/* the kit lays the bar over a card's plot and shows it under the pointer (`pb-tile`, RunFace.tsx) */
 .board-run .pb-results-bar {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 3;
-  background: var(--surface-raised);
   border-bottom: 0;
-  opacity: 0;
-  transition: opacity var(--motion);
-}
-.board-run .pb-results:is(:hover, :focus-within) .pb-results-bar {
-  opacity: 1;
 }
 /* what of the plot a run has nothing of */
 .run-lacks {

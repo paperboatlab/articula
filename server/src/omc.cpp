@@ -677,9 +677,8 @@ struct Omc::Impl {
   bool read_frame(json& out, Clock::time_point deadline) {
     char len[4];
     if (!read_all(runtime, len, 4, deadline)) return false;
-    const std::uint32_t n = static_cast<unsigned char>(len[0]) | static_cast<unsigned char>(len[1]) << 8 |
-                            static_cast<unsigned char>(len[2]) << 16 |
-                            static_cast<std::uint32_t>(static_cast<unsigned char>(len[3])) << 24;
+    const auto byte = [&len](int i) { return static_cast<std::uint32_t>(static_cast<unsigned char>(len[i])); };
+    const std::uint32_t n = byte(0) | byte(1) << 8 | byte(2) << 16 | byte(3) << 24;
     std::string body(n, '\0');
     if (!read_all(runtime, body.data(), n, deadline)) return false;
     out = json::parse(body, nullptr, false);

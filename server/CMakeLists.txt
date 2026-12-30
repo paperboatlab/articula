@@ -101,6 +101,7 @@ add_library(articula_lib
   src/allow.cpp
   src/named.cpp
   src/screen.cpp
+  src/search_parts.cpp
   src/connectors.cpp
   src/icon.cpp
   src/seticon.cpp
@@ -195,6 +196,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/rig_test.cpp
     tests/run_file_test.cpp
     tests/run_log_test.cpp
+    tests/search_parts_test.cpp
     tests/station_test.cpp
     tests/streamed_answer_test.cpp
     tests/workspace_test.cpp

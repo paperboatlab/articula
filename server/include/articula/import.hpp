@@ -119,6 +119,12 @@ std::vector<IconPort> quantise_ports(const std::vector<RawPort>& raw, ImportNoti
 // it, nothing in it evaluated; a `visible` condition of its parameters is true or false where their defaults say so.
 std::string class_graphics(Omc& omc, const std::string& cls, const std::string& layer);
 
+// The `Icon` annotations that `cls` draws, its bases' first, as omc has them; reads the Standard Library for one of it.
+std::vector<OmValue> icon_layers(Omc& omc, const std::string& cls);
+// The `Icon` annotation of the class `cls` as the text of its file has it, as `class_graphics` answers one, with the
+// graphics that read; none where it has none.
+std::optional<OmValue> text_icon(std::string_view text, std::string_view cls);
+
 // Quantises a sequence of `class_graphics` values (base-to-derived order) plus `ports`
 // into a token-only `IconDef` JSON object (`view.icon`).
 // `as_written` adds to each graphic "written": {"stroke": [r, g, b], "fill": [r, g, b]}, the class's own colours

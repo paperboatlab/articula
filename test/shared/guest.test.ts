@@ -121,6 +121,40 @@ for (const execute of [false, true])
     }
   });
 
+test("a guest's search finds the hub's own models, and places one", {
+  skip: needs("share", "guestRules", "liveRoutes", "liveText"),
+  timeout: 180_000,
+}, async () => {
+  const tmp = tempDir("articula-shared-guest-parts-");
+  const root = furutaLab(tmp);
+  let front: Awaited<ReturnType<typeof startFront>> | undefined;
+  let browser: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    front = await startFront(root);
+    browser = await launch();
+    const { page, errors } = await signIn(browser, front, "Ada", { patience: 60_000 });
+    await page.locator('.file-row[data-path$="/Pendulum.mo"]').click();
+    await page.getByRole("main", { name: "Pendulum" }).waitFor();
+    await page.keyboard.press("Control+k");
+    // a model of the hub that nobody has opened, by a word of its sentence
+    await page.getByRole("combobox").fill("holds the rod");
+    const balance = page.locator('[id="pb-search-Balance"]');
+    await balance.locator(".part-mark").waitFor({ timeout: 60_000 });
+    // the open model goes into no model of its own name
+    await page.getByRole("combobox").fill("pendulum");
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('[id="pb-search-Pendulum"]').count(), 0);
+    await page.getByRole("combobox").fill("holds the rod");
+    await balance.click();
+    await page.locator(".react-flow__node").first().waitFor({ timeout: 60_000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await front?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("a guest opens the hub's files, saves a copy that replaces none, and copies an example into it", {
   skip: needs("share", "guestRules", "liveRoutes", "liveText"),
   timeout: 180_000,

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { OmcClient } from "../omc/omc.ts";
 import { flat, forgetLibrary, toOpen } from "./classes.ts";
 
-/** `names`: the parts; `open`: the examples, interfaces and types, which are opened and not placed. `state`: "off", none
+/** `names`: the parts; `open`: the examples, interfaces and types that are opened and not placed. `state`: "off", none
  *  is asked for (the Start page); "none", omc hasn't the library and can't read it. */
 export type ClassIndex = { names: string[]; open: string[]; state: "off" | "reading" | "here" | "none" };
 const NONE: string[] = [];

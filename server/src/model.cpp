@@ -187,9 +187,43 @@ json op_icon(Omc& omc, const json& in) {
   return out;
 }
 
+namespace {
+
+// What omc's function `fn` answers for each of `names`, all in one call; none of them where it doesn't answer for each.
+std::vector<std::string> each(Omc& omc, const std::string& fn, const std::vector<std::string>& names) {
+  std::string ask;
+  for (const auto& name : names) ask += (ask.empty() ? "{" : ", ") + fn + "(" + name + ")";
+  std::vector<std::string> out;
+  if (!names.empty())
+    if (const OmValue got = parse_value(omc.call(ask + "}")); got.items.size() == names.size())
+      for (const auto& one : got.items) out.push_back(one.atom);
+  return out;
+}
+
+// The connectors among `classes` that are in an Interfaces package, are not partial and are no example's: the page places
+// those as parts, and keeps the rest of such a package to be opened (#170).
+json interface_connectors(Omc& omc, const json& classes) {
+  std::vector<std::string> inside, connectors;
+  for (const auto& one : classes)
+    if (const std::string name = one;
+        name.find(".Interfaces.") != std::string::npos && name.find(".Examples.") == std::string::npos)
+      inside.push_back(name);
+  const std::vector<std::string> restrictions = each(omc, "getClassRestriction", inside);
+  for (std::size_t i = 0; i < restrictions.size(); ++i)
+    if (restrictions[i].ends_with("connector")) connectors.push_back(inside[i]);
+  json out = json::array();
+  const std::vector<std::string> partial = each(omc, "isPartial", connectors);
+  for (std::size_t i = 0; i < partial.size(); ++i)
+    if (partial[i] != "true") out.push_back(connectors[i]);
+  return out;
+}
+
+}  // namespace
+
 // The classes of a package at every depth, for a search of parts: no packages, and none that a part keeps inside of it. A
 // class with others inside may be a part (World has a function, #640): omc says of all of them in one call which are
-// packages. `load`: the Modelica Standard Library is read first, where it isn't yet.
+// packages. `load`: the Modelica Standard Library is read first, where it isn't yet. `connectors`: for that library, those
+// of them that are placed from its Interfaces packages.
 json op_parts(Omc& omc, const json& in) {
   const std::string pkg = in.value("package", "");
   if (parts_of(pkg).empty()) throw say("articula.msg.bad-request", {{"why", "parts needs a package's name"}});
@@ -212,17 +246,16 @@ json op_parts(Omc& omc, const json& in) {
   std::set<std::string> packages;  // those with classes inside, until omc says which are none
   for (const auto& name : names)
     if (all.contains(around(name))) packages.insert(around(name));
-  std::string ask;
-  for (const auto& name : packages) ask += (ask.empty() ? "{isPackage(" : ", isPackage(") + name + ")";
-  if (!packages.empty())
-    if (const OmValue is = parse_value(omc.call(ask + "}")); is.items.size() == packages.size())
-      for (auto name = packages.begin(); const auto& one : is.items)
-        name = one.atom == "false" ? packages.erase(name) : std::next(name);
+  const std::vector<std::string> inside(packages.begin(), packages.end());
+  const std::vector<std::string> is = each(omc, "isPackage", inside);
+  for (std::size_t i = 0; i < is.size(); ++i)
+    if (is[i] == "false") packages.erase(inside[i]);
   packages.insert(pkg);
   json parts = json::array();
   for (const auto& name : names)
     if (!packages.contains(name) && packages.contains(around(name))) parts.push_back(name);
   json out = {{"names", std::move(parts)}};
+  if (pkg == "Modelica") out["connectors"] = interface_connectors(omc, out["names"]);
   if (!of.empty() && !names.empty()) {
     std::lock_guard lock(kept_mutex);
     kept_of = of;

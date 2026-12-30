@@ -241,6 +241,70 @@ test("a Board card's chips add and remove variables with + and × and persist to
   }),
 );
 
+test("an S or M card keeps its drawing: one line of names, the rest gathered at its end", options, () =>
+  onPage("?kept&small", async (page) => {
+    await key(page).click();
+    const cards = ["Runs 1, 2", "Run 2", "Run 3"].map((name) => card(page, name));
+    for (const c of cards) await c.locator(".u-over").first().waitFor();
+    const five = ["load.w", "load.phi", "motor.i", "load.flange_b.tau", "controller.gain.y"];
+    // 75, 100 and 125 %: a browser tab's interface scale is CSS zoom on the page, as the kit's applyScale sets it
+    for (const zoom of [0.75, 1, 1.25]) {
+      await page.evaluate((z) => {
+        document.documentElement.style.zoom = String(z);
+        document.documentElement.style.setProperty("--page-zoom", String(z));
+      }, zoom);
+      await page.mouse.move(2, 2);
+      await page.waitForTimeout(600);
+      for (const c of cards) {
+        const screen = (await c.locator(".instrument > .screen").boundingBox())!;
+        const drawing = (await c.locator(".u-over").first().boundingBox())!;
+        assert.ok(
+          drawing.height >= screen.height / 2,
+          `${drawing.height} of ${screen.height} at ${zoom}: the drawing has half of the card`,
+        );
+        const line = await c.locator(".chips").evaluate((el) => {
+          const shown = [...el.querySelectorAll(":scope > .chip:not(.add)")].filter((e) => !e.matches(".waits"));
+          return {
+            rows: new Set(shown.map((e) => Math.round(e.getBoundingClientRect().top))).size,
+            shown: shown.length,
+            more: el.querySelector(".chips-more:not(.waits)")?.textContent ?? "",
+            title: el.getAttribute("title"),
+          };
+        });
+        assert.equal(line.rows, 1, `the names are one line at ${zoom}`);
+        const waiting = five.length - line.shown;
+        assert.equal(line.more, waiting ? `and ${waiting} more` : "");
+        assert.equal(line.title, waiting ? five.join(", ") : null);
+      }
+      assert.match((await cards[2].locator(".chips-more").textContent())!, /^and [2-4] more$/);
+      await shot(page, `board-small-${zoom * 100}`);
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = "";
+      document.documentElement.style.removeProperty("--page-zoom");
+    });
+    // under the pointer the line opens over the drawing: every name, its × and the +
+    const small = cards[2];
+    const gone = small.getByRole("button", { name: "Take controller.gain.y out" });
+    assert.equal(await gone.evaluate((e) => getComputedStyle(e).opacity), "0");
+    await small.locator(".chips .chip b").first().hover();
+    for (const name of five) await small.locator(".chips .chip b", { hasText: name }).waitFor({ state: "visible" });
+    assert.equal(await gone.evaluate((e) => getComputedStyle(e).opacity), "1");
+    assert.equal(await small.locator("[data-add]").evaluate((e) => getComputedStyle(e).opacity), "1");
+    await shot(page, "board-small-open");
+    // and with the keyboard in it
+    await page.mouse.move(2, 2);
+    await page.waitForFunction((e) => getComputedStyle(e as Element).opacity === "0", await gone.elementHandle());
+    await small.getByRole("button", { name: "Take load.w out" }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Take load.phi out");
+    assert.equal(await gone.evaluate((e) => getComputedStyle(e).opacity), "1");
+    await small.locator(".chips .chip b").first().hover();
+    await gone.click();
+    await written(page, '!text("heavier-load.toml").split("[[card]]").at(-1).includes("controller.gain.y")');
+  }),
+);
+
 test("a pinned card that saw null before its copy landed recovers when Boards broadcasts", options, () =>
   onPage("?kept&lost", async (page) => {
     await key(page).click();

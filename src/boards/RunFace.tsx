@@ -192,6 +192,7 @@ export function RunFace({
         plot={plot}
         onChange={onPlot ?? (() => undefined)}
         legend={many}
+        small={card.size === "S" || card.size === "M"}
         plotKey={`${file ?? ""}:${card.id}`}
       />
     </Instrument>

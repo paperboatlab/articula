@@ -1,4 +1,4 @@
-within PaperboatBoards;
+within PaperboatHardware;
 package Parts "What a board's pins are wired to, and the pin itself"
   model Pin "One pin of a board"
     parameter Modelica.Units.SI.Voltage volts = 5 "Of the board";

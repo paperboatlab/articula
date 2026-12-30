@@ -1,4 +1,4 @@
-// A rig: a board's pins wired to a model. The parts Articula brings for one (server/modelica/PaperboatBoards), and the
+// A rig: a board's pins wired to a model. The parts Articula brings for one (server/modelica/PaperboatHardware), and the
 // part it makes of an installed board's file (rig.cpp).
 #include "../src/rig.hpp"
 #include "support.hpp"
@@ -47,30 +47,47 @@ struct Toolkits {
 
 TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
   const Toolkits installed;
+  // a second package: a board of the same name as the first's, one that the library's parts have the name of, and one
+  // more
+  const fs::path zed = installed.home / "toolkits" / "zed";
+  fs::create_directories(zed / "targets");
+  std::ofstream(zed / "toolkit.toml") << "name = \"zed\"\n";
+  std::ofstream(zed / "targets" / "copy.toml") << kBoard;
+  std::ofstream(zed / "targets" / "parts.toml") << "name = \"Parts\"\n";
+  std::string uno(kBoard);
+  uno.replace(uno.find("Rover Mk2"), 9, "Arduino Uno R3");
+  uno.replace(uno.find("\"Mk2\""), 5, "\"Uno R3\"");
+  std::ofstream(zed / "targets" / "uno-r3.toml") << uno;
   const mo::BoardLibrary boards = mo::board_library(installed.home / "toolkits");
   CHECK(boards.notes ==
-        std::vector<std::string>{"No part for Rover (rover/old-one): its board file gives no volts, bits and amps"});
+        std::vector<std::string>{"No part for Rover (rover/old-one): its board file gives no volts, bits and amps",
+                                 "No part for Rover Mk2 (zed/copy): rover/mk2 has the part RoverMk2 already",
+                                 "No part for Parts (zed/parts): a board can't be called Parts"});
   std::map<std::string, std::string> files(boards.files.begin(), boards.files.end());
-  REQUIRE(files.contains("rover.mo"));
-  CHECK(files.contains("package.mo"));
+  REQUIRE(files.size() == 2);
   CHECK(files.contains("Parts.mo"));
-  const std::string& rover = files.at("rover.mo");
-  CHECK(rover.find("model mk2 \"Rover Mk2\"") != std::string::npos);
-  CHECK(rover.find("old_one") == std::string::npos);
+  const std::string& library = files.at("package.mo");
+  // each board is a class of the library itself, after its own name, whatever package brings it
+  CHECK(library.find("model RoverMk2 \"Rover Mk2\"") != std::string::npos);
+  CHECK(library.find("model ArduinoUnoR3 \"Arduino Uno R3\"") != std::string::npos);
+  CHECK(library.find("model Rover \"") == std::string::npos);
+  CHECK(library.find("defaultComponentName = \"uno\"") != std::string::npos);
   // D1 at (40, 8) of 300x200, the longer side made 200: (-73, 61)
-  CHECK(rover.find("PositivePin D1 annotation(Placement(transformation(extent = {{-76, 58}, {-70, 64}})))") !=
+  CHECK(library.find("PositivePin D1 annotation(Placement(transformation(extent = {{-76, 58}, {-70, 64}})))") !=
         std::string::npos);
   // the supply, where the picture prints 3V3
-  CHECK(rover.find("PositivePin V3_3 \"The board's supply\" annotation(Placement(transformation(extent = "
-                   "{{44, -64}, {50, -58}})))") != std::string::npos);
+  CHECK(library.find("PositivePin V3_3 \"The board's supply\" annotation(Placement(transformation(extent = "
+                     "{{44, -64}, {50, -58}})))") != std::string::npos);
   // its picture for the diagram, with the supply's pin under the connector's name
-  REQUIRE(boards.pictures.size() == 1);
-  const nlohmann::json& picture = boards.pictures.at("PaperboatBoards.rover.mk2");
+  REQUIRE(boards.pictures.size() == 2);
+  CHECK(boards.pictures.contains("PaperboatHardware.ArduinoUnoR3"));
+  const nlohmann::json& picture = boards.pictures.at("PaperboatHardware.RoverMk2");
   CHECK(picture.at("shapes").size() == 1);
   CHECK(picture.at("pins").back() == nlohmann::json{{"pin", "V3_3"}, {"text", "3V3"}, {"at", {220, 192}}});
 
   // a toolkit still being installed, and one without boards: nothing
   std::ofstream(installed.home / "toolkits" / "rover" / ".installing") << "";
+  std::ofstream(zed / ".installing") << "";
   CHECK(mo::board_library(installed.home / "toolkits").files.empty());
   CHECK(mo::board_library(installed.home / "none").files.empty());
 }
@@ -82,7 +99,7 @@ TEST_CASE("a model that names an installed board loads as omc starts, with its p
   const Toolkits installed;
   const SetEnv home("PAPERBOAT_HOME", installed.home.string());
   std::ofstream(installed.home / "Wired.mo") << R"(model Wired
-  PaperboatBoards.rover.mk2 board(pinD1(drive = 1));
+  PaperboatHardware.RoverMk2 board(pinD1(drive = 1));
   Modelica.Electrical.Analog.Basic.Resistor load(R = 100), sensor(R = 1000);
   Modelica.Electrical.Analog.Basic.Ground ground;
 equation
@@ -102,6 +119,8 @@ end Wired;
   CHECK(at(omc, "board.D1.v", 0.5) == Catch::Approx(3.3 * 100 / (100 + 0.1 * 3.3 / 0.008)));
   CHECK(at(omc, "board.V3_3.v", 0.5) == Catch::Approx(3.3));
   CHECK(at(omc, "board.D2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
+  // a new one on a diagram is called after the board
+  CHECK(op(omc, {{"op", "icon"}, {"class", "PaperboatHardware.RoverMk2"}})["result"]["named"] == "mk2");
 }
 
 TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' library follows", "[rig]") {
@@ -113,7 +132,7 @@ TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' l
                  mk2 = toolkits / "rover" / "targets" / "mk2.toml";
   fs::rename(toolkits, aside);
   const SetEnv home("PAPERBOAT_HOME", installed.home.string());
-  std::ofstream(installed.home / "Wired.mo") << "model Wired\n  PaperboatBoards.rover.mk2 board;\nend Wired;\n";
+  std::ofstream(installed.home / "Wired.mo") << "model Wired\n  PaperboatHardware.RoverMk2 board;\nend Wired;\n";
   mo::Omc omc(in_tmp());
   REQUIRE(omc.call("loadFile(" + mo::quote((installed.home / "Wired.mo").string()) + ")") == "true");
   const auto flat = [&] { return omc.call("instantiateModel(Wired)", std::chrono::minutes(2)); };
@@ -134,7 +153,7 @@ TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' l
 
   fs::remove_all(toolkits / "rover");  // removed
   CHECK(omc.renew_boards());
-  CHECK(omc.call("getClassNames()").find("PaperboatBoards") == std::string::npos);
+  CHECK(omc.call("getClassNames()").find("PaperboatHardware") == std::string::npos);
   CHECK(omc.call("getClassNames()").find("Wired") != std::string::npos);  // the model stays as it was
 }
 
@@ -144,21 +163,21 @@ TEST_CASE("a board's pin, and what is wired to pins", "[rig]") {
   const fs::path dir = fs::temp_directory_path() / "articula-rig-parts-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
-  fs::copy(fs::path(ARTICULA_MODELICA) / "PaperboatBoards", dir / "PaperboatBoards", fs::copy_options::recursive);
+  fs::copy(fs::path(ARTICULA_MODELICA) / "PaperboatHardware", dir / "PaperboatHardware", fs::copy_options::recursive);
   std::ofstream(dir / "Bench.mo") << R"(model Bench
-  PaperboatBoards.Parts.Pin driven(drive = 1), pulled(drive = -2), open_, one(drive = 0.6), back(drive = 0.6);
-  PaperboatBoards.Parts.Pin below(drive = -0.2), button(drive = -2);
+  PaperboatHardware.Parts.Pin driven(drive = 1), pulled(drive = -2), open_, one(drive = 0.6), back(drive = 0.6);
+  PaperboatHardware.Parts.Pin below(drive = -0.2), button(drive = -2);
   // a button from a pin to ground, pressed from 1 s to 2 s
   Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
   Modelica.Blocks.Sources.BooleanPulse finger(width = 25, period = 4, startTime = 1);
-  PaperboatBoards.Parts.Pin switched(drive = if time < 1 then 0.5 elseif time < 2 then -1 else 1);
+  PaperboatHardware.Parts.Pin switched(drive = if time < 1 then 0.5 elseif time < 2 then -1 else 1);
   Modelica.Electrical.Analog.Basic.Resistor load(R = 100), loadSwitched(R = 100), likePullUp(R = 35000);
-  PaperboatBoards.Parts.Driver forth, reverse;  // each with one input that nothing is wired to
-  PaperboatBoards.Parts.Encoder encoder;
+  PaperboatHardware.Parts.Driver forth, reverse;  // each with one input that nothing is wired to
+  PaperboatHardware.Parts.Encoder encoder;
   Modelica.Mechanics.Rotational.Sources.ConstantSpeed turning(w_fixed = 3);
-  PaperboatBoards.Parts.Servo servo(angle = if time < 1 then -1 elseif time < 2 then 30 else -1);
+  PaperboatHardware.Parts.Servo servo(angle = if time < 1 then -1 elseif time < 2 then 30 else -1);
   Modelica.Mechanics.Rotational.Components.Inertia arm(J = 0.001);
-  PaperboatBoards.Parts.DistanceSensor sensor;
+  PaperboatHardware.Parts.DistanceSensor sensor;
   Modelica.Mechanics.Translational.Sources.Speed push;
   Modelica.Blocks.Sources.Constant metresPerSecond(k = 0.2);
   Modelica.Electrical.Analog.Basic.Ground ground;
@@ -191,7 +210,7 @@ equation
 end Bench;
 )";
   mo::Omc omc(in_tmp());
-  REQUIRE(omc.call("loadFile(" + mo::quote((dir / "PaperboatBoards" / "package.mo").string()) + ")") == "true");
+  REQUIRE(omc.call("loadFile(" + mo::quote((dir / "PaperboatHardware" / "package.mo").string()) + ")") == "true");
   REQUIRE(omc.call("loadFile(" + mo::quote((dir / "Bench.mo").string()) + ")") == "true");
   const std::string run = omc.call("simulate(Bench, stopTime = 4, numberOfIntervals = 400)");
   INFO(run << omc.call("getErrorString()"));

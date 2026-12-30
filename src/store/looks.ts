@@ -8,8 +8,16 @@ import type { OmcCalls } from "../omc/omc.ts";
 import type { ArtLayer } from "../model/types.ts";
 
 /** `art`: the class's own Icon graphics, drawn whole by IconArt (articula#18); `icon` is their token version. `inner`: of
- *  a class whose part others look for by a name (MultiBody's World), that name. */
-type Look = { icon?: IconDef; art?: ArtLayer[]; picture?: PinoutPicture; connectors: Connectors; inner?: string };
+ *  a class whose part others look for by a name (MultiBody's World), that name. `named`: what a new part of a board is
+ *  called ("uno"). */
+type Look = {
+  icon?: IconDef;
+  art?: ArtLayer[];
+  picture?: PinoutPicture;
+  connectors: Connectors;
+  inner?: string;
+  named?: string;
+};
 export type ClassLook = Look & { connector?: boolean };
 export type IconCache = Map<string, Promise<Look & { connector: boolean }>>;
 
@@ -58,13 +66,13 @@ export async function classLook(
       const restriction = known || (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
       // no answer, or a class omc doesn't know (yet): asked again the next time
       if (!got || !restriction) cache.delete(cls);
-      const { icon, art, picture, connectors = {}, inner } = got ?? {};
+      const { icon, art, picture, connectors = {}, inner, named } = got ?? {};
       if (restriction === "expandable connector") connectors[cls] = EXPANDABLE;
-      return { icon, art, picture, connectors, inner, connector: restriction.endsWith("connector") };
+      return { icon, art, picture, connectors, inner, named, connector: restriction.endsWith("connector") };
     })();
     cache.set(cls, entry);
   }
-  const { icon, art, picture, connectors, inner, connector } = await entry;
+  const { icon, art, picture, connectors, inner, named, connector } = await entry;
   const merged: Connectors = { ...connectors };
   const name = short(cls);
   if (!merged[cls] && BUILTIN[name]) merged[cls] = BUILTIN[name];
@@ -76,5 +84,5 @@ export async function classLook(
   // A class without an Icon annotation is drawn as its name, so a part is never an empty plate.
   const drawn: IconDef | undefined =
     icon && icon.g.length === 0 ? { ...icon, g: [{ t: "text", x: 50, y: 50, s: name }] } : icon;
-  return { icon: drawn, art, picture, connectors: merged, inner };
+  return { icon: drawn, art, picture, connectors: merged, inner, named };
 }

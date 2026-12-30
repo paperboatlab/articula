@@ -17,7 +17,7 @@ test("domain: a part with no domain has each port in its connector's, so a net i
   const pin = "Modelica.Electrical.Analog.Interfaces.PositivePin";
   const def = { kind: "acausal", handle: "square", size: 8, weight: 1.2 } as const;
   const connectors = { [pin]: def, "My.Plug": { ...def, color: "#c04020" } };
-  const board = inked("PaperboatBoards.rover.uno", connectors);
+  const board = inked("PaperboatHardware.RoverUno", connectors);
   assert.equal(board[pin]!.color, "var(--dom-electrical)");
   assert.equal(board["My.Plug"]!.color, "#c04020", "a connector's own colour stays");
   assert.equal(inked("Modelica.Electrical.Analog.Basic.Ground", connectors), connectors);

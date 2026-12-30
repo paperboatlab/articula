@@ -7,9 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import type { OmcClient } from "../omc/omc.ts";
 import { short } from "../store/looks.ts";
 import { ClassArt } from "./ClassArt.tsx";
-import { type ClassIcon, classIcon } from "./classIcon.ts";
-import { type ClassIndex, indexWords } from "./classIndex.ts";
-import { libRange, MSL, versionFor } from "./needs.ts";
+import { type ClassIcon, classIcon, forgetIcons } from "./classIcon.ts";
+import { indexWords } from "./classIndex.ts";
+import { holding, type Parts, readInstalled } from "./found.ts";
+import { MSL } from "./needs.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import {
   children,
@@ -27,7 +28,7 @@ export const DRAG_TYPE = "application/x-articula-class";
 type Props = {
   omc: OmcClient;
   /** The Modelica Standard Library's parts. */
-  index: ClassIndex;
+  index: Parts;
   model: string;
   onPlace: (cls: string) => void;
   /** A card's menu (gap 08): the class read-only, a model that extends it, its Documentation. */
@@ -401,11 +402,9 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
   const read = async (name: string) => {
     setBusy((b) => [...b, name]);
     try {
-      const uses = model
-        ? await omc.op<{ name: string; version: string }[]>("uses", { model }).catch(() => undefined)
-        : undefined;
-      const asked = uses?.find((u) => u.name === name)?.version;
-      await omc.readLibrary(name, asked ? versionFor(unread[name] ?? [], libRange(asked)) : undefined);
+      await readInstalled(omc, name, unread[name] ?? [], model);
+      // a search drew its parts from their text: omc's drawing has their connectors too
+      forgetIcons(omc, (cls) => cls.startsWith(`${name}.`));
       setReads((n) => n + 1);
       // omc may have found nothing to read: the row closes again, and why is in the Console
       return list(parseValue(await omc.call("getClassNames()")))
@@ -418,19 +417,23 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
     }
   };
 
+  // the open model goes into itself no more than a model that holds it (found.ts)
+  const held = useMemo(() => holding(model, index.found.holds), [model, index.found.holds]);
+  const offered = useMemo(() => mine.filter((n) => !held.has(n)), [mine, held]);
+
   const roots = useMemo<Node[]>(() => {
     // by name, read or not: a row stays where it is while it is read
     const yours = [...new Set([...Object.keys(minePackages), ...Object.keys(unread)])].sort();
     return [
       { name: "Modelica", full: "Modelica" },
       ...yours.map((n) => ({ name: n, full: n })),
-      ...(mine.length ? [{ name: "Project", full: PROJECT }] : []),
+      ...(offered.length ? [{ name: "Project", full: PROJECT }] : []),
     ];
-  }, [minePackages, unread, mine.length]);
+  }, [minePackages, unread, offered.length]);
 
   const allItems = useMemo<ComponentCardItem[]>(
     () => [
-      ...mine.map((cls) => ({
+      ...offered.map((cls) => ({
         name: cls,
         full: cls,
         category: "Project",
@@ -439,13 +442,14 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
       })),
       ...Object.values(minePackages)
         .flat()
+        .filter((cls) => !held.has(cls))
         .map((cls) => makeComponentItem(cls)),
       ...index.names.map((cls) => makeComponentItem(cls)),
     ],
-    [index, mine, minePackages],
+    [index, offered, held, minePackages],
   );
 
-  const projectSet = useMemo(() => new Set(mine), [mine]);
+  const projectSet = useMemo(() => new Set(offered), [offered]);
   const counts = useMemo(
     () => packageCounts(allItems.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full))),
     [allItems, projectSet],

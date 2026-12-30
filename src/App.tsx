@@ -49,6 +49,7 @@ import { BoardPane, type BoardSide } from "./boards/BoardPane.tsx";
 import { useBoards } from "./boards/useBoards.ts";
 import { useCheck } from "./check/useCheck.ts";
 import { useClassIndex } from "./library/classIndex.ts";
+import { useParts } from "./library/found.ts";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
@@ -59,7 +60,7 @@ import { useFollowTree } from "./shell/followTree.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Stage, TextView } from "./shell/commands.ts";
-import { docsAt, docsWindow, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
+import { docsAt, docsWindow, GUIDE_ITEMS, HELP, toast } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import type { AddedPart } from "./shell/FilesRail.tsx";
 import { useGit } from "./shell/git.ts";
@@ -311,7 +312,17 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the listing shows only while its folder or hub is the window's: a file of the one just left would open there, and
   // take every window back to it
   const workspace = listing && listing.root === place?.root ? listing : null;
-  const classes = useClassIndex(omc, !!place && status.state !== "failed", model?.name, libraries);
+  const index = useClassIndex(omc, !!place && status.state !== "failed", model?.name, libraries);
+  const classes = useParts(omc, index, {
+    loaded: libraries,
+    tree: workspace,
+    model: model?.name,
+    reading: (library) => {
+      const id = show({ ...toast("articula.msg.library-reading", { library }), state: "working" });
+      return () => notes.dismiss(id);
+    },
+    changed: () => setLibraries((n) => n + 1),
+  });
   const { lastRun, setLastRun, lastKind, openTransfer: openDialogFor, pickExport } = useTransfer(place);
   const makeCalls = useMemo(() => omcMake(omc, place?.root), [omc, place?.root]); // Add files…: the folder's .mo files
   const [booted, setBooted] = useState(false); // the splash finished its unfold and handed over

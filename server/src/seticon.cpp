@@ -260,35 +260,37 @@ std::string spaced(std::string_view graphic) {
   return out.append(graphic.substr(done));
 }
 
-// An annotation of `extent` with an item of the text as its one graphic, as omc answers it
-std::optional<OmValue> annotated(std::string_view item, const IconExtent& extent) {
-  const std::optional<Lexed> read = lex(item);
-  if (!read || read->code.empty()) return std::nullopt;
-  std::string code(item);  // omc's answers have no comments
-  for (const Token& comment : read->comments) code.replace(comment.at, comment.text.size(), comment.text.size(), ' ');
-  Item all{code};  // omc says a fill's colour where the text doesn't
-  if (read->code.front().text != "Line" && !all.value("fillColor")) all.set("fillColor", "{0, 0, 0}");
-  OmValue one, list, icon;
-  one.atom = all.text;
+// An annotation of `extent` with items of the text as its graphics, as omc answers it; an item that is no code is left
+// out. No extent: the one it takes from the icon under it.
+OmValue annotated(const std::vector<std::string_view>& items, const std::optional<IconExtent>& extent) {
+  OmValue list, icon;
   list.is_list = icon.is_list = true;
-  list.items = {one};
-  for (const double side : {extent.x1, extent.y1, extent.x2, extent.y2}) {
+  for (const std::string_view item : items) {
+    const std::optional<Lexed> read = lex(item);
+    if (!read || read->code.empty()) continue;
+    std::string code(item);  // omc's answers have no comments
+    for (const Token& comment : read->comments) code.replace(comment.at, comment.text.size(), comment.text.size(), ' ');
+    Item all{code};  // omc says a fill's colour where the text doesn't
+    if (read->code.front().text != "Line" && !all.value("fillColor")) all.set("fillColor", "{0, 0, 0}");
+    OmValue one;
+    one.atom = all.text;
+    list.items.push_back(std::move(one));
+  }
+  for (std::size_t i = 0; i < 4; ++i) {
     OmValue v;
-    v.atom = num(side);
+    v.atom = extent ? num(std::array{extent->x1, extent->y1, extent->x2, extent->y2}[i]) : "-";
     icon.items.push_back(v);
   }
   icon.items.resize(8);
-  icon.items.push_back(list);
+  icon.items.push_back(std::move(list));
   return icon;
 }
 
 // The shape an item of the text draws, as the page has it, with the colours it is written with; null where it draws none
 json shape_of(std::string_view item, const IconExtent& extent) {
-  const std::optional<OmValue> icon = annotated(item, extent);
-  if (!icon) return nullptr;
   ImportNotice unused;
   try {
-    json shapes = quantise_icon({*icon}, {}, unused, nullptr, true).at("g");
+    json shapes = quantise_icon({annotated({item}, extent)}, {}, unused, nullptr, true).at("g");
     if (shapes.size() != 1) return nullptr;
     shapes[0].erase("layer");
     return shapes[0];
@@ -538,8 +540,7 @@ bool same_graphic(std::string_view a, std::string_view b) {
   if (code(a) == code(b)) return true;
   const auto art = [](std::string_view item) -> json {
     try {
-      const std::optional<OmValue> one = annotated(item, {});
-      return one ? icon_art({*one}) : json::array();
+      return icon_art({annotated({item}, IconExtent{})});
     } catch (const OmcAnswerError&) {  // written in a way the reader doesn't take
       return json::array();
     }
@@ -634,6 +635,39 @@ void reword(Item& item, const std::string& words) {
 }
 
 }  // namespace
+
+std::optional<OmValue> text_icon(std::string_view text, std::string_view cls) {
+  const auto graphics = noted_at(text, cls, {"Icon", "graphics"});
+  const auto system = noted_at(text, cls, {"Icon", "coordinateSystem", "extent"});
+  if (!graphics && !system) return std::nullopt;
+  const auto part = [&](const std::pair<std::size_t, std::size_t>& at) {
+    return text.substr(at.first, at.second - at.first);
+  };
+  std::optional<IconExtent> extent;
+  if (system) {
+    const OmValue points = parse_value(part(*system));
+    if (points.is_list && points.size() == 2 && points[0].size() == 2 && points[1].size() == 2) {
+      const auto number = [](const OmValue& v) { return std::strtod(v.atom.c_str(), nullptr); };
+      extent = IconExtent{.x1 = number(points[0][0]),
+                          .y1 = number(points[0][1]),
+                          .x2 = number(points[1][0]),
+                          .y2 = number(points[1][1])};
+    }
+  }
+  std::vector<std::string_view> items;
+  if (graphics && text[graphics->first] == '{')
+    if (const auto list = list_items(text, graphics->first))
+      for (const Graphic& one : *list) {
+        const std::string_view item = part({one.code.begin, one.code.end});
+        ImportNotice unused;
+        try {
+          quantise_icon({annotated({item}, extent)}, {}, unused);
+          items.push_back(item);
+        } catch (const std::exception&) {  // one written in a way the reader doesn't take
+        }
+      }
+  return annotated(items, extent);
+}
 
 std::vector<std::string> diagram_words(std::string_view text, std::string_view model) {
   std::vector<std::string> out;

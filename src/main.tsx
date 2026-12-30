@@ -11,3 +11,4 @@ import { App } from "./App.tsx";
 document.documentElement.dataset.app = "articula";
 keepPage(); // a file dropped where nothing takes it must not leave the page
 createRoot(document.getElementById("root")!).render(<App />);
+// trial: a change to the page alone

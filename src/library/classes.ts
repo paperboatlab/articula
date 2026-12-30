@@ -322,6 +322,11 @@ const SKIP = new Set(["UsersGuide", "Examples", "Icons", "Internal", "Types", "I
 
 export const isPartPath = (full: string) => !full.split(".").some((s, i) => i > 0 && SKIP.has(s));
 
+/** Whether a class that is no package is offered to be placed, by the Library and by a search alike: a file's own at the
+ *  top, always; one in a package by where it stands and its name. */
+export const isPart = (full: string) =>
+  !full.includes(".") || (isPartPath(full) && /^[A-Z]/.test(full.slice(full.lastIndexOf(".") + 1)));
+
 /** The sub-packages of `pkg`, for the tree: one omc call per child (omc answers one at a time). */
 const seen = new Map<string, Promise<Entry[]>>();
 
@@ -384,7 +389,7 @@ export function forgetLibrary(omc: OmcCalls) {
 
 async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
   const { names = [] } = await omc.op<{ names?: string[] }>("parts", { package: pkg });
-  return names.filter((n) => isPartPath(n) && /^[A-Z]/.test(n.slice(n.lastIndexOf(".") + 1)));
+  return names.filter(isPart);
 }
 
 /** Matches of `query` among `names` by short name first, then by path, one typo forgiven: "res" finds Resistor. */

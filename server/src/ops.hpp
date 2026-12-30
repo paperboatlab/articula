@@ -211,6 +211,15 @@ json op_instantiate_model(Omc& omc, const json& in);
 json op_parse_text(Omc& omc, const json& in);
 json op_icon(Omc& omc, const json& in);
 json op_parts(Omc& omc, const json& in);
+// ── search_parts.cpp: the parts a search finds outside the Standard Library, read from their text.
+json op_library_parts(Omc& omc, const json& in);
+json op_folder_parts();
+json op_load_part(Omc& omc, const json& in);
+// The icon of a listed class that omc hasn't read, as `op_icon` answers, with `of` for a library's; none for another.
+std::optional<json> unread_icon(Omc& omc, const std::string& cls);
+// … as a guest is answered: `told_guests` had its library in the list the guest got.
+json guest_icon(json icon);
+void told_guests(const json& libraries);
 json op_diagram(Omc& omc, const json& in);
 json op_components(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);

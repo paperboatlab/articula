@@ -745,9 +745,10 @@ std::string rewired(std::string text, std::string_view model, const Call& call) 
 // The words of `{{x, y}, …}`, the points of a Line, as the call has them; `reversed`: its last first
 std::string points_of(const Code& c, const Part& p, bool reversed) {
   if (p.value == none || c.at(p.value) != "{") throw refused("that is no list of points");
+  // (`-2.5e+01` is several words: its sign, its digits, its point)
   for (std::size_t i = p.value; i < p.value_end; ++i)
-    if (const std::string_view w = c.at(i);
-        w != "{" && w != "}" && w != "," && w != "-" && !std::isdigit(static_cast<unsigned char>(w[0])))
+    if (const std::string_view w = c.at(i); w != "{" && w != "}" && w != "," && w != "-" && w != "+" && w != "." &&
+                                            !std::isdigit(static_cast<unsigned char>(w[0])))
       throw refused("that is no list of points");
   std::vector<std::string_view> points;
   for (std::size_t i = p.value + 1; c.at(i) != "}";) {

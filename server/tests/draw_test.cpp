@@ -577,8 +577,9 @@ TEST_CASE("a connection's corners are written into its Line, and all else it say
   const auto routed = [&](const std::string& ends, const std::string& points) {
     return mo::drawn(own, "E", {"updateConnection(E, " + ends + ", annotate=Line(points=" + points + "))"});
   };
-  CHECK(routed(R"("x.p", "y.n")", "{{0, 0}, {-2.5, 0}, {4, 6}}") ==
-        but(own, "{{0, 0}, {1, 1}}", "{{0, 0}, {-2.5, 0}, {4, 6}}"));
+  // a half unit and an exponent are numbers too
+  CHECK(routed(R"("x.p", "y.n")", "{{0, 0}, {-2.5, 0}, {4e+1, 6}}") ==
+        but(own, "{{0, 0}, {1, 1}}", "{{0, 0}, {-2.5, 0}, {4e+1, 6}}"));
   // asked the other way round than the statement has them
   CHECK(routed(R"("y.n", "x.p")", "{{9, 9}, {7, 7}}") == but(own, "{{0, 0}, {1, 1}}", "{{7, 7}, {9, 9}}"));
   CHECK(routed(R"("y.p", "z.n")", "{{1, 2}, {3, 4}}") ==

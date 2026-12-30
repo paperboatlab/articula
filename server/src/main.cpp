@@ -354,6 +354,10 @@ int cmd_simulate(const std::vector<std::string_view>& args) {
     ++i;
   }
   if (json_asked && !csv.empty()) return usage();
+  const auto no = [](const std::string& why) {
+    std::cerr << "error: " << why << '\n';
+    return 1;
+  };
   try {
     if (!model.empty()) model = mo::user_model({{"model", model}});  // a class's name, and nothing else
     const fs::path source = fs::absolute(std::string(args[0]));
@@ -361,11 +365,11 @@ int cmd_simulate(const std::vector<std::string_view>& args) {
     if (fs::is_directory(source)) {
       file = source / "package.mo";
       if (!fs::exists(file)) {
-        if (model.empty()) throw std::runtime_error("the folder is no package: say which model with --model");
+        if (model.empty()) return no("the folder is no package: say which model with --model");
         file = source / (model.substr(0, model.find('.')) + ".mo");
       }
     }
-    if (!fs::is_regular_file(file)) throw std::runtime_error("no such file: " + file.string());
+    if (!fs::is_regular_file(file)) return no("no such file: " + file.string());
     const mo::AskedToRun asked;  // the command asks for it: a run compiles and runs the model's code
     tell("loading " + file.filename().string());
     mo::Omc omc(around(source));
@@ -377,13 +381,13 @@ int cmd_simulate(const std::vector<std::string_view>& args) {
       if (declared.size() != 1) {
         std::string list;
         for (const auto& one : declared) list += " " + one.atom;
-        throw std::runtime_error("say which model with --model:" + list);
+        return no("say which model with --model:" + list);
       }
       model = declared.front().atom;
     }
     const std::string is = mo::text_of(omc.call("getClassRestriction(" + model + ")"));
-    if (is.empty()) throw std::runtime_error("no class " + model + " in " + args[0].data());
-    if (is == "package") throw std::runtime_error(model + " is a package: say which model in it with --model");
+    if (is.empty()) return no("no class " + model + " in " + args[0].data());
+    if (is == "package") return no(model + " is a package: say which model in it with --model");
     tell("simulating " + model);
     mo::SetRun run = mo::simulate_as_set(omc, model);
     omc.allow_code();  // and whoever asked has allowed what it ran
@@ -406,7 +410,7 @@ int cmd_simulate(const std::vector<std::string_view>& args) {
     for (const std::string& name : wanted) {
       if (name == "time") continue;
       const auto at = std::ranges::find(all, name);
-      if (at == all.end()) throw std::runtime_error("the run has no variable " + name);
+      if (at == all.end()) return no("the run has no variable " + name);
       names.push_back(name);
       which.push_back(static_cast<std::size_t>(at - all.begin()) + 1);
     }
@@ -431,7 +435,7 @@ int cmd_simulate(const std::vector<std::string_view>& args) {
         return count;
       });
       out.close();
-      if (!out) throw std::runtime_error("cannot write " + csv);
+      if (!out) return no("cannot write " + csv);
       tell("wrote " + csv);
     } else {
       std::cout << "{\"time\":";
@@ -441,7 +445,7 @@ int cmd_simulate(const std::vector<std::string_view>& args) {
         json_column(std::cout, values, i + 1);
       }
       std::cout << "}\n" << std::flush;
-      if (!std::cout) throw std::runtime_error("cannot write the result");
+      if (!std::cout) return no("cannot write the result");
     }
     return failure.empty() ? 0 : 1;
   } catch (const std::exception& e) {

@@ -3,6 +3,7 @@
 #include "articula/import.hpp"
 #include "articula/server.hpp"
 #include "articula/write.hpp"
+#include "rig.hpp"
 #include "run_flags.hpp"
 #include "shape_files.hpp"
 #include "text.hpp"
@@ -1734,6 +1735,8 @@ struct Spec {
   bool feedthrough = false;                                 // an output reads an input (Model::feedthrough())
   std::string linear;                                       // a linear station's LinearModel, as C++ (Model::linear())
   bool torn = false;                                        // a torn set: eval() calls solve_torn() or solve_newton()
+  bool pins = false;                                        // a rig's: its ports are named after a board's pins
+  std::set<std::string> open;                               // inputs that the starter holds at -1 (rig.hpp)
   // The initial problem: start() solves these residuals (through eval()'s v and x) for these states by solve_newton()
   std::vector<std::string> init_residuals;
   std::vector<std::size_t> init_states;
@@ -1939,6 +1942,11 @@ std::string without_subscripts(std::string_view name) {
     depth -= c == ']' ? 1 : 0;
   }
   return out;
+}
+
+// Whether `name` is a number of a matrix, as `tab.table[2,1]`: its own subscripts are two or more.
+bool of_matrix(std::string_view name) {
+  return name.ends_with(']') && name.find(',', name.rfind('[')) != std::string_view::npos;
 }
 
 // The parameters of parts that a flat model has `final`, as `resistor.useHeatPort`: omc has put their values in.
@@ -2610,10 +2618,12 @@ class SpecBuilder {
   }
 
   // Props: the top-level parameters with a value, and those of the model's parts that the model itself sets, as
-  // `motor.R` (the fixed states' starts come with the states).
+  // `motor.R` (the fixed states' starts come with the states). A part's matrix is none, as a measured table has
+  // thousands of numbers.
   void props() {
     const std::set<std::string> priv = private_parameters(flat), finals = final_part_parameters(flat);
     std::vector<const Var*> computed;
+    std::vector<std::string> matrices;  // those of parts, with numbers of their own
     for (const auto& v : d.known) {
       const bool inside = !top_level(v);
       const std::string plain = inside ? without_subscripts(v.name) : v.name;
@@ -2621,6 +2631,10 @@ class SpecBuilder {
       if (v.variability != "parameter" || v.direction == "input" || priv.contains(v.name)) continue;
       if (v.type != "Real" && v.type != "Integer" && v.type != "Boolean") continue;
       const auto value = number(v.bind.empty() ? v.start : v.bind);
+      if (inside && of_matrix(v.name)) {  // said once, not for each number
+        if (value && std::ranges::find(matrices, plain) == matrices.end()) matrices.push_back(plain);
+        continue;
+      }
       if (inside ? finals.contains(plain) : fixed.contains(v.name)) {
         s.no_props.push_back(
             "parameter " + v.name + " = " + (v.bind.empty() ? v.start : v.bind) +
@@ -2642,6 +2656,17 @@ class SpecBuilder {
       std::string names;
       for (const Var* v : computed) names += (names.empty() ? "" : ", ") + v->name;
       s.no_props.push_back("parameters " + names + " are computed, not props");
+    }
+    if (matrices.size() == 1)
+      s.no_props.push_back("parameter " + matrices[0] +
+                           " is fixed in the station, not a prop: it is a matrix (change it in the model and export "
+                           "again)");
+    if (matrices.size() > 1) {
+      std::string names;
+      for (const auto& name : matrices) names += (names.empty() ? "" : ", ") + name;
+      s.no_props.push_back("parameters " + names +
+                           " are fixed in the station, not props: they are matrices (change them in the model and "
+                           "export again)");
     }
 
     std::stable_sort(s.props.begin(), s.props.end(), [&](const Prop& a, const Prop& b) {
@@ -4373,6 +4398,13 @@ std::string ode_cpp(const Spec& s) {
     externs += "}\n" + std::string(kModelicaUtilities);
   }
   const bool keeps = !s.shapes.empty() || chained;  // the latest time and its inputs
+  // A rig with states reads its pins as a board does, from what drove them in the step before: then no output reads an
+  // input of its step, and a controller's loop through the rig is no algebraic loop.
+  const bool sampled = s.pins && !s.states.empty() && s.linear.empty();
+  const std::string given = sampled ? "Span(held_)" : "u";  // what the outputs are read under
+  std::string held;  // before the first step: an analog pin floats, another one is high, as with its pull-up on
+  for (const auto& in : s.inputs)
+    held += (held.empty() ? "" : ", ") + std::string(in.id.starts_with('A') ? "-1.0" : "-2.0");
   const std::string pass =
       chained ? chains_cpp(s, inputs, eqs)
               : "Vars eval([[maybe_unused]] double t, [[maybe_unused]] Span x, [[maybe_unused]] Span u,\n"
@@ -4383,7 +4415,7 @@ std::string ode_cpp(const Spec& s) {
     states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
   const std::string n_inputs = std::to_string(s.inputs.size());
   // read() is NumericModel's: g at t = 0 with no inputs. A chain has to be followed there from where the run left it.
-  const std::string read_outputs = "    outputs_of(t, x, u, p_" + own_d + ", y);\n";
+  const std::string read_outputs = "    outputs_of(t, x, " + given + ", p_" + own_d + ", y);\n";
   const std::string chain_outputs = "    try {\n  " + read_outputs +
                                     "    } catch (const std::runtime_error&) {\n"
                                     "      // read(), at a run's end, asks at t = 0 with no inputs: where the closed "
@@ -4429,17 +4461,22 @@ std::string ode_cpp(const Spec& s) {
          "  void derivatives_into([[maybe_unused]] double t, [[maybe_unused]] Span x, [[maybe_unused]] Span u,\n"
          "                        [[maybe_unused]] std::span<double> dx) const override {\n" +
          (keeps ? "    keep(t, u);  // for the shapes\n" : "") +
+         (sampled ? "    std::ranges::copy(u, held_.begin());  // for the pins' readings\n" : "") +
          "    [[maybe_unused]] const Vars v = eval(t, x, u, p_" + own_d + ");\n" + ders + "  }\n\n" + members +
          "  // g, at the run's time and state, and its inputs when it has feedthrough (else zeros).\n"
-         "  void outputs_into(double t, Span x, Span u, std::span<double> y) const override {\n" +
-         (keeps ? "    if (t > t_) keep(t, u);  // for the shapes; at a time derivatives_into() had, its inputs (all "
-                  "of them) stay\n"
+         "  void outputs_into(double t, Span x, " +
+         (sampled ? "[[maybe_unused]] " : "") + "Span u, std::span<double> y) const override {\n" +
+         (keeps ? "    if (t > t_) keep(t, " + given +
+                      ");  // for the shapes; at a time derivatives_into() had, its inputs (all of them) stay\n"
                 : "") +
          (chained ? chain_outputs : read_outputs) + "  }\n\n" +
          (!s.linear.empty()
               ? "  // A linear station: an output reads an input when D has a nonzero entry (its props).\n"
                 "  bool feedthrough() const override { return " +
                     s.linear_feedthrough + "; }\n\n"
+          : sampled
+              ? std::string("  // A pin is read from the step before: no output reads an input of its step.\n"
+                            "  bool feedthrough() const override { return false; }\n\n")
               : "  // " +
                     std::string(s.feedthrough
                                     ? "An output reads an input: the run gives this pass's inputs to outputs_into()."
@@ -4469,6 +4506,9 @@ std::string ode_cpp(const Spec& s) {
                    "    if (t < t_) return;\n    t_ = t;\n    std::ranges::copy(u, u_.begin());\n  }\n\n"
                    "  mutable double t_ = 0.0;\n  mutable std::array<double, " +
                        n_inputs + "> u_{};\n") +
+         (!sampled ? std::string()
+                   : "  mutable std::array<double, " + n_inputs + "> held_{" + held +
+                         "};  // the inputs of the step before\n") +
          "};\n\n}  // namespace\n\n" + register_cpp(s) + (s.shapes.empty() ? "" : kStartView) + "\n}  // namespace " +
          s.id + "\n";
 }
@@ -4690,8 +4730,13 @@ std::string descriptor(const Spec& s, bool scene = false) {
   std::string edges;
   int y = 0;
   for (const auto& p : s.inputs) {
-    nodes += "  { id = " + toml_string("step-" + p.id) + ", type = \"step\", pos = [0, " + std::to_string(y) + "] },\n";
-    edges += "  { from = [" + toml_string("step-" + p.id) + ", \"y\"], to = [" + toml_string(s.name + "-1") + ", " +
+    // an input of a board's pin with nothing on it reads 0, which drives the pin low: -1 leaves it open
+    const bool open = s.open.contains(p.id);
+    const std::string from = (open ? "constant-" : "step-") + p.id;
+    nodes += "  { id = " + toml_string(from) +
+             (open ? ", type = \"constant\", params = { value = -1 }" : ", type = \"step\"") + ", pos = [0, " +
+             std::to_string(y) + "] },\n";
+    edges += "  { from = [" + toml_string(from) + ", \"y\"], to = [" + toml_string(s.name + "-1") + ", " +
              toml_string(p.id) + "] },\n";
     y += 120;
   }
@@ -4713,13 +4758,15 @@ std::string descriptor(const Spec& s, bool scene = false) {
          ".cpp (its props: the model's\n"
          "# parameters and fixed starts); each one spawns a linked block on the Flow page.\n"
          "domain = " +
-         toml_string(s.name) + "\nimport = [\"signal\", \"math\", \"board\"]\n\n" + connectors_toml(s) +
+         toml_string(s.name) + "\nimport = [\"signal\", \"math\", \"board\"" + (s.pins ? ", \"pins\"" : "") + "]\n\n" +
+         connectors_toml(s) +
          (scene ? "# Its MultiBody shapes draw in the Station's 3D scene.\n[station]\nview = \"scene\"\nobjects = ["
                 : "# A model has no geometry of its own: the Station shows its objects as a graph.\n"
                   "[station]\nview = \"graph\"\nobjects = [") +
          "\n  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) +
          " },\n]\n\n"
-         "# Starter: a step on each input, a graph on each output.\n[graph]\nnodes = [\n" +
+         "# Starter: a step on each input" +
+         (s.open.empty() ? "" : ", -1 on each pin of the board") + ", a graph on each output.\n[graph]\nnodes = [\n" +
          nodes + "]\nedges = [\n" + edges + "]\n";
 }
 
@@ -5515,10 +5562,11 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     r.model = o.model;
     const auto turn = omc.alone();  // a refusal's reason is read by a second call
     const std::string said = trim(parse_value(omc.call("checkModel(" + r.model + ")")).atom);
-    if (said.find("completed successfully") == std::string::npos) throw GenerateError(said + "\n" + omc.errors());
+    if (said.find("completed successfully") == std::string::npos)
+      throw GenerateError(with_board_hint(said + "\n" + omc.errors()));
   } else {
     r.model = load(omc, o.source, o.model);
-    if (const CheckResult c = check(omc, o.source, r.model); !c.ok) throw GenerateError(c.message);
+    if (const CheckResult c = check(omc, o.source, r.model); !c.ok) throw GenerateError(with_board_hint(c.message));
   }
 
   progress("flatten", 0.25);
@@ -5571,15 +5619,24 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   };
   Unfolded unfolded(omc, r.model);
   unfold(unfolded);
-  std::string model = unfolded.model;  // what the station is built from
-  Spec spec = equations(model, unfolded.fixed);
+  // A model with a board is a rig: its station is built from a class that extends it, with a port at each wired pin.
+  const Rig rig = rig_of(omc, r.model);
+  RigClass wired(omc, rig, r.model);
+  components.insert(components.end(), rig.variables.begin(), rig.variables.end());  // the ports, in the board's order
+  std::string model = unfolded.model;                                               // what the station is built from
+  Spec spec = equations(wired.around(model), unfolded.fixed);
   if (spec.ode_blocker && model != r.model) {
     // Kept a parameter, a structural if-equation stays one, and the model can't be an ODE: it can as it was,
     // with those parameters fixed.
     std::set<std::string> all = unfolded.fixed;
     all.insert(unfolded.kept.begin(), unfolded.kept.end());
-    if (Spec as_was = equations(r.model, all); !as_was.ode_blocker) spec = std::move(as_was), model = r.model;
+    if (Spec as_was = equations(wired.around(r.model), all); !as_was.ode_blocker)
+      spec = std::move(as_was), model = r.model;
   }
+  for (Port& port : spec.outputs)
+    if (const auto at = rig.ports.find(port.modelica); at != rig.ports.end()) port.id = at->second;
+  spec.pins = rig.board;
+  spec.open = rig.open;
   const OmValue description = parse_value(omc.call("getClassComment(" + r.model + ")"));
   spec.description = trim(description.atom);
 
@@ -5752,6 +5809,8 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
       const std::string port = text.substr(at, text.find('"', at) - at);
       if (known.insert(port).second) gone += (gone.empty() ? "" : ", ") + port;
     }
+    if (spec.pins && text.find("\"pins\"") == std::string::npos)
+      r.notices.push_back("descriptor.toml is kept as it was: add \"pins\" to its import, for the board's pin blocks");
     if (!gone.empty())
       r.notices.push_back("descriptor.toml is kept as it was, and wires " + gone +
                           ", which the model no longer has: change it there, or delete the file and generate again");

@@ -46,7 +46,11 @@ test("a fresh start on a folder finds every part of the library, with no reload"
     const search = page.getByLabel("Search components");
     const cards = page.locator(".lib-cards-col");
     const rows = page.locator("#pb-search-list [role=option]");
-    const row = (part: string) => rows.filter({ hasText: new RegExp(`^${part}\\s*Mechanics`) }).first(); // its package after it
+    // by its name, which stands after its icon; its package follows
+    const row = (part: string) =>
+      rows
+        .filter({ has: page.locator(".search-icon + span", { hasText: new RegExp(`^${part}\\s*Mechanics`) }) })
+        .first();
     const errors = page.locator(".bar .badge.bad");
 
     // while it is read

@@ -32,6 +32,7 @@ struct Daemon {
   std::vector<int> open, subscribed;
   std::vector<std::thread> threads;
   std::string starts;
+  bool refuses = false;  // `acquire` is refused: omc's start fails, and no call waits for it
 
   Daemon(const fs::path& sock, std::string at_acquire = {}) : starts(std::move(at_acquire)) {
     listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
@@ -68,6 +69,7 @@ struct Daemon {
       if (op == "acquire") {
         if (!starts.empty()) say(starts);
         leases = acquiring = true;
+        if (refuses) write(c, {{"id", m.value("id", 0)}, {"ok", false}, {"error", "no"}});
         if (!lease.is_null()) write(c, {{"id", m.value("id", 0)}, {"ok", true}, {"result", lease}});
         continue;  // no lease: no answer, the runtime is still starting
       }
@@ -216,6 +218,35 @@ struct Server {
 using Heard = std::vector<std::string>;
 
 }  // namespace
+
+TEST_CASE("a toolkit with boards installed while a page is there: the page is told the parts are other ones",
+          "[engine][rig]") {
+  Server server("engine_parts");
+  Daemon daemon(server.sock());
+  daemon.refuses = true;
+  server.start();
+  REQUIRE(until([&] { return daemon.acquiring.load(); }));
+  REQUIRE(until([&] {
+    std::lock_guard lock(daemon.mutex);
+    return !daemon.subscribed.empty();
+  }));
+  Page page(server.port);
+  const auto told = [&] {
+    std::lock_guard lock(page.mutex);
+    return std::ranges::count_if(page.got, [](const json& m) { return m.value("op", "") == "parts"; });
+  };
+  daemon.say("packages.changed", {{"kinds", {"julia-package"}}});  // nothing of boards: nothing to say
+  std::this_thread::sleep_for(600ms);
+  CHECK(told() == 0);
+  const fs::path rover = server.tmp / "home" / "toolkits" / "rover";
+  fs::create_directories(rover / "targets");
+  std::ofstream(rover / "toolkit.toml") << "name = \"rover\"\n";
+  std::ofstream(rover / "targets" / "mk2.toml")
+      << "name = \"Rover\"\nvolts = 5\nbits = 10\namps = 0.02\n[pins]\ndigital = [\"D1\"]\n";
+  daemon.say("packages.changed", {{"kinds", {"toolkit"}}});
+  CHECK(until([&] { return told() > 0; }));
+  daemon.stop();
+}
 
 TEST_CASE("a page that connects while the machine starts hears it, one that connects after hears nothing", "[engine]") {
   Server server("engine_late");

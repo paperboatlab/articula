@@ -256,13 +256,17 @@ export function ComponentDialog({
       help={HELP.component}
       title={comp.name}
       tags={[short]}
-      className="tall cdlg"
+      type="sheet"
+      className="cdlg"
       onClose={onClose}
+      foot={
+        <span className="cd-count">
+          {changes} change{changes === 1 ? "" : "s"} · one undo step
+        </span>
+      }
       actions={
         <>
-          <span className="cd-count">
-            {changes} change{changes === 1 ? "" : "s"} · one undo step
-          </span>
+          <Key onClick={onClose}>Cancel</Key>
           <Key
             kind="primary"
             disabled={!!ro || busy || !changes || !!mods.error}
@@ -272,7 +276,6 @@ export function ComponentDialog({
           >
             OK
           </Key>
-          <Key onClick={onClose}>Cancel</Key>
         </>
       }
     >

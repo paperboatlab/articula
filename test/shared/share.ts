@@ -7,9 +7,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Page } from "playwright-core";
 import { launch, root as checkout, serverEnv, startServer, stop, tempDir } from "../browser.ts";
-import { freePort } from "../port.ts";
+import { againWhileTaken, freePort } from "../port.ts";
 import { furutaLab } from "./hub.ts";
 import { needs, type Part } from "./needs.ts";
 import { signIn, type Someone } from "./people.ts";
@@ -75,8 +76,15 @@ async function share(root: string, port: number): Promise<Share> {
   let said = "";
   for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (chunk) => (said += chunk));
   const ended = once(child, "exit");
-  if (!(await until(() => /Developer code/.test(said) || child.exitCode !== null, 90_000)) || child.exitCode !== null)
+  if (!(await until(() => /Developer code/.test(said) || child.exitCode !== null, 90_000)) || child.exitCode !== null) {
+    await delay(100); // what it said last may still be in the pipe
+    try {
+      process.kill(-child.pid!, "SIGKILL");
+    } catch {
+      // all gone
+    }
     throw new Error(`the share didn't start:\n${said}`);
+  }
   const url = /Shared hub (\S+)/.exec(said)![1]!;
   const given = /Developer code (?:in )?(\S+)/.exec(said)![1]!;
   const code = fs.existsSync(given) ? fs.readFileSync(given, "utf8").trim() : given;
@@ -142,7 +150,9 @@ export async function hostAndShare() {
     };
     const join = (to: Share, name: string, watch?: (page: Page) => void) =>
       signIn(browser!, to as never, name, { patience: 30_000, watch });
-    return { root, open, start, join, close };
+    // a port that was picked here and then taken is picked again; a port the test names stays the one it named
+    const started = (port?: number) => (port === undefined ? againWhileTaken(start) : start(port));
+    return { root, open, start: started, join, close };
   } catch (e) {
     await close();
     throw e;

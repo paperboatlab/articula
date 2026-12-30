@@ -148,6 +148,23 @@ inline void write_pst(const fs::path& file, const std::vector<std::pair<std::str
   mz_zip_writer_end(&zip);
 }
 
+// A Paperboat folder of a test's own with one installed toolkit, "rover", of these boards (name, the file's text).
+// omc reads their parts when it starts with PAPERBOAT_HOME at `home`, and paperboatd runs already.
+struct Toolkit {
+  fs::path home;
+  Toolkit(const std::string& tag, const std::vector<std::pair<std::string, std::string>>& boards)
+      : home(fs::temp_directory_path() / ("articula-toolkit-" + tag)) {
+    fs::remove_all(home);
+    const fs::path rover = home / "toolkits" / "rover";
+    fs::create_directories(rover / "targets");
+    std::ofstream(rover / "toolkit.toml") << "name = \"rover\"\n";
+    for (const auto& [name, text] : boards) std::ofstream(rover / "targets" / (name + ".toml")) << text;
+  }
+  Toolkit(const Toolkit&) = delete;
+  Toolkit& operator=(const Toolkit&) = delete;
+  ~Toolkit() { fs::remove_all(home); }
+};
+
 inline json op(mo::Omc& omc, json request, const mo::Session& session = {}) {
   return json::parse(mo::handle(omc, request.dump(), session));
 }

@@ -626,9 +626,12 @@ struct BlockDef { std::string type = {}, label = {}; Kind kind = Kind::Source; s
 struct PropDef { std::string id = {}; double default_value = 0; std::string unit = {}; };
 struct ObjectDef { std::string type = {}, label = {}, role = {}; std::vector<PropDef> props = {}; std::vector<int> links = {}; BlockDef block = {}; std::string description = {}; };
 using Make = std::function<std::unique_ptr<Model>(const Values&)>;
+// As Simplicial makes a station object (ObjectEntry::make): each prop of its def, the value given or else its default.
 template <class T>
 Make define_object(std::string, ObjectDef def) {
-  return [def](const Values& p) {
+  return [def](const Values& given) {
+    Values p;
+    for (const auto& prop : def.props) p[prop.id] = get_or(given, prop.id, prop.default_value);
     auto model = std::make_unique<T>(p);
     std::vector<std::string> inputs, outputs;
     for (const auto& port : def.block.inputs) inputs.push_back(port.id);
@@ -1960,8 +1963,9 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
 }
 
 // The parameters of a model's parts that the model itself sets are props, named `first.k` (#513); one left at its
-// class's default, a computed one, a `final` one and one that omc puts into the equations are none. The station then
-// runs with what a page gives for them.
+// class's default, a computed one, a `final` one and one that omc puts into the equations are none, nor is a number of
+// a part's matrix: each such matrix is said once. The model's own matrix is a prop for each number. The station then
+// runs with what a page gives for the props, and with the parts' matrices as the model writes them.
 TEST_CASE("what a model sets on its parts is a prop, as first.k", "[articula][omc][station]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / "articula-part-values-test";
@@ -1974,14 +1978,22 @@ TEST_CASE("what a model sets on its parts is a prop, as first.k", "[articula][om
   model Parts
     extends Base(first(k = 4));
     parameter Real load = 50;
+    parameter Real gains[1, 2] = [2, 3];
+    Modelica.Blocks.Math.MatrixGain mix(K = gains);
+    Modelica.Blocks.Continuous.StateSpace space(A = [-10, 0; 0, -20], B = [10; 20], C = [1, 1], D = [0]);
     Modelica.Blocks.Sources.Constant source(k = 1);
     Modelica.Blocks.Math.Sum sum(k = {1, 2}, nin = 2);
     Modelica.Blocks.Math.Gain twice(k = 2 * load);
     Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = 10);
     Modelica.Electrical.Analog.Basic.Resistor r(R = 100, final T_ref = 300, useHeatPort = false);
     Modelica.Electrical.Analog.Basic.Ground ground;
-    Modelica.Blocks.Interfaces.RealOutput y, z, w;
+    Modelica.Blocks.Interfaces.RealOutput y, z, w, v, s;
   equation
+    connect(source.y, mix.u[1]);
+    connect(source.y, mix.u[2]);
+    connect(mix.y[1], v);
+    connect(source.y, space.u[1]);
+    connect(space.y[1], s);
     connect(source.y, first.u);
     connect(source.y, sum.u[1]);
     connect(source.y, sum.u[2]);
@@ -2001,14 +2013,25 @@ end P;
   std::string code;
   for (const auto& file : r.written) code += read_text(dir / "ode" / file);
   const auto prop = [&](const std::string& id) { return code.find(".id = \"" + id + "\"") != std::string::npos; };
-  for (const char* id : {"load", "first.k", "first.T", "source.k", "sum.k[1]", "sum.k[2]", "supply.V", "r.R"}) {
+  for (const char* id : {"load", "gains[1,1]", "gains[1,2]", "first.k", "first.T", "source.k", "sum.k[1]", "sum.k[2]",
+                         "supply.V", "r.R"}) {
     INFO(id);
     CHECK(prop(id));
   }
-  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin"}) {
+  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin", "mix.K[1,1]",
+                         "space.A[1,1]", "space.B[2,1]", "space.D[1,1]"}) {
     INFO(id);
     CHECK_FALSE(prop(id));
   }
+  // one line for the parts' matrices; `mix.K` follows `gains`, and has no word of its own
+  const auto said = std::ranges::find_if(
+      r.left_out, [](const std::string& line) { return line.find("they are matrices") != std::string::npos; });
+  REQUIRE(said != r.left_out.end());
+  INFO(*said);
+  for (const char* name : {"space.A", "space.B", "space.C", "space.D"}) CHECK(said->find(name) != std::string::npos);
+  CHECK(said->find('[') == std::string::npos);
+  CHECK(said->find("gains") == std::string::npos);
+  CHECK(said->find("mix.K") == std::string::npos);
   CHECK_THAT(Catch::Detail::stringify(r.notices),
              Catch::Matchers::ContainsSubstring("parameter r.useHeatPort = false is fixed in the station"));
 
@@ -2016,17 +2039,22 @@ end P;
       std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
     // as the Station page keeps what was changed: on the Station's object
     std::ofstream(dir / "set.psf") << R"({"paperboat": 1,
-  "overrides": {"objects": {"parts-1": {"props": {"first.k": 5, "sum.k[2]": 3}}}},
+  "overrides": {"objects": {"parts-1": {"props": {"first.k": 5, "sum.k[2]": 3, "gains[1,2]": 7}}}},
   "flow": {"flow": "signal", "nodes": [
     {"id": "parts-1", "type": "parts", "pos": [0, 0], "params": {}},
     {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}},
-    {"id": "graph-z", "type": "graph", "pos": [260, 200], "params": {}}],
-  "edges": [{"from": ["parts-1", "y"], "to": ["graph-y", "in"]}, {"from": ["parts-1", "z"], "to": ["graph-z", "in"]}]},
+    {"id": "graph-z", "type": "graph", "pos": [260, 200], "params": {}},
+    {"id": "graph-v", "type": "graph", "pos": [260, 400], "params": {}},
+    {"id": "graph-s", "type": "graph", "pos": [260, 600], "params": {}}],
+  "edges": [{"from": ["parts-1", "y"], "to": ["graph-y", "in"]}, {"from": ["parts-1", "z"], "to": ["graph-z", "in"]},
+    {"from": ["parts-1", "v"], "to": ["graph-v", "in"]}, {"from": ["parts-1", "s"], "to": ["graph-s", "in"]}]},
   "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
     const auto y = run_station(dir / "ode", "parts", dir / "set.psf", "graph-y");
     REQUIRE_FALSE(y.empty());
     CHECK(y.rbegin()->second == Catch::Approx(5));  // first.k, 20 of its time constants in
     CHECK(signal_of(dir / "ode", "graph-z").rbegin()->second == Catch::Approx(4));  // 1 + sum.k[2]
+    CHECK(signal_of(dir / "ode", "graph-v").rbegin()->second == Catch::Approx(9));  // gains, 2 + the changed 7
+    CHECK(signal_of(dir / "ode", "graph-s").rbegin()->second == Catch::Approx(2));  // both states of space at 1
   }
   fs::remove_all(dir);
 }
@@ -3317,14 +3345,17 @@ end Profile;
   REQUIRE(at != std::string::npos);
   const std::size_t from = code.rfind("double ", at) + 7;
   const std::string next = code.substr(from, at - from);
-  // its registration as the stub SDK takes it: the Model alone (no connectors, no view)
+  // its registration as the stub SDK takes it, without the connectors and the icon: its props with their defaults stay,
+  // and the stub makes the station with them, as Simplicial does
   std::string model = code;
-  const std::size_t reg = model.find("void register_model(paperboat::Registry& registry, const About& about) {");
-  REQUIRE(reg != std::string::npos);
-  model = model.substr(0, reg) +
-          "void register_model(paperboat::Registry& registry, const About& about) {\n  model_numbers = about.numbers;\n"
-          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Station>(p); });\n}\n\n"
-          "}  // namespace model\n";
+  for (const std::string part :
+       {"  for (const auto& [connector, definition] : about.connectors)\n"
+        "    registry.add_connector(about.name, connector, nlohmann::json::parse(definition));\n",
+        ",\n                                    .view = {.icon = nlohmann::json::parse(about.icon)}"}) {
+    const std::size_t here = model.find(part);
+    REQUIRE(here != std::string::npos);
+    model.erase(here, part.size());
+  }
   std::ofstream(dir / "model.cpp") << model;
   const std::string numbers = numbers_of(with_numbers(
       "",
@@ -3723,3 +3754,223 @@ end Light;
   CHECK(said.find("\"view\":") == std::string::npos);
   fs::remove_all(dir);
 }
+
+#ifndef _WIN32
+// A board with 5 V, 10-bit pins, and a rig on it: D9 through the driver to a motor with an encoder on D2 and D3, and A0
+// between two equal resistors from the board's supply.
+constexpr std::string_view kRigBoard = R"(name = "Uno"
+volts = 5
+bits = 10
+amps = 0.02
+
+[pins]
+digital = ["D2", "D3", "D9", "D10"]
+analog = ["A0"]
+)";
+
+// `Ideal` is the same motor on an ideal source: the pin's 25 Ω into the driver's 100 kΩ leave its input that much short.
+constexpr std::string_view kRigs = R"(package Rigs
+  model Motor
+    Modelica.Electrical.Analog.Interfaces.PositivePin p;
+    Modelica.Electrical.Analog.Interfaces.NegativePin n;
+    Modelica.Mechanics.Rotational.Interfaces.Flange_b flange;
+    Modelica.Electrical.Analog.Basic.Resistor winding(R = 13.33);
+    Modelica.Electrical.Analog.Basic.RotationalEMF emf(k = 0.629);
+    Modelica.Mechanics.Rotational.Components.Inertia rotor(J = 0.0011, phi(start = 0, fixed = true),
+                                                          w(start = 0, fixed = true));
+    Modelica.Mechanics.Rotational.Components.Damper friction(d = 0.0021);
+    Modelica.Mechanics.Rotational.Components.Fixed housing;
+  equation
+    connect(p, winding.p);
+    connect(winding.n, emf.p);
+    connect(emf.n, n);
+    connect(emf.flange, rotor.flange_a);
+    connect(rotor.flange_b, flange);
+    connect(friction.flange_a, rotor.flange_b);
+    connect(friction.flange_b, housing.flange);
+  end Motor;
+
+  model Wiring
+    PaperboatHardware.Uno board;
+    PaperboatHardware.Parts.Driver driver;
+    Motor motor;
+    PaperboatHardware.Parts.Encoder encoder;
+    Modelica.Electrical.Analog.Basic.Resistor upper(R = 1000), lower(R = 1000);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(driver.out1, motor.p);
+    connect(motor.n, ground.p);
+    connect(driver.GND, ground.p);
+    connect(board.GND, ground.p);
+    connect(motor.flange, encoder.flange);
+    connect(board.V5, upper.p);
+    connect(upper.n, board.A0);
+    connect(board.A0, lower.p);
+    connect(lower.n, board.GND);
+  end Wiring;
+
+  model Bench
+    extends Wiring;
+  equation
+    connect(board.D9, driver.in1);
+  end Bench;
+
+  model Moved "the wire on another pin"
+    extends Wiring;
+  equation
+    connect(board.D10, driver.in1);
+  end Moved;
+
+  model Button "from D9 to ground, pressed from 1 s on"
+    PaperboatHardware.Uno board;
+    Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
+    Modelica.Blocks.Sources.BooleanStep finger(startTime = 1);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(board.D9, press.p);
+    connect(press.n, board.GND);
+    connect(finger.y, press.control);
+    connect(board.GND, ground.p);
+  end Button;
+
+  model Ideal
+    Modelica.Blocks.Interfaces.RealInput D9;
+    Modelica.Blocks.Interfaces.RealOutput D2;
+    Modelica.Electrical.Analog.Sources.SignalVoltage source;
+    Motor motor;
+    PaperboatHardware.Parts.Encoder encoder;
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    source.v = 12*noEvent(max(0.0, min(1.0, D9)))*1e5/(1e5 + 25);
+    connect(source.p, motor.p);
+    connect(motor.n, source.n);
+    connect(source.n, ground.p);
+    connect(motor.flange, encoder.flange);
+    D2 = encoder.speed;
+  end Ideal;
+
+  model Two
+    extends Bench;
+    PaperboatHardware.Uno second;
+  end Two;
+
+  model Both "D2 is the encoder's, and wired"
+    extends Bench;
+  equation
+    connect(board.D2, lower.p);
+  end Both;
+
+  model Twice
+    extends Bench(encoder(b = "D2"));
+  end Twice;
+
+  model Missing
+    extends Bench(encoder(a = "D7"));
+  end Missing;
+end Rigs;
+)";
+
+// What a station's own code gives at `at` seconds with these inputs, by port, run with the tests' stand-in for the SDK.
+static std::map<std::string, double> port_values(const fs::path& out, const std::string& inputs, double at = 2.0) {
+  std::string code = read_text(out / "domain" / "model.cpp");
+  for (const char* line :
+       {"  for (const auto& [connector, definition] : about.connectors)", "  registry.add_connector("})
+    for (std::size_t at; (at = code.find(line)) != std::string::npos;) code.erase(at, code.find('\n', at) + 1 - at);
+  if (const auto at = code.find(",\n                                    .view = "); at != std::string::npos)
+    code.erase(at, code.find("},\n       .description", at) - at);
+  const auto numbers = nlohmann::json::parse(read_text(out / "model.json")).at("numbers");
+  const auto run = run_events(out.filename().string(), with_numbers(code, numbers.get<std::map<std::string, double>>()),
+                              "", {at}, 1e-3, inputs);
+  if (!run) SKIP("no c++ on PATH");
+  return run->y.at(at);
+}
+
+TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as an ideal source does",
+          "[modelica][omc][station][rig]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
+  const Toolkit rover("rig-station", {{"uno", std::string(kRigBoard)}});
+  const SetEnv home("PAPERBOAT_HOME", rover.home.string());
+  const fs::path dir = fs::temp_directory_path() / "articula-rig-station-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Rigs.mo") << kRigs;
+  std::ofstream(dir / "Lost.mo") << "model Lost\n  PaperboatHardware.MegaBig board;\nend Lost;\n";
+  mo::Omc omc(in_tmp());
+  const auto exported = [&](const std::string& model, const std::string& out) {
+    return mo::generate(omc, {.source = dir / "Rigs.mo", .model = "Rigs." + model, .out = dir / out});
+  };
+  exported("Bench", "bench");
+  exported("Moved", "moved");
+  exported("Ideal", "ideal");
+  exported("Button", "button");
+
+  const std::string bench = read_text(dir / "bench" / "descriptor.toml");
+  CHECK(bench.find(R"(import = ["signal", "math", "board", "pins"])") != std::string::npos);
+  // each wired pin is an input, held at -1, and an output; the encoder's speed is named after its pin a
+  CHECK(bench.find(R"({ id = "constant-D9", type = "constant", params = { value = -1 })") != std::string::npos);
+  CHECK(bench.find(R"({ id = "constant-A0", type = "constant")") != std::string::npos);
+  CHECK(bench.find("type = \"step\"") == std::string::npos);
+  for (const char* edge : {R"(to = ["bench-1", "D9"])", R"(from = ["bench-1", "D9"])", R"(from = ["bench-1", "D2"])",
+                           R"(from = ["bench-1", "A0"])"})
+    CHECK(bench.find(edge) != std::string::npos);
+  for (const char* none : {R"("D3")", R"("D10")", R"("V5")"}) CHECK(bench.find(none) == std::string::npos);
+  const std::string moved = read_text(dir / "moved" / "descriptor.toml");
+  CHECK(moved.find(R"(to = ["moved-1", "D10"])") != std::string::npos);
+  CHECK(moved.find(R"("D9")") == std::string::npos);
+  const std::string ideal = read_text(dir / "ideal" / "descriptor.toml");
+  CHECK(ideal.find("\"pins\"") == std::string::npos);
+  CHECK(ideal.find("constant") == std::string::npos);
+
+  CHECK_THROWS_WITH(exported("Two", "two"), Catch::Matchers::ContainsSubstring("two boards, board and second"));
+  CHECK_THROWS_WITH(exported("Both", "both"),
+                    Catch::Matchers::ContainsSubstring("pin D2 is wired and also set in encoder"));
+  CHECK_THROWS_WITH(exported("Twice", "twice"), Catch::Matchers::ContainsSubstring("pin D2 is set in encoder twice"));
+  CHECK_THROWS_WITH(exported("Missing", "missing"),
+                    Catch::Matchers::ContainsSubstring("encoder names the pin \"D7\", which board doesn't have"));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Lost.mo", .model = "Lost", .out = dir / "lost"}),
+                    Catch::Matchers::ContainsSubstring("A board comes with its toolkit"));
+
+  const auto on = port_values(dir / "bench", R"({"D9", 0.6}, {"A0", -1.0})");
+  const auto source = port_values(dir / "ideal", R"({"D9", 0.6})");
+  CHECK(on.at("D2") == Catch::Approx(source.at("D2")).epsilon(1e-12));
+  CHECK(on.at("D2") > 10);
+  CHECK(on.at("D9") == 1.0);  // what the board reads at the pin it drives
+  CHECK(on.at("A0") == Catch::Approx(511.0 / 1023));
+  const auto open = port_values(dir / "bench", R"({"D9", -1.0}, {"A0", -1.0})");
+  CHECK(open.at("D2") == 0.0);
+  CHECK(open.at("D9") == 0.0);
+  // -2 is the pull-up: the reading is the level on the pin, high until the button is pressed
+  CHECK(port_values(dir / "button", R"({"D9", -2.0})", 0.5).at("D9") == 1.0);
+  CHECK(port_values(dir / "button", R"({"D9", -2.0})", 2.0).at("D9") == 0.0);
+  CHECK(port_values(dir / "button", R"({"D9", -1.0})", 0.5).at("D9") == 0.0);
+  // with states, a pin is read from the step before, as on a board: a controller's loop through the rig is no algebraic
+  // loop. Without them, a button's level follows its pin in the step
+  CHECK(read_text(dir / "bench" / "domain" / "model.cpp").find("feedthrough() const override { return false; }") !=
+        std::string::npos);
+  CHECK(read_text(dir / "button" / "domain" / "model.cpp").find("feedthrough() const override { return true; }") !=
+        std::string::npos);
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    std::ofstream(dir / "loop.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "bench-1", "type": "bench", "pos": [0, 0], "params": {}},
+    {"id": "want", "type": "constant", "pos": [0, 100], "params": {"value": 5}},
+    {"id": "error", "type": "sum", "pos": [100, 100], "params": {"signs": "+-"}},
+    {"id": "pid", "type": "pid", "pos": [200, 100], "params": {"kp": 0.03, "ki": 0.5, "u_min": 0, "u_max": 1}},
+    {"id": "drive", "type": "pwm_out", "pos": [300, 100], "params": {"pin": "D9"}},
+    {"id": "shaft", "type": "encoder", "pos": [300, 200], "params": {"a": "D2", "b": "D3"}},
+    {"id": "open", "type": "constant", "pos": [0, 300], "params": {"value": -1}},
+    {"id": "graph-speed", "type": "graph", "pos": [400, 200], "params": {}}],
+  "edges": [{"from": ["want", "y"], "to": ["error", "a"]}, {"from": ["shaft", "speed"], "to": ["error", "b"]},
+    {"from": ["error", "y"], "to": ["pid", "e"]}, {"from": ["pid", "u"], "to": ["drive", "u"]},
+    {"from": ["drive", "sim"], "to": ["bench-1", "D9"]}, {"from": ["bench-1", "D2"], "to": ["shaft", "sim"]},
+    {"from": ["open", "y"], "to": ["bench-1", "A0"]}, {"from": ["shaft", "speed"], "to": ["graph-speed", "in"]}]},
+  "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
+    const auto y = run_station(dir / "bench", "bench", dir / "loop.psf", "graph-speed");
+    REQUIRE_FALSE(y.empty());
+    CHECK(y.rbegin()->second == Catch::Approx(5).margin(0.1));
+  }
+  fs::remove_all(dir);
+}
+#endif

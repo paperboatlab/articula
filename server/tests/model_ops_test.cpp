@@ -1768,6 +1768,53 @@ end Driven;
   CHECK(std::stod(text.substr(text.find("A = [") + 5)) == Catch::Approx(-0.2).epsilon(1e-4));
 }
 
+// Two models with an input each are run as harnesses: the second one's build must not take the first one's place.
+TEST_CASE("Re-simulate runs the model's own build after another model with inputs ran", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-harness-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Two.mo";
+  std::ofstream(file) << R"(package Two
+  model Once
+    input Real u;
+    parameter Real k = 1;
+    output Real y;
+  equation
+    y = k * u;
+  end Once;
+  model Tenfold
+    input Real u;
+    parameter Real k = 1;
+    output Real y;
+  equation
+    y = 10 * k * u;
+  end Tenfold;
+end Two;
+)";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto y = [&](const char* model, const json& overrides, bool rerun) {
+    json r = op(omc,
+                {{"op", "simulate"},
+                 {"model", model},
+                 {"stop", 1.0},
+                 {"inputs", {{"u", {{"kind", "constant"}, {"k", 2}}}}},
+                 {"overrides", overrides},
+                 {"rerun", rerun}},
+                session);
+    INFO(r.dump().substr(0, 2000));
+    REQUIRE(r["ok"] == true);
+    CHECK(r["result"]["rebuilt"] == !rerun);
+    return r["result"]["series"]["y"].back().get<double>();
+  };
+  CHECK(y("Two.Once", json::object(), false) == Catch::Approx(2));
+  CHECK(y("Two.Tenfold", json::object(), false) == Catch::Approx(20));
+  CHECK(y("Two.Once", {{"k", 3}}, true) == Catch::Approx(6));
+  fs::remove_all(dir);
+}
+
 // The model's own setup, its __OpenModelica_simulationFlags (#646): omc stops at a fixed-step solver of a name it no
 // longer has, and takes the annotation only when it is given no flags at all.
 TEST_CASE("a model exports as a linear one with the setup that it keeps", "[articula][omc]") {

@@ -150,10 +150,13 @@ export function ComponentCard({
   omc,
   onPlace,
   onMenu,
+  unsaid,
 }: {
   item: ComponentCardItem;
   omc: OmcClient;
   onPlace: (cls: string) => void;
+  /** The library whose list this is, where it is one library's: its name isn't said again on the card. */
+  unsaid?: string;
   /** Right-click or ⋯: the card's menu, at a point on screen. */
   onMenu?: (cls: string, at: ActionPoint) => void;
 }) {
@@ -212,11 +215,17 @@ export function ComponentCard({
         <Thumb omc={omc} cls={item.full} onLoaded={handlePortsLoaded} />
         <div className="card-title-col">
           <b className="card-name">{item.name}</b>
-          <span className="card-sub" title={item.full}>
-            {item.subpackage}
-          </span>
+          {item.subpackage !== unsaid && (
+            <span className="card-sub" title={item.full}>
+              {item.subpackage}
+            </span>
+          )}
         </div>
-        <span className="lbl card-badge">{item.category}</span>
+        {item.category !== unsaid && (
+          <span className="lbl card-badge" title={item.category}>
+            {item.category}
+          </span>
+        )}
       </div>
 
       {item.comment ? <p className="card-desc">{item.comment}</p> : null}
@@ -463,6 +472,9 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
     return chosen ? allItems.filter((i) => inPackage(i.full, chosen, projectSet)) : [];
   }, [searching, results, allItems, chosen, projectSet]);
   const panel = searching || chosen !== null;
+  const unsaid = shown.every((i) => libraryOf(i.full) === libraryOf(shown[0]!.full))
+    ? libraryOf(shown[0]?.full ?? "")
+    : undefined;
 
   return (
     <nav className={`library${panel ? " with-cards" : ""}`} aria-label="Component library">
@@ -526,6 +538,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
                     item={item}
                     omc={omc}
                     onPlace={onPlace}
+                    unsaid={unsaid}
                     onMenu={onOpenClass && ((cls, at) => setMenu({ cls, at, from: document.activeElement }))}
                   />
                 ))
@@ -578,6 +591,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
 }
 
 const PROJECT = "\u0000project";
+const libraryOf = (full: string) => full.split(".")[0]!;
 const shortPkg = (full: string) => (full === PROJECT ? "Project" : full.replace(/^Modelica\./, ""));
 const inPackage = (full: string, pkg: string, project: Set<string>) =>
   pkg === PROJECT ? project.has(full) : full.startsWith(`${pkg}.`);

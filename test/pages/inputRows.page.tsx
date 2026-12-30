@@ -59,7 +59,7 @@ w.read = () => {
 w.board = () => {
   w.held = { D2: [-1], D9: [-1] };
   w.pins = ["D2", "D9"];
-  const uno = { name: "uno", class: "PaperboatBoards.rover.uno" };
+  const uno = { name: "uno", class: "PaperboatHardware.RoverUno" };
   model = { name: "Motor", entries: [], params: [], components: [uno], connections: [] } as unknown as StudioModel;
   draw();
 };

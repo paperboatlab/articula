@@ -241,8 +241,8 @@ TEST_CASE("a run drives a board's wired pins as inputs, and none of them without
   const SetEnv home("PAPERBOAT_HOME", installed.home.string());
   std::ofstream(installed.home / "Driven.mo") << R"(model Driven
   input Real u(start = 2);
-  PaperboatBoards.rover.mk2 board;
-  PaperboatBoards.Parts.Servo horn(pin = "D2");
+  PaperboatHardware.RoverMk2 board;
+  PaperboatHardware.Parts.Servo horn(pin = "D2");
   Modelica.Electrical.Analog.Basic.Resistor load(R = 1000);
   Modelica.Electrical.Analog.Basic.Ground ground;
 equation

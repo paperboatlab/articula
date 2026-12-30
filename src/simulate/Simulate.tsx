@@ -596,7 +596,7 @@ export function Simulate({
   const off = new Set(model.components.filter((c) => c.condition?.on === false).map((c) => c.name));
   const [held, setHeld] = useState<HeldInputs>({ inputs: {} });
   // a board's wired pins are inputs of a run too: the server names them
-  const board = own && model.components.some((c) => /^PaperboatBoards\.(?!Parts\.)/.test(c.class));
+  const board = own && model.components.some((c) => /^PaperboatHardware\.(?!Parts\.)/.test(c.class));
   const inputs = own
     ? [
         ...model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name),

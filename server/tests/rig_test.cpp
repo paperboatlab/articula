@@ -258,7 +258,15 @@ end Driven;
   REQUIRE(asked["ok"] == true);
   CHECK(asked["result"]["inputs"] == json{{"u", {2.0}}, {"D1", {-1.0}}, {"D2", {-1.0}}});
   CHECK(asked["result"]["pins"] == json{"D1", "D2"});
+  CHECK(asked["result"]["outs"] == json{"D1"});  // what the board reads on the wired pin, under its name
   CHECK(asked["result"]["units"] == json{{"D2", "deg"}});
+  // a rig that export refuses is answered as the model is, with why
+  std::ofstream(installed.home / "Two.mo")
+      << "model Two\n  PaperboatHardware.RoverMk2 board;\n  PaperboatHardware.RoverMk2 other;\nend Two;\n";
+  REQUIRE(omc.call("loadFile(" + mo::quote((installed.home / "Two.mo").string()) + ")") == "true");
+  const json two = op(omc, {{"op", "inputs"}, {"model", "Two"}});
+  INFO(two.dump());
+  CHECK(two["result"]["refused"] == "the model has two boards, board and other: a station runs one. Take one out.");
 
   // 3.3 V behind 0.1 x 3.3 V / 8 mA inside the pin that is on; an open one leaves the load without voltage
   const auto run = [&](const json& given) {

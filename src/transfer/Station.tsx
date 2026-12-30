@@ -3,10 +3,11 @@
 // icon), and each is written into it as it is set: an edit like any other, with Ctrl Z.
 import { SettingsSection, valueText } from "@paperboatlab/ui";
 import type { IconPort } from "@paperboatlab/ui/canvas";
-import { type KeyboardEvent, type PointerEvent as ReactPointer, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
 import { pinsOf, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
-import type { ModelVar, StudioApi, StudioModel } from "../model/types.ts";
+import { hasBoard, type ModelVar, type StudioApi, type StudioModel } from "../model/types.ts";
 import { belongsTo } from "../simulate/SetupRows.tsx";
+import type { HeldInputs } from "../store/index.tsx";
 
 type Place = Pick<IconPort, "side" | "at">;
 
@@ -143,10 +144,30 @@ function settled<T>(of: Record<string, T>, written: Record<string, T>): Record<s
   return Object.fromEntries(Object.entries(of).filter(([k, v]) => written[k] !== v));
 }
 
+/** What the server says of a board's pins, as Export makes them ports of the station. */
+function useBoardPins(api: Pick<StudioApi, "model" | "onFile" | "omc">) {
+  const board = hasBoard(api.model);
+  const [said, setSaid] = useState<HeldInputs>();
+  useEffect(() => {
+    if (!board) return;
+    let gone = false;
+    void api
+      .onFile((of) => api.omc.op<HeldInputs>("inputs", of), true)
+      .then(
+        (pins) => !gone && setSaid(pins),
+        (e: Error) => !gone && setSaid({ inputs: {}, refused: e.message }),
+      );
+    return () => {
+      gone = true;
+    };
+  }, [board, api.model]);
+  return { board, said };
+}
+
 export function StationAsks({
   api,
 }: {
-  api: Pick<StudioApi, "model" | "iconDraft" | "readOnly" | "setPrivate" | "setIcon">;
+  api: Pick<StudioApi, "model" | "iconDraft" | "readOnly" | "setPrivate" | "setIcon" | "onFile" | "omc">;
 }) {
   const ro = api.readOnly; // an example: both show, neither changes
   const model = drawnIn(api);
@@ -158,6 +179,12 @@ export function StationAsks({
   const ports = portsOf(model).map((p) => ({ ...p, ...moved[p.id] }));
   const own = new Set(api.model.entries.map((e) => e.name));
   const inherited = ports.filter((p) => !own.has(p.id)).map((p) => p.id);
+  const { board, said: pins } = useBoardPins(api);
+  // the board's pins have no place in the model's icon: named, not drawn
+  const wired = [
+    ...(pins?.pins ? [`${pins.pins.join(", ")} in`] : []),
+    ...(pins?.outs ? [`${pins.outs.join(", ")} out`] : []),
+  ].join("; ");
   const said = (e: Error) => setError(e.message);
   const tick = (name: string, on: boolean) => {
     setError("");
@@ -206,7 +233,10 @@ export function StationAsks({
       </SettingsSection>
       <SettingsSection title="Block">
         {ports.length === 0 ? (
-          <p className="settings-note">No pins: the model has no input or output.</p>
+          !wired &&
+          !pins?.refused && (
+            <p className="settings-note">{board && !pins ? "…" : "No pins: the model has no input or output."}</p>
+          )
         ) : (
           <Plate
             name={model.name.split(".").pop() ?? model.name}
@@ -219,6 +249,12 @@ export function StationAsks({
               place(next);
             }}
           />
+        )}
+        {wired && <p className="settings-note">From the board: {wired}</p>}
+        {pins?.refused && (
+          <p className="settings-note" role="alert">
+            {pins.refused}
+          </p>
         )}
         {inherited.length > 0 && (
           <p className="settings-note">

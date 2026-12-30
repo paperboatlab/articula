@@ -467,6 +467,18 @@ export class OmcClient {
     return this.elsewhere !== null;
   }
 
+  /** Resolves once this window's own folder or hub is open: at once while it is. */
+  home(): Promise<void> {
+    if (!this.away) return Promise.resolve();
+    return new Promise((done) => {
+      const stop = this.onElsewhere((open) => {
+        if (open) return;
+        stop();
+        done();
+      });
+    });
+  }
+
   /** For work of several requests, which is of the folder or hub the window is on now: `left` once it switched or
    *  another window did, and `calls` that ask nothing from then on, so the other's omc isn't asked about this one's. */
   here(): { left: () => boolean; calls: OmcCalls } {

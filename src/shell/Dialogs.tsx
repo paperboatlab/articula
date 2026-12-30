@@ -31,15 +31,16 @@ export function LibraryModal({
 
   return (
     <Dialog
+      type="form"
       help={HELP["load-library"]}
       title="Load a Modelica library"
       onClose={onClose}
       actions={
         <>
+          <Key onClick={onClose}>Cancel</Key>
           <Key kind="primary" disabled={!custom.trim()} onClick={() => handleSubmit()}>
             Load
           </Key>
-          <Key onClick={onClose}>Cancel</Key>
         </>
       }
     >

@@ -269,10 +269,12 @@ export function ExtendDialog({
       help={HELP.extend}
       title={`${as === "copy" ? "Duplicate" : "Extend"} ${short(cls)}`}
       tags={[cls.split(".")[0]]}
+      type="form"
       className="lib-extend"
       onClose={onClose}
       actions={
         <>
+          <Key onClick={onClose}>Cancel</Key>
           <Key
             kind="primary"
             disabled={!valid || busy || (as === "copy" && copy === null)}
@@ -281,7 +283,6 @@ export function ExtendDialog({
           >
             {as === "copy" ? "Duplicate" : "Extend"}
           </Key>
-          <Key onClick={onClose}>Cancel</Key>
         </>
       }
     >

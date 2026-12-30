@@ -242,7 +242,7 @@ bool may_have_inputs(Omc& omc, const std::string& cls, std::set<std::string>& se
 std::size_t past(std::string_view text, std::size_t i) {
   const char c = text[i++];
   if (c == '"' || c == '\'') {
-    while (i < text.size() && text[i] != c) i += text[i] == '\\' ? 2 : 1;
+    while (i < text.size() && text[i] != c) i += text[i] == '\\' ? 2U : 1U;
     ++i;
   } else if (c == '(' || c == '[' || c == '{') {
     while (i < text.size() && text[i] != ')' && text[i] != ']' && text[i] != '}') i = past(text, i);

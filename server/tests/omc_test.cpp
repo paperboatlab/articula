@@ -14,6 +14,12 @@
 #endif
 
 namespace {
+// A frame's length as the socket says it: four bytes, the lowest first
+std::uint32_t frame_size(const unsigned char (&len)[4]) {
+  const auto byte = [&len](int i) { return static_cast<std::uint32_t>(len[i]); };
+  return byte(0) | byte(1) << 8 | byte(2) << 16 | byte(3) << 24;
+}
+
 // The tests that load the Modelica Standard Library find it in the sandbox's user scope: added before they start. Not
 // in a test's isolated re-run, which has the sandbox of its parent.
 struct WithMsl : Catch::EventListenerBase {
@@ -178,7 +184,7 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       int drains = 0;
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string code = m["args"].value("code", "");
@@ -275,7 +281,7 @@ TEST_CASE("a run takes as long as it takes and is never started again by itself"
     for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string code = m["args"].value("code", "");
@@ -393,7 +399,7 @@ TEST_CASE("omc's version, backend, folder and paths are read whole while a sessi
     for (int c, session = 0; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", text_of(session++)}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         if (!frame(c,
                    {{"id", json::parse(body)["id"]}, {"ok", true}, {"result", {{"data", {{"text/plain", "true"}}}}}}))
@@ -509,7 +515,7 @@ TEST_CASE("Cancel asks paperboatd's runtime.cancel for omc in a container, and k
       ++sessions;
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string text = m["args"].value("code", "") == "getErrorString()" ? "\"\"" : "true";
@@ -641,7 +647,7 @@ TEST_CASE("Cancel ends its own run's processes and no other container's (#425)",
     for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string text = m["args"].value("code", "") == "getErrorString()" ? "\"\"" : "true";
@@ -764,7 +770,7 @@ TEST_CASE("Cancel gives up on a paperboatd that doesn't answer runtime.cancel, a
     for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string text = m["args"].value("code", "") == "getErrorString()" ? "\"\"" : "true";

@@ -201,7 +201,7 @@ std::optional<std::vector<Token>> tokens(std::string_view src) {
     } else {
       static constexpr std::array<std::string_view, 6> pairs = {":=", "==", "<>", "<=", ">=", ".*"};
       const std::string_view two = src.substr(i, 2);
-      i += std::ranges::find(pairs, two) != pairs.end() ? 2 : 1;
+      i += std::ranges::find(pairs, two) != pairs.end() ? 2U : 1U;
       out.push_back({'p', src.substr(start, i - start)});
     }
   }
@@ -545,7 +545,7 @@ class Reader {
         const char c = quoted[++k];
         out += c == 'n' || c == 't' || c == 'r' ? ' ' : c;
       }
-      i += is(i + 1, "+") ? 2 : 1;
+      i += is(i + 1, "+") ? 2U : 1U;
     }
     return out;
   }

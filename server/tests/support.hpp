@@ -143,7 +143,7 @@ inline void write_pst(const fs::path& file, const std::vector<std::pair<std::str
   mz_zip_archive zip{};
   REQUIRE(mz_zip_writer_init_file(&zip, file.string().c_str(), 0));
   for (const auto& [name, bytes] : members)
-    REQUIRE(mz_zip_writer_add_mem(&zip, name.c_str(), bytes.data(), bytes.size(), MZ_DEFAULT_COMPRESSION));
+    REQUIRE(mz_zip_writer_add_mem(&zip, name.c_str(), bytes.data(), bytes.size(), MZ_DEFAULT_LEVEL));
   REQUIRE(mz_zip_writer_finalize_archive(&zip));
   mz_zip_writer_end(&zip);
 }

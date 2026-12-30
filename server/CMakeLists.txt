@@ -15,7 +15,7 @@ option(ARTICULA_BUILD_TESTS "Build Catch2 tests" ON)
 include(FetchContent)
 include(cmake/pins.cmake)  # what it downloads, and from where (CI: a cache)
 pinned_url(json_url JSON)
-FetchContent_Declare(nlohmann_json
+FetchContent_Declare(nlohmann_json SYSTEM
   URL ${json_url}
   URL_HASH SHA256=${PIN_JSON_SHA256}
   FIND_PACKAGE_ARGS 3.11)
@@ -49,13 +49,13 @@ FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 # go to Paperboat's results service.
 # -DFETCHCONTENT_SOURCE_DIR_PAPERBOAT_SRC=<a paperboat checkout> builds another.
 pinned_url(paperboat_url PAPERBOAT)
-FetchContent_Declare(paperboat_src
+FetchContent_Declare(paperboat_src SYSTEM
   URL ${paperboat_url}
   URL_HASH SHA256=${PIN_PAPERBOAT_SHA256}
   SOURCE_SUBDIR src/files)
 FetchContent_MakeAvailable(paperboat_src)
-add_subdirectory(${paperboat_src_SOURCE_DIR}/src/local ${paperboat_src_BINARY_DIR}-local)
-add_subdirectory(${paperboat_src_SOURCE_DIR}/src/trash ${paperboat_src_BINARY_DIR}-trash)
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/local ${paperboat_src_BINARY_DIR}-local SYSTEM)
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/trash ${paperboat_src_BINARY_DIR}-trash SYSTEM)
 # cpp-httplib, which src/shares declares too: declared here first, so that it comes from the kept copy
 pinned_url(httplib_url HTTPLIB)
 FetchContent_Declare(paperboat_httplib
@@ -63,7 +63,7 @@ FetchContent_Declare(paperboat_httplib
   URL_HASH SHA256=${PIN_HTTPLIB_SHA256}
   DOWNLOAD_EXTRACT_TIMESTAMP ON
   SOURCE_SUBDIR "cmake/do-not-build")
-add_subdirectory(${paperboat_src_SOURCE_DIR}/src/shares ${paperboat_src_BINARY_DIR}-shares)
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/shares ${paperboat_src_BINARY_DIR}-shares SYSTEM)
 # miniz (MIT), its amalgamated release, which src/pbr declares too: the same
 pinned_url(miniz_url MINIZ)
 FetchContent_Declare(paperboat_miniz
@@ -71,7 +71,7 @@ FetchContent_Declare(paperboat_miniz
   URL_HASH SHA256=${PIN_MINIZ_SHA256}
   DOWNLOAD_EXTRACT_TIMESTAMP ON
   SOURCE_SUBDIR "cmake/do-not-build")
-add_subdirectory(${paperboat_src_SOURCE_DIR}/src/pbr ${paperboat_src_BINARY_DIR}-pbr)
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/pbr ${paperboat_src_BINARY_DIR}-pbr SYSTEM)
 # The program's one miniz is that library's, built with the functions for zips: a .pst is one (export --from-pst,
 # articula#186)
 FetchContent_GetProperties(paperboat_miniz)
@@ -85,7 +85,9 @@ add_library(articula_warnings INTERFACE)
 if(MSVC)
   target_compile_options(articula_warnings INTERFACE /W4 /permissive-)
 else()
-  target_compile_options(articula_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+  # a number that changes sign on the way is an error: Clang's -Wconversion says it and GCC's leaves it out in C++, so a
+  # line would pass here and stop a build with Clang. Headers from outside are SYSTEM ones, which say nothing.
+  target_compile_options(articula_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror=sign-conversion)
 endif()
 
 # The Modelica library of boards and their parts, carried in the server: rig.cpp writes it where omc reads
@@ -166,7 +168,7 @@ install(TARGETS articula-server RUNTIME DESTINATION bin)
 if(ARTICULA_BUILD_TESTS)
   enable_testing()
   pinned_url(catch2_url CATCH2)
-  FetchContent_Declare(Catch2
+  FetchContent_Declare(Catch2 SYSTEM
     URL ${catch2_url}
     URL_HASH SHA256=${PIN_CATCH2_SHA256}
     FIND_PACKAGE_ARGS 3)

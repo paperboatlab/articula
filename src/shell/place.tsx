@@ -208,6 +208,7 @@ export function usePlace(o: PlaceOf) {
     if (known) placeTab(file, look);
     if (file === model?.file) {
       coming.current = null; // it stays, whatever was on its way
+      setFileOpen(null); // and takes letters again: nothing is on its way in its place
       return;
     }
     // a double click asks twice

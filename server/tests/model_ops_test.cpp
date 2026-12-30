@@ -1831,7 +1831,7 @@ TEST_CASE("what is no Modelica name is refused before omc sees it, by every op",
   const std::set<std::string> take_a_class{"build_fresh", "catch_up", "check_model",       "components", "diagram",
                                            "draw",        "export",   "generate",          "icon",       "inputs",
                                            "parts",       "put_back", "instantiate_model", "save",       "set_graphic",
-                                           "set_icon",    "simulate", "transfer",          "uses"};
+                                           "set_icon",    "simulate", "transfer",          "uses",       "set_diagram"};
   const SetEnv none("PAPERBOAT_BIN", "/nonexistent/paperboat");  // no op starts a program
   const fs::path dir = fs::temp_directory_path() / ("articula-names-" + std::to_string(getpid()));
   fs::remove_all(dir);

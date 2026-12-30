@@ -5,10 +5,10 @@
 import type { IconPort } from "@paperboatlab/ui/canvas";
 import type { Placement } from "../model/types.ts";
 import * as x from "./exprs.ts";
-import type { Change, GraphicEdit } from "./journal.ts";
+import type { Change, DiagramEdit, GraphicEdit } from "./journal.ts";
 
 export type PartSnap = { class: string; params: Record<string, string>; placement: Placement; each?: string[] };
-export type WireSnap = { a: string; b: string; points?: [number, number][] };
+export type WireSnap = { a: string; b: string; points?: [number, number][]; line?: [number, number][] };
 /** A parameter of the model itself, with its value as it is written ("": none). */
 export type ParamSnap = { class: string; value: string; private: boolean };
 /** An own pin's side and place on the model's block icon. */
@@ -38,23 +38,24 @@ export type Move = { part: string; class: string; to: Placement; as?: string };
  *  it was before that edit. `changes`: what is taken back for it, the last one first. */
 export type Back = { of: Edited; changes: Change[]; parts: string[]; wires: [string, string][] };
 /** What an edit sends: a call, a part moved to `to`, whose call is made from its Placement as it is then, a graphic of
- *  the diagram, or what an edit took. `free`: it changes nothing, but in a shared hub the edit is refused as taken where
- *  somebody has wired one of these signals of a bus meanwhile. */
+ *  the diagram, an arrangement of it, or what an edit took. `free`: it changes nothing, but in a shared hub the edit is
+ *  refused as taken where somebody has wired one of these signals of a bus meanwhile. */
 export type Edit =
   | string
   | Move
   | Back
   | { graphic: GraphicEdit }
+  | { diagram: DiagramEdit & { moves: Move[] } }
   | { pin: string; side: IconPort["side"]; at: number }
   | { free: string[] };
 /** Whether an undo of it puts the class's text back, as omc's calls would leave another: of all but moves of a part,
- *  Deletes and their undo. */
+ *  Deletes and their undo. An arrangement's too, whatever it moved: it is undone in one write, as it was made. */
 export const isAnew = (one: Edit) =>
   typeof one === "string"
-    ? !/^(update(?!ConnectionNames)|delete)/.test(one)
+    ? !/^(update(?!Connection)|delete)/.test(one)
     : "graphic" in one
       ? !("now" in one.graphic && one.graphic.now === null)
-      : "of" in one && !one.parts.length && !one.wires.length;
+      : "diagram" in one || ("of" in one && !one.parts.length && !one.wires.length);
 
 /** Each placement's text as its class had it, to put the part back so; "": it had none. By the placement of a step, not
  *  by where it is: a part turned four times stands where it began, written another way. Beside the placement and not in
@@ -78,7 +79,7 @@ export function keepPlaces(before: Parts, now: Parts, step?: Graph) {
   }
 }
 
-const bends = (w: WireSnap) => JSON.stringify(w.points ?? []);
+const bends = (w: WireSnap) => JSON.stringify(w.line ?? w.points ?? []);
 
 type Drawn = { at: number; was: string | null; now: string | null };
 /** What makes the diagram's graphics `from` into `to`: others in the places of some, or some taken away, the last one
@@ -240,8 +241,12 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
   const out: Edit[] = [];
   const thenWires = new Map(then.wires.map((w) => [key(w), w]));
   const nowWires = new Map(now.wires.map((w) => [key(w), w]));
-  // a wire that must change bends is deleted and added again
-  const dropped = now.wires.filter((w) => !thenWires.has(key(w)) || bends(thenWires.get(key(w))!) !== bends(w));
+  // a wire whose line is known is drawn through it again, and keeps all else it says; any other that must change bends
+  // is deleted and added again
+  const redrawable = (w: WireSnap) => !!thenWires.get(key(w))?.line && x.isNamed(w);
+  const dropped = now.wires.filter(
+    (w) => !thenWires.has(key(w)) || (bends(thenWires.get(key(w))!) !== bends(w) && !redrawable(w)),
+  );
   // once where two branches of an `if` have it: one call takes both
   const cut = new Map(dropped.filter(x.isNamed).map((w) => [key(w), w]));
   for (const w of cut.values()) out.push(x.deleteConnection(model, w.a, w.b));
@@ -296,7 +301,11 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
   }
   for (const w of then.wires) {
     const before = nowWires.get(key(w));
-    if (!before || bends(before) !== bends(w)) out.push(x.addConnection(model, w.a, w.b, w.points));
+    if (!before) out.push(x.addConnection(model, w.a, w.b, w.line ?? w.points));
+    else if (bends(before) !== bends(w))
+      out.push(
+        w.line && x.isNamed(w) ? x.routeConnection(model, w, w.line) : x.addConnection(model, w.a, w.b, w.points),
+      );
   }
   for (const graphic of redrawn(now.drawn ?? [], then.drawn ?? [])) out.push({ graphic });
   for (const [pin, p] of Object.entries(then.pins ?? {})) {

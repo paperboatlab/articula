@@ -294,6 +294,23 @@
       ]
     },
     {
+      "id": "arrange",
+      "label": "Arrange parts",
+      "menu": [
+        "Edit"
+      ],
+      "keys": [],
+      "when": "a model is open",
+      "description": "Makes room where parts stand on one another.",
+      "alias": [
+        "tidy",
+        "layout",
+        "overlap",
+        "clean up",
+        "spread out"
+      ]
+    },
+    {
       "id": "editor.keys.standard",
       "label": "Editor keys: Standard",
       "menu": [

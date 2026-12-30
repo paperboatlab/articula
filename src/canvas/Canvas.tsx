@@ -59,6 +59,7 @@ import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import { intoBus } from "../store/bus.ts";
 import type { Actions } from "../store/index.tsx";
 import { endOf, hasWire, isConnector, pathOf, portOf, split, wireError, without } from "../store/wires.ts";
+import { arrangePlan, type Drawn } from "./arrange.ts";
 import { BoardArt, nearestPlace, portAt } from "./board.tsx";
 import { domainColor, domainOf, inked } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
@@ -226,6 +227,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   } | null>(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
+  const store = useStoreApi<CanvasNode, Wire>();
   const root = useRef<HTMLDivElement>(null);
   const [wire, setWire] = useState<Connection | null>(null);
   const [quick, setQuick] = useState(false);
@@ -313,14 +315,28 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   const plates = useMemo(() => plated(model.connectors), [model.connectors]);
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [laid, relay] = useReducer((n: number) => n + 1, 0);
-  // the view is fitted once, to a model that opens with something on it; after that it is the user's. Asked for as soon as
-  // the canvas has the model's nodes, it is done before they show: a click on a part is where the part stays
+  // the view is fitted to a model that opens with something on it, and after an Arrange that pushed a drawing out of it;
+  // else it is the user's. Asked for as soon as the canvas has the model's nodes, the first is done before they show: a
+  // click on a part is where the part stays
   const fit = useRef({ of: "", due: false });
+  // of an Arrange pressed with all of the drawing in view: "asked" once it is written, "built" with nodes made of that
+  const arrangement = useRef<"" | "asked" | "built">("");
+  const allInView = useCallback(() => {
+    const { width, height, transform } = store.getState();
+    const [left, top, zoom] = transform;
+    const box = flow.getNodesBounds(flow.getNodes());
+    const [x, y] = [left + box.x * zoom, top + box.y * zoom];
+    return x >= -1 && y >= -1 && x + box.width * zoom <= width + 1 && y + box.height * zoom <= height + 1;
+  }, [flow, store]);
   useEffect(() => {
+    if (arrangement.current === "built") {
+      arrangement.current = "";
+      if (!allInView()) void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 200 });
+    }
     if (!fit.current.due || !nodes.length) return;
     fit.current.due = false;
     void flow.fitView({ padding: 0.25, maxZoom: 1 });
-  }, [nodes, flow]);
+  }, [nodes, flow, allInView]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
   useEffect(() => {
     // a node keeps its size: one without `measured` is hidden until measured again, and a double-click's second press
@@ -355,6 +371,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     ]);
     if (fit.current.of !== model.name)
       fit.current = { of: model.name, due: !!(model.components.length || model.diagram?.length) };
+    if (arrangement.current === "asked") arrangement.current = "built";
   }, [model, plates, selection, laid]);
 
   const edges = useMemo<Wire[]>(() => {
@@ -413,7 +430,6 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     return out;
   }, [model, plates, wire]);
   // --- interaction ---
-  const store = useStoreApi<CanvasNode, Wire>();
   const onNodesChange = useCallback(
     (changes: NodeChange<CanvasNode>[]) => setNodes((n) => applyNodeChanges(changes, n)),
     [],
@@ -586,6 +602,75 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     const { x, y } = nodes.find((n) => n.id === rewording)?.position ?? { x: box.left, y: box.top };
     return [x + box.width / 2, y + box.height / 2];
   };
+  // Arrange (the Edit menu, Ctrl K and the stage's key): the diagram as it is drawn, and what that changes of the class
+  const arranging = useRef(() => {});
+  arranging.current = () => {
+    if (locked || !front) return;
+    const zoom = flow.getZoom();
+    const blocks = model.components.flatMap((part): Drawn["blocks"][number][] => {
+      const node = flow.getInternalNode(part.name);
+      const shown = root.current?.querySelector(`.react-flow__node[data-id="${CSS.escape(part.name)}"]`);
+      const plate = shown?.querySelector(".plate");
+      const { width, height } = node?.measured ?? {};
+      if (!node || !shown || !plate || !width || !height) return [];
+      const { x, y } = node.internals.positionAbsolute;
+      const [box, card] = [shown.getBoundingClientRect(), plate.getBoundingClientRect()];
+      const { source, target } = node.internals.handleBounds ?? {};
+      // a port of no direction is a source and a target in one place: it is one port
+      const ports = new Map(
+        [...(source ?? []), ...(target ?? [])].map((h) => [
+          h.id!,
+          {
+            id: h.id!,
+            side: h.position,
+            x: Math.round(h.x + h.width / 2),
+            y: Math.round(h.y + h.height / 2),
+          },
+        ]),
+      );
+      return [
+        {
+          id: part.name,
+          x: Math.round(x),
+          y: Math.round(y),
+          width: Math.round(width),
+          height: Math.round(height),
+          card: {
+            x: Math.round((card.left - box.left) / zoom),
+            width: Math.round(card.width / zoom),
+            height: Math.round(card.height / zoom),
+          },
+          ports: [...ports.values()],
+        },
+      ];
+    });
+    // a part not measured yet: nothing is arranged round a part that isn't there
+    if (blocks.length < model.components.length) return;
+    const plan = arrangePlan(model, {
+      blocks,
+      wires: edges.map((e) => ({
+        id: e.id,
+        source: e.source,
+        sourceHandle: e.sourceHandle ?? "",
+        target: e.target,
+        targetHandle: e.targetHandle ?? "",
+        wire: e.data!.wire,
+        flipped: e.data!.flipped,
+      })),
+    });
+    if (!plan) return;
+    const whole = allInView();
+    void actions.arrange(plan).then(() => {
+      if (!whole) return;
+      arrangement.current = "asked";
+      relay();
+    });
+  };
+  useEffect(() => {
+    const on = () => arranging.current();
+    addEventListener("articula:arrange", on);
+    return () => removeEventListener("articula:arrange", on);
+  }, []);
   const changing = useMemo(
     () => ({
       locked,

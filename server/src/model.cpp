@@ -340,6 +340,12 @@ std::string with_call(const std::string& text, const std::string& model, const j
   }
   if (call.contains("graphic")) return graphic_in(text, model, call["graphic"]);
   if (call.contains("icon")) return icon_in(text, model, call["icon"], gone);
+  if (call.contains("diagram")) {
+    const json& edit = call["diagram"];
+    std::string out = drawn(text, model, edit.at("exprs").get<std::vector<std::string>>(), {});
+    for (const json& graphic : edit.at("graphics")) out = graphic_in(out, model, graphic);
+    return out;
+  }
   // the class as omc listed it: no text of the file's says that
   if (call.at("parts").empty() && call.at("wires").empty())
     throw say("articula.msg.draw-refused", {{"why", "an undo that the file's text doesn't know"}});
@@ -434,7 +440,7 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 // too (#545). So is a parameter made private or public: omc's call takes the other names of its statement along and
 // leaves them there as well, and drops `final`, `inner` and `outer` (#591). And a new name: omc's call leaves the old
 // one in modifiers, `x(start = k)`, and in the icon's texts (#592). And a wire's end moved to another port: omc's call
-// keeps its Line, which was drawn to the port left.
+// keeps its Line, which was drawn to the port left. And a wire's corners: omc's call drops its colour.
 std::string page_call(Omc& omc, const std::string& expr) {
   const std::string_view call = called(expr);
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
@@ -444,7 +450,8 @@ std::string page_call(Omc& omc, const std::string& expr) {
     hold(omc, model, text.substr(within(model).size()), read_with(omc, source, edits));
     return "true";
   };
-  if (call == "setComponentProperties" || call == "renameComponentInClass" || call == "updateConnectionNames") {
+  if (call == "setComponentProperties" || call == "renameComponentInClass" || call == "updateConnectionNames" ||
+      call == "updateConnection") {
     const std::string model = edited_class(expr);
     return in_text(model, drawn(within(model) + listing(omc, model), model, {expr}));
   }
@@ -474,6 +481,8 @@ std::string page_call(Omc& omc, const std::string& expr) {
     return omc.call(expr);
   const std::string answer = omc.call("getElementAnnotation(" + of + ")"), now = text_of(answer);
   if (now.empty()) return move ? omc.call(expr) : answer;  // no component of the class's own: omc says so
+  // a part with a place of its own: the class needn't be listed to say it, which Arrange asks of each part it moves
+  if (!move && now.find("Placement") != std::string::npos) return answer;
   std::string after, text;
   try {
     const std::string was = within(model) + listing(omc, model);
@@ -550,6 +559,18 @@ json op_set_graphic(Omc& omc, const json& in) {
     return json::object();
   } catch (const json::exception&) {
     throw say("articula.msg.bad-request", {{"why", "set_graphic needs a new graphic, or a change of one"}});
+  }
+}
+
+// Arrange: the parts it moved, the wires it routed and the model's own drawings, written into the class in one go. A
+// call of omc's for each would read and load the class again every time.
+json op_set_diagram(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  try {
+    made_in_text(omc, model, {{"diagram", in.at("diagram")}}, in.value("calls", json()));
+    return json::object();
+  } catch (const json::exception&) {
+    throw say("articula.msg.bad-request", {{"why", "set_diagram needs a diagram with exprs and graphics"}});
   }
 }
 

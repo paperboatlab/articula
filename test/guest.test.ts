@@ -77,6 +77,7 @@ const commands = () =>
     chosen: 1,
     makeWhy: "",
     stationWhy: "",
+    arrangeWhy: "",
     exportKinds: [kind],
     importKinds: [kind],
     undo: { files: false, undo: "Undo", redo: "Redo", canUndo: true, canRedo: true },

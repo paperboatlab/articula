@@ -271,6 +271,19 @@ export function useStudioCommands(o: StudioCommandsOf) {
     consoleShown: state.console.shown,
     messagesShown: state.console.shown && state.console.tab === "messages",
     running,
+    // only what a person sees is moved, so the Diagram has to be what is shown
+    arrangeWhy: !model
+      ? "open a model first"
+      : (api?.readOnly ??
+        (running
+          ? "a simulation is running"
+          : boards.on
+            ? "go back to the model to arrange it"
+            : stageView !== "diagram"
+              ? "open the Diagram first"
+              : !model.components.length
+                ? "the model has no parts"
+                : "")),
     stages: stageOptions,
     stage: stageView,
     text: textView,
@@ -321,6 +334,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       },
       undo: actions.undo,
       redo: actions.redo,
+      arrange: () => window.dispatchEvent(new Event("articula:arrange")),
       check: () => void runCheck(),
       flat: () => work(() => showText("flat")),
       messages: () => openConsole("messages"),

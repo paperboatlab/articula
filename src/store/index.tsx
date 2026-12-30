@@ -69,6 +69,7 @@ import {
   withSave,
 } from "./journal.ts";
 import type { LiveFile } from "../live/types.ts";
+import type { Plan } from "../canvas/arrange.ts";
 import { forgetClasses, movedPlace, placedBack, plateExtent, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
@@ -206,6 +207,9 @@ export type Actions = {
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<number | null>;
   /** Other corners, points or words for the graphic at that place. */
   redraw(at: number, to: { points: Xy[] } | { text: string }): Promise<void>;
+  /** Writes what Arrange found (canvas/arrange.ts), as one edit: parts' places, wires' points and the diagram's own
+   *  graphics. */
+  arrange(plan: Plan): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[], drawings?: number[]): Promise<void>;
@@ -438,7 +442,12 @@ const asGraph = (m: StudioModel): Graph => {
         { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
       ]),
     ),
-    wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
+    wires: m.connections.map((c) => ({
+      a: c.a,
+      b: c.b,
+      ...(c.points ? { points: c.points } : {}),
+      ...(c.line ? { line: c.line } : {}),
+    })),
     params: Object.fromEntries(
       m.params.map((p) => [
         p.id,
@@ -463,7 +472,7 @@ function stillChosen(names: string[], was: StudioModel | null, next: StudioModel
 }
 
 /** Changes of graphics that the model `m` has at those places, in the model `now`, once their turn comes. */
-const graphicEdits = (m: StudioModel, now: StudioModel, changes: [at: number, change: GraphicChange][]): Edit[] =>
+const graphicEdits = (m: StudioModel, now: StudioModel, changes: [at: number, change: GraphicChange][]) =>
   changes.flatMap(([at, change]) => {
     const [had, has] = [m.drawn ?? [], now.drawn ?? []];
     const here = had.length === has.length ? at : has.indexOf(had[at]!);
@@ -854,6 +863,7 @@ export function useStudioStore(
     for (const [i, step] of since ? [] : steps.entries()) {
       const calls = callsOf({ steps: steps.slice(0, i) }, []);
       if ("graphic" in step) await omc.op("set_graphic", { ...of, ...step, calls }).catch(() => lost++);
+      else if ("diagram" in step) await omc.op("set_diagram", { ...of, ...step, calls }).catch(() => lost++);
       else if ("icon" in step) await omc.op("set_icon", { ...of, ...step, calls }).catch(() => lost++);
       else if ("back" in step) await omc.op("put_back", { ...of, ...step.back, calls }).catch(() => lost++);
       else if (/^(false)?$/.test(await omc.call(step.expr, of))) lost++;
@@ -1203,8 +1213,9 @@ export function useStudioStore(
   const run = useCallback(
     async (asked: Edit[], of: Of | undefined, back?: Own) => {
       // a move to where the part is by now changes nothing: told here, as the edits asked for before it may have moved it
+      // one with no place in its class is given the one it is drawn at (Arrange)
       const stays = (one: Move) =>
-        current.current?.components.some((c) => c.name === one.part && same(c.placement, one.to));
+        current.current?.components.some((c) => c.name === one.part && !c.unplaced && same(c.placement, one.to));
       const due = () => asked.filter((one) => typeof one === "string" || !("part" in one) || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
@@ -1215,7 +1226,11 @@ export function useStudioStore(
         for (const one of due())
           if (typeof one === "string" || "part" in one) calls.push(await callOf(one, of));
           else if ("graphic" in one) graphics.push(one.graphic);
-          else if ("free" in one) free.push(...one.free);
+          else if ("diagram" in one) {
+            for (const move of one.diagram.moves) if (!stays(move)) calls.push(await callOf(move, of));
+            calls.push(...one.diagram.exprs);
+            graphics.push(...one.diagram.graphics);
+          } else if ("free" in one) free.push(...one.free);
         const exprs = await withInner(calls);
         const more = { ...(free.length ? { free } : {}), ...(graphics.length ? { graphics } : {}) };
         if (exprs.length || graphics.length) await inLive((text) => drawLive(omc, text, from, cls, { exprs, ...more }));
@@ -1266,6 +1281,16 @@ export function useStudioStore(
           await atHome(() => own(() => omc.op("set_graphic", { ...of, ...one, calls: calls() })));
           still();
           note(one);
+          continue;
+        }
+        if (typeof one !== "string" && "diagram" in one) {
+          // all of it in one write: a call of omc's for each would read and load the class again every time
+          const exprs: string[] = [];
+          for (const move of one.diagram.moves) if (!stays(move)) exprs.push(await callOf(move, of));
+          const diagram = { exprs: [...exprs, ...one.diagram.exprs], graphics: one.diagram.graphics };
+          await own(() => omc.op("set_diagram", { ...of, diagram, calls: calls() }));
+          still();
+          note({ diagram });
           continue;
         }
         if (typeof one !== "string" && "pin" in one) {
@@ -1921,6 +1946,25 @@ export function useStudioStore(
           () => (current.current?.drawn ? current.current.drawn.length - 1 : null),
           () => null,
         );
+      },
+      async arrange({ moves, lines, drawings }) {
+        const m = current.current;
+        if (!m) return;
+        const parts = moves.flatMap(([name, to]) => {
+          const part = m.components.find((c) => c.name === name);
+          return part ? [{ part: name, class: part.class, to }] : [];
+        });
+        if (!parts.length && !lines.length && !drawings.length) return;
+        const changes = drawings.map(([at, points]): [number, GraphicChange] => [at, { points }]);
+        await edit((now) => [
+          {
+            diagram: {
+              moves: parts,
+              exprs: lines.map(([wire, line]) => x.routeConnection(now.name, wire, line)),
+              graphics: graphicEdits(m, now, changes).map((one) => one.graphic),
+            },
+          },
+        ]).catch(() => undefined);
       },
       async redraw(at, to) {
         const m = current.current;

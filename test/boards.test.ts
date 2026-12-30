@@ -292,6 +292,14 @@ test("an S or M card keeps its drawing: one line of names, the rest gathered at 
     assert.equal(await gone.evaluate((e) => getComputedStyle(e).opacity), "1");
     assert.equal(await small.locator("[data-add]").evaluate((e) => getComputedStyle(e).opacity), "1");
     await shot(page, "board-small-open");
+    // and with the keyboard in it
+    await page.mouse.move(2, 2);
+    await page.waitForFunction((e) => getComputedStyle(e as Element).opacity === "0", await gone.elementHandle());
+    await small.getByRole("button", { name: "Take load.w out" }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Take load.phi out");
+    assert.equal(await gone.evaluate((e) => getComputedStyle(e).opacity), "1");
+    await small.locator(".chips .chip b").first().hover();
     await gone.click();
     await written(page, '!text("heavier-load.toml").split("[[card]]").at(-1).includes("controller.gain.y")');
   }),

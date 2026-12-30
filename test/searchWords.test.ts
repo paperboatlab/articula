@@ -16,7 +16,14 @@ const none = () => {};
 const commandsOf = (model: boolean, more: Partial<CommandsOf> = {}): Command[] =>
   articulaCommands({
     ...{ place: model ? { kind: "folder", root: "/lab", name: "lab" } : null, model, hubs: true, recent: [] },
-    ...{ chosen: 0, makeWhy: "", stationWhy: "", exportKinds: exportKinds({ run: null }), importKinds: importKinds() },
+    ...{
+      chosen: 0,
+      makeWhy: "",
+      stationWhy: "",
+      arrangeWhy: "",
+      exportKinds: exportKinds({ run: null }),
+      importKinds: importKinds(),
+    },
     undo: { files: false, undo: "Undo", redo: "Redo", canUndo: true, canRedo: false },
     ...{ editor: DEFAULT_EDITOR_SETTINGS, setEditor: none, messages: 0, consoleShown: false, messagesShown: false },
     ...{ running: false, stage: "diagram", text: "cpp", shown: () => true, theme: "system" },

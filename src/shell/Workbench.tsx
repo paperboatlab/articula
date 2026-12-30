@@ -62,6 +62,7 @@ export type WorkbenchProps = {
   actions: Actions;
   added: RefObject<AddedPart[]>;
   api: StudioApi | null;
+  arrange: StageViewProps["arrange"];
   banner: JSX.Element | null;
   canExport: boolean;
   changed: number;
@@ -198,6 +199,7 @@ export function Workbench(o: WorkbenchProps) {
     actions,
     added,
     api,
+    arrange,
     banner,
     canExport,
     changed,
@@ -452,6 +454,7 @@ export function Workbench(o: WorkbenchProps) {
                   <StageView
                     {...{
                       actions,
+                      arrange,
                       fail,
                       api,
                       classes,

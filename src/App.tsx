@@ -932,6 +932,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               <Workbench
                 {...{
                   actions,
+                  arrange: commands.find((c) => c.id === "arrange"),
                   added,
                   api,
                   banner: (

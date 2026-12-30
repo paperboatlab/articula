@@ -742,6 +742,80 @@ std::string rewired(std::string text, std::string_view model, const Call& call) 
   }
 }
 
+// The words of `{{x, y}, …}`, the points of a Line, as the call has them; `reversed`: its last first
+std::string points_of(const Code& c, const Part& p, bool reversed) {
+  if (p.value == none || c.at(p.value) != "{") throw refused("that is no list of points");
+  for (std::size_t i = p.value; i < p.value_end; ++i)
+    if (const std::string_view w = c.at(i);
+        w != "{" && w != "}" && w != "," && w != "-" && !std::isdigit(static_cast<unsigned char>(w[0])))
+      throw refused("that is no list of points");
+  std::vector<std::string_view> points;
+  for (std::size_t i = p.value + 1; c.at(i) != "}";) {
+    const std::size_t stop = find(c, i, {",", "}"});
+    points.push_back(c.text.substr(c.begin(i), c.end(stop - 1) - c.begin(i)));
+    i = c.at(stop) == "," ? stop + 1 : stop;
+  }
+  if (reversed) std::ranges::reverse(points);
+  std::string out = "{";
+  for (const std::string_view point : points) out.append(out.size() > 1 ? ", " : "").append(point);
+  return out + "}";
+}
+
+// The corners of a wire (updateConnection): each connect() of the two ports says these points in its Line, and all else
+// it says stays, its colour, its words and comments. omc's own call writes the annotation anew.
+std::string routed(std::string text, std::string_view model, const Call& call) {
+  std::array<std::string, 2> ends;
+  for (std::size_t i = 0; i < ends.size(); ++i) {
+    const std::string_view word = call.raw(i + 1);
+    if (word.size() < 2 || !word.starts_with('"') || !word.ends_with('"')) throw refused("that is no connection");
+    ends[i] = word.substr(1, word.size() - 2);
+    const Code path(ends[i]);
+    if (!names_connector(path, 0, path.size())) throw refused("that is no connection");
+  }
+  const auto& [a, b] = ends;
+  const Part given = call.annotation(3);
+  if (given.name != "Line" || given.open == none) throw refused("only a Line draws a connection");
+  const std::vector<Part> records = arguments(call.code, given.open);
+  if (records.size() != 1 || records[0].name != "points") throw refused("only the points of a Line are written so");
+  for (std::size_t nth = 0;; ++nth) {
+    const Code c(text);
+    const Class cls = class_of(c, model);
+    const Connect* wire = nullptr;
+    std::size_t seen = 0;
+    for (const Connect& w : cls.connects)
+      if (joins(w, a, b) && seen++ == nth) {
+        wire = &w;
+        break;
+      }
+    if (wire == nullptr) {
+      if (nth == 0) throw no_wire(a, b);
+      return text;
+    }
+    const std::string points = points_of(call.code, records[0], wire->a != a);
+    const std::size_t close = closer(c, wire->first + 1);
+    std::size_t note = close + 1;  // past what is said of it, its annotation
+    while (c.at(note).starts_with('"') || c.at(note) == "+") ++note;
+    if (c.at(note) != "annotation" || c.at(note + 1) != "(") {
+      const std::size_t at = c.end(note - 1);
+      text =
+          replaced(c, at, at,
+                   " annotation(" + newline(c) + indent(c, c.begin(wire->first)) + "  Line(points = " + points + "))");
+      continue;
+    }
+    const std::vector<Part> said = arguments(c, note + 1);
+    const auto line = std::ranges::find(said, "Line", &Part::name);
+    if (line == said.end() || line->open == none) {
+      text = with_argument(c, note + 1, "Line", "Line(points = " + points + ")");
+      continue;
+    }
+    const std::vector<Part> drawn_by = arguments(c, line->open);
+    const auto old = std::ranges::find(drawn_by, "points", &Part::name);
+    text = old != drawn_by.end() && old->value != none
+               ? replaced(c, c.begin(old->value), c.end(old->value_end - 1), points)
+               : with_argument(c, line->open, "points", "points = " + points);
+  }
+}
+
 // Whether the component `part` is at an end of the connection
 bool is_at(const Connect& wire, std::string_view part) {
   return std::ranges::any_of(std::array<std::string_view, 2>{wire.a, wire.b},
@@ -1300,18 +1374,12 @@ struct Written {
   std::size_t names_class, most;
 };
 
-constexpr Written written_calls[] = {{"addComponent", 2, 5},
-                                     {"updateComponent", 2, 4},
-                                     {"deleteComponent", 1, 2},
-                                     {"addConnection", 2, 4},
-                                     {"deleteConnection", 2, 3},
-                                     {"updateConnectionNames", 0, 5},
-                                     {"setComponentModifierValue", 0, 3},
-                                     {"setElementModifierValue", 0, 3},
-                                     {"setParameterValue", 0, 3},
-                                     {"setComponentProperties", 0, 6},
-                                     {"renameComponentInClass", 0, 3},
-                                     {"addClassAnnotation", 0, 2}};
+constexpr Written written_calls[] = {
+    {"addComponent", 2, 5},          {"updateComponent", 2, 4},           {"deleteComponent", 1, 2},
+    {"addConnection", 2, 4},         {"deleteConnection", 2, 3},          {"updateConnection", 0, 4},
+    {"updateConnectionNames", 0, 5}, {"setComponentModifierValue", 0, 3}, {"setElementModifierValue", 0, 3},
+    {"setParameterValue", 0, 3},     {"setComponentProperties", 0, 6},    {"renameComponentInClass", 0, 3},
+    {"addClassAnnotation", 0, 2}};
 
 // addClassAnnotation, as Simulation setup keeps a setup in the model: what the class says of the same name says that
 std::string with_note(const std::string& text, std::string_view model, const Call& call) {
@@ -1349,6 +1417,7 @@ std::string made(const std::string& text, std::string_view model, std::string_vi
     if (without == text) throw no_wire(a, b);
     return without;
   }
+  if (call.name == "updateConnection") return routed(text, model, call);
   if (call.name == "updateConnectionNames") return rewired(text, model, call);
   if (call.name == "setComponentProperties")
     return call.arg(4) == "{true,false}" ? as_inner(text, model, call) : as_parameter(text, model, call);

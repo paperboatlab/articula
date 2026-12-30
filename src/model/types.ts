@@ -52,13 +52,16 @@ export type ComponentInst = {
   worth?: Record<string, number>; // what the formulas among them come to, as OpenModelica says: { R: 141.421 }
   defaults?: Record<string, string>; // the class's numeric parameters when unset: { C: "1" }
   placement: Placement;
+  unplaced?: true; // its class gives it no Placement: the canvas puts it somewhere, and Arrange writes that
   icon?: IconDef; // from the server's icon importer
   art?: ArtLayer[]; // the class's own Icon graphics, drawn by IconArt over the plate
   ports: IconPort[];
 };
 
-/** An undirected physical connection or a directed causal one: "R1.n" to "L1.p". */
-export type Connection = { a: string; b: string; points?: [number, number][] };
+/** An undirected physical connection or a directed causal one: "R1.n" to "L1.p". `points`: its corners, on the canvas's
+ *  grid. `line`: its whole Line from the `a` end, in px, as the class has it; none without one, or with one that has an
+ *  origin or a turn of its own. */
+export type Connection = { a: string; b: string; points?: [number, number][]; line?: [number, number][] };
 
 /** A top-level parameter (a variable). Public ones are the generated object's Station props; private
  * ones are `protected` in the .mo: shared values inside the model, not exported. `written`: a number that the .mo writes

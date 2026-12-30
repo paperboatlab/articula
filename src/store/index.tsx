@@ -67,6 +67,7 @@ import {
   withSave,
 } from "./journal.ts";
 import type { LiveFile } from "../live/types.ts";
+import type { Plan } from "../canvas/arrange.ts";
 import { forgetClasses, movedPlace, placedBack, plateExtent, readModel } from "./read.ts";
 import { freshName, splicePlan, throughPorts } from "./splice.ts";
 import {
@@ -204,6 +205,9 @@ export type Actions = {
   draw(tool: "text" | "rect" | "line", x: number, y: number): Promise<number | null>;
   /** Other corners, points or words for the graphic at that place. */
   redraw(at: number, to: { points: Xy[] } | { text: string }): Promise<void>;
+  /** Writes what Arrange found (canvas/arrange.ts), as one edit: parts' places, wires' points and the diagram's own
+   *  graphics. */
+  arrange(plan: Plan): Promise<void>;
   /** Redraws a wire through `points` (its bends, a end first). */
   bend(wire: Connection, points: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[], drawings?: number[]): Promise<void>;
@@ -418,7 +422,12 @@ const asGraph = (m: StudioModel): Graph => {
         { class: c.class, params: c.params, placement: c.placement, ...(c.each ? { each: c.each } : {}) },
       ]),
     ),
-    wires: m.connections.map((c) => ({ a: c.a, b: c.b, ...(c.points ? { points: c.points } : {}) })),
+    wires: m.connections.map((c) => ({
+      a: c.a,
+      b: c.b,
+      ...(c.points ? { points: c.points } : {}),
+      ...(c.line ? { line: c.line } : {}),
+    })),
     params: Object.fromEntries(
       m.params.map((p) => [
         p.id,
@@ -1158,8 +1167,9 @@ export function useStudioStore(
   const run = useCallback(
     async (asked: Edit[], of: Of | undefined, back?: Own) => {
       // a move to where the part is by now changes nothing: told here, as the edits asked for before it may have moved it
+      // one with no place in its class is given the one it is drawn at (Arrange)
       const stays = (one: Move) =>
-        current.current?.components.some((c) => c.name === one.part && same(c.placement, one.to));
+        current.current?.components.some((c) => c.name === one.part && !c.unplaced && same(c.placement, one.to));
       const due = () => asked.filter((one) => typeof one === "string" || !("part" in one) || !stays(one));
       if (live && of?.from) {
         const { model: cls, from } = of;
@@ -1871,6 +1881,23 @@ export function useStudioStore(
           () => (current.current?.drawn ? current.current.drawn.length - 1 : null),
           () => null,
         );
+      },
+      async arrange({ moves, lines, drawings }) {
+        const m = current.current;
+        if (!m) return;
+        const parts = moves.flatMap(([name, to]) => {
+          const part = m.components.find((c) => c.name === name);
+          return part ? [{ part: name, class: part.class, to }] : [];
+        });
+        await edit((now) => [
+          ...parts,
+          ...lines.map(([wire, line]) => x.routeConnection(now.name, wire, line)),
+          ...graphicEdits(
+            m,
+            now,
+            drawings.map(([at, points]): [number, GraphicChange] => [at, { points }]),
+          ),
+        ]).catch(() => undefined);
       },
       async redraw(at, to) {
         const m = current.current;

@@ -13,6 +13,7 @@ import {
   asWritten,
   goBack,
   keepPlaces,
+  isAnew,
   restoreExprs,
   withTheirs,
   type Edited,
@@ -38,7 +39,7 @@ import {
 } from "../src/store/plans.ts";
 import type { Change } from "../src/store/journal.ts";
 import { classLook } from "../src/store/looks.ts";
-import { bendsOf, forgetClasses, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
+import { forgetClasses, lineOf, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
 import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
 import { nameIn, signalsIn } from "../src/store/bus.ts";
 import { wireError, without } from "../src/store/wires.ts";
@@ -451,6 +452,33 @@ test("undo replays the difference: wires out, parts, wires in; a splice undoes a
     "setComponentModifierValue(M, R1.R, $Code(()))",
   ]);
   assert.deepEqual(restoreExprs("M", before, before), []);
+});
+
+test("a wire that was only drawn another way is drawn back through its old points, not deleted and added", () => {
+  const graph = (line?: [number, number][]): Graph => ({
+    parts: {},
+    wires: [{ a: "R1.n", b: "R2.p", ...(line ? { line } : {}) }],
+    params: {},
+  });
+  const [was, is] = [
+    graph([
+      [0, 0],
+      [40, 0],
+      [40, -40],
+    ]),
+    graph([
+      [0, 0],
+      [60, 0],
+      [60, -40],
+    ]),
+  ];
+  assert.deepEqual(restoreExprs("M", is, was), [
+    'updateConnection(M, "R1.n", "R2.p", annotate=Line(points={{0, 0}, {20, 0}, {20, 20}}))',
+  ]);
+  // the undo of it puts the class's text back as it was, the Line's own spacing and all
+  assert.ok(isAnew(restoreExprs("M", is, was)[0]!));
+  // one that had no Line to draw it through: taken out and put in again, as before
+  assert.deepEqual(restoreExprs("M", is, graph()), ["deleteConnection(R1.n, R2.p, M)", "addConnection(R1.n, R2.p, M)"]);
 });
 
 test("a step of the undo keeps what somebody else has changed since (#566)", () => {
@@ -868,14 +896,25 @@ test("omc's answers read as data, and a placement as the plate's centre", () => 
   for (const none of ["", '(Dialog(group="x"))', "(Placement(iconTransformation(extent={{-1,-1},{1,1}})))"])
     assert.equal(placementOf(none), null);
   assert.equal(at("extent={{-w,-w},{w,w}}"), null); // more than numbers: it stands where one with no Placement does
-  assert.deepEqual(
-    bendsOf("{Line(true, {0.0, 0.0}, 0, {{0, 0}, {20, 0}, {20, 20}, {40, 20}}, {0, 0, 0}, LinePattern.Solid)}"),
-    [
+  const points = "{{0, 0}, {20, 0}, {20, 20}, {41, 20}}";
+  const wire = (origin: string) => lineOf(`{Line(true, ${origin}, 0, ${points}, {0, 0, 0}, LinePattern.Solid)}`);
+  const corners = [
+    [40, 0],
+    [40, -40],
+  ];
+  // the corners on the canvas's grid, and the whole line as it is written
+  assert.deepEqual(wire("{0.0, 0.0}"), {
+    points: corners,
+    line: [
+      [0, 0],
       [40, 0],
       [40, -40],
+      [82, -40],
     ],
-  );
-  assert.equal(bendsOf("false"), undefined);
+  });
+  // an origin moves what its points say: there is no line to draw it again by
+  assert.deepEqual(wire("{10, 0}"), { points: corners });
+  assert.deepEqual(lineOf("false"), {});
 });
 
 /** The answers omc would give for a two-part model: R1 placed, a resistor wired to a ground. */

@@ -8,7 +8,7 @@ import * as x from "./exprs.ts";
 import type { Change, GraphicEdit } from "./journal.ts";
 
 export type PartSnap = { class: string; params: Record<string, string>; placement: Placement; each?: string[] };
-export type WireSnap = { a: string; b: string; points?: [number, number][] };
+export type WireSnap = { a: string; b: string; points?: [number, number][]; line?: [number, number][] };
 /** A parameter of the model itself, with its value as it is written ("": none). */
 export type ParamSnap = { class: string; value: string; private: boolean };
 /** An own pin's side and place on the model's block icon. */
@@ -51,7 +51,7 @@ export type Edit =
  *  Deletes and their undo. */
 export const isAnew = (one: Edit) =>
   typeof one === "string"
-    ? !/^(update(?!ConnectionNames)|delete)/.test(one)
+    ? !/^(update(?!Connection)|delete)/.test(one)
     : "graphic" in one
       ? !("now" in one.graphic && one.graphic.now === null)
       : "of" in one && !one.parts.length && !one.wires.length;
@@ -78,7 +78,7 @@ export function keepPlaces(before: Parts, now: Parts, step?: Graph) {
   }
 }
 
-const bends = (w: WireSnap) => JSON.stringify(w.points ?? []);
+const bends = (w: WireSnap) => JSON.stringify(w.line ?? w.points ?? []);
 
 type Drawn = { at: number; was: string | null; now: string | null };
 /** What makes the diagram's graphics `from` into `to`: others in the places of some, or some taken away, the last one
@@ -240,8 +240,12 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
   const out: Edit[] = [];
   const thenWires = new Map(then.wires.map((w) => [key(w), w]));
   const nowWires = new Map(now.wires.map((w) => [key(w), w]));
-  // a wire that must change bends is deleted and added again
-  const dropped = now.wires.filter((w) => !thenWires.has(key(w)) || bends(thenWires.get(key(w))!) !== bends(w));
+  // a wire whose line is known is drawn through it again, and keeps all else it says; any other that must change bends
+  // is deleted and added again
+  const redrawable = (w: WireSnap) => !!thenWires.get(key(w))?.line && x.isNamed(w);
+  const dropped = now.wires.filter(
+    (w) => !thenWires.has(key(w)) || (bends(thenWires.get(key(w))!) !== bends(w) && !redrawable(w)),
+  );
   // once where two branches of an `if` have it: one call takes both
   const cut = new Map(dropped.filter(x.isNamed).map((w) => [key(w), w]));
   for (const w of cut.values()) out.push(x.deleteConnection(model, w.a, w.b));
@@ -296,7 +300,11 @@ export function restoreExprs(model: string, now: Graph, then: Graph, edited: Edi
   }
   for (const w of then.wires) {
     const before = nowWires.get(key(w));
-    if (!before || bends(before) !== bends(w)) out.push(x.addConnection(model, w.a, w.b, w.points));
+    if (!before) out.push(x.addConnection(model, w.a, w.b, w.line ?? w.points));
+    else if (bends(before) !== bends(w))
+      out.push(
+        w.line && x.isNamed(w) ? x.routeConnection(model, w, w.line) : x.addConnection(model, w.a, w.b, w.points),
+      );
   }
   for (const graphic of redrawn(now.drawn ?? [], then.drawn ?? [])) out.push({ graphic });
   for (const [pin, p] of Object.entries(then.pins ?? {})) {

@@ -113,6 +113,11 @@ export const addConnection = (model: string, a: string, b: string, points?: [num
 export const isNamed = (w: { a: string; b: string }) => PATH.test(w.a) && PATH.test(w.b);
 export const deleteConnection = (model: string, a: string, b: string) =>
   `deleteConnection(${check(PATH, "a connector", a)}, ${check(PATH, "a connector", b)}, ${check(CLASS, "a model name", model)})`;
+/** `wire`'s Line drawn through `line`, from its `a` end, in px: its points alone, so that its colour, its words and the
+ *  comments round them stay. The server writes it in the class's text: omc's own call writes the annotation anew. */
+export const routeConnection = (model: string, wire: { a: string; b: string }, line: [number, number][]) =>
+  `updateConnection(${check(CLASS, "a model name", model)}, "${check(PATH, "a connector", wire.a)}", "${check(PATH, "a connector", wire.b)}", annotate=${linePoints(line)})`;
+
 /** `wire` with one end moved, so that it joins `a` and `b`: its connect() says so where it stands, without its Line.
  *  The server writes it in the class's text (page_call): omc's own call would keep the Line to the port left. */
 export function moveConnection(model: string, wire: { a: string; b: string }, a: string, b: string) {

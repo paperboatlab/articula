@@ -206,23 +206,29 @@ export function movedOnIcon(placement: string, from: Side, side: Side, to: Pair,
   return `Placement(iconTransformation(${changed(own, move) ?? changed(usual, move)}))`;
 }
 
-/** A wire's bends from `getNthConnectionAnnotation`: `{Line(true, {0,0}, 0, {{x,y},…}, …)}`, ends dropped. */
-export function bendsOf(answer: string): [number, number][] | undefined {
+/** A wire's Line from `getNthConnectionAnnotation`: `{Line(true, {0,0}, 0, {{x,y},…}, …)}`, after its visible its
+ *  origin, turn and points. */
+export function lineOf(answer: string): Pick<Connection, "points" | "line"> {
   let v: Val;
   try {
     v = parseValue(answer);
   } catch {
-    return undefined;
+    return {};
   }
   const call = parseCall(list(v)[0]);
-  if (!call || call.name !== "Line") return undefined;
-  return bent(list(parseValue(call.args[3] ?? "{}")).map((p) => list(p).map((c) => Number(atom(c)))));
+  if (!call || call.name !== "Line") return {};
+  const numbers = (text: string | undefined) => list(parseValue(text ?? "{}")).map((c) => Number(atom(c)));
+  const points = list(parseValue(call.args[3] ?? "{}")).map((p) => list(p).map((c) => Number(atom(c))));
+  return wired(points, numbers(call.args[1]), Number(call.args[2] ?? 0));
 }
 
-/** A Line's points, its ends dropped, in px on the grid; none between the ends: undefined. */
-function bent(points: number[][]): [number, number][] | undefined {
-  const out = points.slice(1, -1).map(([x, y]) => toPx(x, y));
-  return out.length ? out.map(([x, y]) => [snap(x), snap(y)]) : undefined;
+/** What the model keeps of a Line's points: the corners between its ends, on the grid, and the whole line. */
+function wired(points: number[][], origin?: number[], turn?: number): Pick<Connection, "points" | "line"> {
+  const line = points.map(([x, y]) => toPx(x, y));
+  const corners = line.slice(1, -1).map(([x, y]): [number, number] => [snap(x), snap(y)]);
+  // what an origin or a turn of its own moves, its points alone don't say
+  const whole = line.length > 1 && !origin?.some(Boolean) && !turn;
+  return { ...(corners.length ? { points: corners } : {}), ...(whole ? { line } : {}) };
 }
 
 const auto = (i: number): Placement => ({
@@ -300,8 +306,8 @@ export async function readByCalls(
   const nConnections = Number(await omc.call(`getConnectionCount(${name})`)) || 0;
   for (let n = 1; n <= nConnections; n++) {
     const c = list(parseValue(await omc.call(`getNthConnection(${name}, ${n})`)));
-    const bends = bendsOf(await omc.call(`getNthConnectionAnnotation(${name}, ${n})`));
-    wires.push({ a: atom(c[0]), b: atom(c[1]), ...(bends ? { points: bends } : {}) });
+    const drawn = lineOf(await omc.call(`getNthConnectionAnnotation(${name}, ${n})`));
+    wires.push({ a: atom(c[0]), b: atom(c[1]), ...drawn });
   }
 
   const typeClass = typeCache;
@@ -367,6 +373,7 @@ export async function readByCalls(
       params,
       ...(Object.keys(defaults).length ? { defaults } : {}),
       placement,
+      ...(says && !recordIn(says.annotation, "transformation") ? { unplaced: true as const } : {}),
       ...(look.icon ? { icon: look.icon } : {}),
       ...(look.art?.length ? { art: look.art } : {}),
       ports: look.icon?.ports ?? [],
@@ -511,7 +518,11 @@ type Inst = {
     Icon?: { coordinateSystem?: { extent?: number[][] } };
     Diagram?: { graphics?: unknown[] };
   };
-  connections?: { lhs: Cref; rhs: Cref; annotation?: { Line?: { points?: number[][] } } }[];
+  connections?: {
+    lhs: Cref;
+    rhs: Cref;
+    annotation?: { Line?: { points?: number[][]; origin?: number[]; rotation?: number } };
+  }[];
 };
 
 // a subscript is a number, or omc's expression: a loop's `e[i]`
@@ -718,8 +729,8 @@ async function fromInstance(
 ): Promise<StudioModel> {
   const name = inst.name;
   const wires: Connection[] = (inst.connections ?? []).map((c) => {
-    const bends = c.annotation?.Line?.points && bent(c.annotation.Line.points);
-    return { a: crefText(c.lhs), b: crefText(c.rhs), ...(bends ? { points: bends } : {}) };
+    const { points, origin, rotation } = c.annotation?.Line ?? {};
+    return { a: crefText(c.lhs), b: crefText(c.rhs), ...(points ? wired(points, origin, rotation) : {}) };
   });
   const comps = components(inst);
   const inText = comps.some((e) => e.condition !== undefined) ? await declaredIn(omc, name) : [];
@@ -793,6 +804,7 @@ async function fromInstance(
       ...(Object.keys(defaults).length ? { defaults } : {}),
       ...(Object.keys(held).length ? { held } : {}),
       placement,
+      ...(t ? {} : { unplaced: true as const }),
       ...(look.icon ? { icon: look.icon } : {}),
       ...(look.art?.length ? { art: look.art } : {}),
       ports: look.icon?.ports ?? [],

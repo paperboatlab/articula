@@ -58,6 +58,7 @@ export const COMMAND_WORDS: Readonly<Record<string, Words>> = {
   "import-fmu": words("A block that runs an FMU.", "fmi", "co-simulation", "external model", "foreign model"),
   undo: words("Takes back the last change.", "back", "revert", "take back", "oops"),
   redo: words("Makes the change again that Undo took back.", "again", "forward", "repeat", "do over"),
+  arrange: words("Makes room where parts stand on one another.", "tidy", "layout", "overlap", "clean up", "spread out"),
   "model.check": words(
     "Counts equations and unknowns, and lists what is wrong.",
     "validate",

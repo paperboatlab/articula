@@ -1,7 +1,16 @@
 // The stage: the open tabs, then the model shown as its diagram, its icon, its text or its last run in 3D,
 // or a library class read-only. The tabs and the library class need no model (OpenTabs).
 import type { KeyBinding } from "@codemirror/view";
-import { Icon, Key, type MenuEntry, type Message, Segmented, type useToasts } from "@paperboatlab/ui";
+import {
+  type Command,
+  Icon,
+  isEnabled,
+  Key,
+  type MenuEntry,
+  type Message,
+  Segmented,
+  type useToasts,
+} from "@paperboatlab/ui";
 import { type DocStates, type EditorSettings, EditorTabs } from "@paperboatlab/ui/editor";
 import { baseName } from "@paperboatlab/ui/workspace";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
@@ -25,6 +34,8 @@ import type { Doc, GitState, WorkspaceEntry } from "./workspace.ts";
 
 export type StageViewProps = {
   actions: Actions;
+  /** Edit › Arrange parts, for the key over the Diagram. */
+  arrange: Command | undefined;
   api: StudioApi;
   classes: ClassIndex;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
@@ -162,6 +173,7 @@ export function StageView(o: StageViewProps) {
   const {
     actions,
     api,
+    arrange,
     classes,
     coming,
     docStates,
@@ -195,6 +207,13 @@ export function StageView(o: StageViewProps) {
   return (
     <main className="panel stage" aria-label={model.name} data-focus data-help={HELP.stage}>
       <OpenTabs {...o}>
+        {!libClass && stageView === "diagram" && arrange && (
+          <span title={isEnabled(arrange) ? "Make room where parts stand on one another" : arrange.why}>
+            <Key size="sm" kind="quiet" disabled={!isEnabled(arrange)} onClick={arrange.run}>
+              Arrange
+            </Key>
+          </span>
+        )}
         {/* a lock tab has its own Diagram/Text (articula#154) */}
         {!libClass && (
           <Segmented<Stage> label="View" size="sm" value={stageView} onChange={setStageView} options={stageOptions} />

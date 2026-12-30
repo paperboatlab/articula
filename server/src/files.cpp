@@ -1435,13 +1435,17 @@ json op_drop(const Drop& drop, const std::string& bytes) {
     throw say("articula.msg.example-read-only",
               {{"name", p.example->name.empty() ? p.root.filename().string() : p.example->name}});
   const fs::path file = refuse_outside_workspace(p.root / rel);
+  // and by the names of the place itself: a link in the folder may lead into what a drop never touches
+  const std::string place = in_root(file);
+  if (!drop_name(place)) throw say("articula.msg.drop-name", {{"name", rel}});
   refuse_in_example(file);
   const auto exists = [&] { return say("articula.msg.drop-exists", {{"name", rel}}); };
   const auto unwritten = [&](const std::error_code& why) {
     return say("articula.msg.cannot-write", {{"path", rel}, {"why", why.message()}});
   };
   try {
-    const files::Beneath to = at(file);
+    // beneath the folder and through no link: what is written is the place whose names were just read
+    const files::Beneath to = files::Beneath::under(real_path(workspace_root()), place);
     if (drop.folder) {
       if (to.what() != files::Beneath::What::nothing || !to.make_folder()) throw exists();
       return {{"path", rel}};

@@ -1215,6 +1215,34 @@ TEST_CASE("a dropped file is whole or not there, and never over another", "[serv
   fs::create_directory_symlink(base / "outside", dir / "away");
   CHECK(refused([&] { part("away/x", 0, 1, "x"); }) == "outside-workspace");
   CHECK(fs::is_empty(base / "outside"));
+  // nor into what Git, Paperboat or Articula keep, through a link that leads there from names that are fine
+  for (const std::string kept : {".git", ".paperboat", ".articula"}) {
+    INFO(kept);
+    const fs::path inside = dir / kept / "in";
+    const std::string via = "to-" + kept.substr(1), half = ".pb-drop-" + id + ".part";
+    fs::create_directories(inside);
+    fs::create_directory_symlink(fs::path(kept) / "in", dir / via);
+    CHECK(refused([&] { mo::op_drop({.path = via + "/more", .folder = true}, ""); }) == "drop-name");
+    CHECK(refused([&] { part(via + "/a", 0, 6, "abc"); }) == "drop-name");
+    CHECK(fs::is_empty(inside));
+    // the last part, where the folder the first one went into has become such a link: no rename there
+    fs::create_directories(dir / "box");
+    CHECK(part("box/a", 0, 6, "abc") == json::object());
+    fs::rename(dir / "box" / half, inside / half);
+    fs::remove(dir / "box");
+    fs::create_directory_symlink(fs::path(kept) / "in", dir / "box");
+    CHECK(refused([&] { part("box/a", 3, 6, "def"); }) == "drop-name");
+    CHECK_FALSE(fs::exists(inside / "a"));
+    CHECK(read_text(inside / half) == "abc");
+    // and the Undo takes nothing from there
+    std::ofstream(inside / "theirs") << "kept";
+    const json undo = op(omc, {{"op", "delete_file"}, {"file", (dir / via / "theirs").string()}});
+    CHECK(undo.value("msg", "") == "articula.msg.drop-name");
+    CHECK(read_text(inside / "theirs") == "kept");
+    fs::remove(inside / "theirs");
+    fs::remove(inside / half);
+    fs::remove(dir / "box");
+  }
 #endif
   CHECK_FALSE(fs::exists(dir / "b.bin"));
   for (const auto& entry : fs::recursive_directory_iterator(dir))

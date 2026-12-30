@@ -706,6 +706,17 @@ TEST_CASE("over HTTP a guest gets the app, a hub file's preview and the screensh
   CHECK(http("POST", "/api/add", "../outside/x.stl") == "outside-workspace");
   CHECK(http("POST", "/api/add", "packages/x.stl") == "hub-packages");
   CHECK(http("GET", "/api/add", "parts/arm.stl") == "host-only");
+  // nor through a link into Git's, Paperboat's or Articula's: not the drop, and not its Undo
+  for (const std::string kept : {".git", ".paperboat", ".articula"}) {
+    INFO(kept);
+    const std::string via = "to-" + kept.substr(1);
+    fs::create_directories(hub.root / kept / "in");
+    std::ofstream(hub.root / kept / "in" / "theirs") << "kept";
+    fs::create_directory_symlink(fs::path(kept) / "in", hub.root / via);
+    CHECK(http("POST", "/api/add", via + "/a") == "outside-workspace");
+    CHECK(refusal(hub.shared, {{"op", "delete_file"}, {"file", hub.at(via + "/theirs")}}) == "outside-workspace");
+    CHECK(refusal(hub.shared, {{"op", "delete_file"}, {"file", hub.at(kept + "/in/theirs")}}) == "outside-workspace");
+  }
   CHECK(http("GET", "/api/library-picture").empty());  // what of it is a guest's, library_picture says (#866)
   CHECK(http("POST", "/api/library-picture") == "host-only");
   CHECK(http("POST", "/api/settings") == "host-only");

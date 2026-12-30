@@ -76,6 +76,11 @@ test("a board installed while the window is open: its part is drawn and listed b
     sockets[0]!.send(JSON.stringify({ op: "parts" }));
     await board.locator(".pb-pinout").waitFor({ timeout: 10_000 });
     await card("EspC3").waitFor({ timeout: 10_000 });
+    // its card shows the board's picture, as the diagram does, inside the place for a part's icon
+    const thumb = card("EspC3").locator(".thumb");
+    await thumb.locator(".pb-pinout").waitFor();
+    const [shown, place] = [await thumb.locator(".pb-pinout").boundingBox(), await thumb.boundingBox()];
+    assert.ok(shown!.width > 20 && shown!.width <= place!.width && shown!.height <= place!.height, "fitted");
 
     await card("EspC3").dblclick();
     for (let i = 0; i < 100 && !asked.some((e) => e.startsWith("addComponent(")); i++) await page.waitForTimeout(100);

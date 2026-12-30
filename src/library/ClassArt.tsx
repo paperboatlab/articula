@@ -2,15 +2,18 @@
 // search's line of help.
 import { Icon, type SearchItem } from "@paperboatlab/ui";
 import { BlockIcon, iconPortPoint, placeIconPorts, plateSize, type IconDef } from "@paperboatlab/ui/canvas";
+import { Pinout } from "@paperboatlab/ui/pinout";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconArt } from "../icon/art.tsx";
 import type { OmcClient } from "../omc/omc.ts";
 import { BUILTIN, short } from "../store/looks.ts";
 import { type ClassIcon, useClassIcon } from "./classIcon.ts";
 
-/** The class's own graphics at its plate's size, else the kit's drawing of them; `none` where it has neither. */
+/** A board's picture, as on the diagram; else the class's own graphics at its plate's size, else the kit's drawing of
+ *  them; `none` where it has none of these. */
 export function ClassArt({ cls, got, none = null }: { cls: string; got: ClassIcon | undefined; none?: ReactNode }) {
-  const { icon, art } = got ?? {};
+  const { icon, art, picture } = got ?? {};
+  if (picture) return <Pinout picture={picture} label={cls.slice(cls.lastIndexOf(".") + 1)} />;
   if (icon && art?.length) return <IconArt art={art} icon={icon} />;
   if (icon?.g.length) return <BlockIcon icon={icon} type={cls} fill={(t) => (t.includes("{") ? "" : t)} />;
   return none;

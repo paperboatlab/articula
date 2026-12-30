@@ -2,11 +2,12 @@
 // Standard Library's in memory and on disk; here each answer is kept too, so that no class is asked twice until its
 // library or the user's own classes change (forgetIcons).
 import type { Connectors, IconDef } from "@paperboatlab/ui/canvas";
+import type { PinoutPicture } from "@paperboatlab/ui/pinout";
 import { useEffect, useState } from "react";
 import type { ArtLayer } from "../model/types.ts";
 import type { OmcCalls, OmcClient } from "../omc/omc.ts";
 
-export type ClassIcon = { icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors };
+export type ClassIcon = { icon?: IconDef; art?: ArtLayer[]; connectors?: Connectors; picture?: PinoutPicture };
 
 type Kept = { asked: Promise<ClassIcon>; got?: ClassIcon };
 const kept = new WeakMap<OmcCalls, Map<string, Kept>>();

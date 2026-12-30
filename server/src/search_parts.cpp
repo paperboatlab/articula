@@ -55,7 +55,8 @@ std::vector<fs::path> modelica_files(const fs::path& root, bool library, std::st
   for (const fs::path& file : files) {
     std::error_code is;
     state += file.string() + ' ' + std::to_string(fs::file_size(file, is)) + ' ' +
-             std::to_string(fs::last_write_time(file, is).time_since_epoch().count()) + '\n';
+             // libc++ counts the time in 128 bits, which to_string has no overload for
+             std::to_string(static_cast<long long>(fs::last_write_time(file, is).time_since_epoch().count())) + '\n';
   }
   return files;
 }

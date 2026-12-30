@@ -229,6 +229,16 @@ std::string not_ours(ix::ConnectionState& from, int port) {
                                    "127.0.0.1", static_cast<std::uint16_t>(port));
 }
 
+// The value of `key` in a request's query, unescaped; empty where it has none.
+std::string param(const std::string& uri, std::string_view key) {
+  for (std::size_t at = uri.find('?'); at != std::string::npos; at = uri.find('&', at + 1)) {
+    const std::size_t from = at + 1, eq = from + key.size();
+    if (eq < uri.size() && uri.compare(from, key.size(), key) == 0 && uri[eq] == '=')
+      return unescape(uri.substr(eq + 1, uri.find('&', eq) - eq - 1));
+  }
+  return {};
+}
+
 // A page is on another folder or hub than the open one: `named` is the root it gave, when it gave one.
 bool elsewhere(const json& named) {
   return named.is_string() && named.get<std::string>() != current_place().root.string();
@@ -270,8 +280,11 @@ ix::HttpResponsePtr refused_guest(const ix::HttpRequestPtr& request, const std::
   if (!shared) return nullptr;
   const auto q = request->uri.find("?path=");
   try {
-    guest_http(*shared, request->method, path,
-               q == std::string::npos ? "" : host_path(*shared, unescape(request->uri.substr(q + 6))));
+    // a drop's path is one parameter among others; /api/file's is the rest of the query, as that route reads it
+    const std::string name = path == "/api/add"       ? param(request->uri, "path")
+                             : q == std::string::npos ? ""
+                                                      : unescape(request->uri.substr(q + 6));
+    guest_http(*shared, request->method, path, name.empty() ? name : host_path(*shared, name));
     return nullptr;
   } catch (const Said& e) {
     return respond(403, "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
@@ -311,7 +324,7 @@ ix::HttpResponsePtr http(Omc& omc, const fs::path& app, Results& results, const 
   // the open folder's or hub's screenshots/; GET /api/screenshot lists what is there
   // the open folder's or hub's files, for the page that is on it
   std::shared_lock<std::shared_mutex> staying(server_state().workspace.moving, std::defer_lock);
-  if (path == "/api/screenshot" || path == "/api/file" || Results::serves(path)) {
+  if (path == "/api/screenshot" || path == "/api/file" || path == "/api/add" || Results::serves(path)) {
     staying.lock();
     if (const auto no = refused_elsewhere(request)) return no;
   }
@@ -332,6 +345,29 @@ ix::HttpResponsePtr http(Omc& omc, const fs::path& app, Results& results, const 
     } catch (const Said& e) {
       return respond(e.id == "articula.msg.bad-request" ? 400 : 403, "application/json",
                      wire({{"error", e.what()}, {"msg", e.id}}));
+    } catch (const std::exception& e) {
+      return respond(500, "application/json", wire({{"error", e.what()}}));
+    }
+  }
+  // a drop from outside into Files (paperboat-ui's drop.ts): a new folder, or a new file a part at a time (op_drop)
+  if (request->method == "POST" && path == "/api/add") {
+    const std::string& uri = request->uri;
+    const Drop drop{.path = param(uri, "path"),
+                    .folder = param(uri, "dir") == "1",
+                    .stop = param(uri, "stop") == "1",
+                    .id = param(uri, "id"),
+                    .at = param(uri, "at"),
+                    .size = param(uri, "size")};
+    try {
+      return respond(200, "application/json", wire(op_drop(drop, request->body)));
+    } catch (const Said& e) {
+      return respond(e.id == "articula.msg.drop-exists"      ? 412  // the page takes the next free name
+                     : e.id == "articula.msg.drop-too-large" ? 413
+                     : e.id == "articula.msg.drop-broken"    ? 409
+                     : e.id == "articula.msg.bad-request"    ? 400
+                     : e.id == "articula.msg.cannot-write"   ? 500
+                                                             : 403,
+                     "application/json", wire({{"error", e.what()}, {"msg", e.id}}));
     } catch (const std::exception& e) {
       return respond(500, "application/json", wire({{"error", e.what()}}));
     }
@@ -508,6 +544,8 @@ const std::map<std::string, Op>& ops() {
       {"move_class", {.run = route(op_move_class), .disk_only = false, .writes = true}},
       {"delete_package", {.run = route(op_delete_package), .disk_only = false, .writes = true}},
       {"trash_list", {.run = route(op_trash_list), .disk_only = false}},
+      {"added", {.run = route(op_added), .disk_only = true}},
+      {"delete_file", {.run = route(op_delete_file), .disk_only = true, .writes = true}},
       {"trash_restore", {.run = route(op_trash_restore), .disk_only = false, .writes = true}},
       {"trash_delete", {.run = route(op_trash_delete), .disk_only = false}},
       {"trash_empty", {.run = route(op_trash_empty), .disk_only = false}},
@@ -564,6 +602,7 @@ std::optional<json> files_news(const std::string& op, const json& in, const json
   json gone = json::array();
   if (op == "delete_class") gone.push_back({{"file", result.value("file", "")}});
   else if (op == "delete_package") gone.push_back({{"file", result.value("dir", "")}});
+  else if (op == "delete_file") gone.push_back({{"file", result.value("file", "")}});
   else if (op == "rename_class" || op == "move_class")
     gone.push_back({{"file", in.value("file", "")}, {"to", result.value("file", "")}});
   else if (!others.contains(op) && !(result.is_object() && result.contains("made"))) return std::nullopt;

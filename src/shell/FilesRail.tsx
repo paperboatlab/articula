@@ -1,6 +1,6 @@
 // The left card: Files (the folder's or hub's tree, its steps and its trash) and the Library.
 import { copyText, type Log, type usePanelFit, type useToasts } from "@paperboatlab/ui";
-import { type FileHistory, fileStepMenu, trashMenuItem } from "@paperboatlab/ui/files";
+import { type FileHistory, fileStepMenu, type TreeDrops, trashMenuItem } from "@paperboatlab/ui/files";
 import type { SharedHub } from "@paperboatlab/ui/workspace";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { Parts } from "../library/found.ts";
@@ -26,6 +26,8 @@ export type FilesRailProps = {
   checkAll: (pkg: string, load?: string) => Promise<void>;
   checkMarks: Record<string, boolean>;
   checkable: Record<string, number>;
+  /** Files and folders dropped on the tree from outside; none where nothing may be written. */
+  drops: TreeDrops | undefined;
   duplicate: (entry: WorkspaceEntry) => void;
   fileSteps: FileHistory;
   /** Its width, and the drag of its inner edge that changes it. */
@@ -79,6 +81,7 @@ export function FilesRail(o: FilesRailProps) {
     checkMarks,
     checkable,
     classes,
+    drops,
     duplicate,
     fileSteps,
     filesW,
@@ -145,6 +148,7 @@ export function FilesRail(o: FilesRailProps) {
       onDelete={(entry) => (entry.kind === "package" ? removePackage(entry) : removeClass(entry))}
       onDeleteMany={removeMany}
       onMove={moveEntry}
+      drops={drops}
       onUndo={() => void fileSteps.undo()}
       onRedo={() => void fileSteps.redo()}
       onChoose={setChosenFiles}

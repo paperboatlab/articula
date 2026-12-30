@@ -626,7 +626,7 @@ struct Omc::Impl {
   // path: it is a library like the others there, read-only and not the folder's code.
   void load_boards(const BoardLibrary& now) {
     if (now.files.empty()) return;
-    const fs::path path = workdir / "modelica", library = path / "PaperboatBoards";
+    const fs::path path = workdir / "modelica", library = path / "PaperboatHardware";
     std::error_code ec;
     fs::remove_all(library, ec);
     fs::create_directories(library, ec);
@@ -642,7 +642,7 @@ struct Omc::Impl {
       exchange("setModelicaPath(" + quote(there + separator + path.string()) + ")", options.timeout);
     // the standard library first, the newest as the window reads it: the boards' own uses() names the oldest they take
     if (exchange("loadModel(Modelica)", options.timeout) == "true")
-      exchange("loadModel(PaperboatBoards)", options.timeout);
+      exchange("loadModel(PaperboatHardware)", options.timeout);
     exchange("getErrorString()", options.timeout);  // what omc said of it is nobody's to read
   }
 
@@ -651,7 +651,7 @@ struct Omc::Impl {
     if (now == known.value_or(BoardLibrary{})) return false;
     known = now;
     if (runtime >= 0) {  // else the next session reads them as it starts
-      exchange("deleteClass(PaperboatBoards)", options.timeout);
+      exchange("deleteClass(PaperboatHardware)", options.timeout);
       load_boards(now);
       forget_acts();
       names = {};

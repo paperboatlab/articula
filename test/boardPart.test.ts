@@ -16,7 +16,7 @@ const INSTANCE = {
     {
       $kind: "component",
       name: "uno",
-      type: { name: "PaperboatBoards.rover.uno", restriction: "model" },
+      type: { name: "PaperboatHardware.RoverUno", restriction: "model" },
       annotation: at(0, 0),
     },
     { $kind: "component", name: "load", type: { name: "Tank.Load", restriction: "model" }, annotation: at(200, -40) },
@@ -46,7 +46,7 @@ const PICTURE = {
 };
 const connectors = { [PIN]: { kind: "acausal", handle: "square", alt: "filled", size: 8 } };
 const ICONS: Record<string, unknown> = {
-  "PaperboatBoards.rover.uno": {
+  "PaperboatHardware.RoverUno": {
     icon: { g: [], ports: [port("D1", "top", 30), port("GND", "left", 50)] },
     picture: PICTURE,
     connectors,

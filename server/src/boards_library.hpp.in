@@ -1,4 +1,4 @@
-// Written by the build from server/modelica/PaperboatBoards: the server carries the library and writes it out (rig.cpp).
+// Written by the build from server/modelica/PaperboatHardware: the server carries the library and writes it out (rig.cpp).
 #pragma once
 
 #include <string_view>

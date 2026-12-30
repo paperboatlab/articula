@@ -1,6 +1,6 @@
 // In a browser: the server says that the installed boards' parts are other ones (a toolkit installed, updated or removed
 // while the window is open). The part on the diagram is drawn again, and the Library's open rows list what there is by
-// now. The built page (npm run build) against tank.ts's stand-in. Needs a Chrome or Chromium; skipped without it or dist/.
+// now. A new board placed from the Library is called after the board, not by a letter and a number. The built page (npm run build) against tank.ts's stand-in. Needs a Chrome or Chromium; skipped without it or dist/.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WebSocketRoute } from "playwright-core";
@@ -13,7 +13,7 @@ const INSTANCE = {
     {
       $kind: "component",
       name: "uno",
-      type: { name: "PaperboatBoards.rover.uno", restriction: "model" },
+      type: { name: "PaperboatHardware.RoverUno", restriction: "model" },
       annotation: {
         Placement: {
           transformation: {
@@ -38,20 +38,23 @@ test("a board installed while the window is open: its part is drawn and listed b
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     let installed = false; // a second toolkit, and a picture for the first board's part
+    const asked: string[] = [];
     const sockets: WebSocketRoute[] = []; // the page's own, and those it asks aside on
     await openTank(
       page,
       dist,
       (m) => {
         const expr = m.expr ?? "";
+        asked.push(expr);
         const pkg = (m as { package?: string }).package;
         if (expr === "getModelInstance(Tank)") return JSON.stringify(JSON.stringify(INSTANCE));
-        if (expr === "getClassNames()") return "{PaperboatBoards}";
-        if (expr === "getClassNames(PaperboatBoards)") return installed ? "{esp, rover}" : "{rover}";
-        if (/^getClassRestriction\(PaperboatBoards(\.\w+)?\)$/.test(expr)) return '"package"';
-        if (m.op === "parts" && pkg === "PaperboatBoards")
-          return { names: ["PaperboatBoards.rover.uno", ...(installed ? ["PaperboatBoards.esp.c3"] : [])] };
-        if (m.op === "icon") return { icon: { g: [], ports: [] }, ...(installed ? { picture: PICTURE } : {}) };
+        if (expr === "getClassNames()") return "{PaperboatHardware}";
+        if (expr === "getClassNames(PaperboatHardware)") return installed ? "{EspC3, RoverUno}" : "{RoverUno}";
+        if (expr === "getClassRestriction(PaperboatHardware)") return '"package"';
+        if (m.op === "parts" && pkg === "PaperboatHardware")
+          return { names: ["PaperboatHardware.RoverUno", ...(installed ? ["PaperboatHardware.EspC3"] : [])] };
+        if (m.op === "icon")
+          return { icon: { g: [], ports: [] }, named: "rover", ...(installed ? { picture: PICTURE } : {}) };
         return reply(m);
       },
       "",
@@ -62,15 +65,23 @@ test("a board installed while the window is open: its part is drawn and listed b
     await page.getByRole("tab", { name: "Library" }).click();
     const library = page.getByRole("navigation", { name: "Component library" });
     const row = (name: string) => library.getByRole("treeitem", { name, exact: false }).filter({ hasText: name });
-    await row("PaperboatBoards").locator(".tree-name").dblclick();
-    await row("rover").waitFor();
+    await row("PaperboatHardware").locator(".tree-name").dblclick();
+    await row("RoverUno").waitFor();
     assert.equal(await board.locator(".pb-pinout").count(), 0);
-    assert.equal(await row("esp").count(), 0);
+    assert.equal(await row("EspC3").count(), 0);
 
     installed = true;
     sockets[0]!.send(JSON.stringify({ op: "parts" }));
     await board.locator(".pb-pinout").waitFor({ timeout: 10_000 });
-    await row("esp").waitFor({ timeout: 10_000 });
+    await row("EspC3").waitFor({ timeout: 10_000 });
+
+    await row("PaperboatHardware").locator(".tree-name").click();
+    await library.locator('.library-card[data-f1-class="PaperboatHardware.EspC3"]').dblclick();
+    for (let i = 0; i < 100 && !asked.some((e) => e.startsWith("addComponent(")); i++) await page.waitForTimeout(100);
+    assert.match(
+      asked.find((e) => e.startsWith("addComponent(")) ?? "",
+      /^addComponent\(rover, PaperboatHardware\.EspC3,/,
+    );
   } finally {
     await browser.close();
   }

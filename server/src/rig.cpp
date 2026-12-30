@@ -42,10 +42,37 @@ bool modelica_name(std::string_view s) {
       "outer",     "output",     "package",       "parameter",    "partial",   "public",
       "pure",      "record",     "return",        "stream",       "then",      "time",
       "true",      "type",       "when",          "while",        "within",    "enumeration",
-      "equation",  "expandable", "constrainedby", "protected",    "redeclare", "replaceable"};
+      "equation",  "expandable", "constrainedby", "protected",    "redeclare", "replaceable",
+      "Real",      "Integer",    "Boolean",       "String"};
   const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
   return !s.empty() && letter(s.front()) &&
          std::ranges::all_of(s, [&](char c) { return letter(c) || (c >= '0' && c <= '9'); }) && !words.contains(s);
+}
+
+bool latin(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+bool digit(char c) { return c >= '0' && c <= '9'; }
+
+// A board's class, after its name: its words with a capital, every other sign dropped ("Arduino Uno R3" →
+// ArduinoUnoR3). Not after the package that brings it: a model keeps this name.
+std::string class_of(std::string_view title) {
+  std::string out;
+  bool word = false;  // inside one
+  for (const char c : title) {
+    if (latin(c) || digit(c)) out += !word && c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+    word = latin(c) || digit(c);
+  }
+  return out;
+}
+
+// What a new part of a board is called in a diagram: the first word of its short name, "Uno R3" → uno. "" where that
+// can't be a component's name.
+std::string part_name(std::string_view title) {
+  std::string out;
+  for (const char c : title) {
+    if (latin(c) || digit(c)) out += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    else if (!out.empty()) break;
+  }
+  return modelica_name(out) ? out : "";
 }
 
 std::string number(double v) {
@@ -189,15 +216,17 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
   out += "    Modelica.Electrical.Analog.Interfaces.NegativePin GND" + placed(at.at("GND"));
   out += positive + supply + " \"The board's supply\"" + placed(at.at(supply));
   for (const std::string& pin : pins)
-    out += "    PaperboatBoards.Parts.Pin pin" + pin + "(volts = volts, amps = amps" +
+    out += "    PaperboatHardware.Parts.Pin pin" + pin + "(volts = volts, amps = amps" +
            (analog.contains(pin) ? ", analog = true" : "") + ");\n";
   out += "  protected\n    Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = volts);\n  equation\n";
   for (const std::string& pin : pins)
     out += "    connect(pin" + pin + ".p, " + pin + ");\n    connect(pin" + pin + ".n, GND);\n";
   out += "    connect(supply.p, " + supply + ");\n    connect(supply.n, GND);\n";
   const std::string x = std::to_string(std::lround(width / 2)), y = std::to_string(std::lround(height / 2));
-  out += "    annotation(Icon(graphics = {Rectangle(extent = {{-" + x + ", " + y + "}, {" + x + ", -" + y +
-         "}}), Text(extent = {{-60, 12}, {60, -12}}, textString = " + quote(file["short"].value_or(title)) + ")}));\n";
+  const std::string called = file["short"].value_or(title), named = part_name(called);
+  out += "    annotation(" + (named.empty() ? "" : "defaultComponentName = " + quote(named) + ", ") +
+         "Icon(graphics = {Rectangle(extent = {{-" + x + ", " + y + "}, {" + x + ", -" + y +
+         "}}), Text(extent = {{-60, 12}, {60, -12}}, textString = " + quote(called) + ")}));\n";
   out += "  end " + cls + ";\n";
   return {.model = std::move(out), .picture = std::move(picture)};
 }
@@ -222,11 +251,11 @@ const nlohmann::json* base_of(const nlohmann::json& element) {
 // By the class's name, or else a base's: somebody's own servo that extends Articula's is one.
 Part part_of(const nlohmann::json& cls) {
   const std::string name = cls.value("name", "");
-  if (name == "PaperboatBoards.Parts.Driver") return Part::driver;
-  if (name == "PaperboatBoards.Parts.Encoder") return Part::encoder;
-  if (name == "PaperboatBoards.Parts.Servo") return Part::servo;
-  if (name == "PaperboatBoards.Parts.DistanceSensor") return Part::sensor;
-  if (name.starts_with("PaperboatBoards.") && !name.starts_with("PaperboatBoards.Parts.")) return Part::board;
+  if (name == "PaperboatHardware.Parts.Driver") return Part::driver;
+  if (name == "PaperboatHardware.Parts.Encoder") return Part::encoder;
+  if (name == "PaperboatHardware.Parts.Servo") return Part::servo;
+  if (name == "PaperboatHardware.Parts.DistanceSensor") return Part::sensor;
+  if (name.starts_with("PaperboatHardware.") && !name.starts_with("PaperboatHardware.Parts.")) return Part::board;
   for (const nlohmann::json& e : elements(cls))
     if (const nlohmann::json* base = base_of(e))
       if (const Part part = part_of(*base); part != Part::other) return part;
@@ -309,18 +338,14 @@ std::vector<fs::path> entries(const fs::path& folder, const std::function<bool(c
 
 BoardLibrary board_library(const fs::path& toolkits) {
   BoardLibrary out;
-  std::set<std::string> taken = {"Parts"};
+  std::string models;
+  std::map<std::string, std::string> taken;  // a part's class → the board that has it
   // as Simplicial takes them: a toolkit whose install is done
   const auto installed = [](const fs::path& dir) {
     std::error_code ec;
     return fs::is_regular_file(dir / "toolkit.toml", ec) && !fs::exists(dir / ".installing", ec);
   };
-  for (const fs::path& toolkit : entries(toolkits, installed)) {
-    std::string package = toolkit.filename().string();
-    std::ranges::replace(package, '-', '_');
-    if (!modelica_name(package) || !taken.insert(package).second) continue;
-    std::string models;
-    std::set<std::string> classes;
+  for (const fs::path& toolkit : entries(toolkits, installed))
     for (const fs::path& file :
          entries(toolkit / "targets", [](const fs::path& f) { return f.extension() == ".toml"; })) {
       const std::string id = toolkit.filename().string() + "/" + file.stem().string();
@@ -334,22 +359,24 @@ BoardLibrary board_library(const fs::path& toolkits) {
         continue;
       }
       const std::string title = board["name"].value_or(id);
-      std::string cls = file.stem().string();
-      std::ranges::replace(cls, '-', '_');
-      const Board made = !modelica_name(cls) || !classes.insert(cls).second
-                             ? Board{.why = "a model can't be called \"" + cls + "\""}
-                             : board_of(board, cls, title);
-      if (made.model.empty()) out.notes.push_back("No part for " + title + " (" + id + "): " + made.why);
-      if (!made.picture.is_null()) out.pictures.emplace("PaperboatBoards." + package + "." + cls, made.picture);
+      const std::string cls = class_of(title);
+      const auto first = taken.find(cls);  // of two boards of one name, the first package's has the part
+      const Board made = !modelica_name(cls)    ? Board{.why = "no class can be named after it"}
+                         : cls == "Parts"       ? Board{.why = "a board can't be called Parts"}
+                         : first != taken.end() ? Board{.why = first->second + " has the part " + cls + " already"}
+                                                : board_of(board, cls, title);
+      if (made.model.empty()) {
+        out.notes.push_back("No part for " + title + " (" + id + "): " + made.why);
+        continue;
+      }
+      taken.emplace(cls, id);
+      if (!made.picture.is_null()) out.pictures.emplace("PaperboatHardware." + cls, made.picture);
       models += made.model;
     }
-    if (models.empty()) continue;
-    out.files.emplace_back(package + ".mo", "within PaperboatBoards;\npackage " + package + " \"Boards of " +
-                                                toolkit.filename().string() + "\"\n" + models + "end " + package +
-                                                ";\n");
-  }
-  if (!out.files.empty()) {
-    out.files.emplace_back("package.mo", std::string(kBoardsPackage));
+  if (!models.empty()) {
+    std::string package(kBoardsPackage);  // the boards go into the library's own file, before what it uses
+    package.insert(package.find("  annotation("), models);
+    out.files.emplace_back("package.mo", std::move(package));
     out.files.emplace_back("Parts.mo", std::string(kBoardsParts));
   }
   return out;
@@ -365,7 +392,7 @@ std::string Rig::text(const std::string& name, const std::string& base) const {
 Rig rig_of(Omc& omc, const std::string& model) {
   // without a board's library there is no board: nothing to ask of a model
   const OmValue classes = parse_value(omc.call("getClassNames()"));
-  if (std::ranges::none_of(classes.items, [](const OmValue& c) { return c.atom == "PaperboatBoards"; })) return {};
+  if (std::ranges::none_of(classes.items, [](const OmValue& c) { return c.atom == "PaperboatHardware"; })) return {};
   const auto instance = nlohmann::json::parse(parse_value(omc.call("getModelInstance(" + model + ")")).atom, nullptr,
                                               /*allow_exceptions=*/false);
   if (!instance.is_object()) throw GenerateError("omc can't say what " + model + " is made of: " + omc.errors());
@@ -492,7 +519,7 @@ RigClass::~RigClass() {
 }
 
 std::string with_board_hint(std::string said) {
-  if (said.find("PaperboatBoards.") != std::string::npos && said.find("not found") != std::string::npos)
+  if (said.find("PaperboatHardware.") != std::string::npos && said.find("not found") != std::string::npos)
     said +=
         "\nA board comes with its toolkit: install the package that has it. Its board file gives volts, bits and amps.";
   return said;

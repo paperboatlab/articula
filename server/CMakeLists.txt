@@ -89,7 +89,7 @@ else()
 endif()
 
 # The Modelica library of boards and their parts, carried in the server: rig.cpp writes it where omc reads
-set(boards_library ${CMAKE_CURRENT_SOURCE_DIR}/modelica/PaperboatBoards)
+set(boards_library ${CMAKE_CURRENT_SOURCE_DIR}/modelica/PaperboatHardware)
 file(READ ${boards_library}/package.mo ARTICULA_BOARDS_PACKAGE)
 file(READ ${boards_library}/Parts.mo ARTICULA_BOARDS_PARTS)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${boards_library}/package.mo ${boards_library}/Parts.mo)

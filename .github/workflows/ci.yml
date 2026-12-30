@@ -45,7 +45,7 @@ jobs:
       # false only when all a pull request into main changes is what neither the server's build nor its tests read. The
       # list is of what may be left out, so a new file runs the server. package.json stays in: CMake reads it
       - id: files
-        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'together/') }}
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'cyyth/ci-pr-base' && !startsWith(github.head_ref, 'together/') }}
         continue-on-error: true  # if it fails, there is no output and the server's job runs
         run: |
           rest=$(git diff --name-only HEAD^1 HEAD -- ':!src' ':!test' ':!public' ':!shots' ':!docs' \

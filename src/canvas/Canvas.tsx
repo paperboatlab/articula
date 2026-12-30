@@ -455,8 +455,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     if (!cls) return;
     if (locked) return void (e.preventDefault(), actions.say(api.readOnly!, true));
     e.preventDefault();
-    // an example, an interface, a type (#170): in the Library to be opened
-    if (opensOnly(cls)) return actions.say(say("articula.msg.not-a-part", { cls: short(cls) }).title, true);
+    // an example, a partial model, a type (#170): in the Library to be opened; a connector of an Interfaces package is
+    // one of the parts, and placed
+    if (opensOnly(cls) && !classes.names.includes(cls))
+      return actions.say(say("articula.msg.not-a-part", { cls: short(cls) }).title, true);
     const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     place(cls, { x: snap(p.x), y: snap(p.y) }, true);
   };

@@ -112,7 +112,8 @@ export const MESSAGES = msg([
     from: "page",
     title: "{cls} isn't a part to place: double-click it in the Library to open it",
     params: { cls: "the class" },
-    meaning: "The Modelica Standard Library's examples, interfaces and types are there to open, read and extend.",
+    meaning:
+      "The Modelica Standard Library's examples, partial models and types are there to open, read and extend. Its connectors are placed as parts are.",
     fix: "Double-click it in the Library; its menu there has Extend into a new model…, which starts one from it.",
   },
   {

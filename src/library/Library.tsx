@@ -470,6 +470,9 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
   );
 
   const projectSet = useMemo(() => new Set(offered), [offered]);
+  // of the classes an Examples, Interfaces or Types package has, the connectors are among the parts, and placed (classes.ts)
+  const placed = useMemo(() => new Set(index.names), [index.names]);
+  const onlyOpened = (cls: string) => opensOnly(cls) && !placed.has(cls);
   const paths = useMemo(
     () => allItems.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full)),
     [allItems, projectSet],
@@ -559,7 +562,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
                     item={item}
                     omc={omc}
                     onPlace={onPlace}
-                    opens={opensOnly(item.full) ? (cls) => onOpenClass?.(cls) : undefined}
+                    opens={onlyOpened(item.full) ? (cls) => onOpenClass?.(cls) : undefined}
                     unsaid={unsaid}
                     onMenu={onOpenClass && ((cls, at) => setMenu({ cls, at, from: document.activeElement }))}
                   />
@@ -591,7 +594,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
           restoreFocusTo={menu.from as HTMLElement | null}
           onClose={() => setMenu(null)}
           entries={[
-            ...(opensOnly(menu.cls)
+            ...(onlyOpened(menu.cls)
               ? []
               : [
                   {
@@ -606,7 +609,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
             {
               id: "open",
               label: "Open (read-only)",
-              meta: opensOnly(menu.cls) ? "double-click" : undefined,
+              meta: onlyOpened(menu.cls) ? "double-click" : undefined,
               run: () => onOpenClass?.(menu.cls),
             },
             { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },

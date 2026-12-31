@@ -6,7 +6,7 @@ size = [1728, 1000]
 [open]
 launch = "articula"
 folder = "circuits"
-wait = { label = "Folder: circuits · switch or close" }
+wait = { label = "Folder: circuits \u00b7 switch or close" }
 
 [[step]]
 dblclick = { text = "RC", in = { help = "articula.panel.files" } }
@@ -15,10 +15,13 @@ dblclick = { text = "RC", in = { help = "articula.panel.files" } }
 wait = { css = ".notch-peek" }
 
 [[step]]
+sleep = 8
+
+[[step]]
 hover = { css = ".notch-peek" }
 
 [[step]]
-click = { css = "input[aria-label=\"Stop time\"]" }
+click = { css = 'input[aria-label="Stop time"]' }
 
 [[step]]
 press = "Control+a"
@@ -30,40 +33,19 @@ type = "5"
 press = "Enter"
 
 [[step]]
+sleep = 2
+
+[[step]]
 eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
 
 [[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
+sleep = 3
 
 [[step]]
-press = "Control+a"
+eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const fig = document.querySelector('section.panel.figure'); const chips = () => [...fig.querySelectorAll('.chips .chip:not(.add)')].map((c) => c.querySelector('b').textContent.trim()); for (const n of chips()) if (!want.includes(n)) { fig.querySelector('[aria-label=\"Take ' + n + ' out\"]').click(); await s(); } const miss = want.filter((n) => !chips().includes(n)); if (miss.length) { fig.querySelector('.chip.add').click(); await s(); const input = document.querySelector('.choose input[aria-label=\"Filter variables\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; for (const n of miss) { await set(n); const box = document.querySelector('.choose label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); box.click(); await s(); } fig.querySelector('.chip.add').click(); await s(); } const now = chips(); if (now.slice().sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['C1.v'])"
 
 [[step]]
-type = "C1.i"
-
-[[step]]
-click = { css = "label[title=\"C1.i\"] input" }
-
-[[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
-
-[[step]]
-press = "Control+a"
-
-[[step]]
-type = "R1.i"
-
-[[step]]
-click = { css = "label[title=\"R1.i\"] input" }
-
-[[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
-
-[[step]]
-press = "Control+a"
-
-[[step]]
-press = "Delete"
+sleep = 2
 
 [[step]]
 click = { label = "Fit to view" }
@@ -72,13 +54,13 @@ click = { label = "Fit to view" }
 sleep = 2
 
 [[step]]
-eval = "document.activeElement.blur()"
+eval = "document.activeElement && document.activeElement.blur()"
 
 [[step]]
-hover = { css = ".react-flow__pane" }
+hover = { css = ".editor-tabs-strip" }
 
 [[step]]
-sleep = 3
+sleep = 2
 
 [[mark]]
 kind = "number"
@@ -90,7 +72,7 @@ dy = 12
 [[mark]]
 kind = "number"
 n = 2
-on = { label = "Folder: circuits · switch or close" }
+on = { label = "Folder: circuits \u00b7 switch or close" }
 place = "bottom"
 dy = 12
 
@@ -110,8 +92,9 @@ place = "bottom"
 [[mark]]
 kind = "number"
 n = 5
-on = { css = ".editor-tab.on" }
+on = { css = ".react-flow__node[data-id=\"C1\"]" }
 place = "right"
+dx = 8
 
 [[mark]]
 kind = "number"
@@ -123,12 +106,12 @@ dx = 8
 [[mark]]
 kind = "number"
 n = 7
-on = { css = ".panel-head b", in = { css = "section.panel.simside" } }
+on = { css = "[aria-label=\"Panel\"]" }
 place = "right"
+dx = 6
 
 [[mark]]
 kind = "number"
 n = 8
 on = { label = "Check the model (Ctrl Shift C)" }
 place = "left"
-

@@ -9,12 +9,14 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | Scene | Folder | Page under `docs/` |
 | --- | --- | --- |
 | `articula-bouncing-ball-plot.scene.toml` | `ball` | tutorials/bouncing-ball.md, tutorials/index.md |
+| `articula-build-a-board-cards.scene.toml` | `motor` | guides/see-results/build-a-board.md, reference/interface.md |
 | `articula-change-parameters-runs.scene.toml` | `spring` | guides/run/change-parameters.md |
 | `articula-check-a-model-messages.scene.toml` | `check-messages/tank` | guides/run/check-a-model.md, reference/interface.md |
 | `articula-check-a-model-notch.scene.toml` | `check/tank` | guides/run/check-a-model.md |
 | `articula-choose-the-interface-pins.scene.toml` | `tank` | guides/write/choose-the-interface.md |
 | `articula-choose-the-interface-sheet.scene.toml` | `tank` | guides/write/choose-the-interface.md, reference/interface.md |
 | `articula-compare-runs-figure.scene.toml` | `spring` | guides/see-results/compare-runs.md |
+| `articula-draw-a-diagram-branch.scene.toml` | `branch` | guides/write/draw-a-diagram.md |
 | `articula-draw-a-diagram-bus.scene.toml` | `drive` | guides/write/draw-a-diagram.md |
 | `articula-draw-a-diagram-canvas.scene.toml` | `circuits` | guides/write/draw-a-diagram.md, reference/interface.md |
 | `articula-draw-a-diagram-quick-add.scene.toml` | `circuits` | guides/write/draw-a-diagram.md |
@@ -43,6 +45,7 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-overview-window.scene.toml` | `pendulum` | index.md, tutorials/index.md |
 | `articula-pendulum-diagram.scene.toml` | `pendulum-first` | tutorials/pendulum.md |
 | `articula-pendulum-view.scene.toml` | `swing/pendulum` | index.md, tutorials/index.md, tutorials/pendulum.md |
+| `articula-plot-results-chips.scene.toml` | `motor` | guides/see-results/plot-results.md |
 | `articula-plot-results-xy.scene.toml` | `spring` | guides/see-results/plot-results.md |
 | `articula-rc-circuit-diagram.scene.toml` | `circuits` | index.md, tutorials/index.md, tutorials/rc-circuit.md |
 | `articula-rc-circuit-plot.scene.toml` | `circuits` | tutorials/rc-circuit.md |

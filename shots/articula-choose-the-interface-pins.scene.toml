@@ -17,35 +17,35 @@ wait = { css = ".notch-peek" }
 sleep = 8
 
 [[step]]
-press = "Alt+v"
+press = "Control+e"
 
 [[step]]
-wait = { css = ".studio-sheet-section" }
+wait = { css = ".dialog" }
+
+[[step]]
+click = { css = "button[data-kind=\"station\"]" }
+
+[[step]]
+wait = { css = ".station-asks" }
 
 [[step]]
 sleep = 2
-
-[[step]]
-click = { text = "paperboat", in = { css = "[aria-label=\"Tab\"].seg" } }
-
-[[step]]
-sleep = 2
-
-[[step]]
-click = { css = ".var-pass", nth = 2 }
-
-[[step]]
-sleep = 3
 
 [[step]]
 eval = "document.activeElement && document.activeElement.blur()"
 
 [[step]]
-hover = { css = ".editor-tabs-strip" }
+hover = { css = ".dialog-head h2" }
 
 [[step]]
 sleep = 2
 
+[[step]]
+eval = "document.head.insertAdjacentHTML('beforeend', '<style>.station-asks ~ * { visibility: hidden !important }</style>')"
+
+[[step]]
+sleep = 1
+
 [shots.crop]
-on = [{ css = "[aria-label=\"Tab\"].seg", pad = [74, 0] }, { css = "[aria-label=\"Parameter passthrough\"]" }, { css = "[aria-label=\"Paperboat block\"]" }]
-pad = 6
+on = { css = ".station-asks" }
+pad = 1

@@ -1,6 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-plot-results-xy"
+size = [1440, 700]
 
 [open]
 launch = "articula"
@@ -26,49 +27,31 @@ eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.q
 sleep = 3
 
 [[step]]
-click = { label = "New plot" }
+eval = "(async () => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const fig = document.querySelector('section.panel.figure'); for (let x; (x = fig.querySelector('.chips .chip-x'));) { x.click(); await s(); } fig.querySelector('.chip.add').click(); await s(); })()"
+
+[[step]]
+click = { text = "x\u2013y", in = { css = ".choose-head" } }
 
 [[step]]
 sleep = 1
 
 [[step]]
-click = { text = "x\u2013y", in = { css = "[aria-label=\"Plot kind\"].seg" } }
+eval = "(async () => { for (let b; (b = document.querySelector('.choose .vars-list input:checked'));) { b.click(); await new Promise((ok) => setTimeout(ok, 900)); } })()"
+
+[[step]]
+eval = "document.querySelector('.choose label[title=\"x\"] input').click()"
 
 [[step]]
 sleep = 1
 
 [[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
+eval = "document.querySelector('.choose label[title=\"v\"] input').click()"
 
 [[step]]
-press = "Control+a"
+sleep = 1
 
 [[step]]
-type = "x"
-
-[[step]]
-click = { css = "label[title=\"x\"] input" }
-
-[[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
-
-[[step]]
-press = "Control+a"
-
-[[step]]
-type = "v"
-
-[[step]]
-click = { css = "label[title=\"v\"] input" }
-
-[[step]]
-click = { css = "input[placeholder^=\"Filter\"]", in = { css = "section.panel.simside" } }
-
-[[step]]
-press = "Control+a"
-
-[[step]]
-press = "Delete"
+press = "Escape"
 
 [[step]]
 sleep = 2

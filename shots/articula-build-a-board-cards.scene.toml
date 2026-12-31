@@ -1,0 +1,159 @@
+version = 1
+app = "articula"
+name = "articula-build-a-board-cards"
+size = [1440, 700]
+
+[open]
+launch = "articula"
+folder = "motor"
+wait = { label = "Folder: motor \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "DCMotor", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { css = 'input[aria-label="J_load"]' }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "0.1"
+
+[[step]]
+press = "Tab"
+
+[[step]]
+sleep = 2
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = '[aria-label="Re-simulate"]' }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 2/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+click = { css = 'input[aria-label="J_load"]' }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "0.2"
+
+[[step]]
+press = "Tab"
+
+[[step]]
+sleep = 2
+
+[[step]]
+hover = { css = ".notch-peek" }
+
+[[step]]
+sleep = 1
+
+[[step]]
+click = { css = '[aria-label="Re-simulate"]' }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 3/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const fig = document.querySelector('section.panel.figure'); const chips = () => [...fig.querySelectorAll('.chips .chip:not(.add)')].map((c) => c.querySelector('b').textContent.trim()); for (const n of chips()) if (!want.includes(n)) { fig.querySelector('[aria-label=\"Take ' + n + ' out\"]').click(); await s(); } const miss = want.filter((n) => !chips().includes(n)); if (miss.length) { fig.querySelector('.chip.add').click(); await s(); const input = document.querySelector('.choose input[aria-label=\"Filter variables\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; for (const n of miss) { await set(n); const box = document.querySelector('.choose label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); box.click(); await s(); } fig.querySelector('.chip.add').click(); await s(); } const now = chips(); if (now.slice().sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + now.join()); })(['load.w'])"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "(async (name, at) => { const s = (ms) => new Promise((ok) => setTimeout(ok, ms)); const card = [...document.querySelectorAll('.run-list [draggable=true]')].find((b) => b.textContent.includes(name)); card.click(); await s(1500); const dt = new DataTransfer(); const fire = (el, type, x, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y })); const from = card.getBoundingClientRect(); fire(card, 'dragstart', from.x + 20, from.y + 10); await s(300); fire(document.body, 'dragover', 500, 300); await s(1500); const board = document.querySelector('.board-layer-board .board') || [...document.querySelectorAll('.board')].pop(); const r = board.getBoundingClientRect(); const x = r.x + r.width * at, y = r.y + 60; const over = document.elementFromPoint(x, y); fire(over, 'dragenter', x, y); fire(over, 'dragover', x, y); await s(500); fire(over, 'drop', x, y); await s(200); fire(card, 'dragend', x, y); await s(2000); })('Run 1', 0.08)"
+
+[[step]]
+eval = "(async (name, at) => { const s = (ms) => new Promise((ok) => setTimeout(ok, ms)); const card = [...document.querySelectorAll('.run-list [draggable=true]')].find((b) => b.textContent.includes(name)); card.click(); await s(1500); const dt = new DataTransfer(); const fire = (el, type, x, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y })); const from = card.getBoundingClientRect(); fire(card, 'dragstart', from.x + 20, from.y + 10); await s(300); fire(document.body, 'dragover', 500, 300); await s(1500); const board = document.querySelector('.board-layer-board .board') || [...document.querySelectorAll('.board')].pop(); const r = board.getBoundingClientRect(); const x = r.x + r.width * at, y = r.y + 60; const over = document.elementFromPoint(x, y); fire(over, 'dragenter', x, y); fire(over, 'dragover', x, y); await s(500); fire(over, 'drop', x, y); await s(200); fire(card, 'dragend', x, y); await s(2000); })('Run 2', 0.42)"
+
+[[step]]
+eval = "(async (name, at) => { const s = (ms) => new Promise((ok) => setTimeout(ok, ms)); const card = [...document.querySelectorAll('.run-list [draggable=true]')].find((b) => b.textContent.includes(name)); card.click(); await s(1500); const dt = new DataTransfer(); const fire = (el, type, x, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y })); const from = card.getBoundingClientRect(); fire(card, 'dragstart', from.x + 20, from.y + 10); await s(300); fire(document.body, 'dragover', 500, 300); await s(1500); const board = document.querySelector('.board-layer-board .board') || [...document.querySelectorAll('.board')].pop(); const r = board.getBoundingClientRect(); const x = r.x + r.width * at, y = r.y + 60; const over = document.elementFromPoint(x, y); fire(over, 'dragenter', x, y); fire(over, 'dragover', x, y); await s(500); fire(over, 'drop', x, y); await s(200); fire(card, 'dragend', x, y); await s(2000); })('Run 3', 0.75)"
+
+[[step]]
+click = { css = ".board-key" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+sleep = 2
+
+[shots.crop]
+on = [{ css = "[aria-label=\"Menus\"]", pad = [116, 12] }, { label = "Panels: show or hide", pad = [13, 12] }, { css = ".board-cell", nth = 1 }, { css = ".board-cell", nth = 3 }, { css = ".board-pinned, .board-pin", nth = 3 }]
+pad = 12
+
+[[mark]]
+kind = "number"
+n = 1
+on = { css = ".board-key" }
+place = "bottom"
+dy = 6
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = ".board-cell .chip.add", nth = 3 }
+place = "right"
+dx = 6
+
+[[mark]]
+kind = "number"
+n = 3
+on = { text = "J_load = 0.1", in = { css = ".board-grid" } }
+place = "right"
+dx = 36
+
+[[mark]]
+kind = "number"
+n = 4
+on = { css = ".board-pinned, .board-pin", nth = 3 }
+place = "left"
+dx = -26
+
+[[mark]]
+kind = "number"
+n = 5
+on = { text = "Arrange", in = { css = ".board-view" } }
+place = "left"
+dx = -14

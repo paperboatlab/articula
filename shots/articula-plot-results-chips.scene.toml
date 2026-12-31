@@ -1,0 +1,100 @@
+version = 1
+app = "articula"
+name = "articula-plot-results-chips"
+size = [1440, 700]
+
+[open]
+launch = "articula"
+folder = "motor"
+wait = { label = "Folder: motor \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "DCMotor", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "(async () => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const fig = document.querySelector('section.panel.figure'); for (let x; (x = fig.querySelector('.chips .chip-x'));) { x.click(); await s(); } fig.querySelector('.chip.add').click(); await s(); })()"
+
+[[step]]
+eval = "(async (v) => { const i = document.querySelector('.choose input[aria-label=\"Filter variables\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 900)); })('load.w')"
+
+[[step]]
+eval = "document.querySelector('.choose label[title=\"load.w\"] input').click()"
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "(async (v) => { const i = document.querySelector('.choose input[aria-label=\"Filter variables\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 900)); })('rotor.w')"
+
+[[step]]
+eval = "document.querySelector('.choose label[title=\"rotor.w\"] input').click()"
+
+[[step]]
+sleep = 1
+
+[[step]]
+eval = "(async (v) => { const i = document.querySelector('.choose input[aria-label=\"Filter variables\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => setTimeout(ok, 900)); })('')"
+
+[[step]]
+eval = "(async () => { const s = () => new Promise((ok) => setTimeout(ok, 500)); const l = document.querySelector('.choose .vars-list'); const find = () => [...l.querySelectorAll('button.vgh')].find((b) => b.querySelector('.vgn').textContent === 'load'); for (let y = 0; !find() && y < 20000; y += 150) { l.scrollTop = y; await s(); } const b = find(); l.scrollTop += b.getBoundingClientRect().top - l.getBoundingClientRect().top; await s(); if (find().getAttribute('aria-expanded') !== 'true') { find().click(); await s(); } })()"
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+sleep = 1
+
+[shots.crop]
+on = [{ css = "section.panel.figure" }, { css = ".choose" }]
+pad = 0
+
+[[mark]]
+kind = "number"
+n = 1
+on = { css = ".chips .chip-x", nth = 1 }
+place = "top"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = ".chips .chip.add" }
+place = "top"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { css = ".choose-head .seg" }
+place = "right"
+dx = 18
+
+[[mark]]
+kind = "number"
+n = 4
+on = { css = '.choose input[aria-label="Filter variables"]' }
+place = "right"
+dx = -30
+
+[[mark]]
+kind = "number"
+n = 5
+on = { css = '.choose label[title="load.w"] .vn' }
+place = "right"
+dx = -130

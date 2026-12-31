@@ -52,7 +52,7 @@ Undo works the same way: the window compares the model before and after a step, 
 | OpenModelica sees four folders | The open folder, a work folder, the packages of the folder and your libraries. It can't write the last two. |
 | One server, one folder | A model from another folder switches the window to that folder, and OpenModelica starts with that one. |
 | An example isn't changed | Every operation that writes refuses a file of an example. |
-| Only this computer is let in | The server listens on 127.0.0.1 and turns away a page of another site. [[guides/share/work-in-a-shared-hub\|Sharing]] is the one exception, and it goes through the front. |
+| Only this computer is let in | The server listens on 127.0.0.1 and turns away a page of another site. On Linux and macOS it also asks the system whose program is at the other end of a connection, and answers only the programs of the user it runs as, and on Linux root's too. [[guides/share/work-in-a-shared-hub\|Sharing]] is the one exception, and it goes through the front. |
 | A page belongs to one start of the server | The server takes a new id each time and refuses a request with another one. So a page left open can't write through a later server. |
 | Icons of a library are its own | They are drawn from the library's text in Articula's colours, and none is drawn by hand. |
 | Settings belong to all apps | The server changes them only through `paperboat settings set`. Hubs it only reads. |

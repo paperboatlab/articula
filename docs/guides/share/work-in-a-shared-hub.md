@@ -1,8 +1,8 @@
 # Work in a shared hub
 
-Several people can work on the same models at the same time. One of them, the host, shares a hub from their computer. The others, the guests, open it in a browser and see each other's changes as they are typed or drawn.
+Several people can work on the same models at the same time. One of them, the host, shares a hub from their computer or from a server that stays on. The others, the guests, open it in a browser, or in a window of their own, and see each other's changes as they are typed or drawn.
 
-The Paperboat guide shows how to [share a hub](pb:paperboat/guides/hubs/share) and how to sign in. This page is about what you do in Articula then.
+The Paperboat guide shows how to [share a hub](pb:paperboat/guides/hubs/share) for a while, how to [share one from a server](pb:paperboat/guides/hubs/share-from-a-server), how to [invite people](pb:paperboat/guides/hubs/invite) and how a guest [joins with a link](pb:paperboat/guides/hubs/join). This page is about what you do in Articula then.
 
 ![The text of a model with the caret of another person and their name.](../../shots/articula-work-in-a-shared-hub-text-light.webp)
 
@@ -38,18 +38,19 @@ The pointers, carets and discs of others show in a browser, not in the host's ow
 
 ## Check and run
 
-Everyone can check a model and read its flat model. A run is different: a Modelica model can bring code of its own, and it would run on the computer of the host. So guests can run models only if the host has allowed it when sharing the hub, with the option `--run-code`.
+Everyone can check a model and read its flat model. A run is different: a Modelica model can bring code of its own, and it would run on the computer that shares the hub. So a guest runs models only if the host lets that person run code. In a hub that people join by invitation, the host says it [for each person](pb:paperboat/guides/hubs/invite#what-a-guest-may-do), also while they are in. In a hub shared with a developer code, the host says it for everyone [when sharing it](pb:paperboat/guides/hubs/share#let-guests-run-code).
 
-One model runs at a time, and everyone who has it open takes part. The notch says whose run it is. A card for it appears in everybody's **Simulate** panel with the person's name, for example *Tomas · as the model*, and nothing opens over what you are doing: press the card to see the curves. You can stop the run of somebody else, but Articula asks you first: *Mei is simulating Tank. Stop it?* What was calculated until then stays.
+One model runs at a time, and everyone who has it open takes part. The notch says whose run it is. A card for it appears in everybody's **Simulate** panel with the person's name, and nothing opens over what you are doing: press the card to see the curves. If you may run code, you can also stop the run of somebody else, but Articula asks you first: *Mei is simulating Tank. Stop it?* What was calculated until then stays.
 
 ## Who can do what
 
-| | Guest | Guest with `--run-code` | Host |
+| | Guest | Guest who may run code | Host |
 | --- | --- | --- | --- |
 | Write and draw, keep a simulation setup in the model | yes | yes | yes |
 | Make, rename and delete classes | yes | yes | yes |
 | Check a model, read its flat model | yes | yes | yes |
 | Copy an example into the hub, import parameters, a data table or a linear model | yes | yes | yes |
+| Choose the settings and pins of a station in the export dialog | yes | yes | yes |
 | Run a model, pin or delete a run, export, see the C++ | no | yes | yes |
 | Install libraries, make a package | no | no | yes |
 | Try a model as a station in Simplicial | no | no | yes |
@@ -61,8 +62,9 @@ What you can't do is grey and says why, or says so when you press it. Your setti
 
 | Problem | Cause and fix |
 | --- | --- |
-| *Running code needs host permission.* | Ask the host to share the hub with `--run-code`. |
-| *Access ended. Copy what you need, then sign in again.* | A sign-in lasts a week, and no longer than the host shares the hub. Sign in again in another tab. When you come back to this one, the text goes on with what you typed. |
+| *The host hasn't let you run code in this hub. Ask the host to allow it.* | The host gives you the right [under **People**](pb:paperboat/guides/hubs/invite#what-a-guest-may-do), or shares the hub again with [running code](pb:paperboat/guides/hubs/share#let-guests-run-code). |
+| *Access ended. Copy what you need, then sign in again.* | Your sign-in has ended: with a developer code it lasts a week, and no longer than the host shares the hub. Sign in again in another tab. When you come back to this one, the text goes on with what you typed. |
+| *The hub is joining again* when you press {kbd}`Ctrl S` | The connection broke and is coming back. Wait a moment, and save again. |
 | A file can't be changed | It belongs to a package of the hub, and only the host changes those. |
 | A library is missing | The host installs it, on their computer. |
 | *Nothing changed: the text has an error* | Somebody is in the middle of a line in the **Text** view. Draw again when the line is finished. |
@@ -71,4 +73,4 @@ What you can't do is grey and says why, or says so when you press it. Your setti
 
 - **Topics:** [[guides/organise/open-and-save|Open and save models]], [[guides/run/simulate|Simulate a model]]
 - **Concepts:** [[concepts/workspaces|Folders and hubs]]
-- **Paperboat:** [Share a hub](pb:paperboat/guides/hubs/share)
+- **Paperboat:** [Share a hub](pb:paperboat/guides/hubs/share), [Share a hub from a server](pb:paperboat/guides/hubs/share-from-a-server), [Invite people](pb:paperboat/guides/hubs/invite), [Join a hub with a link](pb:paperboat/guides/hubs/join)

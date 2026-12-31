@@ -26,13 +26,7 @@ eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.q
 sleep = 2
 
 [[step]]
-click = { css = '.var-row-head', nth = 3 }
-
-[[step]]
 sleep = 1
-
-[[step]]
-eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
 
 [[step]]
 sleep = 1
@@ -69,9 +63,6 @@ eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.q
 
 [[step]]
 sleep = 2
-
-[[step]]
-eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
 
 [[step]]
 sleep = 1
@@ -153,7 +144,7 @@ place = "left"
 [[mark]]
 kind = "number"
 n = 3
-on = { css = ".fig-name" , nth = 1 }
+on = { css = ".fig-name", nth = 1 }
 place = "right"
 
 [[mark]]

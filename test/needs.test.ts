@@ -3,8 +3,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { NeedCheck } from "@paperboatlab/ui/packages";
-import { fromIndex, libRange, moNeeds, needRows, needsText, needsTitle, versionFor } from "../src/library/needs.ts";
-import { refusedWork } from "@paperboatlab/ui/packages";
+import {
+  fromIndex,
+  guestRows,
+  libRange,
+  moNeeds,
+  needRows,
+  needsText,
+  needsTitle,
+  versionFor,
+} from "../src/library/needs.ts";
+import { needWords, refusedWork } from "@paperboatlab/ui/packages";
 
 const check = (more: Partial<NeedCheck>): NeedCheck => ({
   kind: "modelica-library",
@@ -138,4 +147,17 @@ test("what no Paperboat package brings is offered from the OpenModelica index: t
   assert.deepEqual([nowhere.state, nowhere.install, nowhere.omc], ["unknown", null, undefined]);
   // the version you want, where you have another
   assert.equal(needsTitle("Car.mo", [msl]), "Car.mo uses Modelica 3.2.3, which you don't have.");
+});
+
+test("a shared hub's guest is shown the libraries the session hasn't, with nothing to install", () => {
+  const rows = guestRows([
+    { name: "Modelica", version: "4.0.0", have: "4.0.0" },
+    // loaded with no version of its own: there
+    { name: "Own", version: "", have: "" },
+    { name: "Buildings", version: "10.0.0" },
+  ]);
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.range, r.sub, needWords(r, true)]),
+    [["Buildings", "10.0.0", "Modelica library", "isn't installed. The host has to install it."]],
+  );
 });

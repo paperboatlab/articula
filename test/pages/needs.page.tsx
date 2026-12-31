@@ -98,10 +98,17 @@ function Page() {
   const [open, setOpen] = useState([file]);
   window.closeTab = () => setOpen([]);
   window.openTab = () => setOpen([file]);
-  const needs = useModelNeeds(io, open.length ? { file, model: "PumpStation" } : null, open, {
-    onDetails: (why) => window.calls.push(`details ${why.trim().split("\n").join(" | ")}`),
-    onError: () => window.calls.push("error"),
-  });
+  const needs = useModelNeeds(
+    io,
+    open.length ? { file, model: "PumpStation" } : null,
+    open,
+    {
+      onDetails: (why) => window.calls.push(`details ${why.trim().split("\n").join(" | ")}`),
+      onError: () => window.calls.push("error"),
+    },
+    // #guest: a shared hub's guest
+    location.hash === "#guest",
+  );
   return (
     <div
       className="mid bay"

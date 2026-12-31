@@ -143,3 +143,34 @@ test("a library that no Paperboat package brings is offered from the OpenModelic
     await browser.close();
   }
 });
+
+test("a shared hub's guest is told the host has to install what the session hasn't, with no key, and asks no check", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-needs-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("needs", dir);
+    const page = await browser.newPage({ viewport: { width: 1060, height: 560 } });
+    await page.goto(`${url}#guest`);
+    const notice = page.locator(".needs-notice");
+    await notice.waitFor();
+    assert.equal(await notice.getAttribute("aria-label"), "PumpStation.mo uses 2 libraries you don't have.");
+    assert.equal(await notice.getByText("isn't installed. The host has to install it.").count(), 2);
+    assert.equal(await notice.getByRole("button", { name: /^(Install|Update|Find in Packages)/ }).count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.calls), ["uses PumpStation"]);
+    if (process.env.PB_SHOTS)
+      for (const theme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.evaluate((t) => {
+          document.documentElement.dataset.theme = t;
+        }, theme);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-guest-${theme}.png`) });
+      }
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

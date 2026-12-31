@@ -51,7 +51,7 @@ export const UNOFFERED = [
   "apps",
   "list", // nor are what Paperboat lists: its rows open another app or install
   "sessions",
-  "open_packages", // behind the missing-library and Make notices, which a guest never gets
+  "open_packages", // behind the missing-library notice's Find key and the Make notice, neither of which a guest has
   "package_check",
   "settings_write", // a guest's settings stay in their browser (shell/settings.ts)
   "omc", // its editing calls, and the three below: a guest's edits go by the live text (live/draw.ts)

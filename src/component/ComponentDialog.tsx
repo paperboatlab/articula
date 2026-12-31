@@ -1,7 +1,7 @@
 // The component dialog: a double-click on a part opens its parameters as the class lays them out (OMEdit's), the kit's
 // Dialog with Tabs and settings sections. Nothing is written until OK: then every change is one edit, one undo step.
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { composing, Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
+import { composing, Dialog, Key, Select, SettingRow, Tabs } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import {
   classRows,
@@ -120,53 +120,50 @@ export function ComponentDialog({
       fx = own(`${r.name}.fixed`),
       isSet = !!(st || fx);
     return (
-      <div key={r.name} className={`set-row cd-start${isSet ? " isset" : ""}`}>
-        <div className="sl">
-          <b>
-            {r.name}
-            {isSet && <i className="set-dot" role="img" aria-label="Set here" />}
-          </b>
-          {r.comment && <small title={r.comment}>{r.comment}</small>}
-        </div>
-        <div className="sctl">
-          <span className={`well sm short${st ? " set" : ""}`}>
-            <input
-              aria-label={`${r.name} start`}
-              readOnly={!!ro}
-              title={ro}
-              value={st}
-              spellCheck={false}
-              placeholder={r.dflt ? `${r.dflt} · ${short}'s` : "0 · Modelica's"}
-              onChange={(e) => set(`${r.name}.start`, e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !composing(e) && void ok()}
-            />
-          </span>
-          <label
-            className={`cd-check cd-fixed${fx ? "" : " dflt"}`}
-            title={fx ? undefined : "Not set: fixed = false, Modelica's default for a variable"}
-          >
-            <input
-              type="checkbox"
-              checked={fx === "true"}
-              disabled={!!ro}
-              aria-label={`${r.name} fixed`}
-              onChange={(e) => set(`${r.name}.fixed`, String(e.target.checked))}
-            />
-            fixed
-          </label>
-          <span className="cd-unit">{shownUnit(r.unit)}</span>
-          <button
-            type="button"
-            className="studio-key cd-reset"
+      <SettingRow
+        key={r.name}
+        className={`cd-start${isSet ? " isset" : ""}`}
+        label={r.name}
+        changed={isSet ? "Set here" : undefined}
+        hint={r.comment && <span title={r.comment}>{r.comment}</span>}
+      >
+        <span className={`well sm short${st ? " set" : ""}`}>
+          <input
+            aria-label={`${r.name} start`}
+            readOnly={!!ro}
+            title={ro}
+            value={st}
+            spellCheck={false}
+            placeholder={r.dflt ? `${r.dflt} · ${short}'s` : "0 · Modelica's"}
+            onChange={(e) => set(`${r.name}.start`, e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && !composing(e) && void ok()}
+          />
+        </span>
+        <label
+          className={`cd-check cd-fixed${fx ? "" : " dflt"}`}
+          title={fx ? undefined : "Not set: fixed = false, Modelica's default for a variable"}
+        >
+          <input
+            type="checkbox"
+            checked={fx === "true"}
             disabled={!!ro}
-            aria-label={`Reset ${r.name}`}
-            title="Back to the class's start"
-            onClick={() => setEdits((e) => ({ ...e, [`${r.name}.start`]: "", [`${r.name}.fixed`]: "" }))}
-          >
-            ×
-          </button>
-        </div>
-      </div>
+            aria-label={`${r.name} fixed`}
+            onChange={(e) => set(`${r.name}.fixed`, String(e.target.checked))}
+          />
+          fixed
+        </label>
+        <span className="cd-unit">{shownUnit(r.unit)}</span>
+        <button
+          type="button"
+          className="studio-key cd-reset"
+          disabled={!!ro}
+          aria-label={`Reset ${r.name}`}
+          title="Back to the class's start"
+          onClick={() => setEdits((e) => ({ ...e, [`${r.name}.start`]: "", [`${r.name}.fixed`]: "" }))}
+        >
+          ×
+        </button>
+      </SettingRow>
     );
   };
 
@@ -226,34 +223,29 @@ export function ComponentDialog({
     }
     const from = isSet ? "set here" : !r.dflt ? "required" : r.dflt.startsWith("world.") ? "from world" : `${short}'s`;
     return (
-      <div
+      <SettingRow
         key={r.name}
-        className={`set-row${isSet ? " isset" : ""}${off ? " off" : ""}`}
+        className={isSet ? "isset" : undefined}
+        off={off}
         title={r.enable ? `enable = ${r.enable.text}` : undefined}
+        label={r.name}
+        changed={isSet ? "Set here" : undefined}
+        hint={r.comment && <span title={r.comment}>{r.comment}</span>}
       >
-        <div className="sl">
-          <b>
-            {r.name}
-            {isSet && <i className="set-dot" role="img" aria-label="Set here" />}
-          </b>
-          {r.comment && <small title={r.comment}>{r.comment}</small>}
-        </div>
-        <div className="sctl">
-          {ctl}
-          <span className="cd-unit">{shownUnit(r.unit)}</span>
-          <span className={`cd-from${isSet ? " set" : ""}`}>{from}</span>
-          <button
-            type="button"
-            className="studio-key cd-reset"
-            disabled={!!ro}
-            aria-label={`Reset ${r.name}`}
-            title="Back to the class's value"
-            onClick={() => set(r.name, "")}
-          >
-            ×
-          </button>
-        </div>
-      </div>
+        {ctl}
+        <span className="cd-unit">{shownUnit(r.unit)}</span>
+        <span className={`cd-from${isSet ? " set" : ""}`}>{from}</span>
+        <button
+          type="button"
+          className="studio-key cd-reset"
+          disabled={!!ro}
+          aria-label={`Reset ${r.name}`}
+          title="Back to the class's value"
+          onClick={() => set(r.name, "")}
+        >
+          ×
+        </button>
+      </SettingRow>
     );
   };
 

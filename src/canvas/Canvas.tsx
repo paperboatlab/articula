@@ -23,6 +23,7 @@ import {
 } from "@xyflow/react";
 import { Key } from "@paperboatlab/ui";
 import {
+  useFitAfterArrange,
   CanvasTools,
   CanvasWires,
   CompactBlock,
@@ -321,24 +322,19 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   // else it is the user's. Asked for as soon as the canvas has the model's nodes, the first is done before they show: a
   // click on a part is where the part stays
   const fit = useRef({ of: "", due: false });
-  // of an Arrange pressed with all of the drawing in view: "asked" once it is written, "built" with nodes made of that
+  // of an Arrange: "asked" once it is written, "built" with nodes made of that; then the view is looked at again
   const arrangement = useRef<"" | "asked" | "built">("");
-  const allInView = useCallback(() => {
-    const { width, height, transform } = store.getState();
-    const [left, top, zoom] = transform;
-    const box = flow.getNodesBounds(flow.getNodes());
-    const [x, y] = [left + box.x * zoom, top + box.y * zoom];
-    return x >= -1 && y >= -1 && x + box.width * zoom <= width + 1 && y + box.height * zoom <= height + 1;
-  }, [flow, store]);
+  const fitAfterArrange = useFitAfterArrange();
+  const fitBack = useRef<ReturnType<typeof fitAfterArrange> | null>(null);
   useEffect(() => {
     if (arrangement.current === "built") {
       arrangement.current = "";
-      if (!allInView()) void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 200 });
+      fitBack.current?.({ padding: 0.25, maxZoom: 1 });
     }
     if (!fit.current.due || !nodes.length) return;
     fit.current.due = false;
     void flow.fitView({ padding: 0.25, maxZoom: 1 });
-  }, [nodes, flow, allInView]);
+  }, [nodes, flow]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
   useEffect(() => {
     // a node keeps its size: one without `measured` is hidden until measured again, and a double-click's second press
@@ -683,9 +679,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       })),
     });
     if (!plan) return;
-    const whole = allInView();
+    const after = fitAfterArrange(); // the view as it is, before the new places are on it
     void actions.arrange(plan).then(() => {
-      if (!whole) return;
+      fitBack.current = after;
       arrangement.current = "asked";
       relay();
     });

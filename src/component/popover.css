@@ -275,9 +275,6 @@
   font: 400 var(--size-2xs) var(--font-mono);
   color: var(--text-muted);
 }
-.cdlg .set-row.off {
-  opacity: 0.45;
-}
 .cdlg .sl b {
   font: 500 var(--size-xs) var(--font-mono);
 }

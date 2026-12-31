@@ -115,7 +115,7 @@ std::string example_id(const json& in) {
 // examples checkout or GitHub's cached copy) in a new window, whose banner offers to copy it into `to`,
 // the folder it was opened from; its entry, or why not.
 // One of a package you don't have (paperboat#296): {error, install} ({package, version, command}), not thrown, so the
-// page offers to install it (the kit's ExampleOffer).
+// page offers to install it (the kit's ExampleOffer); one that needs a newer Articula: {error, needs_app}, its AppOffer.
 json op_example_open(const json& in) {
   const std::string id = example_id(in);
   const std::string to = in.value("to", "");
@@ -123,22 +123,24 @@ json op_example_open(const json& in) {
   const json said = json::parse(paperboat_output(args + " --json"), nullptr, /*allow_exceptions=*/false);
   if (!said.is_object()) throw say("articula.msg.paperboat-missing", {{"what", "example open"}});
   if (said.contains("error")) {
-    if (said.contains("install") && said["install"].is_object())
-      return {{"error", said["error"]}, {"install", said["install"]}};
+    for (const char* offered : {"install", "needs_app"})
+      if (said.contains(offered) && said[offered].is_object())
+        return {{"error", said["error"]}, {offered, said[offered]}};
     throw say("articula.msg.paperboat-said",
               {{"why", said["error"].is_string() ? said["error"].get<std::string>() : wire(said["error"])}});
   }
   return said;
 }
 
-// What installing an example's package would add (`paperboat package install <name> --dry-run`), for the offer. The
-// name goes through a shell: a package's name only.
+// What installing a package would add and update (`paperboat package install <name>[@<version>] --dry-run`), for the
+// offers. Both go through a shell: a package's name and a version only.
 json op_package_plan(const json& in) {
-  static const std::regex kName("[a-z0-9][a-z0-9-]{0,63}");
-  const std::string name = in.value("package", "");
-  if (!std::regex_match(name, kName))
+  static const std::regex kName("[a-z0-9][a-z0-9-]{0,63}"), kVersion("[0-9][0-9A-Za-z.+-]{0,63}");
+  const std::string name = in.value("package", ""), version = in.value("version", "");
+  if (!std::regex_match(name, kName) || (!version.empty() && !std::regex_match(version, kVersion)))
     throw say("articula.msg.bad-request", {{"why", "package_plan: no package named"}});
-  return paperboat_json("package install " + name + " --dry-run", "package install");
+  const std::string what = version.empty() ? name : name + "@" + version;
+  return paperboat_json("package install " + what + " --dry-run", "package install");
 }
 
 // The banner's Copy: `paperboat example copy <id> --to <folder> --open` copies it into <folder>/<its

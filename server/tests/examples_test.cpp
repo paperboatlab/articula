@@ -45,6 +45,11 @@ TEST_CASE("examples of packages you don't have: listed with --index, open says t
   CHECK(plan["result"]["addons"][0]["kind"] == "modelica-library");
   for (const std::string bad : {"", "-x", "msl; id", "MSL", "a b"})  // through a shell: a package's name only
     CHECK(op(omc, {{"op", "package_plan"}, {"package", bad}})["ok"] == false);
+  CHECK(
+      op(omc, {{"op", "package_plan"}, {"package", "msl"}, {"version", "4.0.0"}})["result"]["app_updates"][0]["app"] ==
+      "articula");
+  CHECK(op(omc, {{"op", "package_plan"}, {"package", "msl"}, {"version", "1;id"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "example_open"}, {"example", "msl/newer"}})["result"]["needs_app"]["action"] == "update");
   // the others still fail as they did
   CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/99-none"}})["error"] == "no example modelica/99-none");
   CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}})["result"]["session"] == "s1");

@@ -66,6 +66,8 @@ export type WindowDialogsProps = {
   model: StudioModel | undefined;
   notes: ReturnType<typeof useToasts>;
   offer: ReactNode;
+  /** The dialog about what installing a model's need would update (useModelNeeds). */
+  needsOffer: ReactNode;
   omc: OmcClient;
   openMessage: (message: Message) => void;
   openStop: (f: RunFailure) => void;
@@ -112,6 +114,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
     model,
     notes,
     offer,
+    needsOffer,
     omc,
     openMessage,
     openStop,
@@ -255,6 +258,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
         </HelpScope>
       )}
       {offer && <HelpScope id={HELP["example-offer"]}>{offer}</HelpScope>}
+      {needsOffer && <HelpScope id={HELP["model-needs"]}>{needsOffer}</HelpScope>}
       {fromPaperboat.offer && <HelpScope id={HELP["example-offer"]}>{fromPaperboat.offer}</HelpScope>}
       {/* the first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4), once omc is up */}
       <MslOffer omc={omc} ready={status.state === "ready"} show={show} />

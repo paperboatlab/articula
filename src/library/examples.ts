@@ -69,6 +69,13 @@ export function useExamples(
       notInstalled: (o, e) => failed("articula.msg.library-not-installed", e, { package: o.pkg }),
     },
     failed: (e) => fail(e instanceof Error ? e : new Error(String(e)), "articula.msg.example-not-opened"),
+    // one that needs a newer Articula, or Paperboat first: the kit's dialog, whose key goes to the Launcher
+    app: {
+      open: (needs) =>
+        void omc
+          .op("open_packages", { page: needs.paperboat ? "update" : "apps" })
+          .catch((e: Error) => fail(e, "articula.msg.launcher-not-opened")),
+    },
   });
   return { examples, offer, offerExample, openExample };
 }

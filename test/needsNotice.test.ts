@@ -174,3 +174,32 @@ test("a shared hub's guest is told the host has to install what the session hasn
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("an install that would update Articula says to close it, and its one key opens the Launcher on Apps", {
+  skip: skipPage,
+  timeout: 120_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-needs-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("needs", dir);
+    const page = await browser.newPage({ viewport: { width: 1060, height: 560 } });
+    await page.goto(`${url}#newer`);
+    const row = page.locator('.needs-row[data-need="Buildings"]');
+    await row.getByRole("button", { name: "Install buildings 10.0.0" }).click();
+    const dialog = page.getByRole("dialog", { name: "Update Articula first" });
+    await dialog.waitFor();
+    assert.match(
+      (await dialog.textContent()) ?? "",
+      /buildings 10\.0\.0 needs a newer Articula\. Close Articula, then update it in the Launcher\./,
+    );
+    if (process.env.PB_SHOTS) await page.screenshot({ path: path.join(process.env.PB_SHOTS, "articula-offer.png") });
+    await page.evaluate(() => window.calls.splice(0));
+    await dialog.getByRole("button", { name: "Open Launcher" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.deepEqual(await page.evaluate(() => window.calls), ["launcher apps"]);
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

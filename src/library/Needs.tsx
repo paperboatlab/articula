@@ -39,6 +39,10 @@ export type NeedsIO = {
   load: (library: string, version?: string) => Promise<void>;
   /** Find in Packages…: the Launcher on its Packages page. */
   openPackages: () => Promise<void>;
+  /** What installing a package at a version would update too (`package install --dry-run`). */
+  plan: (pkg: string, version: string) => Promise<unknown>;
+  /** The Launcher on Apps, where Articula is updated, or at Paperboat's own update. */
+  openLauncher: (page: "apps" | "update") => Promise<void>;
 };
 
 /** The server's ops (articula/0: uses, package_check, package_install, package_install_state, open_packages). */
@@ -56,6 +60,8 @@ export function omcNeeds(omc: Pick<OmcCalls, "op">, load: NeedsIO["load"]): Need
     },
     load,
     openPackages: () => omc.op("open_packages").then(() => {}),
+    plan: (pkg, version) => omc.op("package_plan", { package: pkg, version }),
+    openLauncher: (page) => omc.op("open_packages", { page }).then(() => {}),
   };
 }
 
@@ -77,10 +83,17 @@ export function useModelNeeds(
   },
   /** A shared hub's guest, not its host: installing is the host's. */
   guest = false,
-): { notice: ReactNode; recheck: () => void } {
+): { notice: ReactNode; offer: ReactNode; recheck: () => void } {
   const ioNow = useRef(io);
   ioNow.current = io;
+  const failed = (e: unknown) => on.onError(e instanceof Error ? e : new Error(String(e)));
+  const launcher = (page: "apps" | "update") => () => void ioNow.current.openLauncher(page).catch(failed);
   const needs = useNeeds<Row, string>({
+    // an install that wants a newer Articula, or Paperboat first, is asked about before it, and the key goes to the
+    // Launcher. The OpenModelica index's libraries have no such plan
+    plan: async (r) => (r.omc ? null : ioNow.current.plan(r.install!.package, r.install!.version)),
+    app: { id: "articula", label: "Articula", open: launcher("apps") },
+    paperboat: { key: "Update Paperboat", run: launcher("update") },
     // no Paperboat, or no answer (a throw): the notice says nothing (omc's own check says what is missing)
     check: async (_file, model) => {
       const uses = await ioNow.current.uses(model);
@@ -131,12 +144,10 @@ export function useModelNeeds(
       }
       onInstall={(r) => void needs.install(file, [r])}
       onInstallAll={(rs) => void needs.install(file, rs)}
-      onFind={() =>
-        void ioNow.current.openPackages().catch((e) => on.onError(e instanceof Error ? e : new Error(String(e))))
-      }
+      onFind={() => void ioNow.current.openPackages().catch(failed)}
       onDetails={(r) => on.onDetails(r.work?.why ?? "")}
       onHide={() => needs.hide(file)}
     />
   ) : null;
-  return { notice, recheck: needs.recheck };
+  return { notice, offer: needs.offer, recheck: needs.recheck };
 }

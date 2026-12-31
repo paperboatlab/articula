@@ -212,6 +212,8 @@ test(
       await field.focus();
       await dlg.getByRole("button", { name: "phi(…)" }).click();
       assert.equal(await field.inputValue(), "phi()");
+      // the caret goes between the brackets a frame later: a fill that is under way then is typed there
+      await page.waitForFunction(() => (document.activeElement as HTMLInputElement | null)?.selectionStart === 4);
       assert.match(await dlg.getByRole("alert").innerText(), /phi\(…\) is empty/);
       // an unknown name: omc's words, OK off
       await field.fill("phi(nominal = 0.1), foo = 1");

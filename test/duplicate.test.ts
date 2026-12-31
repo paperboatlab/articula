@@ -156,3 +156,18 @@ test("Duplicate leaves an annotation's names as they are: its graphics are recor
     text.replace("  Rectangle r", "  Modelica.Mechanics.MultiBody.Visualizers.Rectangle r"),
   );
 });
+
+test("Duplicate says why there is no copy of a class written `extends Name` (#1000)", async () => {
+  for (const head of [
+    "model extends Base(",
+    "redeclare replaceable partial model extends Base(",
+    "function extends Base",
+  ]) {
+    // nothing else is asked of omc: the fake throws at any other call
+    const omc = omcOf({ "list(Lib.Pkg.Base)": JSON.stringify(`${head}\nend Base;`) });
+    await assert.rejects(
+      duplicateText(omc, "Lib.Pkg.Base", "D"),
+      /^Error: Base can't be duplicated\. It is written “extends/,
+    );
+  }
+});

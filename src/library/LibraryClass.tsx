@@ -246,6 +246,7 @@ export function ExtendDialog({
   useEffect(() => {
     let live = true;
     setText(null);
+    setError("");
     if (as === "copy")
       void duplicateText(omc, cls, short(cls)).then(
         (t) => live && setText(t),
@@ -272,6 +273,7 @@ export function ExtendDialog({
   const aKind = `${/^[aeio]/.test(kind) ? "an" : "a"} ${kind}`;
   const isShort = from?.by === "short";
   const unread = as === "copy" ? copy === null : !from;
+  const refused = as === "copy" && text === null && !!error; // the error says why there's no copy to show or to write
   const file = fileFor(workspace, within, name.trim() || "NewClass");
   const go = async () => {
     if (!valid || busy || unread) return;
@@ -349,16 +351,20 @@ export function ExtendDialog({
         </div>
         <Select label="Into" size="sm" value={within} options={options} onChange={setWithin} />
       </div>
-      <pre className="new-class-skeleton" aria-label="The class it writes">
-        {as === "extend" && from
-          ? extension(kind, isShort, name.trim() || "NewClass", within, cls, comment)
-          : as === "extend" || copy === null
-            ? `reading ${short(cls)}…`
-            : `${within ? `within ${within};\n\n` : ""}${shownCopy(copy, name.trim())}`}
-      </pre>
-      <p className="lib-extend-file" title={file}>
-        {file}
-      </p>
+      {!refused && (
+        <>
+          <pre className="new-class-skeleton" aria-label="The class it writes">
+            {as === "extend" && from
+              ? extension(kind, isShort, name.trim() || "NewClass", within, cls, comment)
+              : as === "extend" || copy === null
+                ? `reading ${short(cls)}…`
+                : `${within ? `within ${within};\n\n` : ""}${shownCopy(copy, name.trim())}`}
+          </pre>
+          <p className="lib-extend-file" title={file}>
+            {file}
+          </p>
+        </>
+      )}
       {error && (
         <small className="field-error" role="alert">
           {error}

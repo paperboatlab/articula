@@ -2,6 +2,7 @@
 // every exported id is used; the page's toasts and the server's refusals take their words from the catalogue
 // (src/messages.ts; the C++ through server/include/articula/said.hpp, made from it), never inline; docs/export/ and
 // the header are as the code makes them, and --check says when they aren't. The F1 key itself: f1.test.ts.
+import "./ownFolders.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

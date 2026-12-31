@@ -1,0 +1,34 @@
+version = 1
+app = "articula"
+name = "articula-draw-a-diagram-arrange-before"
+size = [1440, 800]
+
+[open]
+launch = "articula"
+folder = "arrange"
+wait = { label = "Folder: arrange \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "RC", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[[step]]
+eval = "(() => { const r = [...document.querySelectorAll('.react-flow__node, .react-flow__edge-path')].map((e) => e.getBoundingClientRect()); const x = (Math.min(...r.map((a) => a.left)) + Math.max(...r.map((a) => a.right))) / 2, y = (Math.min(...r.map((a) => a.top)) + Math.max(...r.map((a) => a.bottom))) / 2; const d = document.createElement('div'); d.id = 'cut'; d.style.cssText = `position:fixed;pointer-events:none;left:${Math.round(x - 270)}px;top:${Math.round(y - 200)}px;width:540px;height:400px`; document.body.append(d); document.head.insertAdjacentHTML('beforeend', '<style>.react-flow__minimap { display: none !important }</style>'); })()"
+
+[shots.crop]
+on = { css = "#cut" }
+pad = 0

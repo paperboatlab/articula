@@ -72,19 +72,13 @@ Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` 
 
 A diagram whose parts lie on one another, such as one written as text, is quickly pulled apart. Press **Arrange** over the diagram, or choose {menu}`Edit > Arrange parts`. Parts that lie on each other, or on each other's names, move apart, and their wires go along.
 
-> [!note] Picture: articula-draw-a-diagram-arrange-before
-> **Shows:** a circuit whose four parts lie on one another.
-> **State:** a folder with the model `RC`, whose parts are placed a few units apart; **Diagram**. Nothing pressed.
-> **Crop:** the parts, with a margin.
-> **Alt:** Four parts of a circuit piled on one another, their names and wires across each other.
-> **Caption:** Before: the places in the text are too close.
+![Four parts of a circuit piled on one another, their names and wires across each other.](../../shots/articula-draw-a-diagram-arrange-before-light.webp)
 
-> [!note] Picture: articula-draw-a-diagram-arrange-after
-> **Shows:** the same circuit after **Arrange**.
-> **State:** as the one before, then **Arrange** over the diagram, once.
-> **Crop:** the same size as the one before, around the parts, without **Arrange**.
-> **Alt:** The same circuit with its parts apart: a source, a resistor, a capacitor and a ground, joined by wires.
-> **Caption:** After one press of **Arrange**.
+*Before: the places in the text are too close.*
+
+![The same circuit with its parts apart: a source, a resistor, a capacitor and a ground, joined by wires.](../../shots/articula-draw-a-diagram-arrange-after-light.webp)
+
+*After one press of **Arrange**.*
 
 **Arrange** turns and flips nothing, and leaves a drawing that has room as it is. It changes only the drawing, so the model computes what it did before. A crowded diagram may come out about twice as wide. The whole press is one change: {kbd}`Ctrl Z` takes it back, and {kbd}`Ctrl S` saves it.
 

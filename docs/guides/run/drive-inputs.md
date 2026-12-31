@@ -65,13 +65,9 @@ paperboat example copy arduino/motor-rig --to .
 
 The motor turns, and its speed, `load.w`, reaches about 18 rad/s. The run also has what the board reads on each wired pin, such as `D9_read`.
 
-> [!note] Picture: articula-drive-inputs-rig
-> **Shows:** a model with an Arduino Uno, the input row of its wired pin, and the speed of the motor in the figure.
-> **State:** the package `arduino` installed; a copy of the example `arduino/motor-rig`; in **Simulate** set the row `D9` to `1`; {kbd}`Ctrl R`; in the figure take all variables out and add `load.w`.
-> **Labels:** 1 the board, 2 the wire at pin 9, 3 the row `D9`.
-> **Crop:** the diagram, the figure and the right panel.
-> **Alt:** A diagram of an Arduino board wired to a motor, beside a plot of a speed that rises and the input row D9.
-> **Caption:** Pin D9 at 1: the motor turns up to 18 rad/s.
+![A diagram of an Arduino board wired to a motor, beside a plot of a speed that rises and the input row D9.](../../shots/articula-drive-inputs-rig-light.webp)
+
+*Pin D9 at 1: the motor turns up to 18 rad/s.*
 
 Only a board that stands in the model itself has rows, not one inside a part. A [[guides/share/export-a-station|station]] of the model has the same pins as ports.
 

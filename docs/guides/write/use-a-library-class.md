@@ -35,13 +35,9 @@ The Modelica Standard Library comes with examples that run, such as a motor with
 
 The class opens in a tab, to read. **Duplicate…** and **Extend…** (3) make a model of your own from it. {kbd}`Ctrl R` runs your own model and not the library's: to run the example, duplicate it and run the copy. {kbd}`Ctrl K` finds these classes too, under **Classes**.
 
-> [!note] Picture: articula-use-a-library-class-example
-> **Shows:** the Library with the examples of Blocks, and one of them open, read-only.
-> **State:** a copy of the example *04 DC motor*; **Library**, unfold **Modelica**, **Blocks**, choose **Examples**; double-click the card `PID_Controller`; then **Diagram** in the line above it.
-> **Labels:** 1 **Examples** in the tree, 2 the card, 3 **Duplicate…** and **Extend…**.
-> **Crop:** the Library and the model pane.
-> **Alt:** The Library with a list of example classes, and the diagram of one of them under a line that says it is read-only.
-> **Caption:** An example of the standard library. You read it here and change a copy of it.
+![The Library with a list of example classes, and the diagram of one of them under a line that says it is read-only.](../../shots/articula-use-a-library-class-example-light.webp)
+
+*An example of the standard library. You read it here and change a copy of it.*
 
 ## Extend a class
 

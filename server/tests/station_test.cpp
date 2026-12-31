@@ -2164,9 +2164,10 @@ TEST_CASE("a station's project configures against a 0.x SDK and a 1.x one", "[mo
 static std::map<double, double> run_station(const fs::path& out, const std::string& name, const fs::path& flow,
                                             const std::string& node) {
   const std::string q = "'" + out.string() + "'";
-  REQUIRE(std::system(
-              ("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1")
-                  .c_str()) == 0);
+  const int configured = std::system(
+      ("cmake -S " + q + " -B " + q + "/build -G Ninja -DCMAKE_BUILD_TYPE=Release >" + q + "/cmake.log 2>&1").c_str());
+  INFO(read_text(out / "cmake.log"));
+  REQUIRE(configured == 0);
   REQUIRE(std::system(("cmake --build " + q + "/build -j2 >>" + q + "/cmake.log 2>&1").c_str()) == 0);
   REQUIRE(std::system((q + "/build/paperboat-" + name + " --run --psf '" + flow.string() + "' >" + q + "/run.jsonl 2>" +
                        q + "/run.log")
@@ -4249,6 +4250,141 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
     const auto y = run_station(dir / "bench", "bench", dir / "loop.psf", "graph-speed");
     REQUIRE_FALSE(y.empty());
     CHECK(y.rbegin()->second == Catch::Approx(5).margin(0.1));
+  }
+  fs::remove_all(dir);
+}
+
+// #1033: a rig's pin driven directly by one of the model's own inputs (not a board pin) reads that input on the first
+// step when the SDK supports Model::feedthrough_from(), while board pins stay sampled (no algebraic loop).
+TEST_CASE("a rig's station reads a model input directly on its first step without waiting on board pins (#1033)",
+          "[modelica][omc][station][rig]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
+  const Toolkit rover("rig-station-1033", {{"uno", std::string(kRigBoard)}});
+  const SetEnv home("PAPERBOAT_HOME", rover.home.string());
+  const fs::path dir = fs::temp_directory_path() / "articula-rig-1033-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Pot.mo") << std::string(kRigs).replace(
+      std::string(kRigs).find("end Rigs;"), 9,
+      R"(  model Pot "a potentiometer on A0 turned by the model input angle, beside a motor on D9"
+    PaperboatHardware.Uno board;
+    Supply supply;
+    Modelica.Blocks.Interfaces.RealInput angle;
+    Modelica.Blocks.Interfaces.RealOutput speed;
+    Modelica.Electrical.Analog.Sources.SignalVoltage pot;
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(board.D9, supply.in_);
+    connect(supply.speed, speed);
+    pot.v = 5.0 * noEvent(max(0.0, min(1.0, angle / 360.0)));
+    connect(pot.p, board.A0);
+    connect(pot.n, board.GND);
+    connect(board.GND, ground.p);
+  end Pot;
+end Rigs;
+)");
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Pot.mo", .model = "Rigs.Pot", .out = dir / "pot"});
+  const std::string code = read_text(dir / "pot" / "domain" / "model.cpp");
+  CHECK(code.find("feedthrough() const override { return false; }") != std::string::npos);
+  CHECK(code.find("#ifdef PAPERBOAT_MODEL_FEEDTHROUGH_FROM") != std::string::npos);
+  const auto model_json = nlohmann::json::parse(read_text(dir / "pot" / "model.json"));
+  const auto numbers = model_json.at("numbers").get<std::map<std::string, double>>();
+  const auto inputs_meta = code.find(".inputs = {");
+  REQUIRE(inputs_meta != std::string::npos);
+  const std::string inputs_line = code.substr(inputs_meta, code.find("},", inputs_meta) - inputs_meta);
+  const bool angle_first = inputs_line.find("\"angle\"") < inputs_line.find("\"D9\"");
+  const std::size_t angle_idx = angle_first ? 0 : 1, d9_idx = angle_first ? 1 : 0;
+  const auto outputs_meta = code.find(".outputs = {");
+  REQUIRE(outputs_meta != std::string::npos);
+  const std::string outputs_line = code.substr(outputs_meta, code.find("},", outputs_meta) - outputs_meta);
+  const std::size_t a0_idx = outputs_line.find("\"A0\"") < outputs_line.find("\"speed\"") ? 0 : 1;
+  CHECK(code.find("bool feedthrough_from(std::size_t index) const override { return index == " +
+                  std::to_string(angle_idx) + "; }") != std::string::npos);
+#ifndef _WIN32
+  if (std::system("command -v c++ >/dev/null 2>&1") != 0) SKIP("no c++ on PATH");
+  // Compile once without PAPERBOAT_MODEL_FEEDTHROUGH_FROM (older SDKs), once with it (new SDK).
+  const fs::path cc_dir = dir / "cc";
+  fs::create_directories(cc_dir);
+  constexpr std::string_view kFtLine = "virtual bool feedthrough() const { return false; }";
+  std::string sdk(kDiscreteSdk);
+  const auto ft_at = sdk.find(kFtLine);
+  REQUIRE(ft_at != std::string::npos);
+  sdk.replace(ft_at, kFtLine.size(),
+              "virtual bool feedthrough() const { return false; }\n"
+              "#ifdef PAPERBOAT_MODEL_FEEDTHROUGH_FROM\n"
+              "  virtual bool feedthrough_from(std::size_t) const { return feedthrough(); }\n"
+              "#endif");
+  std::ofstream(cc_dir / "paperboat_sdk.hpp") << sdk;
+  std::ofstream(cc_dir / "model.hpp") << kAboutHeader;
+  std::string stripped = code;
+  for (const char* line :
+       {"  for (const auto& [connector, definition] : about.connectors)", "  registry.add_connector("})
+    for (std::size_t at; (at = stripped.find(line)) != std::string::npos;)
+      stripped.erase(at, stripped.find('\n', at) + 1 - at);
+  if (const auto at = stripped.find(",\n                                    .view = "); at != std::string::npos)
+    stripped.erase(at, stripped.find("},\n       .description", at) - at);
+  std::ofstream(cc_dir / "model.cpp") << stripped;
+  std::ofstream(cc_dir / "run.cpp")
+      << "#include <cstdio>\n#include <map>\n#include <string>\n#include \"model.hpp\"\nint main() {\n"
+         "  paperboat::Registry registry;\n  model::About about;\n  about.name = \"pot\";\n"
+      << numbers_of(with_numbers({}, numbers))
+      << "  model::register_model(registry, about);\n  auto m = registry.make({});\n"
+         "#ifdef PAPERBOAT_MODEL_FEEDTHROUGH_FROM\n"
+         "  auto* nm = dynamic_cast<paperboat::NumericModel*>(m.get());\n"
+         "  std::printf(\"ft %d %d\\n\", nm->feedthrough_from("
+      << d9_idx << ") ? 1 : 0, nm->feedthrough_from(" << angle_idx
+      << ") ? 1 : 0);\n"
+         "  double u[2] = {}; u["
+      << angle_idx << "] = 189.0; u[" << d9_idx
+      << "] = 0.8;\n"
+         "  double y[2] = {};\n"
+         "  nm->outputs_into(0.0, nm->x(), u, y);\n"
+         "  std::printf(\"a0 %.12g\\n\", y["
+      << a0_idx
+      << "]);\n"
+         "#else\n"
+         "  std::printf(\"ok\\n\");\n"
+         "#endif\n}\n";
+  const std::string q = "'" + cc_dir.string() + "'";
+  const std::string flags =
+      "c++ -std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -I" + q + " ";
+  fs::create_directories(cc_dir / "paperboat");
+  std::ofstream(cc_dir / "paperboat" / "sdk.hpp") << "#include \"../paperboat_sdk.hpp\"\n";
+  REQUIRE(std::system(
+              (flags + "-o " + q + "/old " + q + "/run.cpp " + q + "/model.cpp > " + q + "/old.log 2>&1").c_str()) ==
+          0);
+  REQUIRE(std::system((flags + "-DPAPERBOAT_MODEL_FEEDTHROUGH_FROM=1 -o " + q + "/new " + q + "/run.cpp " + q +
+                       "/model.cpp > " + q + "/new.log 2>&1")
+                          .c_str()) == 0);
+  REQUIRE(std::system((q + "/new > " + q + "/new.txt").c_str()) == 0);
+  std::ifstream out(cc_dir / "new.txt");
+  std::string tag;
+  int ft_d9 = -1, ft_angle = -1;
+  double a0 = 0.0;
+  out >> tag >> ft_d9 >> ft_angle >> tag >> a0;
+  CHECK(ft_d9 == 0);
+  CHECK(ft_angle == 1);
+  CHECK(a0 == Catch::Approx(189.0 / 360.0).margin(0.002));
+#endif
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    std::ofstream(dir / "pot.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "pot-1", "type": "pot", "pos": [0, 0], "params": {}},
+    {"id": "angle", "type": "constant", "pos": [0, 100], "params": {"value": 189}},
+    {"id": "drive", "type": "gain", "pos": [200, 100], "params": {"k": 0.5}},
+    {"id": "graph-a0", "type": "graph", "pos": [400, 200], "params": {}}],
+  "edges": [{"from": ["angle", "y"], "to": ["pot-1", "angle"]},
+    {"from": ["pot-1", "A0"], "to": ["drive", "u"]},
+    {"from": ["drive", "y"], "to": ["pot-1", "D9"]},
+    {"from": ["pot-1", "A0"], "to": ["graph-a0", "in"]}]},
+  "run": {"duration": 0.05, "dt": 0.01, "solver": "rk4"}})";
+    const auto y = run_station(dir / "pot", "pot", dir / "pot.psf", "graph-a0");
+    REQUIRE_FALSE(y.empty());
+    CHECK(y.begin()->first == 0.0);
+    CHECK(y.begin()->second == Catch::Approx(189.0 / 360.0).margin(0.002));
   }
   fs::remove_all(dir);
 }

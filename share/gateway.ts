@@ -47,18 +47,22 @@ async function freePort() {
 
 const running = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
 
+/** Waits for the server to say that it listens on `port`, which it does once it holds it (server.cpp). Until then,
+ *  whatever answers there is another program's, and is sent nothing. */
 async function listening(child: ChildProcess, port: number, until: number) {
-  while (Date.now() < until && running(child)) {
-    const up = await new Promise<boolean>((resolve) => {
-      const socket = net.connect(port, "127.0.0.1", () => resolve(true));
-      socket.once("error", () => resolve(false));
-      socket.once("close", () => resolve(false));
-      socket.once("connect", () => socket.destroy());
-    });
-    if (up) return;
-    await delay(50);
+  let said = "";
+  const hear = (text: Buffer) => {
+    said += text;
+  };
+  child.stdout?.on("data", hear);
+  try {
+    while (!said.includes(`ws://localhost:${port}`)) {
+      if (Date.now() >= until || !running(child)) throw new Error("Articula's server didn't start.");
+      await delay(20);
+    }
+  } finally {
+    child.stdout?.off("data", hear);
   }
-  throw new Error("Articula's server didn't start.");
 }
 
 /** The status of the server's first answer, to a request without the token: asked until the start's time is up. */
@@ -139,8 +143,8 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     }
   }, 1000);
   signedOut.unref();
-  // another program can take the port between the probe and the server's listen: it then ends at once, and is started
-  // again on another port, three times at most. One that is up and answers otherwise is not started again.
+  // another program can take the port between the probe and the server's listen: the server then ends at once, and is
+  // started again on another port, three times at most. One that is up and answers otherwise is not started again.
   for (let again = 0; ; again++) {
     port = await freePort();
     child = spawn(server, [root, "--port", String(port), "--app", path.join(app(), "dist")], {
@@ -152,9 +156,10 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
         ARTICULA_LIVE_WRITES: writes,
       },
       // the server ends when this pipe closes, however this process ends
-      stdio: ["pipe", "inherit", "inherit"],
+      stdio: ["pipe", "pipe", "inherit"],
     });
     child.on("error", () => {});
+    child.stdout?.pipe(process.stdout, { end: false });
     const until = Date.now() + startMs;
     try {
       await listening(child, port, until);

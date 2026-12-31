@@ -48,5 +48,6 @@ server.on("upgrade", (req, socket) => {
   socket.on("data", (chunk) => socket.write(chunk));
   socket.on("error", () => socket.destroy());
 });
-server.listen(port, "127.0.0.1");
+// as the real one says it, once it holds the port
+server.listen(port, "127.0.0.1", () => console.log(`Articula server (articula/0) on ws://localhost:${port}`));
 process.stdin.resume().on("end", () => process.exit(0));

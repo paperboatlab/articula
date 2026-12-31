@@ -73,7 +73,7 @@ export function signalsIn(model: StudioModel, bus: string): Map<string, InBus> {
 }
 
 /** Whether the signal comes out of this end: a part's output, or the model's own input. */
-const gives = (end: WireEnd) => end.kind === (end.inside ? "input" : "output");
+export const gives = (end: WireEnd) => end.kind === (end.inside ? "input" : "output");
 
 /** What a signal of a bus comes from, where the diagram or a part says it, also under its name in another bus. */
 function sourceOf(model: StudioModel, { from, ends }: InBus, seen = new Set<string>()): string | undefined {

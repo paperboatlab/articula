@@ -14,7 +14,7 @@ import { atom, parseValue } from "../omc/parse.ts";
 import { extension, fileFor, packageOptions, type NewClassSpec } from "../shell/newClass.ts";
 import { CodeView } from "../source/CodeView.tsx";
 import { NO_PARTS } from "./found.ts";
-import { duplicateText } from "./duplicate.ts";
+import { duplicateText, renamed } from "./duplicate.ts";
 import { derivation, type Derivation } from "./extend.ts";
 import { HELP } from "../shell/docs.ts";
 
@@ -241,19 +241,21 @@ export function ExtendDialog({
   const [error, setError] = useState("");
   const [chosen, setAs] = useState(initial);
   const as = from && !from.by ? "copy" : chosen;
-  const [copy, setCopy] = useState<string | null>(null); // the copy's text as it will be written
+  // the class's text with its names made full, under its own name: asked of omc once, not at each letter of a name
+  const [text, setText] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    setCopy(null);
-    if (as === "copy" && /^[A-Za-z_]\w*$/.test(name.trim()))
-      void duplicateText(omc, cls, name.trim()).then(
-        (t) => live && setCopy(t),
+    setText(null);
+    setError("");
+    if (as === "copy")
+      void duplicateText(omc, cls, short(cls)).then(
+        (t) => live && setText(t),
         (e: Error) => live && setError(e.message),
       );
     return () => {
       live = false;
     };
-  }, [omc, cls, as, name]);
+  }, [omc, cls, as]);
   useEffect(() => {
     // a block extends as a block, a type as a type; the class's own words open its comment
     void derivation(omc, cls).then(setFrom, (e: Error) => setError(e.message));
@@ -266,10 +268,12 @@ export function ExtendDialog({
     );
   }, [omc, cls]);
   const valid = /^[A-Za-z_]\w*$/.test(name.trim());
+  const copy = valid && text !== null ? renamed(text, short(cls), name.trim()) : null; // as it will be written
   const kind = from?.kind ?? "model";
   const aKind = `${/^[aeio]/.test(kind) ? "an" : "a"} ${kind}`;
   const isShort = from?.by === "short";
   const unread = as === "copy" ? copy === null : !from;
+  const refused = as === "copy" && text === null && !!error; // the error says why there's no copy to show or to write
   const file = fileFor(workspace, within, name.trim() || "NewClass");
   const go = async () => {
     if (!valid || busy || unread) return;
@@ -278,7 +282,7 @@ export function ExtendDialog({
     try {
       await onCreate(
         as === "copy"
-          ? { file, name: name.trim(), kind, within, content: copy ?? (await duplicateText(omc, cls, name.trim())) }
+          ? { file, name: name.trim(), kind, within, content: copy as string }
           : { file, name: name.trim(), kind, within, base: cls, comment, bare: true, short: isShort },
       );
       onClose();
@@ -347,16 +351,20 @@ export function ExtendDialog({
         </div>
         <Select label="Into" size="sm" value={within} options={options} onChange={setWithin} />
       </div>
-      <pre className="new-class-skeleton" aria-label="The class it writes">
-        {as === "extend" && from
-          ? extension(kind, isShort, name.trim() || "NewClass", within, cls, comment)
-          : as === "extend" || copy === null
-            ? `reading ${short(cls)}…`
-            : `${within ? `within ${within};\n\n` : ""}${shownCopy(copy, name.trim())}`}
-      </pre>
-      <p className="lib-extend-file" title={file}>
-        {file}
-      </p>
+      {!refused && (
+        <>
+          <pre className="new-class-skeleton" aria-label="The class it writes">
+            {as === "extend" && from
+              ? extension(kind, isShort, name.trim() || "NewClass", within, cls, comment)
+              : as === "extend" || copy === null
+                ? `reading ${short(cls)}…`
+                : `${within ? `within ${within};\n\n` : ""}${shownCopy(copy, name.trim())}`}
+          </pre>
+          <p className="lib-extend-file" title={file}>
+            {file}
+          </p>
+        </>
+      )}
       {error && (
         <small className="field-error" role="alert">
           {error}

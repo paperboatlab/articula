@@ -94,10 +94,10 @@ test("Duplicate of a class omc has no instance of: its names and its base's are 
     "list(P.C)": JSON.stringify("record C\n  extends Base;\n  Level p(min = LOW);\n  Level q = x + y + n.z;\nend C;"),
     "getModelInstance(P.C)": "",
     "getComponents(P.C)": '{{Level, p, "", "public"}, {Level, q, "", "public"}}',
-    "getClassNames(P.C)": "{n}",
+    "getClassNames(P.C, showProtected=true)": "{n}",
     "getInheritedClasses(P.C)": "{P.Base}",
     "getComponents(P.Base)": '{{Real, x, "", "public"}, {Real, y, "", "public"}}',
-    "getClassNames(P.Base)": "{}",
+    "getClassNames(P.Base, showProtected=true)": "{}",
     "getInheritedClasses(P.Base)": "{}",
     "getClassNames(P)": "{C, Base, Level, LOW, x, y, n, p, q}",
     "getImportCount(P.C)": "0",
@@ -106,6 +106,43 @@ test("Duplicate of a class omc has no instance of: its names and its base's are 
   assert.equal(
     await duplicateText(omc, "P.C", "D"),
     "record D\n  extends P.Base;\n  P.Level p(min = P.LOW);\n  P.Level q = x + y + n.z;\nend D;",
+  );
+});
+
+// a package's members are its own and what it inherits, of its parts the constants (#1001)
+test("Duplicate makes full what an enclosing package inherits, and its constants (#1001)", async () => {
+  const part = (name: string, variability: string) =>
+    `{Real, ${name}, "", "public", false, false, false, false, "${variability}", "none", "unspecified", {}}`;
+  const omc = omcOf({
+    "list(Lib.Pkg.C)": JSON.stringify(
+      'function C\n  input Real h(quantity = "q." + mediumName);\n  output Density d(mediumName = scale);\n' +
+        "protected\n  function g\n    input Real mediumName;\n  algorithm\n    d := mediumName;\n  end g;\n" +
+        "algorithm\n  for nX in 1:2 loop d := nX * h + mediumName; end for;\n" +
+        "  annotation(derivative(noDerivative = h) = C_der, inverse(h = inv(d)), Icon(graphics = {Text(extent = {{-1, -1}, {1, 1}})}));\nend C;",
+    ),
+    "getModelInstance(Lib.Pkg.C)": JSON.stringify(
+      JSON.stringify({ name: "Lib.Pkg.C", elements: ["h", "d"].map((name) => ({ $kind: "component", name })) }),
+    ),
+    "getImportCount(Lib.Pkg.C)": "0",
+    "getImportCount(Lib.Pkg)": "0",
+    "getImportCount(Lib)": "0",
+    "getClassNames(Lib.Pkg)": "{C, C_der}",
+    "getInheritedClasses(Lib.Pkg)": "{Lib.Base}",
+    "getComponents(Lib.Base)": `{${part("mediumName", "constant")}, ${part("nX", "constant")}, ${part("scale", "parameter")}}`,
+    "getClassNames(Lib.Base)": "{Density, inv, Text}",
+    "getClassNames(Lib.Pkg.C, showProtected=true)": "{g}",
+    "getComponents(Lib.Pkg.C.g)": `{${part("mediumName", "unspecified")}}`,
+    "getClassNames(Lib.Pkg.C.g, showProtected=true)": "{}",
+    "getInheritedClasses(Lib.Pkg.C.g)": "{}",
+  });
+  // left short: a modifier's name, what a `for` counts with, a part that is no constant, what a class inside declares
+  // for itself, and an annotation's own names
+  assert.equal(
+    await duplicateText(omc, "Lib.Pkg.C", "D"),
+    'function D\n  input Real h(quantity = "q." + Lib.Pkg.mediumName);\n  output Lib.Pkg.Density d(mediumName = scale);\n' +
+      "protected\n  function g\n    input Real mediumName;\n  algorithm\n    d := mediumName;\n  end g;\n" +
+      "algorithm\n  for nX in 1:2 loop d := nX * h + Lib.Pkg.mediumName; end for;\n" +
+      "  annotation(derivative(noDerivative = h) = Lib.Pkg.C_der, inverse(h = Lib.Pkg.inv(d)), Icon(graphics = {Text(extent = {{-1, -1}, {1, 1}})}));\nend D;",
   );
 });
 
@@ -125,4 +162,19 @@ test("Duplicate leaves an annotation's names as they are: its graphics are recor
     qualify(text, full),
     text.replace("  Rectangle r", "  Modelica.Mechanics.MultiBody.Visualizers.Rectangle r"),
   );
+});
+
+test("Duplicate says why there is no copy of a class written `extends Name` (#1000)", async () => {
+  for (const head of [
+    "model extends Base(",
+    "redeclare replaceable partial model extends Base(",
+    "function extends Base",
+  ]) {
+    // nothing else is asked of omc: the fake throws at any other call
+    const omc = omcOf({ "list(Lib.Pkg.Base)": JSON.stringify(`${head}\nend Base;`) });
+    await assert.rejects(
+      duplicateText(omc, "Lib.Pkg.Base", "D"),
+      /^Error: Base can't be duplicated\. It is written “extends/,
+    );
+  }
 });

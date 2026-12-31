@@ -58,6 +58,7 @@ export type ComponentInst = {
   icon?: IconDef; // from the server's icon importer
   art?: ArtLayer[]; // the class's own Icon graphics, drawn by IconArt over the plate
   picture?: PinoutPicture; // a board's own picture, drawn with a port at each pin
+  kinds?: Record<string, string[]>; // a board's: what each of its pins can do, as its card lists them (rig.cpp)
   ports: IconPort[];
 };
 

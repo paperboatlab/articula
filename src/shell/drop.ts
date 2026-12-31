@@ -62,8 +62,9 @@ export function dropWrite(root: string, headers: () => Record<string, string>): 
       ? undefined
       : await secondOf(path.slice(cut + 1), file, drop.folders);
     if (second) {
-      const { title, detail } = say("articula.msg.drop-class", { name: second });
-      throw Object.assign(new Error(`${title}. ${detail}`), { reason: "refused" });
+      const { id, title, detail } = say("articula.msg.drop-class", { name: second });
+      // Learn more on the drop's toast is this message's page (#998), not that of a drop that failed
+      throw Object.assign(new Error(`${title}. ${detail}`), { reason: "refused", msg: id });
     }
     // the tree's paths are whole ones; a drop at the top is a bare name
     const inside = path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;

@@ -71,7 +71,7 @@ import {
 import type { LiveFile } from "../live/types.ts";
 import type { Plan } from "../canvas/arrange.ts";
 import { forgetClasses, movedPlace, placedBack, plateExtent, readModel } from "./read.ts";
-import { freshName, splicePlan, throughPorts } from "./splice.ts";
+import { freshName, splicePlan, throughPorts, wireRun } from "./splice.ts";
 import {
   addVariableExprs,
   arraysOf,
@@ -103,7 +103,7 @@ import {
   syncPortsWithEntries,
   withTheirsIn,
 } from "../icon/look.ts";
-import { endOf, split, without } from "./wires.ts";
+import { split, without } from "./wires.ts";
 
 /** What drives a top-level input in a local simulation: k is the value, step height, ramp slope or sine amplitude. */
 export type Stimulus = { kind: "constant" | "step" | "ramp" | "sine"; k: number; t0?: number; f?: number };
@@ -213,8 +213,9 @@ export type Actions = {
   /** `wire` drawn through `line`: its two ports and the corners between, from its `a` end. */
   bend(wire: Connection, line: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[], drawings?: number[]): Promise<void>;
-  /** The middle of the diagram's view, set by the canvas that shows the model. */
-  centre: { current: (() => { x: number; y: number }) | null };
+  /** Where in the model to put a part, set by the canvas that shows the model: at `at`, a point of the view in the
+   *  diagram's px, or in the view's middle. */
+  centre: { current: ((at?: { x: number; y: number }) => { x: number; y: number }) | null };
   /** Adds a part `cls` in the free spot nearest to `from` (the view's middle), `dropped` there or not; returns its name,
    *  null when it can't. */
   place(cls: string, from?: { x: number; y: number }, dropped?: boolean): Promise<string | null>;
@@ -1995,6 +1996,7 @@ export function useStudioStore(
       },
       async place(cls, from, dropped) {
         let name: string | null = null;
+        const at = centre.current?.(from) ?? from;
         // two people who add at the same moment pick one name (#629): the one the shared hub took second is worked out
         // again, and picks another
         return edit(async (m) => {
@@ -2004,7 +2006,7 @@ export function useStudioStore(
             m.components.map((c) => c.name),
             inner ?? named,
           );
-          return [x.addComponent(m.name, cls, name, freeSpot(m, from ?? centre.current?.(), dropped))];
+          return [x.addComponent(m.name, cls, name, freeSpot(m, at, dropped))];
         }).then(
           () => name,
           () => null,
@@ -2025,23 +2027,23 @@ export function useStudioStore(
         const m = current.current!;
         const look = await classLook(omc, looks.current, cls, "");
         const ports = look.icon?.ports ?? [];
-        const wireEnd = endOf(m, wire.a);
-        if (!wireEnd) return { why: "that wire has an end that is gone" };
-        const through = throughPorts(ports, { ...m.connectors, ...look.connectors }, wireEnd.cls);
-        if ("why" in through)
-          return { why: `${cls.slice(cls.lastIndexOf(".") + 1)} can't go in this wire: ${through.why}` };
+        const run = wireRun(m, wire);
+        if (!run) return { why: "that wire has an end that is gone" };
+        const refused = (why: string) => ({
+          why: `${cls.slice(cls.lastIndexOf(".") + 1)} can't go in this wire: ${why}`,
+        });
+        if ("why" in run) return refused(run.why);
+        const through = throughPorts(ports, { ...m.connectors, ...look.connectors }, run.cls);
+        if ("why" in through) return refused(through.why);
         const pa = m.components.find((c) => c.name === split(wire.a).part);
         const pb = m.components.find((c) => c.name === split(wire.b).part);
-        // causal wires run output -> input, physical ones left to right
-        const reversed =
-          wireEnd.kind === "acausal" ? (pa?.placement.x ?? 0) > (pb?.placement.x ?? 0) : wireEnd.kind === "input";
         const mid: [number, number] =
           pa && pb ? [(pa.placement.x + pb.placement.x) / 2, (pa.placement.y + pb.placement.y) / 2] : [0, 0];
         const partName = freshName(
           cls,
           m.components.map((c) => c.name),
         );
-        const plan = (name: string) => splicePlan(name, wire, cls, partName, through, mid, reversed);
+        const plan = (name: string) => splicePlan(name, wire, cls, partName, through, mid, run.reversed);
         return { line: plan(m.name).line, apply: () => edit((now) => plan(now.name).exprs).catch(() => undefined) };
       },
       undo,

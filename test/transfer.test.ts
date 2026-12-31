@@ -23,6 +23,9 @@ test("the operating point: name = number, comma-separated; anything else is name
   assert.deepEqual(parseSet(""), { set: {} });
   assert.equal(parseSet("alpha0=0, x=sin(1)").bad, "x=sin(1)");
   assert.deepEqual(parseSet("pendulum.m=1e-3").set, { "pendulum.m": "1e-3" });
+  // a matrix's element keeps the comma between its subscripts
+  assert.deepEqual(parseSet("R[1,2]=3, a.K[2, 1] = 0.5,k=1"), { set: { "R[1,2]": "3", "a.K[2,1]": "0.5", k: "1" } });
+  assert.equal(parseSet("R[1,2]=3, k 2=1").bad, "k 2=1");
 });
 
 test("exports land where they belong: stations/, the model's out/, runs/", () => {
@@ -45,6 +48,8 @@ test("a data table from a CSV as programs write it: a heading on two lines, spac
   assert.equal(table('\uFEFF"time\r\n(s)","speed\r\n(rad/s)"\r\n0,1\r\n1,2\r\n'), "[0, 1; 1, 2]");
   assert.equal(table('time,"x[1,2]","a""b"\n0,3,5\n1,4,6\n'), "[0, 3, 5; 1, 4, 6]");
   assert.equal(table(' "t" , "a, ""b"""\n 0 , "1" \n"2" ,3'), "[0, 1; 2, 3]");
+  // the rows of nothing a spreadsheet leaves under its table
+  assert.equal(table("t,a\n0,1\n1,2\n,\n,\n"), "[0, 1; 1, 2]");
   // a line is the file's, however many the headings take
   assert.equal(table('"t\n(s)","a\n(m)"\n\n0,1\n1,x\n'), 'line 6 has "x", not a number');
   assert.equal(table('t,a\n0,"1\n'), "a quoted cell not closed, line 3");

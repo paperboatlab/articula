@@ -1,3 +1,4 @@
+import "./ownFolders.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -88,6 +89,7 @@ test("a signed-in person's requests go on with who they are, and with nothing th
       "x-articula-shared": "guess",
       "x-articula-person": "host",
       "x-articula-may": "run",
+      "x-articula-session": "guess",
       cookie: "pb=1",
     },
   });
@@ -98,6 +100,7 @@ test("a signed-in person's requests go on with who they are, and with nothing th
   // kept also where the share's one word is no: a newer Paperboat may let a person run code all the same
   assert.match(sent.writes, /writes$/);
   assert.equal(sent.headers["x-articula-may"], "edit");
+  assert.equal(sent.headers["x-articula-session"], "s1");
   assert.equal(sent.headers["x-articula-shared"], sent.token);
   assert.equal(sent.headers["x-articula-person"], "ada");
   assert.equal(decodeURIComponent(sent.headers["x-articula-name"]), "Ada Ågren");
@@ -136,22 +139,26 @@ test("the host's permission to run code reaches the server", { skip }, async (t)
   assert.equal(sent.run, "1");
 });
 
-test("a waiting run is asked about any session of its person that is still signed in", { skip }, async (t) => {
+test("a run is asked about the sign-in that started it, not another of its person's", { skip }, async (t) => {
   const { sessions, at } = await shared(t);
   sessions.set("laptop", { ...ada, session: "s1", may: "run" });
   sessions.set("phone", { ...ada, session: "s2", may: "run" });
   await fetch(`${at}/access`, { headers: { "x-who": "phone" } });
-  const sent = await (await fetch(at, { headers: { "x-who": "laptop" } })).json(); // the laptop asked last
-  const may = async () =>
-    (await fetch(sent.hold, { method: "POST", headers: { "x-articula-shared": sent.token }, body: '{"may":"ada"}' }))
-      .status;
-  assert.equal(await may(), 200);
-  sessions.delete("laptop");
-  assert.equal(await may(), 200);
+  const sent = await (await fetch(at, { headers: { "x-who": "laptop" } })).json();
+  const may = async (session: string, actor = "ada") => {
+    const headers = { "x-articula-shared": sent.token };
+    const body = JSON.stringify({ may: actor, session });
+    return (await fetch(sent.hold, { method: "POST", headers, body })).status;
+  };
+  assert.equal(await may("s1"), 200);
+  assert.equal(await may("s1", "ben"), 403);
+  sessions.delete("laptop"); // signed out there, and still in on the phone
+  assert.equal(await may("s1"), 403);
+  assert.equal(await may("s2"), 200);
   sessions.set("phone", { ...ada, session: "s2", may: "edit" });
-  assert.equal(await may(), 403);
+  assert.equal(await may("s2"), 403);
   sessions.delete("phone");
-  assert.equal(await may(), 403);
+  assert.equal(await may("s2"), 403);
 });
 
 test("the socket is passed on, and closed when the person is signed out", { skip }, async (t) => {
@@ -210,6 +217,36 @@ test("a server that never answers ends the start, and says so", { skip }, async 
     mountShared("/hubs/Furuta Lab", { execute: false }, () => undefined, 1500),
     /didn't answer/,
   );
+});
+
+test("a server whose port another program took is started again, and that program is sent nothing", {
+  skip,
+}, async (t) => {
+  // the port the share probes for is taken before the server listens on it, by a program that answers as a shared
+  // server does to who has no token
+  let reached = 0;
+  const held = http.createServer((_req, res) => {
+    reached++;
+    res.writeHead(403).end();
+  });
+  held.listen(0, "127.0.0.1");
+  await once(held, "listening");
+  t.after(() => held.close());
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "share-taken-"));
+  process.env.ARTICULA_SERVER = path.resolve("test/fixtures/share-server.mjs");
+  process.env.FAKE_TAKEN = String((held.address() as AddressInfo).port);
+  process.env.FAKE_TAKEN_ONCE = path.join(folder, "first");
+  t.after(() => {
+    delete process.env.FAKE_TAKEN;
+    delete process.env.FAKE_TAKEN_ONCE;
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  const share = await mountShared("/hubs/Furuta Lab", { execute: false }, (req: IncomingMessage) =>
+    req.headers["x-who"] === "ada" ? ada : undefined,
+  );
+  t.after(() => share.close());
+  assert.equal((await fetch(`http://127.0.0.1:${share.port}/api/file`, { headers: { "x-who": "ada" } })).status, 200);
+  assert.equal(reached, 0, "requests sent to the other program");
 });
 
 async function until(done: () => boolean) {

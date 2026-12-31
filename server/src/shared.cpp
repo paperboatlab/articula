@@ -467,8 +467,8 @@ const std::map<std::string, Rule>& rules() {
 
 // ── The hold ──
 
-// {"held": …} to the share's writer: whether it took it.
-bool tell_writer(const Shared& shared, const json& said) {
+// `said` to the share's writer: the status it answered with, 0 where it didn't.
+int tell_writer(const Shared& shared, const json& said) {
   ix::HttpClient client;
   const auto args = client.createRequest();
   args->extraHeaders[kSharedHeader] = shared.token;
@@ -477,14 +477,22 @@ bool tell_writer(const Shared& shared, const json& said) {
   args->transferTimeout = 5;
   args->followRedirects = false;  // the token goes nowhere else
   const auto answer = client.post(shared.hold_url, said.dump(), args);
-  return answer && answer->errorCode == ix::HttpErrorCode::Ok && answer->statusCode / 100 == 2;
+  return answer && answer->errorCode == ix::HttpErrorCode::Ok ? answer->statusCode : 0;
+}
+
+bool took(int status) { return status / 100 == 2; }
+
+// {"may": …, "session": …}: 200 while they may run code, 403 once not; 200 where there is no front to ask.
+int ask_may(const Shared& shared, const Person& who) {
+  if (shared.hold_url.empty() || who.id.empty()) return 200;
+  return tell_writer(shared, {{"may", who.id}, {"session", who.session}});
 }
 
 }  // namespace
 
-bool still_may_run(const Shared& shared, const std::string& id) {
-  return shared.hold_url.empty() || id.empty() || tell_writer(shared, {{"may", id}});
-}
+bool still_may_run(const Shared& shared, const Person& who) { return took(ask_may(shared, who)); }
+
+bool may_go_on(const Shared& shared, const Person& who) { return ask_may(shared, who) != 403; }
 
 std::optional<Shared> shared_from_env(const fs::path& root) {
   const auto env = [](const char* name) {
@@ -860,6 +868,7 @@ bool reads_only(std::string_view expr) {
                                                      "getVersion",
                                                      "isConnector",
                                                      "isPartial",
+                                                     "isReplaceable",
                                                      "list",
                                                      "uriToFilename"};
   const auto call = plain_call(expr);
@@ -869,14 +878,14 @@ bool reads_only(std::string_view expr) {
 // A `true` the writer didn't take gets no `false`: the writer counts them, and one too many would let go another op's
 // hold. Should it have heard after all, it lets go by itself after its own time.
 Held::Held(const Shared& shared) : shared_(shared) {
-  if (!tell_writer(shared_, {{"held", true}})) throw say("articula.msg.hold-failed");
+  if (!took(tell_writer(shared_, {{"held", true}}))) throw say("articula.msg.hold-failed");
 }
 
 Held::~Held() {
   json said{{"held", false}};
   if (!moved_.empty()) said["moved"] = moved_;
   if (!by_.empty()) said["by"] = by_;
-  if (!tell_writer(shared_, said)) std::cerr << "articula: the shared text stays held until the hold runs out\n";
+  if (!took(tell_writer(shared_, said))) std::cerr << "articula: the shared text stays held until the hold runs out\n";
 }
 
 void Held::moved(const std::vector<Moved>& moved, const std::string& by) {

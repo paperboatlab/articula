@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "ids": [
     {
       "id": "articula.page.start",
@@ -217,6 +217,11 @@
       "id": "articula.msg.omc-stopped",
       "kind": "message",
       "title": "OpenModelica stopped"
+    },
+    {
+      "id": "articula.msg.drop-class",
+      "kind": "message",
+      "title": "{name} was left out: this folder has a {name} already"
     },
     {
       "id": "articula.msg.library-updated",

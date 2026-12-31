@@ -836,3 +836,26 @@ TEST_CASE("A class's icon and diagram are read without running what they call", 
   forget();
   fs::remove_all(dir);
 }
+
+TEST_CASE("the Standard Library's parts name the connectors that are placed from its Interfaces packages",
+          "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  mo::Omc omc(in_tmp());
+  const json parts = op(omc, {{"id", 1}, {"op", "parts"}, {"package", "Modelica"}, {"load", true}});
+  REQUIRE(parts["ok"] == true);
+  const auto has = [&](const char* list, const std::string& cls) {
+    const json& of = parts["result"][list];
+    return std::ranges::find(of, json(cls)) != of.end();
+  };
+  CHECK(has("connectors", "Modelica.Mechanics.Rotational.Interfaces.Flange_a"));
+  CHECK(has("connectors", "Modelica.Blocks.Interfaces.RealInput"));
+  CHECK(has("names", "Modelica.Mechanics.Rotational.Interfaces.Flange_a"));
+  // none that is partial, none of an example's, and no model of such a package
+  for (const char* not_one : {"Modelica.Thermal.HeatTransfer.Interfaces.HeatPort",
+                              "Modelica.Blocks.Examples.BusUsage_Utilities.Interfaces.ControlBus",
+                              "Modelica.Mechanics.Rotational.Interfaces.PartialTwoFlanges"}) {
+    INFO(not_one);
+    CHECK(has("names", not_one));
+    CHECK_FALSE(has("connectors", not_one));
+  }
+}

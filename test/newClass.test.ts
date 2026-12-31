@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultWithin, fileFor, packageName, packageOptions, skeleton } from "../src/shell/newClass.ts";
+import { defaultWithin, extension, fileFor, packageName, packageOptions, skeleton } from "../src/shell/newClass.ts";
 import type { Workspace } from "../src/shell/workspace.ts";
 
 const workspace: Workspace = {
@@ -49,4 +49,15 @@ test("each kind gets its own skeleton, and a base class an extends", () => {
   assert.match(skeleton("connector", "Port", ""), /flow Real i;/);
   assert.match(skeleton("record", "Medium", ""), /record Medium/);
   assert.match(skeleton("function", "F", ""), /algorithm\n  y := u;/);
+});
+
+test("what Extend… writes: an extends, or a short class definition, and no quote left in the comment", () => {
+  assert.equal(
+    extension("block", false, "MyGain", "Pkg", "Modelica.Blocks.Math.Gain", 'A "gain", extended'),
+    'within Pkg;\n\nblock MyGain\n  "A gain, extended"\n  extends Modelica.Blocks.Math.Gain;\nend MyGain;\n',
+  );
+  assert.equal(
+    extension("type", true, "MyAngle", "", "Modelica.Units.SI.Angle", "Angle, extended"),
+    'type MyAngle = Modelica.Units.SI.Angle\n  "Angle, extended";\n',
+  );
 });

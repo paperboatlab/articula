@@ -73,3 +73,75 @@ test("files and a folder dropped on Files from this computer are copied in, and 
     await close();
   }
 });
+
+test("a dropped .mo file or package folder whose name is taken is left out, and said; the rest goes in", {
+  skip,
+  timeout: 300_000,
+}, async () => {
+  const tmp = tempDir("articula-drop-class-");
+  const work = path.join(tmp, "work"),
+    outside = path.join(tmp, "outside");
+  const at = (rel: string) => path.join(work, rel);
+  const put = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  const tank = "model Tank\n  Real x = 1;\nend Tank;\n";
+  put(at("plant/Tank.mo"), tank);
+  put(at("plant/Motor.mo"), "model Motor\nend Motor;\n");
+  put(at("plant/Lib/package.mo"), "package Lib\nend Lib;\n");
+  put(at("plant/data/a.txt"), "the one there");
+  put(at("plant/notes.txt"), "the one there");
+  // as files come: a comment, `within` and words before the class
+  const second = "// class Other\n/* model Other */\nwithin ;\nencapsulated partial model Tank\nend Tank;\n";
+  put(path.join(outside, "Tank.mo"), second);
+  put(path.join(outside, "Motor.mo"), "model Stator\nend Stator;\n"); // holds another class than its name
+  put(path.join(outside, "Pump.mo"), "model Pump\nend Pump;\n");
+  put(path.join(outside, "Lib/package.mo"), "package Lib\nend Lib;\n");
+  put(path.join(outside, "Lib/Part.mo"), "within Lib;\nmodel Part\nend Part;\n");
+  put(path.join(outside, "data/b.txt"), "dropped");
+  put(path.join(outside, "notes.txt"), "dropped");
+  const { page, close } = await startApp(work, tmp);
+  try {
+    const row = (p: string) => page.locator(`.side-files [role=treeitem][data-path="${p}"]`);
+    await row(at("plant")).waitFor({ timeout: 120_000 });
+    const cdp = await page.context().newCDPSession(page);
+    const drop = async (names: string[]) => {
+      // on the folder's own row, which may be open
+      const box = (await row(at("plant")).boundingBox())!;
+      const where = { x: box.x + 40, y: box.y + 8 };
+      const data = { items: [], files: names.map((n) => path.join(outside, n)), dragOperationsMask: 1 };
+      for (const type of ["dragEnter", "dragOver", "drop"] as const)
+        await cdp.send("Input.dispatchDragEvent", { type, ...where, data });
+    };
+    const said = (name: string) =>
+      `${name} was left out: this folder has a ${name} already. Rename one of the two to have both.`;
+    await drop(["Tank.mo"]);
+    await page.locator(".toast", { hasText: said("Tank.mo") }).waitFor({ timeout: 60_000 });
+    if (process.env.PB_SHOTS)
+      for (const theme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: path.join(process.env.PB_SHOTS, `articula-drop-left-out-${theme}.png`) });
+      }
+    await drop(["Lib", "Motor.mo", "Pump.mo", "data", "notes.txt"]);
+    await page.locator(".toast", { hasText: "4 items added to plant" }).waitFor({ timeout: 60_000 });
+    await page.locator(".toast", { hasText: said("Lib") }).waitFor();
+    assert.deepEqual(fs.readdirSync(at("plant")).sort(), [
+      "Lib",
+      "Motor 2.mo",
+      "Motor.mo",
+      "Pump.mo",
+      "Tank.mo",
+      "data",
+      "data 2",
+      "notes 2.txt",
+      "notes.txt",
+    ]);
+    assert.deepEqual(fs.readdirSync(at("plant/Lib")), ["package.mo"], "nothing of the folder left out went in");
+    assert.equal(fs.readFileSync(at("plant/Tank.mo"), "utf8"), tank);
+    assert.equal(fs.readFileSync(at("plant/data 2/b.txt"), "utf8"), "dropped");
+  } finally {
+    await close();
+  }
+});

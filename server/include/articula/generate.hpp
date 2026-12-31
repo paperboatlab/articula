@@ -23,6 +23,8 @@
 #include <string_view>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "articula/omc.hpp"
 
 namespace articula {
@@ -67,6 +69,11 @@ struct GenerateResult {
   std::map<std::string, std::string> files;  // dry only: relative path → text
   bool dry = false;
 };
+
+/** What `model` sets on its parts that its station has as props, as `motor.R`: [{"part", "name", "value", "unit"?}], an
+ *  array's elements each by itself. By generate()'s rule, read off omc's flat model: one that omc evaluates is `final`
+ *  there and none. One that nothing in the station reads, which generate() leaves out, is still among them. */
+nlohmann::json part_settings(Omc& omc, const std::string& model);
 
 GenerateResult generate(Omc& omc, const GenerateOptions& options);
 

@@ -145,6 +145,10 @@ export async function hostAndShare() {
       page.setDefaultTimeout(30_000);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
+      // a computer without the Modelica library is offered it, over the page, until it is answered once: each window
+      // answers for itself, as no scenario may count on one before it having done it
+      const offer = page.getByRole("button", { name: "Not now" });
+      await page.addLocatorHandler(offer, () => offer.click());
       await page.goto(server!.url);
       await openText(page, file);
       return { name: "Host", page, errors };

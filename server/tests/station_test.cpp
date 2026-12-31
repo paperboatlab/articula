@@ -837,6 +837,154 @@ static std::string solver_code(mo::Omc& omc, const fs::path& dir, const std::str
 }
 
 // A four-bar by its two loop equations, its crank at phi as `crank` says: crank 0.3, rod 0.6, arm 0.45, ground 0.5.
+// The station of `name` against OpenModelica's own simulation of it: each output at each of `times`. `inputs` drive the
+// station and keep over each step of 10 ms, as a sampled source's do; `drive` says the same for OpenModelica, one
+// equation a line: `m.u = if time < 0.5 then 0 else 1;`.
+static void check_as_openmodelica(mo::Omc& omc, const fs::path& dir, const std::string& name, const std::string& text,
+                                  const std::vector<std::string>& outputs, const std::vector<double>& times,
+                                  const std::string& inputs = R"({"none", 0.0})", const std::string& drive = "") {
+  INFO(name);
+  const std::string code = solver_code(omc, dir, name, text);
+  const auto run = run_events("om-" + name, code, "", times, 0.01, inputs, true);
+  if (!run) return;
+  INFO(run->out);
+  CHECK(run->ended.empty());
+  std::string reference = name, inside;
+  if (!drive.empty()) {
+    reference = name + "Driven";
+    inside = "m.";
+    std::ofstream(dir / (reference + ".mo")) << "model " << reference << "\n  " << name << " m;\nequation\n"
+                                             << drive << "end " << reference << ";\n";
+    REQUIRE(omc.call("loadFile(" + mo::quote((dir / (reference + ".mo")).generic_string()) + ")") == "true");
+  }
+  const std::string simulated =
+      omc.call("simulate(" + reference + ", stopTime=" + std::to_string(times.back() + 0.1) +
+               ", tolerance=1e-10, numberOfIntervals=20000, fileNamePrefix=\"" + reference + "_om\")");
+  INFO(simulated);
+  for (const double t : times)
+    for (const std::string& output : outputs) {
+      const std::string said = omc.call("val(" + inside + output + ", " + std::to_string(t) + ")");
+      INFO(output << " at " << t << " s, OpenModelica: " << said);
+      REQUIRE((run->y.contains(t) && run->y.at(t).contains(output)));
+      CHECK(run->y.at(t).at(output) == Catch::Approx(std::stod(said)).margin(1e-6));
+    }
+}
+
+TEST_CASE("a station's when-clause fires again after it has moved what it waits for, as in OpenModelica (#183)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-events-again-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // a sawtooth of 30 teeth a second, with nothing else in the model to wake it
+  check_as_openmodelica(omc, dir, "Saw",
+                        "model Saw\n  Real x(start = 0, fixed = true);\n  output Real y;\nequation\n  y = x;\n"
+                        "  der(x) = 30;\n  when x >= 1 then\n    reinit(x, 0);\n  end when;\nend Saw;\n",
+                        {"y"}, {0.02, 0.51, 0.99});
+  // a discrete variable that the when-clause raises past the state that fired it (0.7 a second, so that no crossing
+  // falls on a number a step holds exactly)
+  check_as_openmodelica(omc, dir, "Stairs",
+                        "model Stairs\n  Real x(start = 0, fixed = true);\n"
+                        "  discrete Real limit(start = 1, fixed = true);\n  output Real y = limit;\nequation\n"
+                        "  der(x) = 0.7;\n  when x >= pre(limit) then\n    limit = pre(limit) + 1;\n  end when;\n"
+                        "end Stairs;\n",
+                        {"y"}, {1.0, 2.0, 3.5, 5.0});
+  // a clock of time events, as a PWM's period has one
+  check_as_openmodelica(omc, dir, "Ticks",
+                        "model Ticks\n  discrete Real t0(start = 0, fixed = true);\n"
+                        "  Integer n(start = 0, fixed = true);\n  output Real y;\nequation\n"
+                        "  when time >= pre(t0) + 0.07 then\n    t0 = time;\n    n = pre(n) + 1;\n  end when;\n"
+                        "  y = n;\nend Ticks;\n",
+                        {"y"}, {0.5, 1.0});
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a station's conditions follow an input that jumps or starts away from 0, as in OpenModelica (#183)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-events-input-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // 0, 1 from 0.5 s, -1 from 1 s, 1 from 1.5 s, 3 from 2 s
+  const std::string levels = R"({"u", t < 0.5 ? 0.0 : t < 1.0 ? 1.0 : t < 1.5 ? -1.0 : t < 2.0 ? 1.0 : 3.0})";
+  const std::string same_levels =
+      "  m.u = if time < 0.5 then 0 else if time < 1 then 1 else if time < 1.5 then -1 else if time < 2 then 1 else "
+      "3;\n";
+  const std::vector<double> between{0.25, 0.75, 1.25, 1.75, 2.25};
+  // the same, 1 from the start to 0.5 s and from 1 s
+  const std::string high_first = R"({"u", t < 0.5 ? 1.0 : t < 1.0 ? 0.0 : 1.0})";
+  const std::string same_high_first = "  m.u = if time < 0.5 then 1 else if time < 1 then 0 else 1;\n";
+  const auto check = [&](const std::string& name, const std::string& body, const std::vector<std::string>& outputs,
+                         const std::vector<double>& times, const std::string& inputs, const std::string& drive) {
+    check_as_openmodelica(omc, dir, name, "model " + name + "\n" + body + "end " + name + ";\n", outputs, times, inputs,
+                          drive);
+  };
+  check("If", "  input Real u;\n  output Real y;\nequation\n  y = if u > 0.5 then 1 else 0;\n", {"y"}, between, levels,
+        same_levels);
+  check("IfState",
+        "  input Real u;\n  Real x(start = 0, fixed = true);\n  output Real y = x;\nequation\n  if u > 0.5 then\n"
+        "    der(x) = 1;\n  else\n    der(x) = -1;\n  end if;\n",
+        {"y"}, between, levels, same_levels);
+  check("When",
+        "  input Real u;\n  Integer up(start = 0, fixed = true), down(start = 0, fixed = true);\n"
+        "  output Real y, z;\nequation\n  when u > 0.5 then\n    up = pre(up) + 1;\n  end when;\n"
+        "  when u < -0.5 then\n    down = pre(down) + 1;\n  elsewhen u > 2 then\n    down = pre(down) + 100;\n"
+        "  end when;\n  y = up;\n  z = down;\n",
+        {"y", "z"}, between, levels, same_levels);
+  check("Restarts",
+        "  input Real u;\n  Real x(start = 0, fixed = true);\n  output Real y = x;\nequation\n  der(x) = 1;\n"
+        "  when u > 0.5 then\n    reinit(x, 0);\n  end when;\n",
+        {"y"}, between, levels, same_levels);
+  // a change and the change back in two steps running
+  check("Pulse",
+        "  input Real u;\n  Integer n(start = 0, fixed = true);\n  output Real y;\nequation\n"
+        "  when u > 0.5 then\n    n = pre(n) + 1;\n  end when;\n  y = n;\n",
+        {"y"}, {0.25, 0.75, 1.25}, R"({"u", t >= 0.5 && t < 0.51 ? 1.0 : 0.0})",
+        "  m.u = if time >= 0.5 and time < 0.51 then 1 else 0;\n");
+  check("StartsHigh",
+        "  input Real u;\n  Real x(start = 0, fixed = true);\n  Integer n(start = 0, fixed = true);\n"
+        "  Boolean high;\n  output Real y, z, w;\nequation\n  der(x) = if u > 0.5 then 1 else 0;\n"
+        "  when u > 0.5 then\n    n = pre(n) + 1;\n  end when;\n  high = u > 0.5;\n  y = if high then 1 else 0;\n"
+        "  z = n;\n  w = x;\n",
+        {"y", "z", "w"}, {0.25, 0.75, 1.25}, high_first, same_high_first);
+  // a Boolean input: in an if, a when, change() and edge()
+  const std::string flips = R"({"b", (t >= 0.5 && t < 1.0) || t >= 1.5 ? 1.0 : 0.0})";
+  const std::string same_flips = "  m.b = time >= 0.5 and time < 1 or time >= 1.5;\n";
+  const std::string counted =
+      "  input Boolean b;\n  Integer rises(start = 0, fixed = true), turns(start = 0, fixed = true),\n"
+      "    edges(start = 0, fixed = true);\n  output Real y, z, w, v;\nequation\n"
+      "  when b then\n    rises = pre(rises) + 1;\n  end when;\n  when change(b) then\n    turns = pre(turns) + 1;\n"
+      "  end when;\n  when edge(b) then\n    edges = pre(edges) + 1;\n  end when;\n"
+      "  y = if b then 1 else 0;\n  z = rises;\n  w = turns;\n  v = edges;\n";
+  check("Flag", counted, {"y", "z", "w", "v"}, {0.25, 0.75, 1.25, 1.75}, flips, same_flips);
+  check("FlagStartsSet", counted, {"y", "z", "w", "v"}, {0.25, 0.75, 1.25}, R"({"b", t < 0.5 || t >= 1.0 ? 1.0 : 0.0})",
+        "  m.b = time < 0.5 or time >= 1;\n");
+  check("Count",
+        "  input Integer n;\n  Integer seen(start = 0, fixed = true);\n  output Real y, z;\nequation\n"
+        "  when change(n) then\n    seen = pre(seen) + 1;\n  end when;\n  y = if n > 1 then 1 else 0;\n  z = seen;\n",
+        {"y", "z"}, between, R"({"n", t < 0.5 ? 0.0 : t < 1.0 ? 2.0 : t < 1.5 ? 3.0 : 1.0})",
+        "  m.n = if time < 0.5 then 0 else if time < 1 then 2 else if time < 1.5 then 3 else 1;\n");
+  // a jump that leaves a condition exactly on its threshold: of a Real input, which keeps its value there as in
+  // OpenModelica, and of a discrete variable, which doesn't
+  check("Threshold",
+        "  input Real u;\n  Integer k(start = 3, fixed = true);\n  output Real y, z, w;\nequation\n"
+        "  when time >= 1 then\n    k = 1;\n  end when;\n  y = if u > 0 then 1 else 0;\n"
+        "  z = if u >= 1 then 1 else 0;\n  w = if k > 1 then 1 else 0;\n",
+        {"y", "z", "w"}, {0.25, 0.75, 1.25}, high_first, same_high_first);
+  // A change and back within one step is not seen: a run looks at a step's ends, OpenModelica at the change.
+  const std::string code = solver_code(omc, dir, "Within",
+                                       "model Within\n  input Real u;\n  Integer n(start = 0, fixed = true);\n"
+                                       "  output Real y;\nequation\n  when u > 0.5 then\n    n = pre(n) + 1;\n"
+                                       "  end when;\n  y = n;\nend Within;\n");
+  if (const auto run = run_events("within", code, "", {1.0}, 0.01, R"({"u", t > 0.503 && t < 0.504 ? 1.0 : 0.0})")) {
+    INFO(run->out);
+    CHECK(run->y.at(1.0).at("y") == 0.0);
+  }
+  fs::remove_all(dir);
+}
+
 static std::string driven_four_bar(const std::string& name, const std::string& head, const std::string& crank) {
   return "model " + name + "\n  parameter Real a = 0.3, b = 0.6, c = 0.45, g = 0.5;\n" + head +
          "  Real phi(unit = \"rad\");\n  Real th2(unit = \"rad\", start = 0.9), th3(unit = \"rad\", start = 1.9);\n"
@@ -1283,8 +1431,10 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
   CHECK(code.find("void Articula_CombiTimeTable_restoreState(void*, const double*);\n") != std::string::npos);
   CHECK(code.find("    const TableStates tables = save_tables(p_);\n    try {\n      State& d = discrete();\n") !=
         std::string::npos);
-  CHECK(code.find("      settle(t, x, u, p_, d, which);\n    } catch (...) {\n      restore_tables(p_, tables);\n"
-                  "      throw;\n    }\n  }\n") != std::string::npos);
+  CHECK(code.find("      settle(t, x, u, p_, d, which);\n"
+                  "      seen_.fill(t);  // each as the event iteration left it\n"
+                  "    } catch (...) {\n      restore_tables(p_, tables);\n      throw;\n    }\n  }\n") !=
+        std::string::npos);
   // a station with no time table has none of it
   CHECK(ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml"), "Relay").find("TableStates") ==
         std::string::npos);

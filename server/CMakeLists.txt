@@ -192,6 +192,7 @@ if(ARTICULA_BUILD_TESTS)
     tests/partial_test.cpp
     tests/model_ops_test.cpp
     tests/omc_test.cpp
+    tests/own_folders.cpp
     tests/packages_test.cpp
     tests/posix_test.cpp
     tests/results_test.cpp

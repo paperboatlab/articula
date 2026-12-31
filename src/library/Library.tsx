@@ -9,6 +9,7 @@ import { short } from "../store/looks.ts";
 import { ClassArt } from "./ClassArt.tsx";
 import { type ClassIcon, classIcon, forgetIcons } from "./classIcon.ts";
 import { indexWords } from "./classIndex.ts";
+import { derivation } from "./extend.ts";
 import { holding, type Parts, readInstalled } from "./found.ts";
 import { MSL } from "./needs.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
@@ -356,6 +357,18 @@ function TreeNode({
 export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onHelp, loaded = 0 }: Props) {
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ cls: string; at: ActionPoint; from: Element | null } | null>(null);
+  // the class last found to give nothing over to another (extend.ts): its menu offers no Extend
+  const [sealed, setSealed] = useState("");
+  const menuFor = menu?.cls;
+  useEffect(() => {
+    if (!menuFor) return;
+    let live = true;
+    derivation(omc, menuFor).then(
+      (d) => live && setSealed(d.by ? "" : menuFor),
+      () => undefined,
+    );
+    return () => void (live = false);
+  }, [omc, menuFor]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [mine, setMine] = useState<string[]>([]);
   const [minePackages, setMinePackages] = useState<Record<string, string[]>>({});
@@ -470,6 +483,9 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
   );
 
   const projectSet = useMemo(() => new Set(offered), [offered]);
+  // of the classes an Examples, Interfaces or Types package has, the connectors are among the parts, and placed (classes.ts)
+  const placed = useMemo(() => new Set(index.names), [index.names]);
+  const onlyOpened = (cls: string) => opensOnly(cls) && !placed.has(cls);
   const paths = useMemo(
     () => allItems.map((i) => (projectSet.has(i.full) ? `${PROJECT}.${i.full}` : i.full)),
     [allItems, projectSet],
@@ -559,7 +575,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
                     item={item}
                     omc={omc}
                     onPlace={onPlace}
-                    opens={opensOnly(item.full) ? (cls) => onOpenClass?.(cls) : undefined}
+                    opens={onlyOpened(item.full) ? (cls) => onOpenClass?.(cls) : undefined}
                     unsaid={unsaid}
                     onMenu={onOpenClass && ((cls, at) => setMenu({ cls, at, from: document.activeElement }))}
                   />
@@ -591,7 +607,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
           restoreFocusTo={menu.from as HTMLElement | null}
           onClose={() => setMenu(null)}
           entries={[
-            ...(opensOnly(menu.cls)
+            ...(onlyOpened(menu.cls)
               ? []
               : [
                   {
@@ -606,11 +622,11 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
             {
               id: "open",
               label: "Open (read-only)",
-              meta: opensOnly(menu.cls) ? "double-click" : undefined,
+              meta: onlyOpened(menu.cls) ? "double-click" : undefined,
               run: () => onOpenClass?.(menu.cls),
             },
             { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },
-            { id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) },
+            ...(sealed === menu.cls ? [] : [{ id: "extend", label: "Extend…", run: () => onExtend?.(menu.cls) }]),
             "-",
             { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },
             { id: "copy", label: "Copy name", run: () => void copyText(menu.cls) },

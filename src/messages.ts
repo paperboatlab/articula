@@ -28,6 +28,19 @@ export const MESSAGES = msg([
     fix: "Carry on: the next call starts a new one. The Console (Ctrl `) has what omc said last.",
   },
 
+  // ── files dropped from outside ──
+  {
+    id: "articula.msg.drop-class",
+    level: "error",
+    from: "page",
+    title: "{name} was left out: this folder has a {name} already",
+    detail: "Rename one of the two to have both.",
+    params: { name: "the .mo file or package folder that was dropped" },
+    meaning:
+      "A .mo file or a package folder was dropped on Files where one of its name is. Under another name it would hold the same class as the one there, so it was not added; the rest of the drop was.",
+    fix: "Rename one of the two, the file and the class in it, and drop it again.",
+  },
+
   // ── libraries ──
   {
     id: "articula.msg.library-updated",
@@ -112,8 +125,9 @@ export const MESSAGES = msg([
     from: "page",
     title: "{cls} isn't a part to place: double-click it in the Library to open it",
     params: { cls: "the class" },
-    meaning: "The Modelica Standard Library's examples, interfaces and types are there to open, read and extend.",
-    fix: "Double-click it in the Library; its menu there has Extend into a new model…, which starts one from it.",
+    meaning:
+      "The Modelica Standard Library's examples, partial models and types are there to open, read and extend. Its connectors are placed as parts are.",
+    fix: "Double-click it in the Library; its menu there has Extend…, which starts a class of yours from it.",
   },
   {
     id: "articula.msg.library-loaded",

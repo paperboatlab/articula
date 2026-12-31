@@ -1042,6 +1042,7 @@ TEST_CASE("the allow-list has what the canvas reads and edits, and nothing that 
   CHECK(mo::allowed(R"(getComponentModifierNames(M, "R1"))"));
   CHECK(mo::allowed("getNthConnectionAnnotation(M, 1)"));
   CHECK(mo::allowed("getClassRestriction(Modelica.Electrical.Analog.Basic.Resistor)"));
+  CHECK(mo::allowed("isReplaceable(Modelica.Media.Interfaces.PartialMedium.density)"));
   CHECK(mo::allowed("getModelInstance(M)"));  // an open reads the model whole in one call (#97)
   CHECK(mo::allowed("setComponentModifierValue(M, R1.R, $Code(=10))"));
   CHECK(mo::allowed(

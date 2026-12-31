@@ -1,4 +1,5 @@
 // The Articula behind the front: the installed app's share/gateway.mjs, or a stand-in while this checkout has none.
+import "../ownFolders.ts";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";

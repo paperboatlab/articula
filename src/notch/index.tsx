@@ -178,6 +178,11 @@ export function RunNotch({
     };
   }, [omc, modelName, modelSignature, api.model]);
 
+  // "not checked" for code that omc was not to evaluate: once the server may evaluate it (Allow, or a run or an export,
+  // which allow it), the count is asked for
+  const heldNow = useRef(false);
+  useEffect(() => omc.onCode((refused) => void (!refused && heldNow.current && setRevision((r) => r + 1))), [omc]);
+
   const parts = api.model.components;
   useEffect(() => {
     let live = true;
@@ -212,6 +217,7 @@ export function RunNotch({
   const isBalanced = balance.kind === "balanced";
   // omc wasn't asked (the folder's code is held): no count to be wrong, and a run, which allows the code, isn't kept back
   const held = balance.kind === "error" && !!balance.held;
+  heldNow.current = held;
   const unbalanced = !isBalanced && !held && !balancing;
   useEffect(() => onUnbalanced?.(unbalanced), [unbalanced]); // eslint-disable-line react-hooks/exhaustive-deps
 

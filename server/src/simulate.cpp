@@ -508,8 +508,21 @@ std::string sh_word(const std::string& s) {
 
 }  // namespace
 
+std::vector<std::string> names_in(std::string_view list) {
+  std::vector<std::string> out(1);
+  int depth = 0;
+  for (const char c : list) {
+    depth += c == '[' || c == '(' ? 1 : c == ']' || c == ')' ? -1 : 0;
+    if (c == ',' && depth == 0) out.emplace_back();
+    else if (c != ' ') out.back() += c;
+  }
+  std::erase(out, "");
+  return out;
+}
+
 std::string override_list(const json& given, const std::string& prefix) {
-  static const std::regex name(R"([A-Za-z_][A-Za-z0-9_.\[\]]*)"), number(R"([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)");
+  static const std::regex name(R"([A-Za-z_]([A-Za-z0-9_.]|\[[A-Za-z0-9_.,]+\])*)"),
+      number(R"([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)");
   std::string out;
   for (const auto& [k, v] : given.items()) {
     const std::string value = v.is_string() ? v.get<std::string>() : v.is_number() ? v.dump() : "";
@@ -553,8 +566,7 @@ RunFlags own_flags(Omc& omc, const std::string& model, json& given) {
   }
   if (const auto kept = own.extract("override"); kept) {
     std::map<std::string, std::string> values;
-    std::istringstream parts(kept.mapped());
-    for (std::string part; std::getline(parts, part, ',');)
+    for (const std::string& part : names_in(kept.mapped()))
       if (const auto eq = part.find('='); eq != std::string::npos)
         values[trim(part.substr(0, eq))] = trim(part.substr(eq + 1));
     for (const auto& [name, value] : values) {
@@ -933,7 +945,8 @@ struct Wired {
 
 /** What a run holds each Real, Integer and Boolean input at while no stimulus is set, for its row: {"u": [5]}, an array's
     elements in order, 1 for true; with a board, the pins its station gets as inputs (`pins`) and as outputs (`outs`),
-    their `units` where they have one, or `refused`, why it gets none.
+    their `units` where they have one, or `refused`, why it gets none. `parts`: the settings its station has from what
+    the model sets on its parts (part_settings).
     Worked out once for the code as omc holds it: a large model takes omc seconds, and each window that shows the rows
     asks. */
 json op_inputs(Omc& omc, const json& in) {
@@ -964,7 +977,10 @@ json op_inputs(Omc& omc, const json& in) {
     if (!wired.rig.units.empty()) reply["units"] = wired.rig.units;
   }
   if (!wired.refused.empty()) reply["refused"] = wired.refused;
-  if (!held.empty()) {  // none may be for want of a library, which is no part of the state
+  try {
+    if (json parts = part_settings(omc, model); !parts.empty()) reply["parts"] = std::move(parts);
+  } catch (const Said&) {}  // code that may not run here: no station is exported either, and the rest is answered
+  if (!held.empty() || reply.contains("parts")) {  // none may be for want of a library, which is no part of the state
     const std::lock_guard lock(simulate.held_mutex);
     simulate.held[model] = {state, reply};
   }
@@ -1045,8 +1061,9 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   const json job = in.value("job", json());
   Stops::Going going(server_state().stops, session.person,
                      job.is_string() ? std::optional(job.get<std::string>()) : std::nullopt, false);
-  std::atomic<bool> gone = false;  // its page
-  std::optional<bool> stopped;     // whether a Stop came while it ran; none while it isn't over
+  std::atomic<bool> gone = false;   // its page
+  std::atomic<bool> begun = false;  // a shared hub's: its turn has come
+  std::optional<bool> stopped;      // whether a Stop came while it ran; none while it isn't over
   RunLog log;
   json messages = json::array();  // what the program said, for the window's Messages
   // While omc works, say whether it compiles or simulates, up to which time, and what the program says (progress pushes
@@ -1077,6 +1094,11 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
         op_cancel(omc, going.stop());
         return;
       }
+      // A shared hub's ends, as by Stop, with the sign-in of who started it: they signed out, were taken out or may not
+      // run code any more. The front is asked about once a second.
+      if (shared && begun && turn % 7 == 0 && !going.stopped() && !may_go_on(*server_state().shared, session.person) &&
+          server_state().stops.stop(going.stop()))
+        op_cancel(omc, going.stop());
       const auto procs = run_processes(omc);
       const bool simulator = std::ranges::any_of(procs, &RunProc::simulator);
       // the time twice a second; rows in the file are a simulation also where no process shows (a podman machine)
@@ -1104,8 +1126,9 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       // omc holds one class of a name: none of another file comes in from here to the run's end
       const auto alone = omc.alone();
       if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
-        // their right to run may have been taken away while it waited: then it doesn't start
-        if (!still_may_run(*server_state().shared, session.person.id)) throw say("articula.msg.needs-run");
+        // they may have signed out or lost the right to run while it waited: then it doesn't start
+        if (!still_may_run(*server_state().shared, session.person)) throw say("articula.msg.needs-run");
+        begun = true;
         omc.read_again();
         if (!from.empty() && !class_is_from(omc, model, from)) load_file(omc, from);
         load_named(omc);

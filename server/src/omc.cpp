@@ -1576,6 +1576,7 @@ const std::vector<std::string>& allowed_calls() {
       "getVersion",
       "getErrorString",  // read-only, how a client words a failed call
       "isPartial",
+      "isReplaceable",  // read-only: Extend… isn't offered on a replaceable class
       "getSourceFile",
       "getClassComment",
       "getDocumentationAnnotation",  // read-only: the library tree, open and Help

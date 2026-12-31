@@ -5,8 +5,8 @@ import { PART_WORDS } from "../shell/searchWords.ts";
 import { KNOWN_METADATA } from "./classes.ts";
 import type { Part } from "./found.ts";
 
-/** The Standard Library's examples, interfaces and types: rows that open, read-only, under their own heading, so that
- *  the parts' rows stay parts (#170). */
+/** The Standard Library's examples, interfaces and types that aren't placed: rows that open, read-only, under their own
+ *  heading, so that the parts' rows stay parts (#170). */
 export const classItems = (
   classes: readonly string[],
   open: (cls: string) => void,

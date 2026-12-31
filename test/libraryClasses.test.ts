@@ -8,6 +8,8 @@ import {
   searchComponents,
   packageCounts,
   isPart,
+  flat,
+  toOpen,
   opensOnly,
   treeCounts,
   type ComponentCardItem,
@@ -172,6 +174,21 @@ test("library: the Standard Library's examples, interfaces and types are opened,
     [true, false],
     "a part stays one",
   );
+});
+
+test("library: the connectors of an Interfaces package are parts, where the server names them", async () => {
+  const names = [
+    "Modelica.Mechanics.Rotational.Interfaces.Flange_a",
+    "Modelica.Mechanics.Rotational.Interfaces.PartialTwoFlanges",
+    "Modelica.Mechanics.Rotational.Components.Spring",
+    "Modelica.Icons.SignalBus",
+  ];
+  const omc = {
+    call: async () => "",
+    op: async <T>() => ({ names, connectors: [names[0]!, names[3]!] }) as T,
+  };
+  assert.deepEqual(await flat(omc, "Modelica"), [names[0], names[2]], "a hidden one stays hidden");
+  assert.deepEqual(await toOpen(omc), [names[1]]);
 });
 
 test("library: the tree's numbers count parts, and what is opened from its own package down (#170)", () => {

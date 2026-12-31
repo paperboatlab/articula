@@ -19,11 +19,12 @@ import {
   type TransferKind,
   type TransferMode,
 } from "@paperboatlab/ui";
-import { type CsvCell, CsvParser, PbrError } from "@paperboatlab/ui/pbr";
+import { csvFileRows, PbrError } from "@paperboatlab/ui/pbr";
 import { parse as parseToml } from "smol-toml";
 import type { Of, OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
+import { settings } from "../simulate/solver.ts";
 import type { Actions } from "../store/index.tsx";
 import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
@@ -191,13 +192,10 @@ type Opts = {
 /** `alpha0=0, km = 0.04` → {alpha0: "0", km: "0.04"}; a part that isn't name=number is the error. */
 export function parseSet(text: string): { set: Record<string, string>; bad?: string } {
   const set: Record<string, string> = {};
-  for (const part of text
-    .split(",")
-    .map((p) => p.trim())
-    .filter(Boolean)) {
-    const m = /^([A-Za-z_][\w.[\]]*)\s*=\s*([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)$/.exec(part);
+  for (const part of settings(text)) {
+    const m = /^([A-Za-z_](?:[\w.]|\[[\w., ]+\])*)\s*=\s*([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)$/.exec(part);
     if (!m) return { set, bad: part };
-    set[m[1]] = m[2];
+    set[m[1].replace(/ /g, "")] = m[2];
   }
   return { set };
 }
@@ -252,31 +250,10 @@ const ROWS = 100_000,
 /** A number as a CSV cell may write it: 3, -0.5, .5, 1e-3, +2. */
 const csvNumber = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
-/** A quoted cell with spaces round it: the kit's reader takes none outside the quotes, nor the mark that some programs
- *  put before the first one. */
-const SPACED = /(^|[,\n])[^\S\r\n]*("[^"]*(?:""[^"]*)*")[^\S\r\n]*(?=[,\r\n]|$)/g;
-
-/** A CSV's rows by the kit's reader, blank lines left out: each one's cells without the spaces round them, and the
- *  line of the file that it starts on. A quote out of place is a PbrError. */
-export function* csvRows(text: string) {
-  const parser = new CsvParser();
-  let line = 1;
-  const taken = function* (rows: CsvCell[][]) {
-    for (const row of rows) {
-      const cells = row.map((c) => c?.trim() ?? "");
-      if (cells.length > 1 || cells[0]) yield { line, cells };
-      line += row.join("").split("\n").length; // a quoted cell may hold line breaks
-    }
-  };
-  // a line at a time: who wants only the columns' names reads no further
-  for (const [part] of text.replace(SPACED, "$1$2").matchAll(/[^\n]*\n?/g)) yield* taken(parser.push(part));
-  yield* taken(parser.end(true));
-}
-
 /** A CSV's columns' names, its first row; none where that can't be read, and Import says why. */
 function csvHead(text = ""): string[] {
   try {
-    return csvRows(text).next().value?.cells ?? [];
+    return csvFileRows(text).next().value?.cells ?? [];
   } catch {
     return [];
   }
@@ -296,7 +273,7 @@ export function tableMods(
   let width = 0; // the header's
   const rows: string[][] = [];
   try {
-    for (const { line, cells } of csvRows(text)) {
+    for (const { line, cells } of csvFileRows(text)) {
       if (!width) {
         width = cells.length;
         continue;

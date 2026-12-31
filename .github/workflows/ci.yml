@@ -1,7 +1,8 @@
 name: ci
 
 # A pull request and the merge queue run the quick jobs and `ready`, the one check a merge needs. A push to main and a run
-# started by hand (on any branch) run the slow jobs too: run it by hand before merging a change that touches them. No job
+# started by hand (on any branch) run the slow jobs too: run it by hand before merging a change that touches them. A push
+# to main leaves the quick jobs out when the queue's run of the very commit was green (job `changes`). No job
 # here is macOS's: GitHub often has no Mac, so that one is mac.yml's. By hand with `browser`, only the browser tests of
 # those files run: `gh workflow run ci.yml --ref <branch> -f browser='hubSwitch|loopWire'`.
 on:
@@ -23,9 +24,39 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref_type != 'tag' }}
 
 jobs:
+  # what this run need not do: on main, what the merge queue ran on the very commit; on a pull request, the server's job
+  # when nothing it tests changed
+  changes:
+    name: what runs
+    if: ${{ !inputs.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # ci.yml's runs, for `tested`
+    outputs:
+      queued: ${{ steps.tested.outputs.queued }}
+      server: ${{ steps.files.outputs.server }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }  # a pull request's base too
+      - id: tested
+        uses: paperboatlab/paperboat/.github/actions/tested@1e0634e351013aa0ee822d97d713fcececc4f648
+      # false only when all a pull request into main changes is what neither the server's build nor its tests read. The
+      # list is of what may be left out, so a new file runs the server. package.json stays in: CMake reads it
+      - id: files
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'together/') }}
+        continue-on-error: true  # if it fails, there is no output and the server's job runs
+        run: |
+          rest=$(git diff --name-only HEAD^1 HEAD -- ':!src' ':!test' ':!public' ':!shots' ':!docs' \
+            ':!README.md' ':!ARCHITECTURE.md' ':!CONTRIBUTING.md' ':!package-lock.json' ':!biome.jsonc')
+          export=$(git diff --name-only HEAD^1 HEAD -- docs/export)  # the server says what these say
+          [ -n "$rest$export" ] || echo server=false >> "$GITHUB_OUTPUT"
+
   ui:
     name: Page (typecheck, tests, build)
-    if: ${{ !inputs.browser }}
+    needs: changes
+    if: ${{ !cancelled() && !inputs.browser && needs.changes.outputs.queued != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -48,9 +79,14 @@ jobs:
   # harness's own scenarios run, against a stand-in, and the others say what they need.
   shared:
     name: Shared hub (three people, end to end)
-    if: ${{ !inputs.browser }}
+    needs: changes
+    if: ${{ !cancelled() && !inputs.browser && needs.changes.outputs.queued != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false  # every scenario runs, whatever the other half found
+      matrix:
+        half: [1, 2]  # the test files split in two by Node: one job takes over 15 minutes
     env:
       CXX: g++-14
       CC: gcc-14
@@ -113,15 +149,15 @@ jobs:
           npm ci -w @paperboat/share && npm run build -w @paperboat/share
           echo "ARTICULA_SHARE_GATEWAY=$PWD/apps/share/dist/main.mjs" >> "$GITHUB_ENV"
           echo "ARTICULA_SHARE_APPS=$RUNNER_TEMP/share" >> "$GITHUB_ENV"
-      - run: scripts/test-shared.sh
+      - run: scripts/test-shared.sh --test-shard=${{ matrix.half }}/2
       # the search lists the Standard Library's parts, so the guest's search needs it. Installed only now: every window of
       # a computer that has it reads it, which made each scenario above some seconds slower
-      - if: hashFiles('share/gateway.ts') != ''
+      - if: ${{ matrix.half == 1 && hashFiles('share/gateway.ts') != '' }}
         name: A guest's search, with the Standard Library
         run: |
           scripts/sandbox.sh -- paperboat package install modelica-standard-library
           scripts/sandbox.sh -- nice -n 15 node --test test/shared/search.test.ts
-      - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
+      - if: ${{ always() && matrix.half == 1 && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/ccache
@@ -132,7 +168,8 @@ jobs:
   # export must read with no connection (scripts/docs-offline.ts)
   docs:
     name: Docs (hub check, offline)
-    if: ${{ !inputs.browser }}
+    needs: changes
+    if: ${{ !cancelled() && !inputs.browser && needs.changes.outputs.queued != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -147,7 +184,8 @@ jobs:
   server:
     # omc comes from paperboatd (the omc runtime); without it the [omc] tests skip and the rest run.
     name: Server (build, tests)
-    if: ${{ !inputs.browser }}
+    needs: changes
+    if: ${{ !cancelled() && !inputs.browser && needs.changes.outputs.queued != 'true' && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -168,7 +206,7 @@ jobs:
       - uses: ./.github/actions/cmake-downloads
       - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
-      - run: scripts/build-pbr-service.sh >> "$GITHUB_ENV" # the tests of /__paperboat/pbr
+      - run: scripts/build-pbr-service.sh -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache >> "$GITHUB_ENV" # the tests of /__paperboat/pbr
       # with TMPDIR behind a link, as a Mac's sandbox has it: a folder reached through a link is one to the tests too
       - run: scripts/sandbox.sh -- bash -c 'mkdir -p "$TMPDIR/r" && ln -sfn r "$TMPDIR/l" && TMPDIR="$TMPDIR/l" exec server/build/articula_tests'
       - if: ${{ always() && github.ref == 'refs/heads/main' && steps.ccache.outcome == 'success' }}
@@ -179,12 +217,18 @@ jobs:
 
   # the server's tests that need omc (the generator against omc, a model's ops, Simulate): OpenModelica runs in a container,
   # leased from the paperboatd of paperboat-cli, in the sandbox's own podman store (#377). The image is pulled each run.
+  # Only they, tagged [omc], and [paperboat] (needs the installed command) run here: the job `server` runs the others
   server-omc:
     name: Server (omc in a container)
+    needs: changes
     # a bundle of reviewed changes (branch together/…) runs it before the merge; other pull requests leave it to main
-    if: ${{ !inputs.browser && (startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) }}
+    if: ${{ !cancelled() && !inputs.browser && (startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false  # both parts say what fails in them
+      matrix:
+        half: [1, 2]
     env:
       CXX: g++-14
       CC: gcc-14
@@ -203,7 +247,7 @@ jobs:
           podman info --format '{{.Host.Security.Rootless}} {{.Store.GraphDriverName}}'
       # what Paperboat knows of Articula: every problem app.toml has, said by that release
       - run: paperboat app check .
-      - uses: actions/cache/restore@v4 # the same build as the server job, which saves it
+      - uses: actions/cache/restore@v4 # the same build as the server job, which saves it (below, where it is left out)
         with:
           path: ~/.cache/ccache
           key: ccache-server-${{ github.sha }}
@@ -213,8 +257,19 @@ jobs:
       - uses: ./.github/actions/cmake-downloads
       - run: cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARTICULA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - run: cmake --build server/build
+      # main leaves the job `server` out after the queue: its ccache, the results service's too, is saved here
+      - if: ${{ needs.changes.outputs.queued == 'true' && matrix.half == 1 }}
+        run: scripts/build-pbr-service.sh -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache > /dev/null
+      - if: ${{ needs.changes.outputs.queued == 'true' && matrix.half == 1 }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-server-${{ github.sha }}
+      # the same seed in both halves, or their random orders would leave cases out
       - name: Tests with omc
-        run: scripts/sandbox.sh -- server/build/articula_tests
+        run: >-
+          scripts/sandbox.sh -- server/build/articula_tests "[omc],[paperboat]"
+          --shard-count ${{ strategy.job-total }} --shard-index ${{ strategy.job-index }} --rng-seed ${{ github.run_number }}
       - name: What omc left
         if: failure()
         run: |
@@ -226,8 +281,9 @@ jobs:
   # (test/browser.ts), which the `ui` job leaves out. In a few parts, each with a server built from the server job's cache
   browser-omc:
     name: Browser (the built app with omc)
+    needs: changes
     # when `server-omc` runs
-    if: ${{ startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+    if: ${{ !cancelled() && (startsWith(github.head_ref, 'together/') || (github.event_name != 'pull_request' && github.event_name != 'merge_group')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -253,7 +309,7 @@ jobs:
           cd "$RUNNER_TEMP"
           gh release download "$PAPERBOAT_VERSION" -R paperboatlab/paperboat -p 'paperboat-cli_*_amd64.deb' -p 'paperboat-devel_*_amd64.deb'
           sudo apt-get install -y --no-install-recommends ./paperboat-devel_*_amd64.deb ./paperboat-cli_*_amd64.deb
-      - uses: actions/cache/restore@v4 # the same build as the server job, which saves it
+      - uses: actions/cache/restore@v4 # the server's objects, saved on main
         with:
           path: ~/.cache/ccache
           key: ccache-server-${{ github.sha }}
@@ -263,6 +319,12 @@ jobs:
         run: |
           cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
           cmake --build server/build --target articula-server
+      # main leaves the job `shared` out after the queue: this is its build, so its ccache is saved here
+      - if: ${{ needs.changes.outputs.queued == 'true' && matrix.part == 1 }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-shared-${{ github.sha }}
       - name: Fetch omc and the Modelica library # here, not inside a test, which has its own time
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -286,16 +348,22 @@ jobs:
             [ -f "$f" ] && { echo "::group::$f"; tail -n 60 "$f"; echo "::endgroup::"; }
           done || true
 
-  # the one required check: passes only when every quick job did. A failed, cancelled or skipped one fails it
+  # the one required check: passes only when every quick job did, or was left out on purpose. A failed or cancelled one
+  # fails it
   ready:
     name: ready
     if: ${{ always() && !inputs.browser }}
-    needs: [ui, shared, docs, server]
+    needs: [changes, ui, shared, docs, server]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          QUEUED: ${{ needs.changes.outputs.queued }}
+          SERVER: ${{ needs.changes.outputs.server }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
+          jq -e --arg queued "$QUEUED" --arg server "$SERVER" '
+            all(to_entries[]; .value.result == "success" or (.value.result == "skipped" and (
+              (.key != "changes" and $queued == "true")
+              or (.key == "server" and $server == "false"))))' <<< "$NEEDS" > /dev/null

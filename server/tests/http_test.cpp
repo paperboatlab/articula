@@ -1,6 +1,8 @@
 // The server over HTTP: who it answers, and Screenshot's Save.
 #include "support.hpp"
 
+#include "../src/ops.hpp"
+
 #if defined(ARTICULA_SERVER_BIN) && !defined(_WIN32)
 // Only this computer (as Julix, Malachite and Simplicial): the server answers a Host of its own name at its port,
 // and a page of its own (Origin), never another site's page nor a site whose DNS rebinds its name to 127.0.0.1.
@@ -263,6 +265,24 @@ struct Killed {
   ~Killed() { ::kill(pid, SIGKILL), ::waitpid(pid, nullptr, 0); }
 };
 
+/** In the server's process, before it is one: what it says goes into a file of its test's. */
+void say_into(const fs::path& said) {
+  if (std::freopen(said.c_str(), "w", stdout)) ::dup2(STDOUT_FILENO, STDERR_FILENO);
+}
+
+/** Waits for the server to answer. One that doesn't within 10 s fails its test here, with what it said. */
+void await_server(pid_t pid, int port, const fs::path& said) {
+  const std::string here = "127.0.0.1:" + std::to_string(port);
+  for (int i = 0; i < 100; ++i) {
+    if (!status_of(port, "GET", "/", here).empty()) return;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  ::kill(pid, SIGKILL);
+  std::ifstream in(said);
+  const std::string words{std::istreambuf_iterator<char>(in), {}};
+  FAIL("no server on port " << port << " after 10 s; it said:\n" << words);
+}
+
 }  // namespace
 
 TEST_CASE("the server answers only this computer: its own name and its own page", "[server]") {
@@ -279,7 +299,7 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
   std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string()
                      << "'\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
-  const int port = 31000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
@@ -288,14 +308,13 @@ TEST_CASE("the server answers only this computer: its own name and its own page"
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const std::string p = std::to_string(port), here = "127.0.0.1:" + p;
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp / "server.log");
 
   // its own page loads, by any of this computer's names, and its socket works from it
   for (const std::string& name : {here, "localhost:" + p, "[::1]:" + p}) {
@@ -409,7 +428,7 @@ TEST_CASE("the server answers the user it runs as, and a second user of the comp
   std::ofstream(cli) << "#!/bin/sh\n[ \"$1 $2\" = \"settings set\" ] && cat > '" << written.string()
                      << "'\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
-  const int port = 31000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
@@ -417,7 +436,7 @@ TEST_CASE("the server answers the user it runs as, and a second user of the comp
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp.path / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp.path / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
+    say_into(tmp.path / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp.path / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
@@ -425,8 +444,7 @@ TEST_CASE("the server answers the user it runs as, and a second user of the comp
   const Killed server{pid};
   const std::string here = "127.0.0.1:" + std::to_string(port),
                     sentence = "This Articula belongs to another user of this computer.\n";
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp.path / "server.log");
 
   const std::string page = "GET / HTTP/1.1\r\nHost: " + here + "\r\nConnection: close\r\n\r\n";
   CHECK(answer_to("", port, page, tmp.path).ends_with("<title>Articula</title>"));
@@ -454,7 +472,7 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
   const fs::path cli = tmp / "paperboat";
   std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
-  const int port = 32000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
@@ -462,14 +480,13 @@ TEST_CASE("Screenshot and annotate's Save writes into the open folder's screensh
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), work.c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const std::string here = "127.0.0.1:" + std::to_string(port), origin = "http://" + here;
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp / "server.log");
   const auto save = [&](const std::string& name, const std::string& body) {
     return status_of(port, "POST", "/api/screenshot?name=" + name, here, origin, body);
   };
@@ -563,7 +580,7 @@ TEST_CASE("GET /api/file reads a file of the workspace for the preview, and noth
   const fs::path cli = tmp / "paperboat";
   std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
-  const int port = 32000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
@@ -571,14 +588,13 @@ TEST_CASE("GET /api/file reads a file of the workspace for the preview, and noth
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), work.c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const std::string here = "127.0.0.1:" + std::to_string(port);
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp / "server.log");
   const auto get = [&](const std::string& path) { return answer_of(port, "GET", "/api/file?path=" + path, here); };
   const auto body = [](const std::string& answer) { return answer.substr(answer.find("\r\n\r\n") + 4); };
 
@@ -638,7 +654,7 @@ TEST_CASE("a switch is heard by the other pages, and the folder before reads and
       if (const int c = ::accept(listener, nullptr, nullptr); c >= 0) ::close(c);
     }
   });
-  const int port = 33000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
@@ -646,15 +662,13 @@ TEST_CASE("a switch is heard by the other pages, and the folder before reads and
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
-    std::freopen("/dev/null", "w", stderr);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), alpha.c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const std::string here = "127.0.0.1:" + std::to_string(port);
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp / "server.log");
   struct Page {
     ix::WebSocket ws;
     std::mutex mutex;
@@ -777,7 +791,7 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
       if (const int c = ::accept(listener, nullptr, nullptr); c >= 0) ::close(c);
     }
   });
-  const int port = 34000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
@@ -786,15 +800,13 @@ TEST_CASE("make_machine runs beside the connection's other calls, says each line
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("TMPDIR", (tmp / "temp").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
-    std::freopen("/dev/null", "w", stderr);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const std::string here = "127.0.0.1:" + std::to_string(port);
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp / "server.log");
   ix::WebSocket ws;
   ws.setUrl("ws://" + here);
   ws.disableAutomaticReconnection();
@@ -906,22 +918,20 @@ TEST_CASE("a failed omc's status says why in paperboatd's words (#268)", "[serve
   fs::permissions(cli, fs::perms::owner_all);
   const std::string why = "no backend can run omc@1.27.1: podman: podman is not installed; native: omc is not on PATH";
   const NoBackend paperboatd(tmp / "run", why);
-  const int port = 33000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
-    std::freopen("/dev/null", "w", stderr);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const std::string here = "127.0.0.1:" + std::to_string(port);
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp / "server.log");
   // a page's socket: the failed status, pushed as omc fails or sent as it opens, carries paperboatd's words
   const auto failed_status = [&] {
     ix::WebSocket ws;
@@ -970,7 +980,7 @@ TEST_CASE("a message whose op is not a word is answered an error, and the server
   const fs::path cli = tmp / "paperboat";
   std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
-  const int port = 35000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
@@ -978,15 +988,13 @@ TEST_CASE("a message whose op is not a word is answered an error, and the server
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
-    std::freopen("/dev/null", "w", stderr);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const std::string here = "127.0.0.1:" + std::to_string(port);
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp / "server.log");
   ix::WebSocket ws;
   ws.setUrl("ws://" + here);
   ws.disableAutomaticReconnection();
@@ -1057,23 +1065,21 @@ TEST_CASE("pages that go away as a status is pushed to them leave the server ans
   std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
   const NoBackend paperboatd(tmp / "run", "no backend can run omc");
-  const int port = 36000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
-    std::freopen("/dev/null", "w", stderr);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const Killed server{pid};
   const std::string here = "127.0.0.1:" + std::to_string(port);
-  for (int i = 0; i < 100 && status_of(port, "GET", "/", here).empty(); ++i)
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  await_server(pid, port, tmp / "server.log");
   // one page that stays and asks omc for something over and over: two pushes to every page each time
   ix::WebSocket asking;
   asking.setUrl("ws://" + here);
@@ -1128,22 +1134,22 @@ TEST_CASE("a page that reads nothing keeps no other page waiting, and is let go 
   std::ofstream(cli) << "#!/bin/sh\necho '{}'\n";
   fs::permissions(cli, fs::perms::owner_all);
   const NoBackend paperboatd(tmp / "run", "no backend can run omc");
-  const int port = 37000 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 900);
+  const int port = mo::free_port();
   const pid_t pid = fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
     setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
     setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
     setenv("PAPERBOAT_BIN", cli.c_str(), 1);
-    std::freopen("/dev/null", "w", stdout);
-    std::freopen("/dev/null", "w", stderr);
+    say_into(tmp / "server.log");
     execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", std::to_string(port).c_str(), "--app",
           (tmp / "dist").c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }
   const Killed server{pid};
   const std::string here = "127.0.0.1:" + std::to_string(port);
-  for (int i = 0; i < 100 && (status_of(port, "GET", "/", here).empty() || paperboatd.subscribed < 0); ++i)
+  await_server(pid, port, tmp / "server.log");
+  for (int i = 0; i < 100 && paperboatd.subscribed < 0; ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   REQUIRE(paperboatd.subscribed >= 0);
   const RawPage frozen = open_page(port, 4096);

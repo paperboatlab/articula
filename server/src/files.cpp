@@ -312,6 +312,18 @@ class Undo {
   std::vector<std::function<void()>> steps_;
 };
 
+// Whether `content` is a class `name` written on one line (`type name = Real(…);`), which no `end` closes.
+bool one_line_class(std::string_view content, std::string_view name) {
+  const std::optional<Lexed> read = lex(content);
+  if (!read) return false;
+  const std::vector<Token>& code = read->code;
+  std::size_t i = 0;
+  while (i < code.size() && class_prefix(code[i].text)) ++i;
+  const std::size_t opened = i;
+  while (i < code.size() && opens_a_class(code[i].text)) ++i;  // `operator record` is two
+  return i > opened && i + 1 < code.size() && code[i].text == name && code[i + 1].text == "=";
+}
+
 }  // namespace
 
 json op_create_class(const json& in) {
@@ -321,15 +333,21 @@ json op_create_class(const json& in) {
   const std::string base = in.value("base", "");
   const std::string target = in.value("file", "");
   if (!identifier(name)) throw say("articula.msg.class-name");
-  if (kind != "model" && kind != "block" && kind != "connector" && kind != "record" && kind != "function")
+  // Extend… on a library class (gap 08): its own comment, and the base taken over alone (no placeholder equations), by
+  // a class of the base's kind. `short`: `kind name = base`, all that Modelica takes of some (the page knows which).
+  const bool bare = in.value("bare", false) && !base.empty(), alias = bare && in.value("short", false);
+  const bool copy = in.contains("content") && in["content"].is_string();
+  static const std::set<std::string> sheet = {"model", "block", "connector", "record", "function"};
+  static const std::set<std::string> extended = {
+      "model", "block",    "connector",     "expandable connector", "record", "operator record",
+      "type",  "function", "pure function", "impure function",      "class",  "package"};
+  if (!copy && !(bare ? extended : sheet).contains(kind))
     throw say("articula.msg.bad-request", {{"why", "kind is model, block, connector, record or function"}});
   if (!qualified_name(within)) throw say("articula.msg.not-package-name", {{"name", within}});
   if (!base.empty() && !qualified_name(base)) throw say("articula.msg.not-base-class", {{"name", base}});
   if (target.empty()) throw say("articula.msg.bad-request", {{"why", "create_class needs a file"}});
-  // Extend… on a library class (gap 08): its own comment, and the extends alone (no placeholder equations)
   std::string comment = in.value("comment", "A new " + kind + ".");
   std::erase_if(comment, [](char c) { return c == '"' || c == '\\' || c == '\n' || c == '\r'; });
-  const bool bare = in.value("bare", false) && !base.empty();
   const fs::path file = refuse_outside_workspace(fs::absolute(target));
   refuse_in_example(file);
   const FileHold held(file);
@@ -340,12 +358,14 @@ json op_create_class(const json& in) {
 
   std::string text;
   if (!within.empty()) text += "within " + within + ";\n\n";
-  if (in.contains("content") && in["content"].is_string()) {
+  if (copy) {
     // Duplicate… on a library class (gap 08): its own text, renamed, its names made full by the page
     const std::string content = in["content"];
-    if (content.find("end " + name + ";") == std::string::npos)
+    if (content.find("end " + name + ";") == std::string::npos && !one_line_class(content, name))
       throw say("articula.msg.class-text-end", {{"name", name}});
     text += content + (content.ends_with("\n") ? "" : "\n");
+  } else if (alias) {
+    text += kind + " " + name + " = " + base + "\n  \"" + comment + "\";\n";
   } else {
     text += kind + " " + name + "\n  \"" + comment + "\"\n";
     if (!base.empty()) text += "  extends " + base + ";\n";

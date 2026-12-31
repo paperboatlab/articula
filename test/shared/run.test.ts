@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import type { Page } from "playwright-core";
 import { launch, tempDir } from "../browser.ts";
 import { cards, ended, openPlotVars } from "../run-cards.ts";
 import { startFront } from "./front.ts";
@@ -144,6 +145,74 @@ test("two people at two files' models of one name each see their own file's run"
     assert.equal(fs.readFileSync(path.join(root, "two/Tank.mo"), "utf8"), tank(5));
     assert.deepEqual([...ada.errors, ...ben.errors], []);
   } finally {
+    await browser?.close();
+    await front?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// takes ten minutes if nothing ends it, and little of the computer meanwhile
+const LONG = `model Long "Takes ten minutes"
+  function nap
+    output Integer n;
+    external "C" n = system("sleep 1") annotation(Include="#include <stdlib.h>");
+  end nap;
+  Integer n(start = 0, fixed = true);
+equation
+  when sample(0, 1) then
+    n = nap();
+  end when;
+end Long;
+`;
+
+test("a simulation ends with the session of the person who started it", {
+  skip: needs("share", "guestRules"),
+  timeout: 420_000,
+}, async () => {
+  const tmp = tempDir("articula-shared-ends-");
+  const root = furutaLab(tmp);
+  fs.writeFileSync(path.join(root, "Long.mo"), LONG);
+  const file = `/${path.basename(root)}/Long.mo`;
+  let front: Awaited<ReturnType<typeof startFront>> | undefined;
+  let browser: Awaited<ReturnType<typeof launch>> | undefined;
+  const sockets: WebSocket[] = [];
+  try {
+    front = await startFront(root, { execute: true });
+    browser = await launch();
+    /** A socket of `name`'s, past their page: what the server answers and tells it. */
+    const socket = async (name: string, hears: (said: { op?: string; run?: Run }) => void) => {
+      const { port, headers } = front!.behind(name);
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/`, { headers } as never);
+      sockets.push(ws);
+      ws.onmessage = (e) => hears(JSON.parse(String(e.data)));
+      await new Promise((resolve, reject) => {
+        ws.onopen = resolve;
+        ws.onerror = reject;
+      });
+      return ws;
+    };
+    type Run = { n: number; stage: string };
+    await signIn(browser, front, "Ben", { patience: 60_000 });
+    let run: Run | undefined; // the hub's run, as Ben's window hears it
+    await socket("Ben", (said) => {
+      if (said.op === "run") run = said.run;
+    });
+    const ways: [name: string, ends: (page: Page) => unknown][] = [
+      ["Ada", (page) => page.evaluate(() => fetch("/h/furuta/auth/sign-out", { method: "POST", redirect: "manual" }))],
+      ["Cleo", () => front!.takeOut("Cleo", "Ben")],
+      ["Dora", () => front!.say("Dora", "edit")],
+    ];
+    for (const [i, [name, ends]] of ways.entries()) {
+      const { page } = await signIn(browser, front, name, { patience: 60_000 });
+      const theirs = await socket(name, () => {});
+      theirs.send(JSON.stringify({ id: 1, op: "simulate", model: "Long", from: file, stop: 600 }));
+      const stands = (stage: string) => until(() => run?.n === i + 1 && run.stage === stage, 120_000);
+      assert.ok(await stands("simulating"), `${name}'s run goes: ${JSON.stringify(run)}`);
+      await ends(page);
+      assert.ok(await stands("cancelled"), `${name}'s run has ended: ${JSON.stringify(run)}`);
+    }
+  } finally {
+    for (const ws of sockets) ws.close();
     await browser?.close();
     await front?.close();
     fs.rmSync(tmp, { recursive: true, force: true });

@@ -425,6 +425,8 @@ export type HeldInputs = {
   outs?: string[];
   refused?: string;
   units?: Record<string, string>;
+  /** The settings its station has from what the model sets on its parts, as `motor.R`: changed on the part. */
+  parts?: { part: string; name: string; value: number | boolean; unit?: string }[];
 };
 
 /** Delete…'s answer: the trash entry, its path in the folder or hub, and whether a file or a folder went. */

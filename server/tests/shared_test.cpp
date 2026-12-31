@@ -256,8 +256,8 @@ TEST_CASE("a guest's omc calls only read", "[shared]") {
   for (const char* expr :
        {"getClassNames()", "getClassNames(Modelica.Blocks, recursive=true)", "getNthConnection(Furuta.Rig, 1)",
         "getParameterValue(Rig, \"a.b\")", "getComponentModifierValue(Rig, r1.R.start)", "getModelInstance(Rig)",
-        " getClassRestriction ( 'Odd name'.Part ) ", "uriToFilename(\"modelica://Furuta/a \\\" ).png\")",
-        "getErrorString()"}) {
+        " getClassRestriction ( 'Odd name'.Part ) ", "isReplaceable(Furuta.Rig)",
+        "uriToFilename(\"modelica://Furuta/a \\\" ).png\")", "getErrorString()"}) {
     INFO(expr);
     CHECK(mo::reads_only(expr));
   }
@@ -443,6 +443,61 @@ TEST_CASE("while one person's run goes, another's run is refused at once, and wh
   INFO(reply.dump().substr(0, 400));
   CHECK(reply["ok"] == true);
   CHECK(fs::exists(marker));
+}
+
+TEST_CASE("a shared hub's simulation ends with the sign-in of who started it", "[shared][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  ix::initNetSystem();
+  const Hub hub(true);
+  const fs::path slow = hub.root / "Slow.mo";
+  std::ofstream(slow) << "model Slow\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
+                         "equation\n  der(x) = y;\n  der(y) = -x;\nend Slow;\n";
+  std::atomic<int> status = 200, asked = 0;  // the front's answer to `may`, and how often it was asked about Ada's
+  const int port = mo::free_port();
+  ix::HttpServer front(port, "127.0.0.1");
+  front.setOnConnectionCallback([&](ix::HttpRequestPtr request, std::shared_ptr<ix::ConnectionState>) {
+    const bool may = request->body == R"({"may":"a1","session":"s1"})";
+    if (may) ++asked;
+    const int code = may ? status.load() : 200;
+    return std::make_shared<ix::HttpResponse>(code, "", ix::HttpErrorCode::Ok, ix::WebSocketHttpHeaders{}, "");
+  });
+  REQUIRE(front.listen().first);
+  front.start();
+  mo::Omc omc(mo::Omc::Options{.project = hub.root});
+  struct Served {
+    ~Served() { mo::server_state().shared.reset(); }
+  } served;
+  REQUIRE(omc.call("loadFile(" + mo::quote(slow.string()) + ")") == "true");
+  mo::server_state().shared = hub.shared;
+  mo::server_state().shared->hold_url = "http://127.0.0.1:" + std::to_string(port) + "/_hold";
+  std::atomic<bool> simulating = false;
+  const mo::Session ada{[&](const std::string& text) {
+                          if (json::parse(text).value("stage", "") == "simulating") simulating = true;
+                        },
+                        {},
+                        {"a1", "Ada", 2, {}, "s1"}};
+  auto run = std::async(std::launch::async, [&] {
+    return op(
+        omc,
+        {{"id", 1}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e9}, {"intervals", 1000000}, {"tolerance", 1e-10}},
+        ada);
+  });
+  for (int i = 0; i < 1200 && !simulating; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(simulating);
+
+  // a front that fails to answer says nothing: the run goes on
+  status = 500;
+  const int before = asked;
+  CHECK(run.wait_for(std::chrono::seconds(4)) == std::future_status::timeout);
+  CHECK(asked > before + 1);
+  status = 403;
+  const bool ends = run.wait_for(std::chrono::seconds(60)) == std::future_status::ready;
+  CHECK(ends);
+  if (!ends) op(omc, {{"id", 2}, {"op", "cancel"}}, ada);
+  const json ended = run.get();  // stopped before its first row, or after some
+  INFO(ended.dump().substr(0, 400));
+  CHECK((ended.value("msg", "") == "articula.msg.cancelled" || ended["result"]["failure"]["kind"] == "stopped"));
+  front.stop();
 }
 
 // OpenModelica holds one class of a name, whatever file the last page to open one had it from.
@@ -1095,7 +1150,7 @@ struct Page {
     if (!token.empty()) headers["X-Articula-Shared"] = token;
     if (!name.empty())  // as the share's front says who a page is
       headers["X-Articula-Person"] = name, headers["X-Articula-Name"] = name + "%20B",
-      headers["X-Articula-Color"] = "2";
+      headers["X-Articula-Color"] = "2", headers["X-Articula-Session"] = name + "-signed-in";
     if (!may.empty()) headers["X-Articula-May"] = may;
     ws.setExtraHeaders(headers);
     ws.setOnMessageCallback([this](const ix::WebSocketMessagePtr& m) {
@@ -1278,7 +1333,7 @@ TEST_CASE("a shared server goes by each person's right, and asks its front again
     std::lock_guard lock(mutex);
     heard.push_back(request->body);
     // Ada's right was taken away since her page was opened
-    const bool no = request->body == R"({"may":"Ada"})";
+    const bool no = request->body == R"({"may":"Ada","session":"Ada-signed-in"})";
     return std::make_shared<ix::HttpResponse>(no ? 403 : 200, no ? "Forbidden" : "OK", ix::HttpErrorCode::Ok,
                                               ix::WebSocketHttpHeaders{}, "");
   });
@@ -1296,7 +1351,7 @@ TEST_CASE("a shared server goes by each person's right, and asks its front again
   CHECK(ben.ask({{"op", "cancel"}, {"run", 1}})["result"]["stopped"] == 0);
   CHECK(older.ask(run)["msg"] == "articula.msg.needs-run");
   CHECK(ada.ask(run)["msg"] == "articula.msg.needs-run");  // by the front's word, as its turn came
-  CHECK(std::ranges::count(heard, std::string(R"({"may":"Ada"})")) == 1);
+  CHECK(std::ranges::count(heard, std::string(R"({"may":"Ada","session":"Ada-signed-in"})")) == 1);
 
   CHECK(server.ends_with_its_front());
   writer.stop();

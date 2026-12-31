@@ -72,6 +72,22 @@ test("Duplicate looks for no name inside a quoted one: the literal 'L' stays bes
   assert.equal(await duplicateText(omc, "P.C", "D"), "model D\n  P.Level x = P.Level.'L';\nend D;");
 });
 
+test("Duplicate leaves an enumeration's literals: one that is called like an import stays (Fluid.Types.CvTypes)", async () => {
+  const omc = omcOf({
+    "list(P.T)": JSON.stringify('type T = enumeration(Av "as is", Cv "not the import") "what Cv = means";'),
+    "getModelInstance(P.T)": JSON.stringify(JSON.stringify({ name: "P.T" })),
+    "getClassNames(P.T)": "{}",
+    "getClassNames(P)": "{T}",
+    "getImportCount(P.T)": "0",
+    "getImportCount(P)": "1",
+    "getNthImport(P, 1)": '{"Modelica.Units.Conversions", "Cv", "named"}',
+  });
+  assert.equal(
+    await duplicateText(omc, "P.T", "D"),
+    'type D = enumeration(Av "as is", Cv "not the import") "what Cv = means";',
+  );
+});
+
 // omc builds no instance of some classes (two records of Modelica.Media), and answers nothing at all (#504)
 test("Duplicate of a class omc has no instance of: its names and its base's are asked for one by one", async () => {
   const omc = omcOf({

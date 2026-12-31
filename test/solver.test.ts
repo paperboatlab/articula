@@ -125,6 +125,13 @@ test("Simulation setup kept in the model (#111): the annotations it writes, and 
   });
   assert.equal(fromAnnotations({ method: "dassl" }, {}), null, "neither: the browser's");
   assert.deepEqual(overridesOf("k=1, bad, x = 2e-3"), { k: 1, x: 0.002 });
+  // a matrix's element keeps the comma between its subscripts, also as the model's own setup names it
+  assert.deepEqual(overridesOf("R[1,2]=3, k=1"), { "R[1,2]": 3, k: 1 });
+  assert.equal(badOverride("R[1,2]=3, k=2*3"), "k=2*3");
+  assert.equal(
+    fromAnnotations({ method: "dassl" }, { flags: { override: "R[1,2]=3,k=1" } })!.solver.override,
+    "R[1,2]=3, k=1",
+  );
   // a quote in a flag stays inside its string
   assert.match(setupAnnotations({ method: "dassl", flags: '-x=a"b' }, 1).flags, /x="a\\"b"/);
   assert.equal(classAnnotation("Decay", ann.experiment), `addClassAnnotation(Decay, annotate=${ann.experiment})`);

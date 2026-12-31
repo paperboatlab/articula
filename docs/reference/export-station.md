@@ -74,14 +74,17 @@ A station begins before a signal has reached it. If the model has an `initial eq
 
 ## A model with a board
 
-The station of a model with a board has ports at the pins that are in use, beside the model's own inputs and outputs:
+The block of such a station has a port for each pin that is in use, under the board's name for it, such as `D9` or `A0`, above the model's own inputs and outputs. You wire a flow straight to these ports: [Try a flow against a model](pb:simplicial/guides/run/try-against-a-model#wire-the-flow-to-the-pins) says which value each of them carries.
 
 | On the board | In the station |
 | --- | --- |
-| A pin that a wire reaches, such as D9 | An input `D9`, which [[guides/run/drive-inputs#try-a-boards-pins\|drives the pin]], and an output `D9_read` with what the board reads there |
+| A wired pin that drives: **PWM output** or **Digital output** | An input with the pin's name |
+| A wired pin that reads: **Analog input**, **Digital input** or **Digital input with pull-up** | An output with the pin's name |
 | The pin of a servo | An input for its angle, in degrees |
 | The first pin of an encoder | An output with its speed, in rad/s |
 | The trigger pin of a distance sensor | An output with its distance, in metres |
+
+What a wired pin does is set on the [[guides/run/drive-inputs#try-a-boards-pins|board's card]]. Simplicial draws the wired pins first on the block and, below a line, the other ports: those of a servo, an encoder or a distance sensor, and the model's own inputs and outputs. Inputs are at the left and outputs at the right, wherever the icon of the model has them. The flow that the station opens with has nothing on the wired pins, so they stay off until you wire them.
 
 The board and the parts on its pins must stand in the model itself. A model has one board, and each pin does one thing: it is wired, or one part names it. Else the export says what is in the way, such as *pin D2 is wired and also set in encoder: use it one way*, and writes no file.
 

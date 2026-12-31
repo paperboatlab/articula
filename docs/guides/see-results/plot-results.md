@@ -72,7 +72,7 @@ The head of the figure names the run and its model, the values that were changed
 
 The key **Save the plotted curves (CSV)** at the head of the figure saves the curves of the runs that it shows. [[guides/share/export-results|Export results]] shows what is in the file, and how to save everything a run computed.
 
-**More** under the plot saves it too, all of it or only the part that you see, and as a picture: **Picture, PNG**, **Picture, SVG** or **Copy picture** ({kbd}`Ctrl Shift C`). With several runs the figure has a plot for each variable, and **More** saves only the last of them.
+**More** under the plot saves the curves too, all of them or only the part that you see, as a CSV file or as a [[guides/share/export-results#save-a-plot-as-a-results-file|results file]], and it saves the plot as a picture: **Picture, PNG**, **Picture, SVG** or **Copy picture** ({kbd}`Ctrl Shift C`). With several runs the figure has a plot for each variable, and **More** under the last of them saves them all.
 
 ## Troubleshooting
 

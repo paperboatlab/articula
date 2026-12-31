@@ -44,15 +44,19 @@ An input can be optional, declared with an `if` at its end, such as `RealInput v
 
 ## Try a board's pins
 
-A model can have a board in it, such as an Arduino Uno from the package `arduino` (`paperboat package install arduino`). It then has a row under **Inputs** for each pin of the board that a wire reaches, and for the pin of each servo. The value of a row says what the board does with the pin:
+A model can have a board in it, such as an Arduino Uno from the package `arduino` (`paperboat package install arduino`). Each pin of the board that a wire reaches does one thing. Click the board, and choose it for each pin under **Pins in use**:
 
-| Value | The pin |
+| The pin is | In a run of Articula |
 | --- | --- |
-| -1 | Is open: it drives nothing. Every row starts like this |
-| 0 to 1 | Drives, from nothing to the full voltage of the board |
-| -2 | Is an input with its pull-up |
+| **PWM output** | A row under **Inputs**: the share of the time that the pin is on, from 0 to 1 |
+| **Digital output** | A row under **Inputs**: on above 0.5, off otherwise |
+| **Analog input** | A result with the pin's name: from 0, at 0 V, to 1, at the board's highest voltage |
+| **Digital input** | A result with the pin's name: 1 while the pin is high |
+| **Digital input with pull-up** | The same, with the board's pull-up on: 1 until a switch to ground closes, then 0. A flow in Simplicial gets 1 while the switch is closed |
 
-The row of a servo takes its angle in degrees.
+The list of a pin offers what that pin can do. A pin that you don't set reads a voltage if it is an analog pin, drives if it is a PWM pin, and else reads a level. A row starts at 0, which holds the pin low. A servo has a row too, which takes its angle in degrees.
+
+A **PWM output** switches on and off as often as the board's file says for the pin, as the real board does, so a motor on a bridge of switches follows the share. The run records a point at each switching, so a long run takes longer and its results are larger. Where the file doesn't say how often, the pin gives its mean voltage all the time, which a bridge of switches takes as off up to half and as full above it.
 
 The package brings an example, a motor with a gear on pin D9. Copy it into the folder you are in:
 
@@ -60,16 +64,16 @@ The package brings an example, a motor with a gear on pin D9. Copy it into the f
 paperboat example copy arduino/motor-rig --to .
 ```
 
-1. Open the folder `motor-rig`. The board (1) drives the motor through the wire at D9 (2), and the row `D9` (3) stands at -1.
+1. Open the folder `motor-rig`. The board (1) drives the motor through the wire at D9 (2), and the row `D9` (3) stands at 0.
 2. Type `1` into the row and press {kbd}`Ctrl R`.
 
-The motor turns, and its speed, `load.w`, reaches about 18 rad/s. The run also has what the board reads on each wired pin, such as `D9_read`.
+The motor turns, and its speed, `load.w`, reaches about 18 rad/s.
 
 ![A diagram of an Arduino board wired to a motor, beside a plot of a speed that rises and the input row D9.](../../shots/articula-drive-inputs-rig-light.webp)
 
 *Pin D9 at 1: the motor turns up to 18 rad/s.*
 
-Only a board that stands in the model itself has rows, not one inside a part. A [[guides/share/export-a-station|station]] of the model has the same pins as ports.
+Only a board that stands in the model itself has rows, not one inside a part. A [[guides/share/export-a-station#export-a-model-with-a-board|station]] of the model has the same pins on its block.
 
 ## See also
 

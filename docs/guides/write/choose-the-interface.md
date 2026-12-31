@@ -40,7 +40,7 @@ equation
 
 A pin of a circuit or a flange isn't a signal. Place a sensor on it first, and probe the sensor.
 
-You can also place a connector yourself, and it is a port of your model. Drag one from **Interfaces** in the Library onto the diagram, such as `RealInput` or `Flange_a`, or find it with {kbd}`Ctrl K`. Its side on the icon comes from its place on the diagram. To change it, choose the side under **Connectors** in the **Icon** view, as in [[guides/write/draw-an-icon|Draw an icon]].
+You can also place a connector yourself, and it is a port of your model. Drag one from **Interfaces** in the Library onto the diagram, such as `RealInput` or `Flange_a`, or find it with {kbd}`Ctrl K`. Its side on the icon follows its place on the diagram: on an empty one, a connector that you drop at the left stands at the left of the icon. To move it to another side, choose one under **Connectors** in the **Icon** view, as in [[guides/write/draw-an-icon|Draw an icon]].
 
 {kbd}`Alt V` opens the **Variables** side of the right panel. It lists what the model declares under **Parameters**, **Inputs**, **Outputs** and **Variables**, and below them the variables of its parts under **Components**. What the model inherits stands there too, with the class that it comes from. You change it in that class.
 

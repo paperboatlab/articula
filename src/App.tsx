@@ -1163,6 +1163,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               hub,
               messages,
               model,
+              needsOffer: needs.offer,
               notes,
               offer,
               omc,

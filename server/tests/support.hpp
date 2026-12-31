@@ -309,6 +309,12 @@ struct Store {
            "not have\", \"install\": "
         << "{\"package\": \"msl\", \"version\": \"4.0.0\", \"command\": \"paperboat package install msl\"}}' && exit "
            "2\n"
+        // an example that needs a newer Articula, and the dry run of a named version (paperboat#1254)
+        << "[ -e \"$(dirname \"$0\")/index-on\" ] && [ \"$*\" = \"example open msl/newer --json\" ] && echo "
+           "'{\"error\": "
+           "\"needs a newer Articula\", \"needs_app\": {\"app\": \"articula\", \"action\": \"update\"}}' && exit 2\n"
+        << "[ \"$*\" = \"package install msl@4.0.0 --dry-run --json\" ] && echo '{\"dry_run\": true, \"ok\": true, "
+           "\"app_updates\": [{\"app\": \"articula\"}]}' && exit 0\n"
         << "[ \"$*\" = \"package install msl --dry-run --json\" ] && echo '{\"dry_run\": true, \"ok\": true, "
            "\"package\": \"msl\", \"addons\": [{\"kind\": \"modelica-library\", \"name\": \"Modelica\", \"state\": "
            "\"install\"}]}' && exit 0\n"

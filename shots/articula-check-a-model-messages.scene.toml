@@ -38,6 +38,12 @@ click = { text = "Variable H not found in scope Tank.", in = { css = "[data-help
 [[step]]
 sleep = 2
 
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+sleep = 2
+
 [shots.crop]
 on = [{ css = ".console-head" }, { css = ".msg.error", pad = [0, 12] }]
 pad = 0

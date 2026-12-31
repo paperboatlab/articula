@@ -971,7 +971,6 @@ json op_inputs(Omc& omc, const json& in) {
     // in the board's order, the model's own inputs and outputs not among them
     for (const std::string& port : wired.rig.variables)
       reply[wired.rig.inputs.contains(port) ? "pins" : "outs"].push_back(port);
-    if (!wired.rig.units.empty()) reply["units"] = wired.rig.units;
   }
   if (!wired.refused.empty()) reply["refused"] = wired.refused;
   try {

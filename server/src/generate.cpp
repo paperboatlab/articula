@@ -1737,7 +1737,6 @@ struct Spec {
   std::string linear;                                       // a linear station's LinearModel, as C++ (Model::linear())
   bool torn = false;                                        // a torn set: eval() calls solve_torn() or solve_newton()
   bool pins = false;                                        // a rig's: its ports are named after a board's pins
-  std::set<std::string> open;                               // inputs that the starter holds at -1 (rig.hpp)
   // The initial problem: start() solves these residuals (through eval()'s v and x) for these states by solve_newton()
   std::vector<std::string> init_residuals;
   std::vector<std::size_t> init_states;
@@ -4682,13 +4681,6 @@ std::string ode_cpp(const Spec& s) {
   // input of its step, and a controller's loop through the rig is no algebraic loop.
   const bool sampled = s.pins && !s.states.empty() && s.linear.empty();
   const std::string given = sampled ? "Span(held_)" : "u";  // what the outputs are read under
-  // before the first step: a pin the board drives is low; a card's analog pin floats, another one is high, as with its
-  // pull-up on
-  std::string held;
-  for (const auto& in : s.inputs)
-    held += (held.empty() ? "" : ", ") + std::string(!s.open.contains(in.id)  ? "0.0"
-                                                     : in.id.starts_with('A') ? "-1.0"
-                                                                              : "-2.0");
   const std::string pass =
       chained ? chains_cpp(s, inputs, eqs)
               : "Vars eval([[maybe_unused]] double t, [[maybe_unused]] Span x, [[maybe_unused]] Span u,\n"
@@ -4795,8 +4787,7 @@ std::string ode_cpp(const Spec& s) {
                    "  mutable double t_ = 0.0;\n  mutable std::array<double, " +
                        n_inputs + "> u_{};\n") +
          (!sampled ? std::string()
-                   : "  mutable std::array<double, " + n_inputs + "> held_{" + held +
-                         "};  // the inputs of the step before\n") +
+                   : "  mutable std::array<double, " + n_inputs + "> held_{};  // the inputs of the step before\n") +
          event_members + "};\n\n}  // namespace\n\n" + register_cpp(s) + (s.shapes.empty() ? "" : kStartView) +
          "\n}  // namespace " + s.id + "\n";
 }
@@ -5095,12 +5086,8 @@ std::string descriptor(const Spec& s, bool scene = false) {
   int y = 0;
   for (const auto& p : s.inputs) {
     if (!p.pin.empty()) continue;  // a pin is wired on the block; with nothing on it the pin is low
-    // a card's pin with nothing on it reads 0: -1 leaves it open
-    const bool open = s.open.contains(p.id);
-    const std::string from = (open ? "constant-" : "step-") + p.id;
-    nodes += "  { id = " + toml_string(from) +
-             (open ? ", type = \"constant\", params = { value = -1 }" : ", type = \"step\"") + ", pos = [0, " +
-             std::to_string(y) + "] },\n";
+    const std::string from = "step-" + p.id;
+    nodes += "  { id = " + toml_string(from) + ", type = \"step\", pos = [0, " + std::to_string(y) + "] },\n";
     edges += "  { from = [" + toml_string(from) + ", \"y\"], to = [" + toml_string(s.name + "-1") + ", " +
              toml_string(p.id) + "] },\n";
     y += 120;
@@ -5131,8 +5118,8 @@ std::string descriptor(const Spec& s, bool scene = false) {
          "\n  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) +
          " },\n]\n\n"
          "# Starter: a step on each input" +
-         (s.pins ? " that is no pin of the board" : "") + (s.open.empty() ? "" : ", -1 on each card's pin") +
-         ", a graph on each output.\n[graph]\nnodes = [\n" + nodes + "]\nedges = [\n" + edges + "]\n";
+         (s.pins ? " that is no pin of the board" : "") + ", a graph on each output.\n[graph]\nnodes = [\n" + nodes +
+         "]\nedges = [\n" + edges + "]\n";
 }
 
 std::string station_toml(const Spec& s, int port) {
@@ -6066,7 +6053,6 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     for (Port& port : *ports)
       if (const auto at = rig.pins.find(port.id); at != rig.pins.end()) port.pin = at->second;
   spec.pins = rig.board;
-  spec.open = rig.open;
   const OmValue description = parse_value(omc.call("getClassComment(" + r.model + ")"));
   spec.description = trim(description.atom);
 

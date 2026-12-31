@@ -3968,8 +3968,8 @@ end Light;
 }
 
 #ifndef _WIN32
-// A board with 5 V, 10-bit pins, and a rig on it: D9 through the driver to a motor with an encoder on D2 and D3, and A0
-// between two equal resistors from the board's supply.
+// A board with 5 V, 10-bit pins, and a rig on it: D9's voltage through an amplifier to a motor, whose speed is the
+// model's own output, and A0 between two equal resistors from the board's supply.
 constexpr std::string_view kRigBoard = R"(name = "Uno"
 volts = 5
 bits = 10
@@ -3993,7 +3993,7 @@ digital = ["D3", "D4", "D9"]
 pwm = ["D3", "D9"]
 )";
 
-// `Ideal` is the same motor on an ideal source: the pin's 25 Ω into the driver's 100 kΩ leave its input that much short.
+// `Ideal` is the same motor on an ideal source.
 constexpr std::string_view kRigs = R"(package Rigs
   model Motor
     Modelica.Electrical.Analog.Interfaces.PositivePin p;
@@ -4015,19 +4015,35 @@ constexpr std::string_view kRigs = R"(package Rigs
     connect(friction.flange_b, housing.flange);
   end Motor;
 
+  model Supply "12 V x the share of 5 V on its input, to the motor, with the speed it then turns at"
+    Modelica.Electrical.Analog.Interfaces.PositivePin in_;
+    Modelica.Blocks.Interfaces.RealOutput speed;
+    Modelica.Electrical.Analog.Sensors.PotentialSensor sense;
+    Modelica.Blocks.Math.Gain times(k = 12.0/5);
+    Modelica.Electrical.Analog.Sources.SignalVoltage source;
+    Motor motor;
+    Modelica.Mechanics.Rotational.Sensors.SpeedSensor turning;
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(in_, sense.p);
+    connect(sense.phi, times.u);
+    connect(times.y, source.v);
+    connect(source.p, motor.p);
+    connect(motor.n, source.n);
+    connect(source.n, ground.p);
+    connect(motor.flange, turning.flange);
+    connect(turning.w, speed);
+  end Supply;
+
   model Wiring
     PaperboatHardware.Uno board;
-    PaperboatHardware.Parts.Driver driver;
-    Motor motor;
-    PaperboatHardware.Parts.Encoder encoder;
+    Supply supply;
+    Modelica.Blocks.Interfaces.RealOutput speed;
     Modelica.Electrical.Analog.Basic.Resistor upper(R = 1000), lower(R = 1000);
     Modelica.Electrical.Analog.Basic.Ground ground;
   equation
-    connect(driver.out1, motor.p);
-    connect(motor.n, ground.p);
-    connect(driver.GND, ground.p);
+    connect(supply.speed, speed);
     connect(board.GND, ground.p);
-    connect(motor.flange, encoder.flange);
     connect(board.V5, upper.p);
     connect(upper.n, board.A0);
     connect(board.A0, lower.p);
@@ -4037,13 +4053,13 @@ constexpr std::string_view kRigs = R"(package Rigs
   model Bench
     extends Wiring;
   equation
-    connect(board.D9, driver.in1);
+    connect(board.D9, supply.in_);
   end Bench;
 
   model Moved "the wire on another pin"
     extends Wiring;
   equation
-    connect(board.D10, driver.in1);
+    connect(board.D10, supply.in_);
   end Moved;
 
   model Button "from D9 to ground, pressed from 1 s on, and D10 read back at A0"
@@ -4078,18 +4094,18 @@ constexpr std::string_view kRigs = R"(package Rigs
 
   model Ideal
     Modelica.Blocks.Interfaces.RealInput D9;
-    Modelica.Blocks.Interfaces.RealOutput D2;
+    Modelica.Blocks.Interfaces.RealOutput speed;
     Modelica.Electrical.Analog.Sources.SignalVoltage source;
     Motor motor;
-    PaperboatHardware.Parts.Encoder encoder;
+    Modelica.Mechanics.Rotational.Sensors.SpeedSensor turning;
     Modelica.Electrical.Analog.Basic.Ground ground;
   equation
-    source.v = 12*noEvent(max(0.0, min(1.0, D9)))*1e5/(1e5 + 25);
+    source.v = 12*noEvent(max(0.0, min(1.0, D9)));
     connect(source.p, motor.p);
     connect(motor.n, source.n);
     connect(source.n, ground.p);
-    connect(motor.flange, encoder.flange);
-    D2 = encoder.speed;
+    connect(motor.flange, turning.flange);
+    connect(turning.w, speed);
   end Ideal;
 
   model Two
@@ -4097,19 +4113,10 @@ constexpr std::string_view kRigs = R"(package Rigs
     PaperboatHardware.Uno second;
   end Two;
 
-  model Both "D2 is the encoder's, and wired"
+  model Taken "a component of the name that a pin's port takes"
     extends Bench;
-  equation
-    connect(board.D2, lower.p);
-  end Both;
-
-  model Twice
-    extends Bench(encoder(b = "D2"));
-  end Twice;
-
-  model Missing
-    extends Bench(encoder(a = "D7"));
-  end Missing;
+    Modelica.Blocks.Sources.Constant D9(k = 1);
+  end Taken;
 end Rigs;
 )";
 
@@ -4152,9 +4159,8 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
 
   const std::string bench = read_text(dir / "bench" / "descriptor.toml");
   CHECK(bench.find(R"(import = ["signal", "math", "board", "pins"])") != std::string::npos);
-  // a wired pin is one port, the way it goes: nothing is wired into D9 for the flow, A0 and the encoder's speed, named
-  // after its pin a, are read
-  for (const char* edge : {R"(from = ["bench-1", "A0"])", R"(from = ["bench-1", "D2"])"})
+  // a wired pin is one port, the way it goes: nothing is wired into D9 for the flow, A0 and the model's speed are read
+  for (const char* edge : {R"(from = ["bench-1", "A0"])", R"(from = ["bench-1", "speed"])"})
     CHECK(bench.find(edge) != std::string::npos);
   for (const char* none : {"constant", "\"step\"", R"("D9")", R"("D3")", R"("D10")", R"("V5")"})
     CHECK(bench.find(none) == std::string::npos);
@@ -4174,7 +4180,7 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   for (const auto& port : icon.at("ports"))
     ports.push_back(port.at("id").get<std::string>() + " " + port.at("side").get<std::string>() + " " +
                     std::to_string(port.at("at").get<int>()) + " " + port.value("variant", ""));
-  CHECK(ports == std::vector<std::string>{"D9 left 40 hollow", "A0 right 40 hollow", "D2 right 90 "});
+  CHECK(ports == std::vector<std::string>{"D9 left 40 hollow", "A0 right 40 hollow", "speed right 90 "});
   CHECK(icon.at("g").back().at("p") == nlohmann::json{{0, 85}, {100, 85}});
   const std::string ideal = read_text(dir / "ideal" / "descriptor.toml");
   CHECK(ideal.find("\"pins\"") == std::string::npos);
@@ -4183,26 +4189,24 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   // a kept starter's wire out of a pin that the board now drives is said
   const std::string kept = read_text(dir / "moved" / "descriptor.toml");
   std::ofstream(dir / "moved" / "descriptor.toml")
-      << kept << "# { from = [\"moved-1\", \"D10\"], to = [\"graph-D2\", \"in\"] },\n";
+      << kept << "# { from = [\"moved-1\", \"D10\"], to = [\"graph-speed\", \"in\"] },\n";
   const auto again = exported("Moved", "moved");
   CHECK_THAT(Catch::Detail::stringify(again.notices),
              Catch::Matchers::ContainsSubstring("wires D10, which the model no longer has that way"));
 
   CHECK_THROWS_WITH(exported("Two", "two"), Catch::Matchers::ContainsSubstring("two boards, board and second"));
-  CHECK_THROWS_WITH(exported("Both", "both"),
-                    Catch::Matchers::ContainsSubstring("pin D2 is wired and also set in encoder"));
-  CHECK_THROWS_WITH(exported("Twice", "twice"), Catch::Matchers::ContainsSubstring("pin D2 is set in encoder twice"));
-  CHECK_THROWS_WITH(exported("Missing", "missing"),
-                    Catch::Matchers::ContainsSubstring("encoder names the pin \"D7\", which board doesn't have"));
+  CHECK_THROWS_WITH(
+      exported("Taken", "taken"),
+      Catch::Matchers::ContainsSubstring("the model has D9 already, and a station names a port after pin D9"));
   CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Lost.mo", .model = "Lost", .out = dir / "lost"}),
                     Catch::Matchers::ContainsSubstring("A board comes with its toolkit"));
 
   const auto on = port_values(dir / "bench", R"({"D9", 0.6})");
   const auto source = port_values(dir / "ideal", R"({"D9", 0.6})");
-  CHECK(on.at("D2") == Catch::Approx(source.at("D2")).epsilon(1e-12));
-  CHECK(on.at("D2") > 10);
+  CHECK(on.at("speed") == Catch::Approx(source.at("speed")).epsilon(1e-9));
+  CHECK(on.at("speed") > 10);
   CHECK(on.at("A0") == Catch::Approx(511.0 / 1023));
-  CHECK(port_values(dir / "bench", R"({"D9", 0.0})").at("D2") == 0.0);
+  CHECK(port_values(dir / "bench", R"({"D9", 0.0})").at("speed") == 0.0);
   // with its pull-up a pin gives the level on it, high until the button is pressed
   const auto before = port_values(dir / "button", R"({"D10", 1.0})", 0.5);
   CHECK(before.at("D9") == 1.0);
@@ -4226,16 +4230,16 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
         std::string::npos);
   if (std::getenv("Paperboat_DIR") &&
       std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
-    // wired straight to the pin and the encoder's speed
+    // wired straight to the pin and the model's speed
     std::ofstream(dir / "loop.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
     {"id": "bench-1", "type": "bench", "pos": [0, 0], "params": {}},
     {"id": "want", "type": "constant", "pos": [0, 100], "params": {"value": 5}},
     {"id": "error", "type": "sum", "pos": [100, 100], "params": {"signs": "+-"}},
     {"id": "pid", "type": "pid", "pos": [200, 100], "params": {"kp": 0.03, "ki": 0.5, "u_min": 0, "u_max": 1}},
     {"id": "graph-speed", "type": "graph", "pos": [400, 200], "params": {}}],
-  "edges": [{"from": ["want", "y"], "to": ["error", "a"]}, {"from": ["bench-1", "D2"], "to": ["error", "b"]},
+  "edges": [{"from": ["want", "y"], "to": ["error", "a"]}, {"from": ["bench-1", "speed"], "to": ["error", "b"]},
     {"from": ["error", "y"], "to": ["pid", "e"]}, {"from": ["pid", "u"], "to": ["bench-1", "D9"]},
-    {"from": ["bench-1", "D2"], "to": ["graph-speed", "in"]}]},
+    {"from": ["bench-1", "speed"], "to": ["graph-speed", "in"]}]},
   "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
     // an SDK before 0.19.0 builds it too once its CMakeLists.txt doesn't ask for that one, with ports that say no pin
     std::string lists = read_text(dir / "bench" / "CMakeLists.txt");

@@ -1,5 +1,5 @@
 within ;
-package PaperboatHardware "Boards, and what is wired to their pins"
+package PaperboatHardware "Boards"
   type Kind = enumeration(
       analog_in "Analog input",
       digital_in "Digital input",

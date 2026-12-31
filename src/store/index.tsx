@@ -425,7 +425,6 @@ export type HeldInputs = {
   pins?: string[];
   outs?: string[];
   refused?: string;
-  units?: Record<string, string>;
   /** The settings its station has from what the model sets on its parts, as `motor.R`: changed on the part. */
   parts?: { part: string; name: string; value: number | boolean; unit?: string }[];
 };

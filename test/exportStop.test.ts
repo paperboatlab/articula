@@ -73,3 +73,42 @@ test("Stop ends an export, and the next one works at once", { skip, timeout: 600
     await close();
   }
 });
+
+test("Stop ends a station export that is still saving the model", { skip, timeout: 600_000 }, async () => {
+  const tmp = tempDir("articula-export-stop-saving-");
+  const file = path.join(tmp, "work", "Held.mo");
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, "model Held\n  parameter Real k = 1;\n  Real x = k*time;\nend Held;\n");
+  const { page, url, close } = await startApp(file, tmp, { go: false });
+  try {
+    // the save never reaches the server, so it is never answered
+    const asked: string[] = [];
+    await page.routeWebSocket(/.*/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((m) => {
+        const { op } = JSON.parse(String(m));
+        asked.push(op);
+        if (op !== "save") server.send(m);
+      });
+      server.onMessage((m) => ws.send(m));
+    });
+    await page.goto(url);
+    await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {
+      timeout: 180_000,
+    });
+    const dialog = page.getByRole("dialog", { name: "Export" });
+    await page.keyboard.press("Control+e");
+    await dialog.getByRole("option", { name: /^Station/ }).click();
+    await dialog.getByRole("checkbox", { name: "k", exact: true }).click();
+    await page.waitForTimeout(3000); // the tick is in the model: the export has something to save
+    await dialog.getByRole("button", { name: "Export station" }).click();
+    for (let i = 0; i < 100 && !asked.includes("save"); i++) await page.waitForTimeout(100);
+    assert.ok(asked.includes("save"), asked.join(" "));
+    await dialog.getByRole("button", { name: "Stop" }).click();
+    await page.locator(".toast", { hasText: "Export stopped" }).waitFor({ timeout: 30_000 });
+    await dialog.getByRole("button", { name: "Export station" }).waitFor();
+    assert.ok(!asked.includes("transfer"), "no station was asked for");
+  } finally {
+    await close();
+  }
+});

@@ -408,6 +408,8 @@ export function ArticulaTransfer({
   const [files, setFiles] = useState<string[]>([]);
   const [data, setData] = useState<Data>({ file: "" });
   const reading = useRef<Promise<Data>>(null); // of the file chosen last
+  // ends the page's own wait for an export that isn't asked of the server yet: a Stop then has nothing to end there
+  const unasked = useRef<() => void>(undefined);
   const head = useMemo(() => csvHead(data.text), [data.text]); // once for a file: a long one takes a while
 
   // the workspace's files, for an import to pick from
@@ -485,10 +487,18 @@ export function ArticulaTransfer({
   /** false: a file is there and the user is asked first; the dialog stays. */
   const exportRun = async (k: string, job: string, replace = picked[k] === out(k)) => {
     if (bad) throw new Error(`the operating point takes name = number: ${bad}`);
+    // until the export is asked for, Stop ends the wait here; the save goes on, as it saves the model
+    const stopped = new Promise<never>((_, no) => {
+      unasked.current = () => {
+        const { id, title } = say("articula.msg.export-stopped");
+        no(Object.assign(new Error(title), { id }));
+      };
+    });
     // a station is built from the model's file: what was set here, or left unsaved, goes into it first
-    if (k === "station" && api && !api.readOnly) await save();
-    const ask = (of?: Of) =>
-      omc.op<{ path: string; notes: string[]; exists?: string }>(
+    if (k === "station" && api && !api.readOnly) await Promise.race([save(), stopped]);
+    const ask = (of?: Of) => {
+      unasked.current = undefined; // the server's to stop from here on
+      return omc.op<{ path: string; notes: string[]; exists?: string }>(
         "transfer",
         { mode: "export", ...args(k), ...(of?.from ? { from: of.from } : {}), replace, job },
         (stage) =>
@@ -496,7 +506,8 @@ export function ArticulaTransfer({
             e?.job === job && !e.stopping ? { job, said: `${stage[0].toUpperCase()}${stage.slice(1)}…` } : e,
           ),
       );
-    const r = await (api ? api.onFile(ask) : ask());
+    };
+    const r = await Promise.race([api ? api.onFile(ask) : ask(), stopped]);
     if (r.exists) {
       setReplacing({
         help: HELP["replace-file"],
@@ -931,6 +942,7 @@ export function ArticulaTransfer({
   };
   const stop = (job: string) => {
     setExporting({ job, said: "Stopping…", stopping: true });
+    unasked.current?.();
     void omc.stopExport(job);
   };
   return (

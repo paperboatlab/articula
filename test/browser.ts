@@ -153,9 +153,27 @@ export interface App extends Server {
 }
 
 // With PB_FAILED=<dir> (CI's job for the tests on the server) the windows of a test that fails are kept there, as they were
-// when it closed them: <test>-<n>.png.
+// when it closed them: <test>-<n>.png, and beside each what it asked the server and heard back: <test>-<n>.txt, where a
+// window that waited in vain shows what for.
 const keepFailed = process.env.PB_FAILED;
-let lastSeen: Buffer[] = [];
+let lastSeen: { picture: Buffer; said: string[] }[] = [];
+const heard = new WeakMap<Page, string[]>();
+/** The last few hundred of what `page` sends and hears, and what it throws. */
+function listen(page: Page) {
+  const lines: string[] = [];
+  heard.set(page, lines);
+  const note = (line: string) => {
+    lines.push(`${(performance.now() / 1000).toFixed(2)} ${line.slice(0, 200)}`);
+    if (lines.length > 400) lines.shift();
+  };
+  let sockets = 0;
+  page.on("websocket", (ws) => {
+    const at = sockets++;
+    ws.on("framesent", ({ payload }) => note(`${at} > ${String(payload)}`));
+    ws.on("framereceived", ({ payload }) => note(`${at} < ${String(payload)}`));
+  });
+  page.on("pageerror", (e) => note(`thrown: ${e.message}`));
+}
 if (keepFailed)
   afterEach((t) => {
     const { name, passed } = t as { name: string; passed?: boolean };
@@ -164,7 +182,10 @@ if (keepFailed)
     if (passed) return;
     fs.mkdirSync(keepFailed, { recursive: true });
     const file = name.replace(/[^\w]+/g, "-").slice(0, 80);
-    for (const [i, picture] of seen.entries()) fs.writeFileSync(path.join(keepFailed, `${file}-${i + 1}.png`), picture);
+    for (const [i, { picture, said }] of seen.entries()) {
+      fs.writeFileSync(path.join(keepFailed, `${file}-${i + 1}.png`), picture);
+      fs.writeFileSync(path.join(keepFailed, `${file}-${i + 1}.txt`), said.join("\n"));
+    }
   });
 
 /** The server on `target` in the folder `tmp` (serverEnv plus `env`) and a browser open on it. Close it in a
@@ -183,7 +204,7 @@ export async function startApp(
     if (keepFailed)
       for (const page of browser?.contexts().flatMap((c) => c.pages()) ?? [])
         await page.screenshot({ timeout: 5000 }).then(
-          (picture) => lastSeen.push(picture),
+          (picture) => lastSeen.push({ picture, said: heard.get(page) ?? [] }),
           () => undefined, // a window that is gone
         );
     await browser?.close();
@@ -194,6 +215,7 @@ export async function startApp(
     server = await startServer(target, serverEnv(tmp, env));
     browser = await launch();
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, ...context })).newPage();
+    if (keepFailed) listen(page);
     if (go) await page.goto(server.url);
     return { ...server, browser, page, close };
   } catch (e) {

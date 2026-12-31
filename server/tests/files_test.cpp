@@ -457,6 +457,26 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
   CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "T.mo").string()}, {"name", "T"}, {"kind", "type"}})["ok"] ==
         false);
 
+  // Duplicate…: a copy written on one line has no `end`; a text that is no class of that name is not written
+  const auto copy = [&](const std::string& name, const std::string& content) {
+    return op(
+        omc, {{"op", "create_class"}, {"file", (dir / (name + ".mo")).string()}, {"name", name}, {"content", content}});
+  };
+  for (const auto& [name, content] : std::initializer_list<std::pair<std::string, std::string>>{
+           {"Volt", "type Volt = Real(unit = \"V\");"},
+           {"Pin", "connector Pin = input Real \"end\";"},
+           {"Phasor", "operator record Phasor = Complex(re(unit = \"V\"));"}}) {
+    INFO(content);
+    REQUIRE(copy(name, content)["ok"] == true);
+    CHECK(read_text(dir / (name + ".mo")) == content + "\n");
+  }
+  for (const std::string& content : std::initializer_list<std::string>{"type Other = Real;", "model Lone\n  Real x;\n",
+                                                                       "// type Lone = Real;", "Lone = Real;"}) {
+    INFO(content);
+    CHECK(copy("Lone", content)["error"] == "the class text doesn't end Lone");
+    CHECK_FALSE(fs::exists(dir / "Lone.mo"));
+  }
+
   // A name that is taken, a bad name, and a bad kind are refused without touching the disk.
   CHECK(op(omc, {{"op", "create_class"},
                  {"file", (dir / "Pkg" / "A.mo").string()},

@@ -312,6 +312,18 @@ class Undo {
   std::vector<std::function<void()>> steps_;
 };
 
+// Whether `content` is a class `name` written on one line (`type name = Real(…);`), which no `end` closes.
+bool one_line_class(std::string_view content, std::string_view name) {
+  const std::optional<Lexed> read = lex(content);
+  if (!read) return false;
+  const std::vector<Token>& code = read->code;
+  std::size_t i = 0;
+  while (i < code.size() && class_prefix(code[i].text)) ++i;
+  const std::size_t opened = i;
+  while (i < code.size() && opens_a_class(code[i].text)) ++i;  // `operator record` is two
+  return i > opened && i + 1 < code.size() && code[i].text == name && code[i + 1].text == "=";
+}
+
 }  // namespace
 
 json op_create_class(const json& in) {
@@ -349,7 +361,7 @@ json op_create_class(const json& in) {
   if (copy) {
     // Duplicate… on a library class (gap 08): its own text, renamed, its names made full by the page
     const std::string content = in["content"];
-    if (content.find("end " + name + ";") == std::string::npos)
+    if (content.find("end " + name + ";") == std::string::npos && !one_line_class(content, name))
       throw say("articula.msg.class-text-end", {{"name", name}});
     text += content + (content.ends_with("\n") ? "" : "\n");
   } else if (alias) {

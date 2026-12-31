@@ -56,9 +56,10 @@ export function qualify(text: string, full: Map<string, string>): string {
     at = 0,
     skip = -1;
   for (const [i, name] of nameStarts(text)) {
-    // an annotation's names (Rectangle, Line, Text…) are its own records: made full, its graphics are lost (#148)
+    // an annotation's names (Rectangle, Line, Text…) are its own records: made full, its graphics are lost (#148); an
+    // enumeration's literals are names it declares (Fluid.Types.CvTypes has a `Cv`, and Fluid imports one)
     if (i < skip) continue;
-    if (name === "annotation") skip = closeParen(text, i + name.length);
+    if (name === "annotation" || name === "enumeration") skip = closeParen(text, i + name.length);
     // an import's path is full already, and the name it declares stays: `import D = A.B;` made full was
     // `import A.B = A.B;`, which omc can't parse
     if (name === "import") skip = i + text.slice(i).search(/[;"]/); // up to its description or its end

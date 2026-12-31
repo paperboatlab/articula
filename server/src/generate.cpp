@@ -5321,6 +5321,46 @@ std::set<std::string> set_on_parts(Omc& omc, const std::string& model) {
   return out;
 }
 
+// A line of the flat model that declares a public parameter with its number, `  parameter Real motor.R(…) = 8.0 "…";`,
+// read as part_settings' entry; nothing for any other line, as one that is `final` or `protected`.
+std::optional<nlohmann::json> flat_parameter(std::string_view line) {
+  constexpr std::string_view lead = "  parameter ";
+  if (!line.starts_with(lead)) return std::nullopt;
+  line.remove_prefix(lead.size());
+  const std::string_view type = line.substr(0, line.find(' '));
+  if (type != "Real" && type != "Integer" && type != "Boolean") return std::nullopt;
+  line.remove_prefix(std::min(type.size() + 1, line.size()));
+  std::size_t end = 0;  // of the name, which a quoted one may hold anything in
+  for (bool quoted = false;
+       end < line.size() && (quoted || std::string_view("( ;").find(line[end]) == std::string_view::npos); ++end)
+    quoted = quoted != (line[end] == '\'');
+  std::size_t at = end;  // past its attributes
+  if (at < line.size() && line[at] == '(') {
+    int depth = 0;
+    for (bool quoted = false; at < line.size(); ++at) {
+      const char c = line[at];
+      if (quoted && c == '\\') ++at;
+      else if (c == '"') quoted = !quoted;
+      else if (!quoted && c == '(') ++depth;
+      else if (!quoted && c == ')' && --depth == 0) break;
+    }
+    at = std::min(at + 1, line.size());
+  }
+  const std::string_view attributes = line.substr(end, at - end), rest = line.substr(at);
+  if (!rest.starts_with(" = ")) return std::nullopt;
+  const auto value = number(rest.substr(3, rest.substr(3).find_first_of(" ;")));
+  if (!value) return std::nullopt;
+  nlohmann::json out{{"name", std::string(line.substr(0, end))}};
+  if (type == "Boolean") out["value"] = *value != 0;
+  else out["value"] = *value;
+  constexpr std::string_view unit = "unit = \"";  // `displayUnit` has a capital
+  if (auto from = attributes.find(unit); from != std::string_view::npos) {
+    from += unit.size();
+    out["unit"] = std::string(attributes.substr(from, attributes.find('"', from) - from));
+  }
+  return out;
+}
+
 // omc's front end evaluates a parameter that decides the model's structure (an if-equation's condition, as
 // LimPID's check of y_start against yMax), with every parameter its binding reads, up to the model's own: the
 // flat model has them `final`, their values folded in, and a prop for one would change nothing (#179). A copy
@@ -5422,6 +5462,28 @@ void unfold(Unfolded& u) {
 }
 
 }  // namespace
+
+nlohmann::json part_settings(Omc& omc, const std::string& model) {
+  nlohmann::json out = nlohmann::json::array();
+  const std::set<std::string> of_parts = set_on_parts(omc, model);
+  if (of_parts.empty()) return out;
+  const std::string flat = parse_value(omc.call("instantiateModel(" + model + ")", std::chrono::minutes(2))).atom;
+  omc.errors();
+  const std::set<std::string> finals = final_part_parameters(flat);
+  const auto sections = flat_sections(flat);  // the first is the model's declarations
+  if (sections.empty()) return out;
+  std::istringstream lines(sections.front().second);
+  for (std::string line; std::getline(lines, line);) {
+    auto one = flat_parameter(line);
+    if (!one) continue;
+    const std::string name = (*one)["name"];
+    const std::string plain = without_subscripts(name);
+    if (!of_parts.contains(plain) || finals.contains(plain) || of_matrix(name)) continue;
+    (*one)["part"] = plain.substr(0, plain.find('.'));
+    out.push_back(std::move(*one));
+  }
+  return out;
+}
 
 std::string without_native(std::string text) {
   for (auto at = text.find("\nnative = "); at != std::string::npos; at = text.find("\nnative = ")) {

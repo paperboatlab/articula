@@ -66,40 +66,9 @@ const refused = () => {
 };
 type Port = { id: string; class: string; side: string; at: number };
 
-// the rig's parts as omc says them: what the model gives them, and the flat model, where one that omc had to evaluate is
-// final and takes no setting
-const instance = {
-  name: "MotorRig",
-  elements: [
-    { $kind: "extends", modifiers: { motor: { L: "0.5" } }, baseClass: { name: "Bare", elements: [] } },
-    {
-      ...{ $kind: "component", name: "motor", type: { name: "Motor", restriction: "model" } },
-      modifiers: { R: "8", brake: "true", geared: "true", T_ref: { $value: "300", final: true }, w: { start: "1" } },
-    },
-    { $kind: "component", name: "lag", modifiers: { a: "{0.5, 1}" } },
-  ],
-};
-const flat = `class MotorRig
-  parameter Real motor.R(quantity = "Resistance", unit = "Ohm") = 8.0 "Resistance";
-  parameter Real motor.L(unit = "H") = 0.5;
-  parameter Real motor.J = 2.0 * load;
-  parameter Real motor.k = 1.0 "not set by the model";
-  parameter Boolean motor.brake = true;
-  final parameter Boolean motor.geared = true;
-  final parameter Real motor.T_ref(unit = "K") = 300.0;
-  parameter Real motor.w(start = 1.0) = 0.0;
-  parameter Real lag.a[1] = 0.5;
-  parameter Real lag.a[2] = 1.0;
-  protected parameter Real lag.a_end = 1.0;
-end MotorRig;
-`;
-
 const rig = {
   name: "MotorRig",
-  components: [
-    { name: "uno", class: "PaperboatHardware.ArduinoUnoR3", params: {} },
-    { name: "motor", class: "Motor", params: { R: "8", brake: "true" } },
-  ],
+  components: [{ name: "uno", class: "PaperboatHardware.ArduinoUnoR3", params: {} }],
   connections: [],
   entries: [],
   params: [],
@@ -112,13 +81,7 @@ function Page() {
     model: now,
     iconDraft: null,
     onFile: (job: (of: { model: string }) => Promise<unknown>) => job({ model: now.name }),
-    omc: {
-      op: async () => JSON.parse(said),
-      call: async (asked: string) =>
-        JSON.stringify(
-          asked.startsWith("instantiateModel") ? flat : JSON.stringify(said ? instance : { name: now.name }),
-        ),
-    },
+    omc: { op: async () => JSON.parse(said) },
     setPrivate: async (name: string, isPrivate: boolean) => {
       refused();
       written.push(["private", name, isPrivate]);

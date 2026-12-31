@@ -100,18 +100,17 @@ test("Export station: a tick for each parameter that can be one, and the pins mo
       await page.goto("about:blank");
       await page.goto(`${url}#board=${encodeURIComponent(JSON.stringify(said))}`);
     };
-    await board({ inputs: {}, pins: ["D9"], outs: ["D2", "D9"] });
+    const parts = [
+      { part: "motor", name: "motor.R", value: 8, unit: "Ohm" },
+      { part: "motor", name: "motor.brake", value: true },
+      { part: "lag", name: "lag.a[1]", value: 0.5, unit: "1" },
+    ];
+    await board({ inputs: {}, pins: ["D9"], outs: ["D2", "D9"], parts });
     await page.getByText("From the board: D9 in; D2, D9 out").waitFor();
     // what it sets on its parts is a setting of the station too, changed on the part
     await tick("motor.R").waitFor();
-    assert.deepEqual(await page.locator(".station-set b").allInnerTexts(), [
-      "motor.R",
-      "motor.L",
-      "motor.brake",
-      "lag.a[1]",
-      "lag.a[2]",
-    ]);
-    assert.equal(await page.locator(".station-set").first().locator("span").innerText(), "8 Ohm");
+    assert.deepEqual(await page.locator(".station-set b").allInnerTexts(), ["motor.R", "motor.brake", "lag.a[1]"]);
+    assert.deepEqual(await page.locator(".station-set span").allInnerTexts(), ["8 Ohm", "true", "0.5"]);
     assert.ok((await tick("motor.R").isChecked()) && (await tick("motor.R").isDisabled()));
     assert.equal(await page.locator(".station-set").first().getAttribute("title"), "Set on motor: change it there");
     await shot(page, "station-part-values");

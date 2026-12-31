@@ -213,8 +213,9 @@ export type Actions = {
   /** `wire` drawn through `line`: its two ports and the corners between, from its `a` end. */
   bend(wire: Connection, line: [number, number][]): Promise<void>;
   remove(names: string[], wires: Connection[], drawings?: number[]): Promise<void>;
-  /** The middle of the diagram's view, set by the canvas that shows the model. */
-  centre: { current: (() => { x: number; y: number }) | null };
+  /** Where in the model to put a part, set by the canvas that shows the model: at `at`, a point of the view in the
+   *  diagram's px, or in the view's middle. */
+  centre: { current: ((at?: { x: number; y: number }) => { x: number; y: number }) | null };
   /** Adds a part `cls` in the free spot nearest to `from` (the view's middle), `dropped` there or not; returns its name,
    *  null when it can't. */
   place(cls: string, from?: { x: number; y: number }, dropped?: boolean): Promise<string | null>;
@@ -1995,6 +1996,7 @@ export function useStudioStore(
       },
       async place(cls, from, dropped) {
         let name: string | null = null;
+        const at = centre.current?.(from) ?? from;
         // two people who add at the same moment pick one name (#629): the one the shared hub took second is worked out
         // again, and picks another
         return edit(async (m) => {
@@ -2004,7 +2006,7 @@ export function useStudioStore(
             m.components.map((c) => c.name),
             inner ?? named,
           );
-          return [x.addComponent(m.name, cls, name, freeSpot(m, from ?? centre.current?.(), dropped))];
+          return [x.addComponent(m.name, cls, name, freeSpot(m, at, dropped))];
         }).then(
           () => name,
           () => null,

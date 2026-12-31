@@ -837,6 +837,69 @@ static std::string solver_code(mo::Omc& omc, const fs::path& dir, const std::str
 }
 
 // A four-bar by its two loop equations, its crank at phi as `crank` says: crank 0.3, rod 0.6, arm 0.45, ground 0.5.
+// The station of `name` against OpenModelica's own simulation of it: each output at each of `times`. `inputs` drive the
+// station and keep over each step of 10 ms, as a sampled source's do; `drive` says the same for OpenModelica, one
+// equation a line: `m.u = if time < 0.5 then 0 else 1;`.
+static void check_as_openmodelica(mo::Omc& omc, const fs::path& dir, const std::string& name, const std::string& text,
+                                  const std::vector<std::string>& outputs, const std::vector<double>& times,
+                                  const std::string& inputs = R"({"none", 0.0})", const std::string& drive = "") {
+  INFO(name);
+  const std::string code = solver_code(omc, dir, name, text);
+  const auto run = run_events("om-" + name, code, "", times, 0.01, inputs, true);
+  if (!run) return;
+  INFO(run->out);
+  CHECK(run->ended.empty());
+  std::string reference = name, inside;
+  if (!drive.empty()) {
+    reference = name + "Driven";
+    inside = "m.";
+    std::ofstream(dir / (reference + ".mo")) << "model " << reference << "\n  " << name << " m;\nequation\n"
+                                             << drive << "end " << reference << ";\n";
+    REQUIRE(omc.call("loadFile(" + mo::quote((dir / (reference + ".mo")).generic_string()) + ")") == "true");
+  }
+  const std::string simulated =
+      omc.call("simulate(" + reference + ", stopTime=" + std::to_string(times.back() + 0.1) +
+               ", tolerance=1e-10, numberOfIntervals=20000, fileNamePrefix=\"" + reference + "_om\")");
+  INFO(simulated);
+  for (const double t : times)
+    for (const std::string& output : outputs) {
+      const std::string said = omc.call("val(" + inside + output + ", " + std::to_string(t) + ")");
+      INFO(output << " at " << t << " s, OpenModelica: " << said);
+      REQUIRE((run->y.contains(t) && run->y.at(t).contains(output)));
+      CHECK(run->y.at(t).at(output) == Catch::Approx(std::stod(said)).margin(1e-6));
+    }
+}
+
+TEST_CASE("a station's when-clause fires again after it has moved what it waits for, as in OpenModelica (#183)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-events-again-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  // a sawtooth of 30 teeth a second, with nothing else in the model to wake it
+  check_as_openmodelica(omc, dir, "Saw",
+                        "model Saw\n  Real x(start = 0, fixed = true);\n  output Real y;\nequation\n  y = x;\n"
+                        "  der(x) = 30;\n  when x >= 1 then\n    reinit(x, 0);\n  end when;\nend Saw;\n",
+                        {"y"}, {0.02, 0.51, 0.99});
+  // a discrete variable that the when-clause raises past the state that fired it (0.7 a second, so that no crossing
+  // falls on a number a step holds exactly)
+  check_as_openmodelica(omc, dir, "Stairs",
+                        "model Stairs\n  Real x(start = 0, fixed = true);\n"
+                        "  discrete Real limit(start = 1, fixed = true);\n  output Real y = limit;\nequation\n"
+                        "  der(x) = 0.7;\n  when x >= pre(limit) then\n    limit = pre(limit) + 1;\n  end when;\n"
+                        "end Stairs;\n",
+                        {"y"}, {1.0, 2.0, 3.5, 5.0});
+  // a clock of time events, as a PWM's period has one
+  check_as_openmodelica(omc, dir, "Ticks",
+                        "model Ticks\n  discrete Real t0(start = 0, fixed = true);\n"
+                        "  Integer n(start = 0, fixed = true);\n  output Real y;\nequation\n"
+                        "  when time >= pre(t0) + 0.07 then\n    t0 = time;\n    n = pre(n) + 1;\n  end when;\n"
+                        "  y = n;\nend Ticks;\n",
+                        {"y"}, {0.5, 1.0});
+  fs::remove_all(dir);
+}
+
 static std::string driven_four_bar(const std::string& name, const std::string& head, const std::string& crank) {
   return "model " + name + "\n  parameter Real a = 0.3, b = 0.6, c = 0.45, g = 0.5;\n" + head +
          "  Real phi(unit = \"rad\");\n  Real th2(unit = \"rad\", start = 0.9), th3(unit = \"rad\", start = 1.9);\n"

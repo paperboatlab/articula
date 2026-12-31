@@ -4159,8 +4159,10 @@ std::string ode_cpp(const Spec& s) {
         nr == 0 ? std::string()
                 : "    const double g[] = {\n" + gs +
                       "    };\n"
+                      "    if (round == 0 && crossed < kRelations) at_crossing = g[crossed];\n"
                       "    for (std::size_t k = 0; k < kRelations; ++k) {\n"
-                      "      if (k == crossed) continue;\n"
+                      "      // it keeps the side it took while its function stands as it did at the crossing\n"
+                      "      if (k == crossed && g[k] == at_crossing) continue;\n"
                       "      if (g[k] != 0.0) next[kDiscrete + k] = (g[k] > 0.0) == kAbove[k] ? 1.0 : 0.0;\n"
                       "      else if (crossed == kStart) next[kDiscrete + k] = kEqual[k] ? 1.0 : 0.0;  // at 0, as "
                       "written\n"
@@ -4190,12 +4192,14 @@ std::string ode_cpp(const Spec& s) {
         "equations,\n"
         "// until none changes (pre() reads the last round's), each round's reinit() applied after it; the relation "
         "that\n"
-        "// crossed keeps the side it took, one at exactly 0 keeps its value. At most kEventRounds, else it throws, "
-        "and the\n"
-        "// run ends.\n"
+        "// crossed keeps the side it took until a reinit() or a when-clause's assignment moves its function; one at "
+        "exactly 0\n"
+        "// keeps its value. At most kEventRounds, else it throws, and the run ends.\n"
         "void settle(double t, [[maybe_unused]] std::span<double> x, Span u, const Params& p_, State& d, "
         "[[maybe_unused]] std::size_t crossed) {\n"
-        "  [[maybe_unused]] const bool initial_ = crossed == kStart;\n"
+        "  [[maybe_unused]] const bool initial_ = crossed == kStart;\n" +
+        std::string(nr ? "  double at_crossing = 0.0;  // the function of the relation that crossed, as it was then\n"
+                       : "") +
         "  for (int round = 0; round < kEventRounds; ++round) {\n"
         "    [[maybe_unused]] const Vars v = eval(t, x, u, p_, d);\n"
         "    State next = d;\n" +

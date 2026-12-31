@@ -250,9 +250,9 @@ The panel at the right has two sides, and the switch at its head goes from one t
 | The table | With several runs: the parameters that differ, a column for each run in its colour. A click on the number of a run takes it out |
 | **Save the plotted curves (CSV)** | Saves the curves you see as a table |
 | The head of the figure | Drag it to a [Board](#board) |
-| **Move**, **Zoom** {kbd}`Z`, under the plot | A drag moves the curves, or zooms to what you drag round. The wheel zooms |
+| **Move**, **Zoom** {kbd}`Z`, under the plot | A drag moves the plot, or draws a box to zoom into. The wheel zooms |
 | **Fit** {kbd}`A` | Shows the whole curve again, as a double click does |
-| **Measure** {kbd}`C` | Sets two cursors, and reads the values and the distance between them |
+| **Measure** {kbd}`C` | Two lines, A and B, with the differences between them |
 | **More** | The grid {kbd}`G`, an axis or a lane for each unit, and saving the curves or a picture of them |
 
 Tasks: [[guides/see-results/plot-results|Plot results]], [[guides/see-results/compare-runs|Compare runs]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/drive-inputs|Give an input a signal]].

@@ -37,10 +37,10 @@ Point at the plot to read the values at that time. The bar under it has the tool
 
 | Tool | What it does | Key |
 | --- | --- | --- |
-| **Move** | Drag to move the plot along, and turn the wheel to zoom | |
-| **Zoom** | Drag a box around the part to enlarge. A drag with {kbd}`Ctrl` held does the same in **Move** | {kbd}`Z` |
-| **Fit** | Shows the whole run again, as a double-click does | {kbd}`A` |
-| **Measure** | Puts two lines on the plot, A and B, which you drag. The plot shows the distance between them in time and in value, for example for the period of an oscillation | {kbd}`C` |
+| **Move** | A drag moves the plot, and the wheel zooms | |
+| **Zoom** | A drag draws a box to zoom into, as a drag with {kbd}`Ctrl` does in **Move** | {kbd}`Z` |
+| **Fit** | Shows the whole run again, as a double click does | {kbd}`A` |
+| **Measure** | Two lines, A and B, which you drag, with the differences between them in time and in value, for example for the period of an oscillation | {kbd}`C` |
 | **More** | **Grid** on and off; **Per unit**, with an axis for each unit (**Axis**) or a band of the plot for each (**Lane**); and ways to save the plot | {kbd}`G` for the grid |
 
 The keys work when the plot has the focus, which {kbd}`Tab` gives it.

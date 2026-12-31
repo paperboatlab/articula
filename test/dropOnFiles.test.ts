@@ -117,7 +117,21 @@ test("a dropped .mo file or package folder whose name is taken is left out, and 
     const said = (name: string) =>
       `${name} was left out: this folder has a ${name} already. Rename one of the two to have both.`;
     await drop(["Tank.mo"]);
-    await page.locator(".toast", { hasText: said("Tank.mo") }).waitFor({ timeout: 60_000 });
+    const left = page.locator(".toast", { hasText: said("Tank.mo") });
+    await left.waitFor({ timeout: 60_000 });
+    // Learn more is the page of this reason, not that of "Couldn't add …"
+    await left.getByRole("button", { name: "Learn more" }).click();
+    const help = fs.readFileSync(path.join(process.cwd(), "dist/docs/reader/help.json"), "utf8");
+    const [doc, heading] = (JSON.parse(help) as { help: Record<string, string> }).help[
+      "articula.msg.drop-class"
+    ]!.split("#");
+    await page.waitForFunction((at) => {
+      const frame = document.querySelector<HTMLIFrameElement>(".pb-docs-window:not(.closed) iframe");
+      const where = frame?.contentWindow?.location;
+      return !!where && `${where.pathname}${where.hash}` === at;
+    }, `/docs/${doc}.html#${heading}`);
+    // the guide's own key: the window's first one is gone once the guide is in it
+    await page.frameLocator(".pb-docs-window iframe").getByRole("button", { name: "Close the docs (Esc)" }).click();
     if (process.env.PB_SHOTS)
       for (const theme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: theme });

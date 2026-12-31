@@ -418,13 +418,13 @@ test("a run deleted and brought back has its curve again", { skip: skipPage, tim
     // the later of the two is the open one: the earlier one's curves are asked for on their own
     await face("Run 3").click();
     await page.getByRole("region", { name: "Run 3" }).waitFor();
-    assert.match(await add("Run 1"), /\(run 1\).*\(run 3 /);
+    assert.match(await add("Run 1"), /\(Run 1\).*\(Run 3 /);
     await card("Run 1").hover();
     await card("Run 1").getByRole("button", { name: "Delete Run 1" }).click();
     await card("Run 1").waitFor({ state: "detached" });
     await page.evaluate(() => (window as unknown as Win).toast.actions[0].run());
     await card("Run 1").waitFor();
-    assert.match(await add("Run 1"), /\(run 1\).*\(run 3 /, "the curve of the run that is back");
+    assert.match(await add("Run 1"), /\(Run 1\).*\(Run 3 /, "the curve of the run that is back");
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -463,10 +463,10 @@ test("a curve that was left out as another run was opened is read again when it 
     };
     await face("Run 3").click();
     await page.getByRole("region", { name: "Run 3" }).waitFor();
-    assert.match(await add(), /load\.w \(run 1\)/);
+    assert.match(await add(), /load\.w \(Run 1\)/);
     await alone("Run 1"); // unticked
     await alone("Run 3"); // and ticked again
-    assert.match(await add(), /load\.w \(run 1\)/, "Run 1's curve again");
+    assert.match(await add(), /load\.w \(Run 1\)/, "Run 1's curve again");
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -562,6 +562,25 @@ test("runs are compared: each has its colour, the table says what differs, every
       await over.hover({ position: { x: width - 2, y: height / 2 } });
       assert.match(await plots.nth(k).locator(".pb-results-box.hover").innerText(), /t (2|1\.9)/);
     }
+    // More stands under the last plot and saves the figure: every plot, each run by the name it has at the figure's head
+    const saved = async (press: () => Promise<void>) => {
+      const [file] = await Promise.all([page.waitForEvent("download"), press()]);
+      return fs.readFileSync(await file.path(), "utf8");
+    };
+    const more = (item: string) =>
+      saved(async () => {
+        await page.locator(".fig-plots").getByRole("button", { name: "More", exact: true }).click();
+        await page.locator(".pb-plot-pop .menu-item", { hasText: item }).click();
+      });
+    const csv = await more("CSV, all");
+    assert.equal(csv, await saved(() => page.getByRole("button", { name: "Save the plotted curves (CSV)" }).click()));
+    assert.match(
+      csv.split("\n")[0]!,
+      /^time \(Run 1\) \(s\),load\.w \(Run 1\).*,motor\.i \(Run 1\).*,time \(Run 3 · J=0\.3 · d=0\.2\) \(s\),load\.w \(Run 3 · /,
+    );
+    const picture = await more("Picture, SVG");
+    for (const words of ["load.w", "motor.i", "Run 1", "Run 3 · J=0.3 · d=0.2"])
+      assert.ok(picture.includes(`>${words}</text>`), `the picture names ${words}`);
     await face("Run 2").click({ modifiers: ["ControlOrMeta"] });
     assert.deepEqual(await on(), ["Run 3", "Run 2", "Run 1"]);
     assert.equal(await colour("Run 2"), "var(--series-3)");

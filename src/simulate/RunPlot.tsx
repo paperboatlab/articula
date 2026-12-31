@@ -1,7 +1,7 @@
 // One plot with its variables as chips over it and the variable picker opened beside it (+).
 // Reusable by the figure pane (FigurePanel.tsx) and Board cards: takes `runs`, `plot`, and `onChange`.
 import { FindField, Icon, Key, pageZoom, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
-import { NamesLine, PlotLink, ResultsPlot } from "@paperboatlab/ui/plot";
+import { NamesLine, PlotFigure, PlotLink, ResultsPlot } from "@paperboatlab/ui/plot";
 import type { RemoteResults } from "@paperboatlab/ui/results";
 import { type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -24,6 +24,7 @@ import {
   pick,
   putFor,
   type RunFile,
+  runLabel,
   setKind,
   signalOf,
   unitOf,
@@ -380,7 +381,8 @@ function VariablePicker({
 
 type Notice = (text: string, failed?: boolean) => void;
 
-/** A plot for each variable of several runs, one under the other; their time moves together. */
+/** A plot for each variable of several runs, one under the other; their time moves together, and an export from the
+ *  plot's More, which stands under the last, has them all. */
 function Compared({
   plots,
   unit,
@@ -391,6 +393,8 @@ function Compared({
   onNotice?: Notice;
 }) {
   const link = useMemo(() => new PlotLink(), []);
+  const figure = useMemo(() => new PlotFigure(), []);
+  const others = (also: NonNullable<FigurePlot["also"]>) => also.map((a) => `${a.name} in ${runsOf(a.runs)}`);
   return (
     <div className="fig-plots">
       {plots.map(({ name = "", also = [], results, shown }) => (
@@ -405,7 +409,13 @@ function Compared({
             ))}
           </p>
           <div className="sim-plot">
-            <ResultsPlot results={results} shown={shown} link={link} onNotice={onNotice} />
+            <ResultsPlot
+              results={results}
+              shown={shown}
+              link={link}
+              partOf={{ of: figure, title: [name, ...others(also)].join(" · ") }}
+              onNotice={onNotice}
+            />
           </div>
         </section>
       ))}
@@ -474,7 +484,7 @@ export function RunPlot({
   const newest = shownRuns.at(-1);
   const searchRuns = allRuns ?? runs;
 
-  const made = figurePlots(plot, runs, fig, files);
+  const made = figurePlots(plot, runs, fig, files, runLabel);
   const empty = !made.length;
   const fewer = empty ? "" : fewerTimes(plot, runs, fig);
   const failed = shownRuns.flatMap((r) => {

@@ -1896,12 +1896,9 @@ bool reads_field(std::string_view code, const std::set<std::string>& fields) {
   return false;
 }
 
-// The fields of Vars that depend on an input, through the equations: the fields each line reads. With `held`, also
+// The fields of Vars that depend on `from`, through the equations: the fields each line reads. With `held`, also
 // those that depend on the discrete state d, which a run's start finds again with its inputs.
-std::set<std::string> input_fields(const Spec& s, bool held) {
-  // the fields that depend on an input: first the inputs' own, which build() puts first in Vars
-  std::set<std::string> from(s.var_fields.begin(), s.var_fields.begin() + static_cast<std::ptrdiff_t>(std::min(
-                                                                              s.inputs.size(), s.var_fields.size())));
+std::set<std::string> fields_from(const Spec& s, std::set<std::string> from, bool held) {
   const auto reads = [&](std::string_view code) {
     return reads_field(code, from) || (held && code.find("d[") != std::string_view::npos);
   };
@@ -1925,6 +1922,28 @@ std::set<std::string> input_fields(const Spec& s, bool held) {
     if (reads(rhs) || (!torn_id(rhs).empty() && from.contains(torn_id(rhs)))) from.insert(line.substr(2, eq - 2));
   }
   return from;
+}
+
+// The fields of Vars that depend on any input, through the equations.
+std::set<std::string> input_fields(const Spec& s, bool held) {
+  // the inputs' own fields come first in Vars (build())
+  const std::size_t n = std::min(s.inputs.size(), s.var_fields.size());
+  return fields_from(
+      s, std::set<std::string>(s.var_fields.begin(), s.var_fields.begin() + static_cast<std::ptrdiff_t>(n)), held);
+}
+
+// The non-pin inputs of a rig that some output reads directly, through the equations (board pins stay sampled so a
+// controller's loop through the rig is never an algebraic loop).
+std::vector<std::size_t> direct_inputs(const Spec& s) {
+  std::vector<std::size_t> out;
+  const std::size_t n = std::min(s.inputs.size(), s.var_fields.size());
+  for (std::size_t i = 0; i < n; ++i) {
+    if (!s.inputs[i].pin.empty()) continue;
+    const std::set<std::string> from = fields_from(s, {s.var_fields[i]}, false);
+    if (std::ranges::any_of(s.output_exprs, [&](const std::string& e) { return reads_field(e, from); }))
+      out.push_back(i);
+  }
+  return out;
 }
 
 // Whether an output reads an input, through the equations.
@@ -4677,10 +4696,13 @@ std::string ode_cpp(const Spec& s) {
     externs += "}\n" + std::string(kModelicaUtilities);
   }
   const bool keeps = !s.shapes.empty() || chained;  // the latest time and its inputs
-  // A rig with states reads its pins as a board does, from what drove them in the step before: then no output reads an
-  // input of its step, and a controller's loop through the rig is no algebraic loop.
+  // A rig with states reads its pins as a board does, from what drove them in the step before: then no output reads a
+  // pin input of its step, and a controller's loop through the rig is no algebraic loop. Non-pin inputs that an output
+  // reads directly still come through feedthrough_from() when the SDK supports it (#1033).
   const bool sampled = s.pins && !s.states.empty() && s.linear.empty();
-  const std::string given = sampled ? "Span(held_)" : "u";  // what the outputs are read under
+  const std::vector<std::size_t> direct = sampled ? direct_inputs(s) : std::vector<std::size_t>{};
+  const bool mixed = sampled && !direct.empty();
+  const std::string given = mixed ? "given" : sampled ? "Span(held_)" : "u";  // what the outputs are read under
   const std::string pass =
       chained ? chains_cpp(s, inputs, eqs)
               : "Vars eval([[maybe_unused]] double t, [[maybe_unused]] Span x, [[maybe_unused]] Span u,\n"
@@ -4690,6 +4712,29 @@ std::string ode_cpp(const Spec& s) {
   for (const auto& [id, unit] : s.states)
     states += (states.empty() ? "{.id = " : ", {.id = ") + cpp_string(id) + ", .unit = " + cpp_string(unit) + "}";
   const std::string n_inputs = std::to_string(s.inputs.size());
+  std::string mix_inputs, feedthrough_from;
+  if (mixed) {
+    std::string copies, cond;
+    for (const std::size_t i : direct) {
+      copies += "    in_now[" + std::to_string(i) + "] = u[" + std::to_string(i) + "];\n";
+      cond += (cond.empty() ? "" : " || ") + ("index == " + std::to_string(i));
+    }
+    mix_inputs =
+        "#ifdef PAPERBOAT_MODEL_FEEDTHROUGH_FROM\n"
+        "    std::array<double, " +
+        n_inputs + "> in_now = held_;\n" + copies +
+        "    const Span given = in_now;\n"
+        "#else\n"
+        "    const Span given = held_;\n"
+        "#endif\n";
+    feedthrough_from =
+        "#ifdef PAPERBOAT_MODEL_FEEDTHROUGH_FROM\n"
+        "  // Model inputs read by an output are given before the first step without waiting on board pins.\n"
+        "  bool feedthrough_from(std::size_t index) const override { return " +
+        cond +
+        "; }\n"
+        "#endif\n\n";
+  }
   // read() is NumericModel's: g at t = 0 with no inputs. A chain has to be followed there from where the run left it.
   const std::string read_outputs = "    outputs_of(t, x, " + given + ", p_" + own_d + ", y);\n";
   const std::string chain_outputs = "    try {\n  " + read_outputs +
@@ -4743,7 +4788,7 @@ std::string ode_cpp(const Spec& s) {
          "  // g, at the run's time and state, and its inputs when it has feedthrough (else zeros).\n"
          "  void outputs_into(double t, Span x, " +
          (sampled ? "[[maybe_unused]] " : "") + "Span u, std::span<double> y) const override {\n" +
-         (begins && s.feedthrough && !sampled ? "    begin(t, x, u);\n" : "") +
+         (begins && s.feedthrough && !sampled ? "    begin(t, x, u);\n" : "") + mix_inputs +
          (keeps ? "    if (t > t_) keep(t, " + given +
                       ");  // for the shapes; at a time derivatives_into() had, its inputs (all of them) stay\n"
                 : "") +
@@ -4754,7 +4799,8 @@ std::string ode_cpp(const Spec& s) {
                     s.linear_feedthrough + "; }\n\n"
           : sampled
               ? std::string("  // A pin is read from the step before: no output reads an input of its step.\n"
-                            "  bool feedthrough() const override { return false; }\n\n")
+                            "  bool feedthrough() const override { return false; }\n\n") +
+                    feedthrough_from
               : "  // " +
                     std::string(s.feedthrough
                                     ? "An output reads an input: the run gives this pass's inputs to outputs_into()."

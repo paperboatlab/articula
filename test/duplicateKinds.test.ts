@@ -90,7 +90,7 @@ test("Duplicate writes a class written on one line (#990), and says why it can't
           .getByLabel("The class it writes")
           .filter({ hasText: `extends ${cls}.BaseProperties` })
           .waitFor();
-        assert.equal(await extended.getByRole("alert").count(), 0);
+        await extended.getByRole("alert").waitFor({ state: "detached" }); // cleared one render after the preview
       }
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "detached" });

@@ -285,7 +285,8 @@ test("a model runs with the output intervals it asks for, and its plot and CSV h
     await board.locator(".board-tabs-drop").waitFor();
     await page.mouse.move(200, 300, { steps: 4 });
     await page.mouse.up();
-    await page.locator(".toast", { hasText: "added to" }).getByRole("button", { name: "Show" }).click();
+    // by the Board's own key: the drop's note, with its Show, is gone after ten seconds (#993)
+    await page.getByRole("button", { name: "Board", exact: true }).click();
     await board.locator(".board-run .pb-results canvas").first().waitFor();
     const onCard = await board.locator(".fig-fewer").innerText();
     const all = (lines - 1).toLocaleString("en-US");

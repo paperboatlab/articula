@@ -37,7 +37,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#e1836e6a4b965c1029894fe8974c8bac84315134",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#e72540b1e7e24cd9f79ab93edd8c07f451fba1b9",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#5c7c29063ef869685a9bde7b46e938f6e01d6a55",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

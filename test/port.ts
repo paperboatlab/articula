@@ -1,5 +1,6 @@
 // A port for an e2e's server: the OS's pick. A random one in a fixed range clashed when two test files ran at once
 // (npm test runs two) or another checkout's tests ran on the machine: "cannot listen on port …: Address already in use".
+import "./ownFolders.ts";
 import net from "node:net";
 
 export const freePort = () =>

@@ -3,6 +3,7 @@
 // A browser test needs a Chrome or Chromium (set CHROME, or have one where Linux or macOS keeps it); one on the server also
 // needs the built page (npm run build) and server (npm run build:server), and most need omc (paperboat's omc runtime).
 // Skipped without them.
+import "./ownFolders.ts";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";

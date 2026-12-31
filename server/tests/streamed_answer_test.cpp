@@ -10,6 +10,8 @@
 
 #include <ixwebsocket/IXHttpServer.h>
 
+#include "../src/ops.hpp"
+
 using namespace std::chrono_literals;
 
 namespace {
@@ -27,12 +29,13 @@ std::string large(std::size_t bytes) {
 // Answers every request with `stream`'s body.
 struct Server {
   std::unique_ptr<ix::HttpServer> http;
-  int port = 24600 + static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() % 200);
+  int port = 0;
 
   explicit Server(Stream stream) {
     ix::initNetSystem();
     for (int i = 0; i < 50 && !http; ++i) {
-      http = std::make_unique<ix::HttpServer>(++port, "127.0.0.1");
+      port = mo::free_port();  // another one, if one was taken before the server had it
+      http = std::make_unique<ix::HttpServer>(port, "127.0.0.1");
       if (!http->listen().first) http.reset();
     }
     REQUIRE(http);

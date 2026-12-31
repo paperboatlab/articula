@@ -157,20 +157,30 @@ export interface App extends Server {
 // window that waited in vain shows what for.
 const keepFailed = process.env.PB_FAILED;
 let lastSeen: { picture: Buffer; said: string[] }[] = [];
-const heard = new WeakMap<Page, string[]>();
-/** The last few hundred of what `page` sends and hears, and what it throws. */
+const heard = new WeakMap<Page, () => string[]>();
+/** What `page` asks the server and hears: the requests with no answer yet, then the last lines, without the server's
+ *  pushes of its status and omc's log, which would crowd out all else in a long wait. */
 function listen(page: Page) {
-  const lines: string[] = [];
-  heard.set(page, lines);
+  const lines: string[] = [],
+    waiting = new Map<string, string>();
+  heard.set(page, () => ["no answer yet:", ...waiting.values(), "", ...lines]);
   const note = (line: string) => {
-    lines.push(`${(performance.now() / 1000).toFixed(2)} ${line.slice(0, 200)}`);
-    if (lines.length > 400) lines.shift();
+    lines.push(line);
+    if (lines.length > 300) lines.shift();
   };
   let sockets = 0;
   page.on("websocket", (ws) => {
     const at = sockets++;
-    ws.on("framesent", ({ payload }) => note(`${at} > ${String(payload)}`));
-    ws.on("framereceived", ({ payload }) => note(`${at} < ${String(payload)}`));
+    const frame = (way: ">" | "<", text: string) => {
+      const { id, op, ok, type } = JSON.parse(text);
+      if (op === "status" || type === "log") return;
+      const line = `${(performance.now() / 1000).toFixed(2)} ${at} ${way} ${text.slice(0, 200)}`;
+      if (way === ">") waiting.set(`${at} ${id}`, line);
+      else if (ok !== undefined) waiting.delete(`${at} ${id}`);
+      note(line);
+    };
+    ws.on("framesent", ({ payload }) => frame(">", String(payload)));
+    ws.on("framereceived", ({ payload }) => frame("<", String(payload)));
   });
   page.on("pageerror", (e) => note(`thrown: ${e.message}`));
 }
@@ -204,7 +214,7 @@ export async function startApp(
     if (keepFailed)
       for (const page of browser?.contexts().flatMap((c) => c.pages()) ?? [])
         await page.screenshot({ timeout: 5000 }).then(
-          (picture) => lastSeen.push({ picture, said: heard.get(page) ?? [] }),
+          (picture) => lastSeen.push({ picture, said: heard.get(page)?.() ?? [] }),
           () => undefined, // a window that is gone
         );
     await browser?.close();

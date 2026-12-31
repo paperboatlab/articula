@@ -3662,8 +3662,8 @@ class SpecBuilder {
     s.notices.push_back(
         "the initial equations solve for " + names +
         (s.init_reads_inputs
-             ? " (Newton from the start values, with the inputs as a run starts; the sample at t = 0, and "
-               "a flow with Step blocks, have them at 0)"
+             ? " (Newton from the start values, with the inputs as a run starts; at 0 in a flow with Step "
+               "blocks, and maybe still in the sample at t = 0)"
              : " (Newton from the start values, the inputs at 0)"));
   }
 

@@ -31,7 +31,7 @@ During a run, Simplicial's solver takes the steps, for your model and for the bl
 
 ## The start
 
-A station is made before anything has reached its inputs, so it is made with every input at zero. As a run starts, it takes what is wired to them, and solves again the initial equations that read an input, as for a tank that starts *in balance* with its inflow. Two things differ from OpenModelica. The sample at t = 0 is still the one for inputs at zero. And in a flow with Step blocks the initial equations keep every input at zero.
+A station is made before anything has reached its inputs, so it is made with every input at zero. As a run starts, it takes what is wired to them, and solves again the initial equations that read an input, as for a tank that starts *in balance* with its inflow. Two things can differ from OpenModelica. The sample at t = 0 can still be the one for inputs at zero. And in a flow with Step blocks the initial equations keep every input at zero.
 
 ## What can't be a station
 

@@ -56,6 +56,9 @@ async function explains(page: Page, query: string, selector?: string) {
   const help = page.getByRole("dialog", { name: "Help" });
   await help.waitFor();
   assert.equal(await help.locator("input").first().inputValue(), query);
+  // the first Escape empties the search, the next closes (the kit's find field)
+  await page.keyboard.press("Escape");
+  assert.equal(await help.locator("input").first().inputValue(), "");
   await page.keyboard.press("Escape");
   await help.waitFor({ state: "detached" });
 }

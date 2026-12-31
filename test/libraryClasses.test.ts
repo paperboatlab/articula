@@ -167,6 +167,7 @@ test("library: the Standard Library's examples, interfaces and types are opened,
     "Modelica.UsersGuide.Contact",
     "Buildings.Fluid.Examples.Test", // another library's stay out
     "Rig.Examples.Test", // and the folder's
+    "PaperboatHardware.Kind", // what a pin does: a type that a board's card writes
   ];
   for (const cls of neither) assert.deepEqual([isPart(cls), opensOnly(cls)], [false, false], cls);
   assert.deepEqual(

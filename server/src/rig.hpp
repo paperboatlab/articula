@@ -14,7 +14,7 @@ namespace articula {
 
 class Omc;
 
-// The Modelica library PaperboatHardware: the parts Articula brings (server/modelica), and a part for each installed
+// The Modelica library PaperboatHardware: what every board is made of (server/modelica), and a part for each installed
 // board, made from the file that describes it to Simplicial (`targets/<name>.toml`: its name, its pins, the places of
 // its picture, and volts, bits and amps).
 struct BoardLibrary {
@@ -30,15 +30,13 @@ BoardLibrary board_library(const std::filesystem::path& toolkits);
 // Of those installed here.
 BoardLibrary installed_boards();
 
-// What Export › Station makes of a model with a board: a class that extends it, with a port at each wired pin and one
-// for each sensor and servo, whose pins are set in their cards. A port has the name of its pin.
+// What Export › Station makes of a model with a board: a class that extends it, with a port at each wired pin. A port
+// has the name of its pin.
 struct Rig {
   std::string modifiers, declarations, equations;  // of that class
   std::vector<std::string> variables;              // its port variables: the wired pins', in the board's order, first
   std::map<std::string, std::string> pins;         // the ports of wired pins → what the pin does (Kind's names)
   std::set<std::string> inputs;                    // the port variables that a run drives
-  std::set<std::string> open;                      // inputs that take -1 while nothing drives them: the cards'
-  std::map<std::string, std::string> units;        // of the ports that have one, by name
   bool board = false;                              // without one the station is the model's own
 
   // The class `name`, extending `base`.

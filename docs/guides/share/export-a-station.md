@@ -1,6 +1,6 @@
 # Export a station
 
-Export a station to run your model in Simplicial. There it is a block with your inputs and outputs. You wire a controller to it, and the two run together. The file holds the equations as a finished program, so whoever runs the flow needs neither Articula nor OpenModelica.
+Export a station to run your model in Simplicial. There it is a block with your inputs and outputs. You wire a controller to it, and the two run together. The file holds the equations as a finished program, so whoever runs the flow needs neither Articula nor OpenModelica. A flow gives an input one value in a clock step, so the station doesn't see an input that changes and changes back within one step.
 
 The example is the tank of [[guides/write/choose-the-interface|Choose inputs and outputs]]: a flow `q_in` goes in, the level `h` comes out.
 
@@ -35,7 +35,9 @@ Both the ticks and the places of the pins are written into the model as you set 
 
 ## Export a model with a board
 
-A model with a board, such as the Arduino Uno of the package `arduino`, becomes a station with the pins of the board. **Block** names them, for example *From the board: D9 in; D2, D9 out*. A controller in Simplicial then drives the pins and reads them, as it would on the real board. [[reference/export-station#a-model-with-a-board|Station export]] says which pin gives what, and [[guides/run/drive-inputs#try-a-boards-pins|Try a board's pins]] tries them without a station.
+A model with a board, such as the Arduino Uno of the package `arduino`, becomes a station whose block has the board's pins: a port for each pin that is in use, under the board's name for it, as an input or an output. **Block** names them, for example *From the board: D9 in; D2 out*. In Simplicial you wire your flow straight to these ports, with no pin block between: [Try a flow against a model](pb:simplicial/guides/run/try-against-a-model).
+
+Whether a wired pin is an input or an output follows from what it does, which you choose on the board's card: [[guides/run/drive-inputs#try-a-boards-pins|Try a board's pins]], where you also run them without a station. [[reference/export-station#a-model-with-a-board|Station export]] lists the ports and says how the block looks.
 
 ## Try it while you work on the model
 
@@ -49,6 +51,8 @@ A first try needs no file. Open the **⋮** menu of the notch at the foot of the
 
 After a change in the model, export to the same file and confirm that it may be replaced. Flows that use the station go on working while its name, its parameters and its inputs and outputs stay the same.
 
+A station of a model with a board that has two ports for a wired pin, such as `D9` and `D9_read`, and no pins, goes on running as it is. Export it again to get the pins on its block: each wired pin is then one port, so wire your flows to that one.
+
 When only values, names or the icon have changed, the program of the station is the same, and nothing is built. The tank is done again in about three seconds. A model with moving bodies takes longer, because OpenModelica has more to work out before Articula can tell.
 
 If you have a station but no longer its model, this command makes the station again from the Modelica text inside it and keeps the old one as `tank.old.pst`:
@@ -57,7 +61,7 @@ If you have a station but no longer its model, this command makes the station ag
 articula export --from-pst tank.pst
 ```
 
-A station keeps the program that it was built with, also when Articula is updated. A station from an older Articula can have faults where the model has events: a sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps the value that it had at the start. Export such a station again, and its program is built anew. Runs in Articula don't have these faults.
+A station keeps the program that it was built with, also when Articula is updated. A station from an older Articula can have faults where the model has events: a sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps the value that it had at the start. An initial equation that reads an input can see 0, whatever the input is. Export such a station again, and its program is built anew. Runs in Articula don't have these faults.
 
 ## Troubleshooting
 
@@ -68,6 +72,7 @@ A station keeps the program that it was built with, also when Articula is update
 | **Station** is grey: *only a model or a block can be exported to Paperboat* | You have a package, a connector or a function open. Open the model. |
 | *the station isn't packed: …* | The build failed, and the message says why. It runs in a container, so Podman or Docker must be installed. |
 | A sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps its first value | The station holds a program from an older Articula. [[guides/share/export-a-station#export-again\|Export it again]]. |
+| The block of a station with a board has `D9` and `D9_read` and no pins, or Simplicial says *export this station again …* | The station was exported by an older Articula. [[guides/share/export-a-station#export-again\|Export it again]]. |
 | *Simplicial isn't installed* | Install it from the **Apps** page of the Launcher. |
 | *can't read model.json beside descriptor.toml…* | The program that runs the station is too old for it. Update Simplicial or Julix on the **Apps** page of the Launcher. |
 

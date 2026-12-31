@@ -61,6 +61,7 @@ export type StudioCommandsOf = {
   canExport: boolean;
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
+  launcherFailed: (e: Error) => void;
   fileSteps: FileHistory;
   fit: ReturnType<typeof usePanelFit>;
   focusMode: { on: boolean; toggle: () => void; leave: () => void };
@@ -135,6 +136,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     canExport,
     exportWhy,
     fail,
+    launcherFailed,
     fileSteps,
     fit,
     focusMode,
@@ -347,7 +349,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       cancel: () => window.dispatchEvent(new Event("articula:cancel")),
       solver: () => window.dispatchEvent(new Event("articula:solver")),
       libraries: () => openDialog("packages"),
-      runtimes: () => void omc.op("manage_runtimes", {}).catch((e) => fail(e, "articula.msg.launcher-not-opened")),
+      runtimes: () => void omc.op("manage_runtimes", {}).catch(launcherFailed),
       search: () => openDialog("search"),
       toggle: (s) => work(() => fit.toggle(s)),
       variables: () => work(showVariables),

@@ -71,7 +71,7 @@ What you can't do is grey and says why, or says so when you press it. Your setti
 | *Taken out of this hub* | The host has removed you, and the window says who. Copy what you need. To come in again, ask for a new link. |
 | *The hub is joining again* when you press {kbd}`Ctrl S` | The connection broke and is coming back. Wait a moment, and save again. |
 | A file can't be changed | It belongs to a package of the hub, and only the host changes those. |
-| A library is missing | The host installs it, on their computer. |
+| A line above a model says that a library *isn't installed. The host has to install it.* | The model uses a library that the computer that shares the hub doesn't have. The host installs it there. |
 | *Nothing changed: the text has an error* | Somebody is in the middle of a line in the **Text** view. Draw again when the line is finished. |
 
 ## See also

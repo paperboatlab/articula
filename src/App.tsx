@@ -9,11 +9,9 @@
 
 import {
   Banner,
-  Dialog as KitDialog,
   DocsScope,
   HelpScope,
   hubsWindow,
-  Key,
   NoConnection,
   type NotchHandle,
   type NotchOwner,
@@ -26,8 +24,8 @@ import {
 import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import { GoneBanner } from "@paperboatlab/ui/files";
-import { HubGone } from "@paperboatlab/ui/hub";
 import {
+  AccessEnded,
   type LoadedSettings,
   loadSettings,
   Morph,
@@ -240,16 +238,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
   const [leaving, setLeaving] = useState(false);
   const leftAt = useRef(0);
-  const { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
-    actions,
-    dispatch,
-    guest,
-    omc,
-    status,
-  });
+  const { cut, engine, fail, launcherFailed, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } =
+    useServerEvents({ actions, dispatch, guest, omc, status });
   const ended = useAccessEnded(actions.live, cut);
   const takenBy = useTakenOutBy(ended);
-  const [readTakenOut, setReadTakenOut] = useState(false);
+  // the window that says so was closed: the line over the page goes on saying it
+  const [readEnded, setReadEnded] = useState(false);
+  useEffect(() => void (ended || setReadEnded(false)), [ended]);
   // another server answers there: ServerGone says so, and nothing typed here goes on
   const [replaced, setReplaced] = useState(false);
   useEffect(() => onServerReplaced(() => setReplaced(true), SERVER), []);
@@ -277,7 +272,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         for (const line of why.split("\n").filter(Boolean)) say(line, "error");
         openConsole("log");
       },
-      onError: (e) => fail(e, "articula.msg.launcher-not-opened"),
+      onError: launcherFailed,
     },
     !!guest,
   );
@@ -738,6 +733,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     canExport,
     exportWhy,
     fail,
+    launcherFailed,
     fileSteps,
     fit,
     focusMode,
@@ -808,7 +804,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     labels: Object.fromEntries(apps.map((a) => [a.name, a.label])),
     openExample,
     offerExample,
-    fail,
+    launcherFailed,
     shared,
     settle,
     show,
@@ -843,19 +839,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             {/* a shared hub's server is out of reach, or it lets this page in no more */}
             <NoConnection up={!cut || ended || replaced} onTry={() => omc.tryNow()} />
             {ended && !replaced && <Banner float>{endedWords()}</Banner>}
-            {takenBy !== undefined && !readTakenOut && (
-              <KitDialog
-                type="question"
-                title="Taken out of this hub"
-                onClose={() => setReadTakenOut(true)}
-                actions={
-                  <Key kind="primary" onClick={() => setReadTakenOut(true)}>
-                    Close
-                  </Key>
-                }
-              >
-                <HubGone by={takenBy} />
-              </KitDialog>
+            {ended && !replaced && takenBy !== undefined && !readEnded && (
+              <AccessEnded by={takenBy ?? undefined} onClose={() => setReadEnded(true)} />
             )}
             {elsewhere && unsaved && (
               <OtherPlace

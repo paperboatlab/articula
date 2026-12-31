@@ -4,7 +4,7 @@
 // ExampleOffer: what the package adds, from its install's dry run), and Install and open installs it as every
 // install does (package_install), then opens it.
 import { useCallback, useEffect, useState } from "react";
-import { offeredVersion, useExampleOffer, type Example, type useToasts } from "@paperboatlab/ui";
+import { kitToast, offeredVersion, useExampleOffer, type Example, type useToasts } from "@paperboatlab/ui";
 import type { MessageId } from "../messages.ts";
 import type { OmcClient } from "../omc/omc.ts";
 import { failed, toast } from "../shell/docs.ts";
@@ -74,7 +74,7 @@ export function useExamples(
       open: (needs) =>
         void omc
           .op("open_packages", { page: needs.paperboat ? "update" : "apps" })
-          .catch((e: Error) => fail(e, "articula.msg.launcher-not-opened")),
+          .catch((e: Error) => show(kitToast("kit.msg.launcher-not-opened", { error: e.message }))),
     },
   });
   return { examples, offer, offerExample, openExample };

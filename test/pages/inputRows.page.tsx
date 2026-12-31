@@ -32,7 +32,7 @@ const actions = {
   heldInputs: async () => {
     w.asked++;
     if (w.refuse) throw new Error("not done");
-    return { inputs: w.held, pins: w.pins, units: { D2: "deg" } };
+    return { inputs: w.held, pins: w.pins };
   },
   simulate: async (_stop: number, inputs: unknown) => {
     w.runs.push(inputs);
@@ -57,7 +57,7 @@ w.read = () => {
   draw();
 };
 w.board = () => {
-  w.held = { D2: [-1], D9: [-1] };
+  w.held = { D2: [0], D9: [0] };
   w.pins = ["D2", "D9"];
   const uno = { name: "uno", class: "PaperboatHardware.RoverUno" };
   model = { name: "Motor", entries: [], params: [], components: [uno], connections: [] } as unknown as StudioModel;

@@ -16,6 +16,7 @@ short = "Mk2"
 volts = 3.3
 bits = 12
 amps = 0.008
+pwm_hz = { D2 = 100 }
 
 [pins]
 digital = ["D1", "D2"]
@@ -38,13 +39,13 @@ Toolkit installed_boards_of(const std::string& tag) {
 
 TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
   const Toolkit installed = installed_boards_of("rig-board");
-  // a second package: a board of the same name as the first's, one that the library's parts have the name of, and one
+  // a second package: a board of the same name as the first's, one that a class of the library has the name of, and one
   // more
   const fs::path zed = installed.home / "toolkits" / "zed";
   fs::create_directories(zed / "targets");
   std::ofstream(zed / "toolkit.toml") << "name = \"zed\"\n";
   std::ofstream(zed / "targets" / "copy.toml") << kBoard;
-  std::ofstream(zed / "targets" / "parts.toml") << "name = \"Parts\"\n";
+  std::ofstream(zed / "targets" / "pin.toml") << "name = \"Pin\"\n";
   std::string uno(kBoard);
   uno.replace(uno.find("Rover Mk2"), 9, "Arduino Uno R3");
   uno.replace(uno.find("\"Mk2\""), 5, "\"Uno R3\"");
@@ -53,19 +54,19 @@ TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
   CHECK(boards.notes ==
         std::vector<std::string>{"No part for Rover (rover/old-one): its board file gives no volts, bits and amps",
                                  "No part for Rover Mk2 (zed/copy): rover/mk2 has the part RoverMk2 already",
-                                 "No part for Parts (zed/parts): a board can't be called Parts"});
+                                 "No part for Pin (zed/pin): a board can't be called Pin"});
   std::map<std::string, std::string> files(boards.files.begin(), boards.files.end());
-  REQUIRE(files.size() == 2);
-  CHECK(files.contains("Parts.mo"));
+  REQUIRE(files.size() == 1);
   const std::string& library = files.at("package.mo");
   // each board is a class of the library itself, after its own name, whatever package brings it
   CHECK(library.find("model RoverMk2 \"Rover Mk2\"") != std::string::npos);
   CHECK(library.find("model ArduinoUnoR3 \"Arduino Uno R3\"") != std::string::npos);
   CHECK(library.find("model Rover \"") == std::string::npos);
   CHECK(library.find("defaultComponentName = \"uno\"") != std::string::npos);
-  // what a pin does where the model doesn't say: D1 reads a level, D2 (PWM) drives, IN1 reads a voltage
+  // what a pin does where the model doesn't say: D1 reads a level, D2 (PWM) drives, IN1 reads a voltage. D2
+  // switches as often as the file says
   for (const char* pin : {"Pin pinD1(volts = volts, amps = amps, kind = Kind.digital_in);",
-                          "Pin pinD2(volts = volts, amps = amps, kind = Kind.pwm_out);",
+                          "Pin pinD2(volts = volts, amps = amps, kind = Kind.pwm_out, hz = 100);",
                           "Pin pinIN1(volts = volts, amps = amps, kind = Kind.analog_in);"})
     CHECK(library.find(pin) != std::string::npos);
   // D1 at (40, 8) of 300x200, the longer side made 200: (-73, 61)
@@ -124,11 +125,10 @@ end Wired;
   const json look = op(omc, {{"op", "icon"}, {"class", "PaperboatHardware.RoverMk2"}})["result"];
   CHECK(look["named"] == "mk2");
   CHECK(look["kinds"]["IN1"] == json{"analog_in"});
-  // the Library lists the boards and what is wired to them, not the pin that boards are made of
+  // the Library lists the boards, not the pin that boards are made of
   const json listed = op(omc, {{"op", "parts"}, {"package", "PaperboatHardware"}})["result"]["names"];
   INFO(listed.dump());
   CHECK(std::ranges::find(listed, "PaperboatHardware.RoverMk2") != listed.end());
-  CHECK(std::ranges::find(listed, "PaperboatHardware.Parts.Servo") != listed.end());
   CHECK(std::ranges::none_of(listed, [](const json& name) { return name.get<std::string>().ends_with(".Pin"); }));
   // and Ctrl K and `/`, which read the libraries' text, list the same
   const json read = op(omc, {{"op", "library_parts"}})["result"]["libraries"];
@@ -138,7 +138,6 @@ end Wired;
     if (library["name"] == "PaperboatHardware")
       for (const json& part : library["parts"]) searched.push_back(part[0]);
   CHECK(std::ranges::find(searched, "PaperboatHardware.RoverMk2") != searched.end());
-  CHECK(std::ranges::find(searched, "PaperboatHardware.Parts.Servo") != searched.end());
   CHECK(std::ranges::none_of(searched, [](const std::string& name) { return name.ends_with(".Pin"); }));
 }
 
@@ -176,31 +175,25 @@ TEST_CASE("a toolkit installed, updated or removed while omc runs: the boards' l
   CHECK(omc.call("getClassNames()").find("Wired") != std::string::npos);  // the model stays as it was
 }
 
-TEST_CASE("a board's pin, and what is wired to pins", "[rig][omc]") {
+TEST_CASE("a board's pin", "[rig][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
-  const fs::path dir = fs::temp_directory_path() / "articula-rig-parts-test";
+  const fs::path dir = fs::temp_directory_path() / "articula-rig-pin-test";
   fs::remove_all(dir);
   fs::create_directories(dir);
   fs::copy(fs::path(ARTICULA_MODELICA) / "PaperboatHardware", dir / "PaperboatHardware", fs::copy_options::recursive);
   // in the library itself, which its pin is for
   std::ofstream(dir / "PaperboatHardware" / "Bench.mo") << R"(within PaperboatHardware;
 model Bench
-  Pin driven(drive = 1), pulled(drive = -2), open_, one(drive = 0.6), back(drive = 0.6);
+  Pin driven(drive = 1), pulled(drive = -2), open_;
   Pin below(drive = -0.2), button(drive = -2);
+  // switching once a second: on for the first quarter of each period, and a half from 1.5 s on
+  Pin chopped(drive = 0.25, hz = 1), later(drive = if time < 1.5 then 0 else 0.5, hz = 1);
   // a button from a pin to ground, pressed from 1 s to 2 s
   Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
   Modelica.Blocks.Sources.BooleanPulse finger(width = 25, period = 4, startTime = 1);
   Pin switched(drive = if time < 1 then 0.5 elseif time < 2 then -1 else 1);
   Modelica.Electrical.Analog.Basic.Resistor load(R = 100), loadSwitched(R = 100), likePullUp(R = 35000);
-  PaperboatHardware.Parts.Driver forth, reverse;  // each with one input that nothing is wired to
-  PaperboatHardware.Parts.Encoder encoder;
-  Modelica.Mechanics.Rotational.Sources.ConstantSpeed turning(w_fixed = 3);
-  PaperboatHardware.Parts.Servo servo(angle = if time < 1 then -1 elseif time < 2 then 30 else -1);
-  Modelica.Mechanics.Rotational.Components.Inertia arm(J = 0.001);
-  PaperboatHardware.Parts.DistanceSensor sensor;
-  Modelica.Mechanics.Translational.Sources.Speed push;
-  Modelica.Blocks.Sources.Constant metresPerSecond(k = 0.2);
   Modelica.Electrical.Analog.Basic.Ground ground;
 equation
   connect(driven.p, load.p);
@@ -214,20 +207,12 @@ equation
   connect(load.n, ground.p);
   connect(loadSwitched.n, ground.p);
   connect(likePullUp.n, ground.p);
-  connect(one.p, forth.in1);
-  connect(back.p, reverse.in2);
-  connect(forth.GND, ground.p);
-  connect(reverse.GND, ground.p);
   connect(driven.n, ground.p);
   connect(pulled.n, ground.p);
   connect(open_.n, ground.p);
+  connect(chopped.n, ground.p);
+  connect(later.n, ground.p);
   connect(switched.n, ground.p);
-  connect(one.n, ground.p);
-  connect(back.n, ground.p);
-  connect(turning.flange, encoder.flange);
-  connect(servo.flange, arm.flange_a);
-  connect(push.flange, sensor.flange);
-  connect(metresPerSecond.y, push.v_ref);
 end Bench;
 )";
   mo::Omc omc(in_tmp());
@@ -247,18 +232,11 @@ end Bench;
   CHECK(at(omc, "switched.p.v", 0.5) == Catch::Approx(2.0));
   CHECK(at(omc, "switched.p.v", 1.5) == Catch::Approx(0.0).margin(1e-9));
   CHECK(at(omc, "switched.p.v", 2.5) == Catch::Approx(4.0));
-  // the driver: 12 V x the pin's share, either way round
-  CHECK(at(omc, "forth.out1.v", 0.5) == Catch::Approx(7.2).epsilon(0.001));
-  CHECK(at(omc, "forth.out2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
-  CHECK(at(omc, "reverse.out1.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
-  CHECK(at(omc, "reverse.out2.v", 0.5) == Catch::Approx(7.2).epsilon(0.001));
-  CHECK(at(omc, "encoder.speed", 0.5) == Catch::Approx(3.0));
-  // the servo starts at 90°, goes to 30° and stays there when its pin goes open
-  CHECK(at(omc, "arm.phi", 0.9) == Catch::Approx(std::numbers::pi / 2));
-  CHECK(std::abs(at(omc, "arm.w", 1.05)) <= 10.5);
-  CHECK(at(omc, "arm.phi", 1.9) == Catch::Approx(std::numbers::pi / 6));
-  CHECK(at(omc, "arm.phi", 3.9) == Catch::Approx(std::numbers::pi / 6));
-  CHECK(at(omc, "sensor.distance", 4.0) == Catch::Approx(0.8));
+  // a period is volts and then none; one begins where its drive leaves 0
+  for (const auto& [time, volts] : std::vector<std::pair<double, double>>{{0.1, 5}, {0.5, 0}, {1.1, 5}, {1.5, 0}})
+    CHECK(at(omc, "chopped.p.v", time) == Catch::Approx(volts).margin(1e-9));
+  for (const auto& [time, volts] : std::vector<std::pair<double, double>>{{1.25, 0}, {1.75, 5}, {2.25, 0}, {2.75, 5}})
+    CHECK(at(omc, "later.p.v", time) == Catch::Approx(volts).margin(1e-9));
   fs::remove_all(dir);
 }
 
@@ -271,12 +249,13 @@ TEST_CASE("a run drives the pins a board drives and reads the others, and one wi
   std::ofstream(installed.home / "Driven.mo") << R"(model Driven
   input Real u(start = 2);
   PaperboatHardware.RoverMk2 board(pinD1(kind = PaperboatHardware.Kind.digital_out));
-  PaperboatHardware.Parts.Servo horn(pin = "D2");
-  Modelica.Electrical.Analog.Basic.Resistor load(R = 1000);
+  Modelica.Electrical.Analog.Basic.Resistor load(R = 1000), dim(R = 1000);
   Modelica.Electrical.Analog.Basic.Ground ground;
 equation
   connect(board.D1, load.p);
   connect(load.n, board.GND);
+  connect(board.D2, dim.p);
+  connect(dim.n, board.GND);
   connect(board.GND, ground.p);
   connect(board.IN1, board.V3_3);
 end Driven;
@@ -286,10 +265,9 @@ end Driven;
   const json asked = op(omc, {{"op", "inputs"}, {"model", "Driven"}});
   INFO(asked.dump());
   REQUIRE(asked["ok"] == true);
-  CHECK(asked["result"]["inputs"] == json{{"u", {2.0}}, {"D1", {0.0}}, {"D2", {-1.0}}});
-  CHECK(asked["result"]["pins"] == json{"D1", "D2"});  // a driven pin, and the card's open one
+  CHECK(asked["result"]["inputs"] == json{{"u", {2.0}}, {"D1", {0.0}}, {"D2", {0.0}}});
+  CHECK(asked["result"]["pins"] == json{"D1", "D2"});  // the pins the board drives: an output, a PWM output
   CHECK(asked["result"]["outs"] == json{"IN1"});       // what the board reads, under the pin's name
-  CHECK(asked["result"]["units"] == json{{"D2", "deg"}});
   // a rig that export refuses is answered as the model is, with why
   std::ofstream(installed.home / "Two.mo")
       << "model Two\n  PaperboatHardware.RoverMk2 board;\n  PaperboatHardware.RoverMk2 other;\nend Two;\n";
@@ -298,7 +276,7 @@ end Driven;
   INFO(two.dump());
   CHECK(two["result"]["refused"] == "the model has two boards, board and other: a station runs one. Take one out.");
 
-  // 3.3 V behind 0.1 x 3.3 V / 8 mA inside the pin that is on; an open one leaves the load without voltage
+  // 3.3 V behind 0.1 x 3.3 V / 8 mA inside the pin that is on; one that is off leaves the load without voltage
   const auto run = [&](const json& given) {
     const json ran = op(omc, {{"op", "simulate"}, {"model", "Driven"}, {"stop", 1.0}, {"inputs", given}});
     INFO(ran.dump().substr(0, 2000));

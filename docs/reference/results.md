@@ -68,20 +68,22 @@ The newest 20 runs of each model are kept until you open another folder or close
 | File | `Coffee-run1-2.csv`, with the numbers of the runs | `runs/2026-03-14_coffee/run.csv` |
 | Goes to | The downloads of the browser | The open folder |
 | Has | The curves of the plot, for every run in the figure | Every variable of the open run, or else of the newest |
-| Names a column | `name (run 1) (unit)`, the time as `time (run 1) (s)`, or `name (run 1)` alone where the run says no unit; an element of an array as `x[1]` | `t (s)` for the time, then `name (unit)`, or the name alone where the run says no unit; an element of an array as `x[1]` |
+| Names a column | `name (Run 1) (unit)`, the time as `time (Run 1) (s)`, or `name (Run 1)` alone where the run says no unit; an element of an array as `x[1]` | `t (s)` for the time, then `name (unit)`, or the name alone where the run says no unit; an element of an array as `x[1]` |
 
 Both are text with commas between the columns and a line with the names at the top. Numbers have a decimal point. A name with a comma in it stands in quotation marks, such as `"x[1,2]"`. An empty cell means that there was no number at that moment.
 
 The file of a plot has a column with the time for each run, because two runs need not have the same rows. A run that lacks a variable, or has it in another unit, has no column for it. This one has two runs of the coffee from [[getting-started|Getting started with Articula]]:
 
 ```text
-time (run 1) (s),T (run 1),time (run 2 · tau=1800) (s),T (run 2 · tau=1800)
+time (Run 1) (s),T (Run 1),time (Run 2 · tau=1800) (s),T (Run 2 · tau=1800)
 0,90,0,90
 7.2,89.1650149157513,7.2,89.7205590456525
 14.4,88.339969526608,14.4,89.4422323758129
 ```
 
 For an **x–y** plot there are two columns for each run, the one across and the one up, without the time.
+
+**More** under the plot writes the same CSV file, of the whole run or of the part that you see, and a [[guides/share/export-results#save-a-plot-as-a-results-file|results file]], `.pbr`, of one run.
 
 The file `run.csv` begins with the column `t (s)`. The date in the name of its folder is that of UTC, the time in London without summer time. [[guides/share/export-results|Export results]] reads the file with Python.
 

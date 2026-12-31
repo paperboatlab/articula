@@ -26,7 +26,7 @@ test("a card's name is whole; the library's name takes what is left, and goes fr
           }).length,
       );
 
-    await page.getByRole("tree", { name: "Packages" }).locator('.tree-name:text-is("PaperboatHardware")').click();
+    await page.getByRole("tree", { name: "Packages" }).locator('.tree-name:text-is("WorkshopHardware")').click();
     await cards.nth(1).waitFor({ timeout: 30_000 });
     await shot(page, "card-names-own");
     assert.deepEqual(await names(), ["ArduinoUnoR3", "DistanceSensor"]);
@@ -35,13 +35,13 @@ test("a card's name is whole; the library's name takes what is left, and goes fr
     assert.deepEqual(await cards.locator(".card-sub").allInnerTexts(), ["Parts"]);
     // a card is still found by its whole class where no line under the name says it
     assert.equal(
-      await cards.filter({ has: page.getByTitle("PaperboatHardware.ArduinoUnoR3", { exact: true }) }).count(),
+      await cards.filter({ has: page.getByTitle("WorkshopHardware.ArduinoUnoR3", { exact: true }) }).count(),
       1,
     );
 
     // a search of every library says each card's
     await page.getByRole("button", { name: "Close components" }).click();
-    await page.getByRole("textbox", { name: "Search components" }).fill("sensor");
+    await page.getByRole("searchbox", { name: "Search components" }).fill("sensor");
     await cards.locator('b.card-name:text-is("PotentialSensor")').waitFor();
     await shot(page, "card-names-search");
     assert.deepEqual((await names()).sort(), ["DistanceSensor", "PotentialSensor"]);

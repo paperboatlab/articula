@@ -140,7 +140,7 @@ test("a part with another name since (#653): the figure says what the new run la
     assert.equal(await page.locator(".chip.gone").count(), 0);
     // what a person ticked is said to be missing later; the plot's own first picks are not
     const picker = await openPlotVars(page);
-    const filter = picker.getByRole("textbox", { name: "Filter variables" });
+    const filter = picker.getByRole("searchbox", { name: "Filter variables" });
     await filter.fill("load.w");
     const tick = picker.locator('.var[title^="load.w"] input').first();
     await tick.uncheck();

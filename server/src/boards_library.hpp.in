@@ -6,6 +6,5 @@
 namespace articula {
 
 inline constexpr std::string_view kBoardsPackage = R"mo(@ARTICULA_BOARDS_PACKAGE@)mo";
-inline constexpr std::string_view kBoardsParts = R"mo(@ARTICULA_BOARDS_PARTS@)mo";
 
 }  // namespace articula

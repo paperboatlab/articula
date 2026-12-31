@@ -56,7 +56,7 @@ When you open a folder that holds a pinned run as two files, a `.pbr` and a `.to
 
 ## Take the curves with you
 
-The key **Save the plotted curves (CSV)** at the head of the figure saves the curves of all runs that are in it. [[guides/share/export-results|Export results]] shows what is in the file.
+The key **Save the plotted curves (CSV)** at the head of the figure saves the curves of all runs that are in it, and so does **More** under the last plot, which also saves all the plots as one picture. [[guides/share/export-results|Export results]] shows what is in the file.
 
 ## Troubleshooting
 

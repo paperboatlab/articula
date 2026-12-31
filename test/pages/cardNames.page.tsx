@@ -11,16 +11,16 @@ import type { OmcClient } from "../../src/omc/omc.ts";
 document.documentElement.dataset.app = "articula";
 const omc = {
   call: async (expr: string) => {
-    if (expr === "getClassNames()") return "{Modelica,PaperboatHardware}";
-    if (expr === "getClassNames(PaperboatHardware)") return "{ArduinoUnoR3, Parts}";
+    if (expr === "getClassNames()") return "{Modelica,WorkshopHardware}";
+    if (expr === "getClassNames(WorkshopHardware)") return "{ArduinoUnoR3, Parts}";
     if (expr.startsWith("getClassRestriction("))
-      return /\(PaperboatHardware(\.Parts)?\)$/.test(expr) ? '"package"' : '"model"';
+      return /\(WorkshopHardware(\.Parts)?\)$/.test(expr) ? '"package"' : '"model"';
     return "{}";
   },
   installed: async () => [],
   op: async (op: string, more: { package?: string }) => {
-    if (op === "parts" && more.package === "PaperboatHardware")
-      return { names: ["PaperboatHardware.ArduinoUnoR3", "PaperboatHardware.Parts.DistanceSensor"] };
+    if (op === "parts" && more.package === "WorkshopHardware")
+      return { names: ["WorkshopHardware.ArduinoUnoR3", "WorkshopHardware.Parts.DistanceSensor"] };
     return {};
   },
 } as unknown as OmcClient;

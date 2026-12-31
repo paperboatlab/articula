@@ -326,26 +326,6 @@ export const MESSAGES = msg([
 
   // ── examples, hubs, the other apps ──
   {
-    id: "articula.msg.example-copied",
-    level: "done",
-    from: "page",
-    title: "Copied {name}",
-    detail: "to {path}, opening in a new window",
-    params: { name: "the example", path: "where it went" },
-    meaning: "The example is copied to a folder of yours, where it can change.",
-    fix: "Nothing to do.",
-  },
-  {
-    id: "articula.msg.example-in-hub",
-    level: "done",
-    from: "page",
-    title: "Copied {name}",
-    detail: "into {path}",
-    params: { name: "the example", path: "the new folder in the hub" },
-    meaning: "A guest's example is copied into a new folder of the shared hub, and its model opens.",
-    fix: "Nothing to do.",
-  },
-  {
     id: "articula.msg.example-without-modelica",
     level: "warning",
     from: "page",
@@ -376,16 +356,6 @@ export const MESSAGES = msg([
     fix: "Nothing to do.",
   },
   {
-    id: "articula.msg.example-not-copied",
-    level: "error",
-    from: "page",
-    title: "Couldn't copy the example",
-    detail: "{error}",
-    params: { error: "why" },
-    meaning: "The example couldn't be copied to the folder.",
-    fix: "Read the reason: a folder in the way, or one you can't write.",
-  },
-  {
     id: "articula.msg.example-not-opened",
     level: "error",
     from: "page",
@@ -394,16 +364,6 @@ export const MESSAGES = msg([
     params: { error: "why" },
     meaning: "paperboat couldn't open the example.",
     fix: "Read the reason; Ctrl K lists the examples there are.",
-  },
-  {
-    id: "articula.msg.launcher-not-opened",
-    level: "error",
-    from: "page",
-    title: "Couldn't open the Launcher",
-    detail: "{error}",
-    params: { error: "why" },
-    meaning: "The Paperboat Launcher couldn't be started.",
-    fix: "Read the reason; start the Launcher from the system's menu.",
   },
 
   // ── export and import ──

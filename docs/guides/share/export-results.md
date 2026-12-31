@@ -4,7 +4,14 @@ Take the numbers of a run into a script, a spreadsheet or a report. There are tw
 
 ## Save the curves of a figure
 
-Press **Save the plotted curves (CSV)** at the head of the figure. It saves the curves that the figure shows, with every row of the run. For each run in the figure, the file has a column with the time and one for each curve. A column has the variable's name, then the run and what was changed for it, for example `time (run 1) (s)`, `T (run 1)`, `time (run 2 · tau=1800) (s)`, `T (run 2 · tau=1800)`. The unit comes last, as in `load.w (run 1) (rad/s)`, where the variable has one. Take this file to compare runs.
+Press **Save the plotted curves (CSV)** at the head of the figure. It saves the curves that the figure shows, with every row of the run. For each run in the figure, the file has a column with the time and one for each curve. A column has the variable's name, then the run and what was changed for it, for example `time (Run 1) (s)`, `T (Run 1)`, `time (Run 2 · tau=1800) (s)`, `T (Run 2 · tau=1800)`. The unit comes last, as in `load.w (Run 1) (rad/s)`, where the variable has one. Take this file to compare runs.
+
+## Save a plot as a results file
+
+Press **More** under the plot and choose **Results (.pbr), all…**, or **Results (.pbr), visible range…** for the part that you see. The file has the plotted variables of one run, the first in the figure, and goes to the downloads of the browser.
+
+> [!tip]
+> Put the file beside a note in Malachite and write `![[coffee.pbr]]` there. The note then [draws the plot](pb:malachite/guides/see-results/show-a-results-file), which you can zoom into and measure in.
 
 ## Save everything
 

@@ -21,7 +21,7 @@ Whoever opens the file needs Simplicial and nothing more.
 | A public parameter. You untick those to keep back when you [[guides/share/export-a-station#choose-what-simplicial-may-change\|export]] | A property of the thing, to be changed in Simplicial |
 | A value that the model sets on a part, such as `motor.R` | A property too |
 | The start value of a state, such as `h(start = 0)` | A property too: `h_start` |
-| The wired pins of a board | Inputs and outputs of the block |
+| The wired pins of a board | Ports of the block with the pins' names, each an input or an output |
 | The bodies of a `MultiBody` model | The scene, drawn in 3D |
 | Everything else | Not visible |
 
@@ -31,7 +31,7 @@ During a run, Simplicial's solver takes the steps, for your model and for the bl
 
 ## The start
 
-A flow starts before anything has reached the inputs. So the station begins with every input at zero, while OpenModelica begins with the value that the input has at the start. For most models it makes no difference. It does for one that starts *in balance*, such as a tank whose level should be constant for the inflow it gets. Take the initial equation out of such a model and give it a start value instead.
+A station is made before anything has reached its inputs, so it is made with every input at zero. As a run starts, it takes what is wired to them, and solves again the initial equations that read an input, as for a tank that starts *in balance* with its inflow. Two things can differ from OpenModelica. The sample at t = 0 can still be the one for inputs at zero. And in a flow with Step blocks the initial equations keep every input at zero.
 
 ## What can't be a station
 

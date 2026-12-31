@@ -4,6 +4,7 @@
 import { Position } from "@xyflow/react";
 import { connectorHint, PortHandle, type Connectors } from "@paperboatlab/ui/canvas";
 import { Pinout, type PinoutPicture } from "@paperboatlab/ui/pinout";
+import { kindOf } from "../component/pins.tsx";
 import type { ComponentInst } from "../model/types.ts";
 
 const SIDE = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom } as const;
@@ -27,10 +28,13 @@ export function BoardArt({
   part,
   picture,
   connectors,
+  wired,
 }: {
   part: ComponentInst;
   picture: PinoutPicture;
   connectors: Connectors;
+  /** The paths that the model's wires reach, as "uno.D9". */
+  wired: ReadonlySet<string>;
 }) {
   return (
     <Pinout
@@ -41,7 +45,11 @@ export function BoardArt({
         const port = part.ports.find((p) => p.id === pin);
         if (!port) return null;
         const c = connectors[port.class];
-        const look = `ip ip-${c?.handle ?? "circle"} ip-${c?.size ?? 8} ip-${c?.alt === "filled" ? "filled" : "hollow"} k-${c?.kind ?? "acausal"}`;
+        // a wired pin is an arrow: into the board where it reads, out of it where it drives
+        const kind = wired.has(`${part.name}.${pin}`) ? kindOf(part, pin) : undefined;
+        const look = kind
+          ? `ip ip-triangle ip-10 ip-filled k-${kind.endsWith("_out") ? "output" : "input"}`
+          : `ip ip-${c?.handle ?? "circle"} ip-${c?.size ?? 8} ip-${c?.alt === "filled" ? "filled" : "hollow"} k-${c?.kind ?? "acausal"}`;
         // a wire starts or ends there either way, as at any acausal port
         return (["source", "target"] as const).map((type) => (
           <PortHandle

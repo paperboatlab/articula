@@ -21,7 +21,7 @@ export function usePaperboatRows(o: {
   labels: Readonly<Record<string, string>>;
   openExample: Examples["openExample"];
   offerExample: Examples["offerExample"];
-  fail: (e: Error, id?: MessageId, params?: Values) => void;
+  launcherFailed: (e: Error) => void;
   shared: SharedSettings;
   settle: () => Promise<boolean>;
   show: ReturnType<typeof useToasts>["show"];
@@ -51,8 +51,7 @@ export function usePaperboatRows(o: {
         () => omc.op<{ url: string }>("app_open", { app, root: o.root }),
         { mode: o.shared.open, before: o.settle, path: "" },
       ).then(o.went, (e) => o.stay(e, "articula.msg.switch-failed")),
-    showApps: () =>
-      void omc.op("open_packages", { page: "apps" }).catch((e: Error) => o.fail(e, "articula.msg.launcher-not-opened")),
+    showApps: () => void omc.op("open_packages", { page: "apps" }).catch(o.launcherFailed),
     openExample: (id) => void o.openExample(id),
     offerExample: o.offerExample,
   });

@@ -197,8 +197,7 @@ export interface StudioApi {
 }
 
 /** Whether a part of the model is a board: its station then has pins by what is wired to the board. */
-export const hasBoard = (model: StudioModel) =>
-  model.components.some((c) => /^PaperboatHardware\.(?!Parts\.)/.test(c.class));
+export const hasBoard = (model: StudioModel) => model.components.some((c) => /^PaperboatHardware\./.test(c.class));
 
 export const StudioContext = createContext<StudioApi | null>(null);
 

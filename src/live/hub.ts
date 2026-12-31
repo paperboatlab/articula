@@ -141,21 +141,25 @@ export function useAccessEnded(live: LiveFile | "wait" | "outside" | undefined, 
   return revoked || out;
 }
 
-/** Who took this guest out of the hub: the share says so once the page is let in no more (Paperboat 0.18). */
+/** Who took this guest out of the hub: the share says so once the page is let in no more (Paperboat 0.18). null:
+ *  nobody did; undefined: not asked, or not answered yet. */
 export function useTakenOutBy(ended: boolean) {
-  const [by, setBy] = useState<string>();
+  const [by, setBy] = useState<string | null>();
   useEffect(() => {
     if (!ended) return;
     let done = false;
     const ask = async () => {
       const response = await fetch("live/access");
       const who = goneBy(response.status, await response.json().catch(() => undefined));
-      if (!done && who !== undefined) setBy((takenBy = who));
+      if (done) return;
+      takenBy = who;
+      setBy(who ?? null);
     };
-    ask().catch(() => {}); // out of reach, or an older share: what is said of it stays "Access ended"
+    ask().catch(() => done || setBy(null)); // out of reach: what is said of it stays "Access ended"
     return () => {
       done = true;
-      setBy((takenBy = undefined));
+      takenBy = undefined;
+      setBy(undefined);
     };
   }, [ended]);
   return by;

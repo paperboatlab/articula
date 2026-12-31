@@ -70,18 +70,21 @@ The export names each public parameter that became no property, and says why:
 | *parameter n = 3 is fixed in the station, not a prop: omc evaluates it, as it decides the model's structure (change it in the model and export again)* | OpenModelica, here *omc*, needs the value of `n` to build the model, for example because an array has `n` elements |
 | *parameter k = 2 is fixed in the station, not a prop: the station's equations don't read it (change it in the model and export again)* | No equation of the station uses `k`, so a property would change nothing |
 
-A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0. The states they decide have no property for their start.
+A station is made before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations with every input at 0. Where they read an input, it solves them again as a run starts, with what is wired to it. The sample at t = 0 can still be the one for inputs at 0, and in a flow with Step blocks the inputs stay at 0 for these equations. The states they decide have no property for their start.
 
 ## A model with a board
 
-The station of a model with a board has ports at the pins that are in use, beside the model's own inputs and outputs:
+The block of such a station has a port for each pin that is in use, under the board's name for it, such as `D9` or `A0`, above the model's own inputs and outputs. You wire a flow straight to these ports: [Try a flow against a model](pb:simplicial/guides/run/try-against-a-model#wire-the-flow-to-the-pins) says which value each of them carries.
 
 | On the board | In the station |
 | --- | --- |
-| A pin that a wire reaches, such as D9 | An input `D9`, which [[guides/run/drive-inputs#try-a-boards-pins\|drives the pin]], and an output `D9_read` with what the board reads there |
+| A wired pin that drives: **PWM output** or **Digital output** | An input with the pin's name |
+| A wired pin that reads: **Analog input**, **Digital input** or **Digital input with pull-up** | An output with the pin's name |
 | The pin of a servo | An input for its angle, in degrees |
 | The first pin of an encoder | An output with its speed, in rad/s |
 | The trigger pin of a distance sensor | An output with its distance, in metres |
+
+What a wired pin does is set on the [[guides/run/drive-inputs#try-a-boards-pins|board's card]]. Simplicial draws the wired pins first on the block and, below a line, the other ports: those of a servo, an encoder or a distance sensor, and the model's own inputs and outputs. Inputs are at the left and outputs at the right, wherever the icon of the model has them. The flow that the station opens with has nothing on the wired pins, so they stay off until you wire them.
 
 The board and the parts on its pins must stand in the model itself. A model has one board, and each pin does one thing: it is wired, or one part names it. Else the export says what is in the way, such as *pin D2 is wired and also set in encoder: use it one way*, and writes no file.
 

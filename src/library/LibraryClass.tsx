@@ -25,6 +25,15 @@ export function freeName(base: string, taken: string[]): string {
   for (let n = 1; ; n++) if (!taken.includes(n === 1 ? base : `${base}${n}`)) return n === 1 ? base : `${base}${n}`;
 }
 
+/** What the dialog shows of a copy named `name`: the whole of a short one, else its head, and the `end` that closes
+ *  it where one does (a class on one line has none). */
+function shownCopy(copy: string, name: string): string {
+  const lines = copy.split("\n");
+  if (lines.length <= 10) return copy;
+  const end = lines.at(-1) === `end ${name};` ? lines.at(-1) : "";
+  return `${lines.slice(0, 8).join("\n")}\n  …\n${end}  // ${lines.length} lines, its names made full`;
+}
+
 /** The class of an installed library's file: ".../libraries/Modelica 4.1.0+maint.om/Blocks/Nonlinear.mo" is
  *  Modelica.Blocks.Nonlinear, and a package.mo is its folder's package. */
 export function classOfLibraryFile(file: string): string {
@@ -343,7 +352,7 @@ export function ExtendDialog({
           ? extension(kind, isShort, name.trim() || "NewClass", within, cls, comment)
           : as === "extend" || copy === null
             ? `reading ${short(cls)}…`
-            : `${within ? `within ${within};\n\n` : ""}${copy.split("\n").slice(0, 8).join("\n")}\n  …\nend ${name.trim()};  // ${copy.split("\n").length} lines, its names made full`}
+            : `${within ? `within ${within};\n\n` : ""}${shownCopy(copy, name.trim())}`}
       </pre>
       <p className="lib-extend-file" title={file}>
         {file}

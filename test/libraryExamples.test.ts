@@ -53,7 +53,7 @@ test("an example is opened from the Library and from Ctrl K, and dragged onto a 
     assert.deepEqual(words(await menu.getByRole("menuitem").allInnerTexts()), [
       "Open (read-only) double-click",
       "Duplicate into the workspace…",
-      "Extend into a new model…",
+      "Extend…",
       "Documentation",
       "Copy name",
     ]);
@@ -75,7 +75,7 @@ test("an example is opened from the Library and from Ctrl K, and dragged onto a 
     const onePort = card("OnePort").first();
     await onePort.scrollIntoViewIfNeeded();
     await onePort.getByRole("button", { name: "More for OnePort" }).click();
-    await page.getByRole("menuitem", { name: "Extend into a new model…" }).waitFor();
+    await page.getByRole("menuitem", { name: "Extend…" }).waitFor();
     await page.keyboard.press("Escape");
 
     // Ctrl K: under Classes, opened by Enter

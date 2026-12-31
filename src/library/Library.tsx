@@ -626,9 +626,7 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
               run: () => onOpenClass?.(menu.cls),
             },
             { id: "duplicate", label: "Duplicate into the workspace…", run: () => onExtend?.(menu.cls, "copy") },
-            ...(sealed === menu.cls
-              ? []
-              : [{ id: "extend", label: "Extend into a new model…", run: () => onExtend?.(menu.cls) }]),
+            ...(sealed === menu.cls ? [] : [{ id: "extend", label: "Extend…", run: () => onExtend?.(menu.cls) }]),
             "-",
             { id: "docs", label: "Documentation", run: () => onHelp?.(menu.cls) },
             { id: "copy", label: "Copy name", run: () => void copyText(menu.cls) },

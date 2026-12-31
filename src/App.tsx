@@ -840,7 +840,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             <NoConnection up={!cut || ended || replaced} onTry={() => omc.tryNow()} />
             {ended && !replaced && <Banner float>{endedWords()}</Banner>}
             {ended && !replaced && takenBy !== undefined && !readEnded && (
-              <AccessEnded by={takenBy ?? undefined} onClose={() => setReadEnded(true)} />
+              <AccessEnded by={takenBy ?? undefined} help={HELP["access-ended"]} onClose={() => setReadEnded(true)} />
             )}
             {elsewhere && unsaved && (
               <OtherPlace

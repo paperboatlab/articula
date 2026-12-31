@@ -149,6 +149,10 @@ test("somebody the host takes out reads who did it, in the kit's words", { skip,
   hub.front.takeOut("Ada", "Noor");
   const dialog = page.getByRole("dialog", { name: "Taken out of this hub" });
   await dialog.getByText("Noor has taken you out of this hub.").waitFor({ timeout: 20_000 });
+  // F1 on it opens the page on a shared hub's access, not the one on Articula stopped
+  assert.equal(await dialog.getAttribute("data-help"), "articula.dialog.access-ended");
+  const help = JSON.parse(fs.readFileSync(new URL("../../dist/docs/reader/help.json", import.meta.url), "utf8")).help;
+  assert.equal(help["articula.dialog.access-ended"], "guides/share/work-in-a-shared-hub#troubleshooting");
   await dialog.getByText("To come back, ask for a new invitation.").waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });

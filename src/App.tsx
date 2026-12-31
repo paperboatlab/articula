@@ -279,6 +279,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       },
       onError: (e) => fail(e, "articula.msg.launcher-not-opened"),
     },
+    !!guest,
   );
   recheckNeeds.current = needs.recheck;
   // Make a package from these… (paperboat#259, articula#204): the models chosen in Files (Shift or Ctrl click), in the kit's flow

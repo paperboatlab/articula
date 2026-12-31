@@ -4,13 +4,15 @@
 // background; PAPERBOAT_FROM=articula tells the bell and the other apps), then loads the library into this session
 // (loadModel, as P6's news does) and checks the file again; a refusal is the resolver's words (the kit's refusedWork),
 // with Details in the Console. The line stays until every need is met, or until it is hidden, which lasts until the file opens again
-// (its tab closed and opened). Simplicial's notice does the same for a .pss (simplicial#323).
+// (its tab closed and opened). Simplicial's notice does the same for a .pss (simplicial#323). A shared hub's guest gets
+// the rows with no key, from what the session has loaded: the host installs.
 import { useEffect, useRef, type ReactNode } from "react";
 import { needMet, NeedsNotice, useNeeds, type NeedCheck } from "@paperboatlab/ui/packages";
 import type { OmcCalls } from "../omc/omc.ts";
 import { waitJob } from "./make.ts";
 import {
   fromIndex,
+  guestRows,
   moNeeds,
   needRows,
   needsText,
@@ -73,13 +75,18 @@ export function useModelNeeds(
     /** Find in Packages… couldn't open the Launcher. */
     onError: (e: Error) => void;
   },
+  /** A shared hub's guest, not its host: installing is the host's. */
+  guest = false,
 ): { notice: ReactNode; recheck: () => void } {
   const ioNow = useRef(io);
   ioNow.current = io;
   const needs = useNeeds<Row, string>({
     // no Paperboat, or no answer (a throw): the notice says nothing (omc's own check says what is missing)
     check: async (_file, model) => {
-      const asked = moNeeds(await ioNow.current.uses(model));
+      const uses = await ioNow.current.uses(model);
+      // the host's Paperboat and the index are the host's to ask
+      if (guest) return guestRows(uses);
+      const asked = moNeeds(uses);
       if (!asked.length) return [];
       const rows = needRows(await ioNow.current.check(asked));
       if (rows.every((r) => needMet(r) || r.install)) return rows;
@@ -116,6 +123,7 @@ export function useModelNeeds(
       key={file}
       title={needsTitle(name, rows)}
       needs={rows}
+      guest={guest}
       text={
         <>
           Read from its <code>uses()</code> annotation. {needsText(rows)}

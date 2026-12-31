@@ -152,7 +152,8 @@ TEST_CASE("a Store's paperboatd is its own and stops with it", "[omc]") {
 #endif
 
 // A model's uses() (paperboat#259, articula#204): each library with the version it asks for, and the version loaded
-// when this session has it (omc's own Modelica); one it hasn't has no `have`, and the model opens either way.
+// when this session has it (omc's own Modelica, "" for one that names none); one it hasn't has no `have`, and the model
+// opens either way.
 TEST_CASE("uses: a model's libraries, each with its version and what is loaded", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   mo::Omc omc(in_tmp());
@@ -174,6 +175,9 @@ TEST_CASE("uses: a model's libraries, each with its version and what is loaded",
     CHECK(r[0]["have"] == msl);
   else CHECK_FALSE(r[0].contains("have"));
   CHECK(r[1] == json{{"name", "NoSuchLibraryP7"}, {"version", "10.0.0"}});
+  // loaded, and with no version of its own: still said to be there, for a shared hub's guest
+  REQUIRE(omc.call("loadString(" + mo::quote("package NoSuchLibraryP7 end NoSuchLibraryP7;") + ")") == "true");
+  CHECK(op(omc, {{"id", 4}, {"op", "uses"}, {"model", "UsesTwo"}})["result"][1]["have"] == "");
   CHECK(op(omc, {{"id", 3}, {"op", "uses"}, {"model", "UsesTwo); system(\"x\""}})["ok"] == false);  // a name only
   fs::remove_all(file.parent_path());
 }

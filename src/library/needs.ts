@@ -25,6 +25,24 @@ export const moNeeds = (uses: Use[]): Need[] =>
     ...(u.have ? { have: u.have } : {}),
   }));
 
+/** A shared hub's guest's rows (paperboat#1254): the libraries uses() names that this session hasn't loaded. A guest may
+ *  not ask the host's Paperboat; an older version is the host's to judge. */
+export const guestRows = (uses: Use[]): NeedRow[] =>
+  needRows(
+    uses
+      .filter((u) => u.have === undefined)
+      // `install`: what the host would put in. The notice says the host has to, and draws no key for a guest
+      .map((u) => ({
+        kind: "modelica-library",
+        name: u.name,
+        range: libRange(u.version),
+        state: "missing",
+        have: null,
+        from: null,
+        install: { package: u.name, version: "", update: false },
+      })),
+  );
+
 /** The libraries that come with omc (the MSL and its parts). */
 export const MSL = new Set(["Modelica", "ModelicaServices", "Complex", "ModelicaReference"]);
 

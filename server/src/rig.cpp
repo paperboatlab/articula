@@ -228,13 +228,18 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
   for (const std::string& pin : pins) out += positive + pin + placed(at.at(pin));
   out += "    Modelica.Electrical.Analog.Interfaces.NegativePin GND" + placed(at.at("GND"));
   out += positive + supply + " \"The board's supply\"" + placed(at.at(supply));
+  // a PWM pin switches as often as the board file's pwm_hz says; without it, it gives the mean
+  const auto switching = [&](const std::string& pin) {
+    const auto hz = file["pwm_hz"][pin].value<double>();
+    return hz && *hz > 0 ? ", hz = " + number(*hz) : std::string();
+  };
   // what a pin does where the model doesn't say: an analog pin reads, a PWM pin drives, another reads a level
   for (const std::string& pin : pins)
     out += "    Pin pin" + pin + "(volts = volts, amps = amps, kind = Kind." +
            (analog.contains(pin) ? "analog_in"
             : pwm.contains(pin)  ? "pwm_out"
                                  : "digital_in") +
-           ");\n";
+           switching(pin) + ");\n";
   out += "  protected\n    Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = volts);\n  equation\n";
   for (const std::string& pin : pins)
     out += "    connect(pin" + pin + ".p, " + pin + ");\n    connect(pin" + pin + ".n, GND);\n";
@@ -343,6 +348,14 @@ std::string kind_of(std::string_view flat, const std::string& board, const std::
     throw GenerateError("pin " + pin + " of " + board + ": set its kind to one of PaperboatHardware.Kind's own");
   const std::size_t from = at + lead.size();
   return std::string(flat.substr(from, flat.find_first_of(" ;", from) - from));
+}
+
+// Whether the flat model has a pin switch: `  final parameter Real uno.pinD3.hz(…) = 490.196 "…"`, 0 where none does.
+bool pin_switches(std::string_view flat, const std::string& pin) {
+  const std::size_t at = flat.find("parameter Real " + pin + ".hz(");
+  if (at == std::string_view::npos) return false;
+  const std::string_view line = flat.substr(at, flat.find('\n', at) - at);
+  return line.find(") = 0.0 ") == std::string_view::npos;
 }
 
 // The text that the flat model gives the String parameter `name`: `  parameter String encoder.a = "D2" …`.
@@ -504,17 +517,16 @@ Rig rig_of(Omc& omc, const std::string& model) {
     const bool wired = flat.find("\n  " + board + "." + pin + ".i = 0.0;") == std::string::npos;
     if (wired && used.contains(pin))
       throw GenerateError("pin " + pin + " is wired and also set in " + used.at(pin) + ": use it one way");
+    std::string drive, kind;
     if (wired) {
       // one port, the way the pin goes: what the flow drives it with, or what the board reads there
-      const std::string kind = kind_of(flat, board, pin);
+      kind = kind_of(flat, board, pin);
       if (kind == "pwm_out" || kind == "digital_out") {
         input(pin, "", 0);  // low while nothing drives it
-        modified[board].push_back(
-            "pin" + pin + "(drive = " +
-            (kind == "pwm_out" ? "noEvent(max(0.0, " + pin + "))" : "noEvent(if " + pin + " > 0.5 then 1.0 else 0.0)") +
-            ")");
+        drive =
+            kind == "pwm_out" ? "noEvent(max(0.0, " + pin + "))" : "noEvent(if " + pin + " > 0.5 then 1.0 else 0.0)";
       } else {
-        if (kind == "pullup_in") modified[board].push_back("pin" + pin + "(drive = -2)");
+        if (kind == "pullup_in") drive = "-2";
         const std::string voltage = board + "." + pin + ".v - " + board + ".GND.v", volts = board + ".volts",
                           steps = "2^" + board + ".bits";
         output(pin, "",
@@ -531,6 +543,11 @@ Rig rig_of(Omc& omc, const std::string& model) {
         output(pin, card->second.unit, card->second.value);
       }
     }
+    std::string set = drive.empty() ? "" : "drive = " + drive;
+    // only a PWM output switches: each other pin would keep a period for nobody
+    if (kind != "pwm_out" && pin_switches(flat, board + ".pin" + pin))
+      set += (set.empty() ? "" : ", ") + std::string("hz = 0");
+    if (!set.empty()) modified[board].push_back("pin" + pin + "(" + set + ")");
   }
   std::ranges::stable_partition(rig.variables, [&](const std::string& v) { return rig.pins.contains(v); });
   for (const auto& [component, its] : modified) {

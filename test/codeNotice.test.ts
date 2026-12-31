@@ -42,6 +42,17 @@ end Vent;
 `;
 const HEADER = "static double read_probe(void) { return 0.6; }\n";
 
+/** The folder with its code, under `tmp`. */
+function greenhouse(tmp: string) {
+  const pkg = path.join(tmp, "lab", "Greenhouse");
+  const header = path.join(pkg, "Resources", "Include", "probe.h");
+  fs.mkdirSync(path.dirname(header), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "package.mo"), PACKAGE);
+  fs.writeFileSync(path.join(pkg, "Vent.mo"), VENT);
+  fs.writeFileSync(header, HEADER);
+  return { pkg, header };
+}
+
 async function shots(page: Page, name: string) {
   if (!process.env.PB_SHOTS) return;
   for (const theme of ["light", "dark"] as const) {
@@ -57,12 +68,7 @@ test("A folder's code is named in one line, the model drawn with nothing marked 
   timeout: 600_000,
 }, async () => {
   const tmp = tempDir("articula-code-");
-  const pkg = path.join(tmp, "lab", "Greenhouse");
-  const header = path.join(pkg, "Resources", "Include", "probe.h");
-  fs.mkdirSync(path.dirname(header), { recursive: true });
-  fs.writeFileSync(path.join(pkg, "package.mo"), PACKAGE);
-  fs.writeFileSync(path.join(pkg, "Vent.mo"), VENT);
-  fs.writeFileSync(header, HEADER);
+  const { pkg, header } = greenhouse(tmp);
   const { page, close } = await startApp(path.join(pkg, "Vent.mo"), tmp);
   try {
     const node = (n: string) => page.locator(`.react-flow__node[data-id="${n}"]`);
@@ -107,6 +113,26 @@ test("A folder's code is named in one line, the model drawn with nothing marked 
     await node("motor").waitFor();
     assert.match(await notice.innerText(), /The code you allowed has changed\..*changed outside Articula\./s);
     await shots(page, "code-changed");
+
+    // a run allows the code too: what it ran is counted
+    await peek.getByText("not checked").waitFor({ timeout: 120_000 });
+    await page.keyboard.press("Control+r");
+    await peek.getByText("balanced", { exact: true }).waitFor({ timeout: 300_000 });
+    await notice.waitFor({ state: "detached", timeout: 120_000 });
+  } finally {
+    await close();
+  }
+});
+
+test("Allowed by its key as it was opened, the model is counted at once", { skip, timeout: 600_000 }, async () => {
+  const tmp = tempDir("articula-allowed-");
+  const { pkg } = greenhouse(tmp);
+  const { page, close } = await startApp(path.join(pkg, "Vent.mo"), tmp);
+  try {
+    const foot = page.locator(".notch-peek");
+    await foot.getByText("not checked").waitFor({ timeout: 300_000 });
+    await page.locator(".code-notice").getByRole("button", { name: "Allow" }).click({ timeout: 120_000 });
+    await foot.getByText("balanced", { exact: true }).waitFor({ timeout: 180_000 });
   } finally {
     await close();
   }

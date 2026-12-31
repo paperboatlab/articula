@@ -184,9 +184,9 @@ export const isPlots = (v: unknown): v is Plot[] =>
         (typeof p.also === "object" && Object.values(p.also ?? {}).every((x) => Array.isArray(x)))),
   );
 
-/** A run's words in a legend and a CSV: "run 2 · alpha0=0.3", or "run 3 · Ada" for somebody else's. */
+/** A run's words in an export and a plot's readout: "Run 2 · alpha0=0.3", or "Run 3 · Ada" for somebody else's. */
 export const runLabel = (r: Kept) =>
-  [`run ${r.id}`, ...(r.by ? [r.by] : []), ...Object.entries(r.over).map(([k, v]) => `${k}=${v}`)].join(" · ");
+  [`Run ${r.id}`, ...(r.by ? [r.by] : []), ...Object.entries(r.over).map(([k, v]) => `${k}=${v}`)].join(" · ");
 
 /** Time or x–y: x–y takes the first two variables, and going back to time brings back all it had. */
 export function setKind(plot: Plot, kind: Plot["kind"]): Plot {

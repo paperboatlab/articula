@@ -66,7 +66,7 @@ const looks = (all: FigurePlot[]) =>
   ]);
 
 test("a run in a legend and a CSV: its number, and what it had otherwise", () => {
-  assert.equal(runLabel(run(2, { k: 1, mp: 0.3 })), "run 2 · k=1 · mp=0.3");
+  assert.equal(runLabel(run(2, { k: 1, mp: 0.3 })), "Run 2 · k=1 · mp=0.3");
 });
 
 test("what the figure of one run draws: a colour per variable; x–y needs two of them", async () => {
@@ -75,7 +75,7 @@ test("what the figure of one run draws: a colour per variable; x–y needs two o
   assert.deepEqual(looks(plotsOf(time, runs, alone(1))), [[undefined, "Run 1 x c0", "Run 1 v c1"]]);
   const xy: Plot = { name: "Plot 2", kind: "xy", picks: ["x", "v"] };
   assert.deepEqual(looks(plotsOf(xy, runs, alone(3))), [[undefined, "Run 3 v c0"]]);
-  assert.equal(await csv(xy, runs, alone(3)), "x (run 3 · k=3),v (run 3 · k=3)\n1,0\n3,-3\n");
+  assert.equal(await csv(xy, runs, alone(3)), "x (Run 3 · k=3),v (Run 3 · k=3)\n1,0\n3,-3\n");
   assert.deepEqual(plotsOf({ ...xy, picks: ["x"] }, runs, alone(3)), [], "x–y needs two");
 });
 
@@ -123,7 +123,7 @@ test("a run that has a variable in another unit stays out of its plot, and is sa
   // the CSV has the runs in the order the plots name them
   assert.match(
     await csv(time, runs, figure),
-    /^time \(run 2\) \(s\),x \(run 2\) \(rad\/s\),v \(run 2\),time \(run 3\) \(s\),.*,v \(run 1\)\n/,
+    /^time \(Run 2\) \(s\),x \(Run 2\) \(rad\/s\),v \(Run 2\),time \(Run 3\) \(s\),.*,v \(Run 1\)\n/,
   );
   // one run alone is all in its own units
   assert.deepEqual(otherUnits(time, runs, choose(NO_FIGURE, [1])), []);
@@ -254,7 +254,7 @@ test("another in the place of a variable: the runs that lack it have that one in
   );
   assert.equal(
     (await csv(plot, runs, choose(NO_FIGURE, [1, 2]))).split("\n")[0],
-    "time (run 1) (s),load.w (run 1),i (run 1),time (run 2) (s),rotor.w (run 2),i (run 2)",
+    "time (Run 1) (s),load.w (Run 1),i (Run 1),time (Run 2) (s),rotor.w (Run 2),i (Run 2)",
   );
   // one that was plotted by itself is no longer; another in its place is asked first; it goes with the variable
   assert.deepEqual(putFor({ ...W, picks: ["load.w", "rotor.w"] }, "load.w", "rotor.w").picks, ["load.w"]);
@@ -273,17 +273,17 @@ test("a figure's CSV: per run its time and variables, side by side", async () =>
   const runs = [run(1), { ...run(2, { k: 1 }, 2), t: [0, 0.5, 1], series: { x: [1, 1.5, 2], v: [0, null, -2] } }];
   assert.equal(
     await csv({ name: "Plot 1", kind: "time", picks: ["x"] }, runs, choose(NO_FIGURE, [1, 2])),
-    "time (run 1) (s),x (run 1),time (run 2 · k=1) (s),x (run 2 · k=1)\n0,1,0,1\n1,1,0.5,1.5\n,,1,2\n",
+    "time (Run 1) (s),x (Run 1),time (Run 2 · k=1) (s),x (Run 2 · k=1)\n0,1,0,1\n1,1,0.5,1.5\n,,1,2\n",
   );
   assert.equal(
     await csv({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, alone(2)),
-    "x (run 2 · k=1),v (run 2 · k=1)\n1,0\n1.5,\n2,-2\n",
+    "x (Run 2 · k=1),v (Run 2 · k=1)\n1,0\n1.5,\n2,-2\n",
   );
   // a name with a comma or a quote is quoted
   const odd = [{ ...run(1), series: { "x[1,2]": [1, 2], 'a"b': [3, null] } }];
   assert.equal(
     await csv({ name: "Plot 3", kind: "time", picks: ["x[1,2]", 'a"b'] }, odd, alone(1)),
-    'time (run 1) (s),"x[1,2] (run 1)","a""b (run 1)"\n0,1,3\n1,2,\n',
+    'time (Run 1) (s),"x[1,2] (Run 1)","a""b (Run 1)"\n0,1,3\n1,2,\n',
   );
 });
 

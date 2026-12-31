@@ -70,7 +70,7 @@ The export names each public parameter that became no property, and says why:
 | *parameter n = 3 is fixed in the station, not a prop: omc evaluates it, as it decides the model's structure (change it in the model and export again)* | OpenModelica, here *omc*, needs the value of `n` to build the model, for example because an array has `n` elements |
 | *parameter k = 2 is fixed in the station, not a prop: the station's equations don't read it (change it in the model and export again)* | No equation of the station uses `k`, so a property would change nothing |
 
-A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0. The states they decide have no property for their start.
+A station is made before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations with every input at 0. Where they read an input, it solves them again as a run starts, with what is wired to it. The sample at t = 0 can still be the one for inputs at 0, and in a flow with Step blocks the inputs stay at 0 for these equations. The states they decide have no property for their start.
 
 ## A model with a board
 

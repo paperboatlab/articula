@@ -19,12 +19,14 @@ async function saveShown(actions: Actions, editor: TextEditorHandle | null) {
 }
 
 /** `shown`: the shown model's file, while something of it is unsaved and the window isn't leaving it behind. `boards`:
- *  the folder's Boards, unless the window is leaving them behind. */
+ *  the folder's Boards, unless the window is leaving them behind. `running`: whether a run or check is in progress
+ *  (closing the last window stops it). */
 export function useUnsaved(
   shown: string | undefined,
   actions: Actions,
   editor: RefObject<TextEditorHandle | null>,
   boards?: () => Boards,
+  running = false,
 ) {
   // a shared hub's: the files this window wrote in that the host hasn't written yet
   const paths = useSyncExternalStore(watchUnwritten, () =>
@@ -35,14 +37,18 @@ export function useUnsaved(
   const own = typeof actions.live === "object" ? actions.live.path : undefined;
   const others = paths.split("\n").filter((path) => path && !(shown && path === own));
   const ofBoards = boards?.().unsavedNames ?? [];
-  useUnsavedFiles([...(shown ? [shown] : []), ...others.map(baseName), ...ofBoards], async () => {
-    try {
-      if (shown) await saveShown(actions, editor.current);
-      await saveUnwritten();
-      await boards?.().save();
-    } catch (e) {
-      // the question says "Not saved: " before it
-      throw new Error((e as Error).message.replace(/^Not saved: /, ""));
-    }
-  });
+  useUnsavedFiles(
+    [...(shown ? [shown] : []), ...others.map(baseName), ...ofBoards],
+    async () => {
+      try {
+        if (shown) await saveShown(actions, editor.current);
+        await saveUnwritten();
+        await boards?.().save();
+      } catch (e) {
+        // the question says "Not saved: " before it
+        throw new Error((e as Error).message.replace(/^Not saved: /, ""));
+      }
+    },
+    running,
+  );
 }

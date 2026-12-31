@@ -30,7 +30,7 @@ export type NeedsIO = {
   /** `paperboat package check --needs`: a row per need. */
   check: (needs: Need[]) => Promise<NeedCheck[]>;
   /** `paperboat package install <package>@<version>`, to its end; `onLine` hears its latest line; a refusal throws its words. */
-  install: (pkg: string, version: string, onLine: (line: string) => void) => Promise<void>;
+  install: (pkg: string, version: string, onLine: (line: string) => void, reopen?: boolean) => Promise<void>;
   /** The OpenModelica index's libraries, as Model › Libraries… lists them; it is fetched where there is none yet. */
   index: () => Promise<Indexed[]>;
   /** One of the index's libraries at a version, as Model › Libraries… installs it. */
@@ -54,13 +54,17 @@ export function omcNeeds(omc: Pick<OmcCalls, "op">, load: NeedsIO["load"]): Need
     add: (name, version) => omc.op("packages", { action: "install", name, version }).then(() => {}),
     uses: (model) => omc.op<Use[]>("uses", { model }),
     check: (needs) => omc.op<NeedCheck[]>("package_check", { needs }),
-    install: async (pkg, version, onLine) => {
-      const { job } = await omc.op<{ job: number }>("package_install", { package: pkg, version });
+    install: async (pkg, version, onLine, reopen) => {
+      const { job } = await omc.op<{ job: number }>("package_install", {
+        package: pkg,
+        version,
+        ...(reopen ? { reopen: true } : {}),
+      });
       await waitJob(omc, job, onLine, pkg);
     },
     load,
     openPackages: () => omc.op("open_packages").then(() => {}),
-    plan: (pkg, version) => omc.op("package_plan", { package: pkg, version }),
+    plan: (pkg, version) => omc.op("package_plan", { package: pkg, version, reopen: true }),
     openLauncher: (page) => omc.op("open_packages", { page }).then(() => {}),
   };
 }
@@ -83,17 +87,28 @@ export function useModelNeeds(
   },
   /** A shared hub's guest, not its host: installing is the host's. */
   guest = false,
+  /** Something is still running here (said before closing to update). */
+  working?: () => boolean,
 ): { notice: ReactNode; offer: ReactNode; recheck: () => void } {
   const ioNow = useRef(io);
   ioNow.current = io;
   const failed = (e: unknown) => on.onError(e instanceof Error ? e : new Error(String(e)));
   const launcher = (page: "apps" | "update") => () => void ioNow.current.openLauncher(page).catch(failed);
   const needs = useNeeds<Row, string>({
-    // an install that wants a newer Articula, or Paperboat first, is asked about before it, and the key goes to the
-    // Launcher. The OpenModelica index's libraries have no such plan
-    plan: async (r) => (r.omc ? null : ioNow.current.plan(r.install!.package, r.install!.version)),
-    app: { id: "articula", label: "Articula", open: launcher("apps") },
-    paperboat: { key: "Update Paperboat", run: launcher("update") },
+    // an install that wants a newer Articula, or Paperboat first, is asked about before it; with --reopen, one key updates and reopens.
+    // The OpenModelica index's libraries have no such plan; a guest gets neither plan nor key.
+    ...(guest
+      ? {}
+      : {
+          plan: async (r: Row) => (r.omc ? null : ioNow.current.plan(r.install!.package, r.install!.version)),
+          app: {
+            id: "articula",
+            label: "Articula",
+            open: launcher("apps"),
+            ...(working && { working }),
+          },
+          paperboat: { key: "Update Paperboat", run: launcher("update") },
+        }),
     // no Paperboat, or no answer (a throw): the notice says nothing (omc's own check says what is missing)
     check: async (_file, model) => {
       const uses = await ioNow.current.uses(model);
@@ -107,8 +122,12 @@ export function useModelNeeds(
       return fromIndex(rows, await ioNow.current.index().catch(() => []));
     },
     // installed, then loaded into this session; the file is checked again 1.5 s after (useNeeds)
-    install: async (r, { line, say }) => {
+    install: async (r, { line, say, apps }) => {
       const i = r.install!;
+      if (!guest && !r.omc && apps.includes("articula")) {
+        await ioNow.current.install(i.package, i.version, line, true);
+        return false;
+      }
       await (r.omc ? ioNow.current.add(r.name, i.version) : ioNow.current.install(i.package, i.version, line));
       say(`installed ${i.version} · loading ${r.name}…`);
       try {

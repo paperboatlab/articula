@@ -525,6 +525,7 @@ const std::map<std::string, Op>& ops() {
       {"sessions", {.run = route(op_sessions), .disk_only = false, .anywhere = true}},
       {"list", {.run = route(op_list), .disk_only = true, .anywhere = true}},
       {"app_open", {.run = route(op_app_open), .disk_only = false, .anywhere = true}},
+      {"app_reopen", {.run = route(op_app_reopen), .disk_only = true, .anywhere = true}},
       {"uses", {.run = route(op_uses), .disk_only = false}},
       {"package_check", {.run = route(op_package_check), .disk_only = true, .anywhere = true}},
       {"package_install", {.run = route(op_package_install), .disk_only = true, .anywhere = true}},

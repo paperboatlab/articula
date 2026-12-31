@@ -89,6 +89,8 @@ export type PlaceOf = {
   shared: SharedSettings;
   show: ReturnType<typeof useToasts>["show"];
   strip: string[];
+  /** Something is still running here (said before closing to update). */
+  working?: () => boolean;
 };
 
 export function usePlace(o: PlaceOf) {
@@ -127,6 +129,7 @@ export function usePlace(o: PlaceOf) {
     shared,
     show,
     strip,
+    working,
   } = o;
   const { setAsk, setUnsaved, setChanged } = useWorkflow();
   const { state } = usePage();
@@ -364,7 +367,15 @@ export function usePlace(o: PlaceOf) {
   // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
   const copyTo = example ? exampleTo : place?.root;
   // the examples for Ctrl K, Open example, and the offer to install the package of one you don't have
-  const { examples, offer, offerExample, openExample } = useExamples(omc, copyTo, show, fail, state.dialogs.search);
+  const { examples, offer, offerExample, openExample } = useExamples(
+    omc,
+    copyTo,
+    show,
+    fail,
+    state.dialogs.search,
+    guest,
+    working,
+  );
   /** A guest's example: a copy in a new folder of the hub, then its model; nothing opens on the host's computer. */
   const copyIntoHub = async (id: string) => {
     const root = place!.root;

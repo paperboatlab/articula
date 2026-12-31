@@ -55,6 +55,46 @@ TEST_CASE("examples of packages you don't have: listed with --index, open says t
   CHECK(op(omc, {{"op", "example_open"}, {"example", "modelica/01-decay"}})["result"]["session"] == "s1");
 }
 
+TEST_CASE("reopen: app_reopen, package_plan fallback on older Paperboat, and package_install --reopen", "[articula]") {
+  const Store store;
+  mo::Omc omc;
+  const json dry = op(omc, {{"op", "app_reopen"}, {"action", "update"}, {"app", "articula"}, {"dry", true}});
+  REQUIRE(dry["ok"] == true);
+  CHECK(dry["result"]["ends"].size() == 1);
+  const json ran =
+      op(omc, {{"op", "app_reopen"}, {"action", "update"}, {"app", "articula"}, {"example", "modelica/01-decay"}});
+  REQUIRE(ran["ok"] == true);
+  CHECK(ran["result"]["handed"] == true);
+  CHECK(op(omc, {{"op", "app_reopen"}, {"action", "remove"}, {"app", "articula"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "app_reopen"}, {"action", "update"}, {"app", "--bad"}})["ok"] == false);
+  CHECK(op(omc, {{"op", "app_reopen"}, {"action", "update"}, {"app", "articula"}, {"example", "--bad"}})["ok"] ==
+        false);
+
+  const json plan = op(omc, {{"op", "package_plan"}, {"package", "msl"}, {"version", "4.0.0"}, {"reopen", true}});
+  REQUIRE(plan["ok"] == true);
+  CHECK(plan["result"]["ends"].size() == 1);
+
+  const json inst = op(omc, {{"op", "package_install"}, {"package", "msl"}, {"version", "4.0.0"}, {"reopen", true}});
+  REQUIRE(inst["ok"] == true);
+  const int job = inst["result"]["job"].get<int>();
+  for (int i = 0; i < 50; ++i) {
+    const json st = op(omc, {{"op", "package_install_state"}, {"job", job}})["result"];
+    if (st.value("state", "") != "running") {
+      CHECK(st.value("state", "") == "done");
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+
+  // older Paperboat: app_reopen fails, package_plan retries without --reopen (no ends)
+  std::ofstream(store.home.parent_path() / "old-reopen") << "";
+  CHECK(op(omc, {{"op", "app_reopen"}, {"action", "update"}, {"app", "articula"}, {"dry", true}})["ok"] == false);
+  const json old_plan = op(omc, {{"op", "package_plan"}, {"package", "msl"}, {"version", "4.0.0"}, {"reopen", true}});
+  REQUIRE(old_plan["ok"] == true);
+  CHECK(old_plan["result"]["app_updates"].size() == 1);
+  CHECK_FALSE(old_plan["result"].contains("ends"));
+}
+
 TEST_CASE("examples: open --to the current folder and the banner's copy, the folder one quoted argument (paperboat#75)",
           "[articula]") {
   const Store store;

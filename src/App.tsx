@@ -183,6 +183,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // a shared hub's run that this window watches: somebody else's, or one's own from another window
   const [watched, setWatched] = useState<NotchOwner | null>(null);
   const simulating = running || !!watched;
+  const simulatingNow = useRef(false);
+  simulatingNow.current = simulating;
   // the workspace and its open documents (#43): the rail lists the folder, the tabs switch files
   const [docs, setDocs] = useState<Doc[]>([]);
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
@@ -275,6 +277,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
       onError: launcherFailed,
     },
     !!guest,
+    () => simulatingNow.current,
   );
   recheckNeeds.current = needs.recheck;
   // Make a package from these… (paperboat#259, articula#204): the models chosen in Files (Shift or Ctrl click), in the kit's flow
@@ -511,6 +514,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     shared,
     show,
     strip,
+    working: () => simulatingNow.current,
   });
   // the folder's code, held back until it is allowed: one line for the folder, under an example's
   const showCode = ({ class: cls, path, line, inside }: HeldCode) => {

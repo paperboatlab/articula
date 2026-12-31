@@ -140,7 +140,7 @@ test("Extend of a type from the Library writes a type; an external object offers
     await page.getByRole("tab", { name: "Library" }).click();
     const search = page.getByLabel("Search components");
     const card = (cls: string) => page.locator(`.library-card[data-f1-class="${cls}"]`);
-    const extend = page.getByRole("menuitem", { name: "Extend into a new model…" });
+    const extend = page.getByRole("menuitem", { name: "Extend…" });
 
     await search.fill("Units.SI.Angle");
     await card("Modelica.Units.SI.Angle").click({ button: "right" });

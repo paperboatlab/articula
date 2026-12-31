@@ -107,7 +107,7 @@ test("a library card's menu: Open shows the class read-only, Extend… writes a 
         "Add to Pendulum double-click",
         "Open (read-only)",
         "Duplicate into the workspace…",
-        "Extend into a new model…",
+        "Extend…",
         "Documentation",
         "Copy name",
       ],

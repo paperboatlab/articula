@@ -130,7 +130,9 @@ In a closed chain of bodies, such as a linkage of four bars, some sets only say 
 | Its `start` is a parameter or a formula | At that value, so it follows the parameter |
 | An `initial equation` sets it | Where the equation puts it. The search for that place begins at the `start` value, which becomes no property |
 
-The station solves the initial equations when it is made, with the same Newton's method, at t = 0. No signal has reached it at that moment, so every input counts as 0. **Here a station differs from OpenModelica**, which takes the value that an input has at the start. With `der(x) = u - x`, the initial equation `der(x) = 0` and an input `u` of 1, OpenModelica starts at x = 1 and the station at x = 0. Such a model needs a start value that says where it begins.
+The station solves the initial equations when it is made, with the same Newton's method, at t = 0. No signal has reached it at that moment, so every input counts as 0. Where the equations read an input, directly, through other equations or through the discrete state, the station has one more event, which is due at the start. It solves them again with the inputs of the run, from the same start values, and finds the discrete state at what they give. With every input at 0 there is no event.
+
+**A station still differs from OpenModelica** in two places. With `der(x) = u - x`, the initial equation `der(x) = 0` and an input `u` of 1, OpenModelica starts at x = 1. The station's sample at t = 0 is x = 0, and x is 1 right after it. In a flow with Step blocks a station steps itself and has no events, so its initial equations keep every input at 0.
 
 A model with initial equations needs one for each state that isn't fixed. With more or fewer, or with an `initial algorithm`, it can't be a station. These points decide what counts:
 

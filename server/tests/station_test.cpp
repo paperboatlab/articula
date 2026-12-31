@@ -901,6 +901,66 @@ TEST_CASE("a station's when-clause fires again after it has moved what it waits 
   fs::remove_all(dir);
 }
 
+TEST_CASE("a station's initial equations read its inputs at a run's start, as in OpenModelica (#1011)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-init-input-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const std::vector<double> times{0.01, 0.75, 1.25};
+  // u is 2 from the start and 3 from 0.5 s: the initial equations see the 2
+  const std::string levels = R"({"u", t < 0.5 ? 2.0 : 3.0})";
+  const std::string drive = "  m.u = if time < 0.5 then 2 else 3;\n";
+  const auto check = [&](const std::string& name, const std::string& body, const std::vector<std::string>& outputs) {
+    check_as_openmodelica(omc, dir, name, "model " + name + "\n" + body + "end " + name + ";\n", outputs, times, levels,
+                          drive);
+  };
+  // the input in an initial equation itself
+  check("Given",
+        "  input Real u;\n  Real x(fixed = false);\n  output Real y;\ninitial equation\n  x = u;\nequation\n"
+        "  der(x) = 0;\n  y = x;\n",
+        {"y"});
+  // through the equations: a start at rest, beside a state with its own start
+  check("AtRest",
+        "  input Real u;\n  Real x, z(start = 1, fixed = true);\n  output Real y, w;\ninitial equation\n  der(x) = 0;\n"
+        "equation\n  der(x) = u - x;\n  der(z) = -z;\n  y = x;\n  w = z;\n",
+        {"y", "w"});
+  // through what the discrete state holds, found again with the inputs, and beside the model's own events
+  check("Held",
+        "  input Real u;\n  Real x(fixed = false);\n  Integer n(start = 0, fixed = true);\n  Boolean high;\n"
+        "  output Real y, z;\ninitial equation\n  x = if high then 10 else 1;\nequation\n  high = u > 1;\n"
+        "  der(x) = 0;\n  when u > 2.5 then\n    n = pre(n) + 1;\n  end when;\n  y = x;\n  z = n;\n",
+        {"y", "z"});
+  // beside an assert, which has its own function
+  check("Asserted",
+        "  input Real u;\n  Real x(fixed = false);\n  output Real y;\ninitial equation\n  x = 2 * u;\nequation\n"
+        "  der(x) = 0;\n  y = x;\n  assert(x < 100, \"too high\");\n",
+        {"y"});
+  // with inputs at 0 at the start there is nothing to solve again: no event
+  const std::string code =
+      solver_code(omc, dir, "Late",
+                  "model Late\n  input Real u;\n  Real x(fixed = false);\n  output Real y;\n"
+                  "initial equation\n  x = u + 1;\nequation\n  der(x) = 0;\n  y = x;\nend Late;\n");
+  if (const auto late = run_events("init-late", code, "", {0.75}, 0.01, R"({"u", t < 0.5 ? 0.0 : 3.0})", true)) {
+    INFO(late->out);
+    CHECK(late->events.empty());
+    CHECK(late->y.at(0.75).at("y") == Catch::Approx(1.0));
+  }
+  if (const auto at_once = run_events("init-at-once", code, "", {0.75}, 0.01, R"({"u", 2.0})", true)) {
+    INFO(at_once->out);
+    CHECK(at_once->events.size() == 1);
+    CHECK(at_once->at(0, 0.0, 1e-9));
+    CHECK(at_once->y.at(0.75).at("y") == Catch::Approx(3.0));
+  }
+  // one whose initial equations read no input has no event of its own
+  CHECK(solver_code(omc, dir, "Own",
+                    "model Own\n  input Real u;\n  Real x(fixed = false);\n  output Real y;\ninitial equation\n"
+                    "  x = 4;\nequation\n  der(x) = u;\n  y = x;\nend Own;\n")
+            .find("event_count") == std::string::npos);
+  fs::remove_all(dir);
+}
+
 TEST_CASE("a station's conditions follow an input that jumps or starts away from 0, as in OpenModelica (#183)",
           "[modelica][omc]") {
   if (!have_omc()) SKIP("omc not installed");

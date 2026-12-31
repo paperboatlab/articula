@@ -1742,6 +1742,7 @@ struct Spec {
   std::vector<std::string> init_residuals;
   std::vector<std::size_t> init_states;
   std::string init_what;
+  bool init_reads_inputs = false;  // they depend on an input, so they are solved again with the inputs of a run's start
   // The hybrid part (F3, articula#183): the discrete state d is the discrete variables, then the held relations.
   struct Relation {
     std::string g, text;  // its function a − b (through eval()'s v), and the relation as the model has it
@@ -1883,21 +1884,27 @@ void split_places(Spec& s) {
   s.eq_lines = std::move(rest);
 }
 
-// Whether an output reads an input, through the equations: the fields of Vars (v.<field>) each line reads.
-bool reads_inputs(const Spec& s) {
+// Whether `code` reads one of these fields of Vars (v.<field>).
+bool reads_field(std::string_view code, const std::set<std::string>& fields) {
+  for (std::size_t at = code.find("v."); at != std::string_view::npos; at = code.find("v.", at + 2)) {
+    if (at > 0 &&
+        (std::isalnum(static_cast<unsigned char>(code[at - 1])) || code[at - 1] == '_' || code[at - 1] == '.'))
+      continue;
+    std::size_t end = at + 2;
+    while (end < code.size() && (std::isalnum(static_cast<unsigned char>(code[end])) || code[end] == '_')) ++end;
+    if (fields.contains(std::string(code.substr(at + 2, end - at - 2)))) return true;
+  }
+  return false;
+}
+
+// The fields of Vars that depend on an input, through the equations: the fields each line reads. With `held`, also
+// those that depend on the discrete state d, which a run's start finds again with its inputs.
+std::set<std::string> input_fields(const Spec& s, bool held) {
   // the fields that depend on an input: first the inputs' own, which build() puts first in Vars
   std::set<std::string> from(s.var_fields.begin(), s.var_fields.begin() + static_cast<std::ptrdiff_t>(std::min(
                                                                               s.inputs.size(), s.var_fields.size())));
   const auto reads = [&](std::string_view code) {
-    for (std::size_t at = code.find("v."); at != std::string_view::npos; at = code.find("v.", at + 2)) {
-      if (at > 0 &&
-          (std::isalnum(static_cast<unsigned char>(code[at - 1])) || code[at - 1] == '_' || code[at - 1] == '.'))
-        continue;
-      std::size_t end = at + 2;
-      while (end < code.size() && (std::isalnum(static_cast<unsigned char>(code[end])) || code[end] == '_')) ++end;
-      if (from.contains(std::string(code.substr(at + 2, end - at - 2)))) return true;
-    }
-    return false;
+    return reads_field(code, from) || (held && code.find("d[") != std::string_view::npos);
   };
   // A torn set is one entry ("// the torn set …", then its assembly and solve, all of torn_<n>…) followed by a line per
   // unknown, "v.<field> = torn_<n>_b[j];" (or _z): each unknown reads all that the set reads.
@@ -1918,7 +1925,13 @@ bool reads_inputs(const Spec& s) {
     const std::string_view rhs = std::string_view(line).substr(eq + 3);
     if (reads(rhs) || (!torn_id(rhs).empty() && from.contains(torn_id(rhs)))) from.insert(line.substr(2, eq - 2));
   }
-  return std::any_of(s.output_exprs.begin(), s.output_exprs.end(), [&](const std::string& e) { return reads(e); });
+  return from;
+}
+
+// Whether an output reads an input, through the equations.
+bool reads_inputs(const Spec& s) {
+  const std::set<std::string> from = input_fields(s, false);
+  return std::ranges::any_of(s.output_exprs, [&](const std::string& e) { return reads_field(e, from); });
 }
 
 bool top_level(const Var& v) { return v.name.find('.') == std::string::npos && v.name.find('$') == std::string::npos; }
@@ -3640,8 +3653,18 @@ class SpecBuilder {
       s.init_residuals.push_back("(" + to_cpp(sides->first, spell) + ") - (" + to_cpp(sides->second, spell) + ")");
     }
     s.init_what = "the initial problem for " + names;
-    s.notices.push_back("the initial equations solve for " + names +
-                        " (Newton from the start values, the inputs at 0)");
+    const bool held =
+        !s.inputs.empty() && (!s.discrete_fields.empty() || !s.relations.empty() || !s.conditions.empty());
+    const std::set<std::string> from = input_fields(s, held);
+    s.init_reads_inputs = std::ranges::any_of(s.init_residuals, [&](const std::string& r) {
+      return reads_field(r, from) || (held && r.find("d[") != std::string::npos);
+    });
+    s.notices.push_back(
+        "the initial equations solve for " + names +
+        (s.init_reads_inputs
+             ? " (Newton from the start values, with the inputs as a run starts; the sample at t = 0, and "
+               "a flow with Step blocks, have them at 0)"
+             : " (Newton from the start values, the inputs at 0)"));
   }
 
   // Parameters in dependency order: each after what its binding reads.
@@ -4157,7 +4180,17 @@ std::string ode_cpp(const Spec& s) {
           : "";
   std::string events, members, construct;
   std::string event_members;  // the class's private members for the events
-  bool begins = false;        // the station finds its discrete state again at the run's start
+  // Where the initial equations read an input, the run's start is one more event, after the others
+  const std::size_t others = !s.relations.empty() || !s.input_events.empty()
+                                 ? s.relations.size() + s.asserts.size() + s.input_events.size()
+                             : !s.asserts.empty() ? s.asserts.size()
+                             : chained            ? 1
+                                                  : 0;
+  const std::string first = std::to_string(others);
+  const std::string due = s.init_reads_inputs ? "    g[" + first + "] = due_at_start(t, u);\n" : "";
+  const std::string at_start =
+      s.init_reads_inputs ? "    if (which == " + first + ") return initialise(t, x, u);\n" : "";
+  bool begins = false;  // the station finds its discrete state again at the run's start
   if ((!s.asserts.empty() || chained) && s.relations.empty() && s.input_events.empty()) {
     members = std::string(s.asserts.empty()
                               ? "  // No event of its own: the run asks for these, which keeps the closed chains' last "
@@ -4166,12 +4199,15 @@ std::string ode_cpp(const Spec& s) {
                                 "run.\n") +
               // a run asks only where there is a function
               "  std::size_t event_count() const override { return " +
-              std::to_string(s.asserts.empty() ? 1 : s.asserts.size()) +
+              std::to_string(others + (s.init_reads_inputs ? 1 : 0)) +
               "; }\n  void events_into(double t, Span x, Span u, std::span<double> g) const override {\n" + near +
-              (s.asserts.empty() ? "    g[0] = 1.0;  // never turns\n" : watch) + "  }\n\n";
-    if (!s.asserts.empty())
+              (s.asserts.empty() ? "    g[0] = 1.0;  // never turns\n" : watch) + due + "  }\n\n";
+    if (!s.asserts.empty() && !s.init_reads_inputs)
       members += "  void take_event(std::size_t, double t, std::span<double> x, Span u) override { check(t, x, u, p_" +
                  own_d + "); }\n\n";
+    else if (s.init_reads_inputs)
+      members += "  void take_event(std::size_t which, double t, std::span<double> x, Span u) override {\n" + at_start +
+                 (s.asserts.empty() ? std::string() : "    check(t, x, u, p_" + own_d + ");\n") + "  }\n\n";
   }
   if (hybrid) {
     const std::size_t nd = s.discrete_fields.size(), nr = s.relations.size(), nc = s.conditions.size();
@@ -4402,10 +4438,10 @@ std::string ode_cpp(const Spec& s) {
         (nr + ni
              ? "  // The relations' functions and the held inputs', each as held_side() gives it.\n"
                "  std::size_t event_count() const override { return " +
-                   std::to_string(nr + na + ni) +
+                   std::to_string(nr + na + ni + (s.init_reads_inputs ? 1 : 0)) +
                    "; }\n  void events_into(double t, Span x, Span u, std::span<double> g) const override {\n" + near +
                    begun + (nr ? "    std::ranges::copy(crossings(t, x, u, p_, d()), g.begin());\n" : "") +
-                   held_inputs + looks + watch +
+                   held_inputs + looks + watch + due +
                    "  }\n\n"
                    "  // A relation crossed, it takes the side its function is on now (at exactly 0, the other side "
                    "from the one\n"
@@ -4413,7 +4449,7 @@ std::string ode_cpp(const Spec& s) {
                    "Another\n"
                    "  // event at the same time may have settled it already, so it is not simply flipped.\n"
                    "  void take_event(std::size_t which, double t, std::span<double> x, Span u) override {\n" +
-                   on_event_body + "  }\n\n"
+                   at_start + on_event_body + "  }\n\n"
              : std::string()) +
         "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names + "}; }\n\n";
     if (begins) {
@@ -4465,10 +4501,62 @@ std::string ode_cpp(const Spec& s) {
                 " discrete() = discrete_start(state(), p_" + std::string(chained ? ", props" : "") +
                 "); ";  // a when initial() may reinit the state
   }
+  if (s.init_reads_inputs) {
+    if (others == 0)
+      members =
+          "  // Its one event: the run's start.\n"
+          "  std::size_t event_count() const override { return 1; }\n"
+          "  void events_into(double t, Span, Span u, std::span<double> g) const override {\n" +
+          due +
+          "  }\n\n"
+          "  void take_event(std::size_t, double t, std::span<double> x, Span u) override { initialise(t, x, u); "
+          "}\n\n" +
+          members;
+    // the discrete state the initial equations read, found at the start values as the constructor finds it, and again
+    // at the solved state
+    const std::string fresh =
+        !begins ? std::string()
+                : "    const auto found = [&](std::span<double> at) {\n"
+                  "      State d = unsettled(p_);\n"
+                  "      d.insert(d.end(), discrete().begin() + static_cast<std::ptrdiff_t>(d.size()), "
+                  "discrete().end());\n" +
+                      std::string(s.time_tables.empty() ? "" : "      restore_tables(p_, made_);\n") +
+                      "      settle(0.0, at, u, p_, d, kStart);\n"
+                      "      return d;\n"
+                      "    };\n"
+                      "    State from = start_;\n";
+    const std::string read = !hybrid ? "" : begins ? ", found(from)" : ", d()";
+    event_members +=
+        "  // The run's start, where the initial equations read an input: the station was made before any input was "
+        "there.\n"
+        "  // With inputs other than 0 there, it is an event that is due at once: +1 at t = 0 and -1 after it, until "
+        "it is\n"
+        "  // taken.\n"
+        "  double due_at_start(double t, Span u) const {\n"
+        "    solved_ = solved_ || (t <= 0.0 && std::ranges::all_of(u, [](double v) { return v == 0.0; }));\n"
+        "    return t <= 0.0 || solved_ ? 1.0 : -1.0;\n"
+        "  }\n\n"
+        "  // The initial equations again, with these inputs" +
+        std::string(begins ? ", and the discrete state at what they give" : "") +
+        ".\n"
+        "  void initialise(" +
+        std::string(!s.relations.empty() || !s.input_events.empty() || chained ? "double t" : "double") +
+        ", std::span<double> x, Span u) {\n" + fresh + "    const State at = initialised(start_, u, p_" + read +
+        ");\n"
+        "    std::ranges::copy(at, x.begin());\n" +
+        (begins ? "    discrete() = found(x);\n    begun_ = true;\n" : "") +
+        (chained ? "    discrete() = chain_::moved_on(t, x, u, p_, d());\n" : "") +
+        (!s.relations.empty() || !s.input_events.empty()
+             ? "    seen_.fill(t);  // each as the event iteration left it\n"
+             : "") +
+        "    solved_ = true;\n"
+        "  }\n"
+        "  mutable bool solved_ = false;\n";
+  }
   std::string start = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" +
                       starts + "}; }\n\n";
   if (const std::size_t n = s.init_states.size(); n > 0) {
-    // the free states z: x is their start values with z in place; at t = 0, the inputs at 0 (none read yet)
+    // the free states z: x is their start values with z in place; at t = 0
     std::string place, residuals, guess, back;
     for (std::size_t j = 0; j < n; ++j) {
       const std::string xi = std::to_string(s.init_states[j]), zj = std::to_string(j);
@@ -4479,27 +4567,22 @@ std::string ode_cpp(const Spec& s) {
     for (std::size_t i = 0; i < n; ++i)
       residuals += "    out[" + std::to_string(i) + "] = " + s.init_residuals[i] + ";\n";
     const std::string m = std::to_string(n);
-    start =
-        "// The initial state: the fixed states' starts, and the initial equations solved for the others by Newton "
-        "from\n"
-        "// their start values, at t = 0 with the inputs at 0.\n"
-        "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) {\n"
-        "  State x0 = {" +
-        starts + "};\n" +
-        (hybrid ? "  // the discrete state the initial equations read: from a copy at the start values, then dropped. "
-                  "The\n"
-                  "  // constructor settles again at the solved state, so a when initial() runs twice and only that "
-                  "second\n"
-                  "  // pass (its d and its reinit) counts; this first one must change nothing it keeps.\n"
-                  "  State xd = x0;\n  const State d = discrete_start(xd, p_" +
-                      std::string(chained ? ", in" : "") + ");\n"
-                : "") +
+    const std::string found =
+        hybrid ? "  // the discrete state the initial equations read: from a copy at the start values, then dropped. "
+                 "The\n"
+                 "  // constructor settles again at the solved state, so a when initial() runs twice and only that "
+                 "second\n"
+                 "  // pass (its d and its reinit) counts; this first one must change nothing it keeps.\n"
+                 "  State xd = x0;\n  const State d = discrete_start(xd, p_" +
+                     std::string(chained ? ", in" : "") + ");\n"
+               : "";
+    const std::string solve =
         "  const auto init_r = [&](const double* z, double* out) {\n"
         "    State x = x0;\n" +
         place +
         "    [[maybe_unused]] const double t = 0.0;\n"
-        "    [[maybe_unused]] const Vars v = eval(0.0, x, kNoInputs, p_" +
-        with_d + ");\n" + residuals +
+        "    [[maybe_unused]] const Vars v = eval(0.0, x, " +
+        std::string(s.init_reads_inputs ? "u" : "kNoInputs") + ", p_" + with_d + ");\n" + residuals +
         "  };\n"
         "  double init_z[] = {" +
         guess +
@@ -4509,6 +4592,27 @@ std::string ode_cpp(const Spec& s) {
         "); },\n"
         "               " +
         cpp_string(s.init_what) + ", 0.0);\n" + back + "  return x0;\n}\n\n";
+    const std::string head = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) {\n";
+    if (!s.init_reads_inputs)
+      start =
+          "// The initial state: the fixed states' starts, and the initial equations solved for the others by Newton "
+          "from\n"
+          "// their start values, at t = 0 with the inputs at 0.\n" +
+          head + "  State x0 = {" + starts + "};\n" + found + solve;
+    else
+      start =
+          "// The states' starts.\n"
+          "State start_values([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" +
+          starts +
+          "}; }\n\n"
+          "// The fixed states' starts in x0, and the initial equations solved for the others by Newton from theirs, "
+          "at t = 0\n"
+          "// with the inputs u.\n"
+          "State initialised(State x0, Span u, const Params& p_" +
+          std::string(hybrid ? ", const State& d" : "") + ") {\n" + solve +
+          "// The initial state, with the inputs at 0: a run that has others solves it again (initialise()).\n" + head +
+          "  State x0 = start_values(in, p_);\n" + found + "  return initialised(std::move(x0), kNoInputs, p_" +
+          with_d + ");\n}\n\n";
   }
   const bool solver = s.torn || !s.init_states.empty();
   const std::string d_param = hybrid ? ",\n          [[maybe_unused]] const State& d" : "";
@@ -4676,9 +4780,11 @@ std::string ode_cpp(const Spec& s) {
          entities +
          " private:\n"
          "  " +
-         s.cls + "(const Values& props, Params p) : NumericModel(start(props, p)), p_(p) {" + construct +
+         s.cls + "(const Values& props, Params p) : NumericModel(start(props, p)), p_(p)" +
+         (s.init_reads_inputs ? ", start_(start_values(props, p_))" : "") + " {" + construct +
          "}  // the run's solver (Run menu)\n\n"
          "  Params p_;\n" +
+         (s.init_reads_inputs ? "  const State start_;  // the states' starts, before the initial equations\n" : "") +
          (!keeps ? ""
                  : "  // The latest time the run gave derivatives_into() or outputs_into(), and that call's inputs: "
                    "where the\n"

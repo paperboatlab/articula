@@ -1,6 +1,6 @@
 # Export a station
 
-Export a station to run your model in Simplicial. There it is a block with your inputs and outputs. You wire a controller to it, and the two run together. The file holds the equations as a finished program, so whoever runs the flow needs neither Articula nor OpenModelica.
+Export a station to run your model in Simplicial. There it is a block with your inputs and outputs. You wire a controller to it, and the two run together. The file holds the equations as a finished program, so whoever runs the flow needs neither Articula nor OpenModelica. A flow gives an input one value in a clock step, so the station doesn't see an input that changes and changes back within one step.
 
 The example is the tank of [[guides/write/choose-the-interface|Choose inputs and outputs]]: a flow `q_in` goes in, the level `h` comes out.
 
@@ -57,7 +57,7 @@ If you have a station but no longer its model, this command makes the station ag
 articula export --from-pst tank.pst
 ```
 
-A station keeps the program that it was built with, also when Articula is updated. A station from an older Articula can have faults where the model has events: a sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps the value that it had at the start. Export such a station again, and its program is built anew. Runs in Articula don't have these faults.
+A station keeps the program that it was built with, also when Articula is updated. A station from an older Articula can have faults where the model has events: a sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps the value that it had at the start. An initial equation that reads an input can see 0, whatever the input is. Export such a station again, and its program is built anew. Runs in Articula don't have these faults.
 
 ## Troubleshooting
 

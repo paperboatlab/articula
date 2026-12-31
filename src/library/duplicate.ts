@@ -76,8 +76,11 @@ function functionsNamed(text: string, names: [number, string][], from: number, e
   return out;
 }
 
+/** A class written inside the text, from its head to its end, and the names it declares: they are its alone there. */
+type Inner = { from: number; to: number; names: Set<string> };
+
 /** The text with each name in `full` (first segment → its full path) replaced where a name starts. */
-export function qualify(text: string, full: Map<string, string>): string {
+export function qualify(text: string, full: Map<string, string>, inner: Inner[] = []): string {
   let out = "",
     at = 0,
     skip = -1,
@@ -98,7 +101,7 @@ export function qualify(text: string, full: Map<string, string>): string {
     // `import A.B = A.B;`, which omc can't parse
     if (name === "import") skip = i + text.slice(i).search(/[;"]/); // up to its description or its end
     const to = full.get(name);
-    if (!to || namesArgument(text, i, name)) continue;
+    if (!to || namesArgument(text, i, name) || inner.some((c) => i > c.from && i < c.to && c.names.has(name))) continue;
     out += text.slice(at, i) + to;
     at = i + name.length;
   }
@@ -132,14 +135,15 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
   const declared = async (of: string, scope: boolean, seen = new Set<string>()): Promise<string[]> => {
     if (seen.has(of)) return [];
     seen.add(of);
-    const said = async (call: string) => {
-      const answer = omc.call(`${call}(${of})`);
+    const said = async (call: string, more = "") => {
+      const answer = omc.call(`${call}(${of}${more})`);
       return list(parseValue((await (scope ? answer.catch(() => "") : answer)) || "{}"));
     };
     const names = (await said("getComponents"))
       .filter((part) => !scope || atom(list(part)[8]) === "constant")
       .map((part) => atom(list(part)[1]));
-    names.push(...(await said("getClassNames")).map(atom));
+    // its own protected classes are its names too; an enclosing scope's can't be named from a copy outside it
+    names.push(...(await said("getClassNames", scope ? "" : ", showProtected=true")).map(atom));
     for (const base of await said("getInheritedClasses")) names.push(...(await declared(atom(base), scope, seen)));
     return names;
   };
@@ -147,6 +151,23 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
   const inst = await omc.call(`getModelInstance(${cls})`);
   if (inst) walk(JSON.parse(atom(parseValue(inst))));
   else for (const n of await declared(cls, false)) own.add(n);
+  // a class written inside this one declares names of its own: f_nonlinear's input `data` isn't the package's constant
+  // (Modelica.Media.IdealGases.Common.SingleGasNasa.T_h)
+  const written = nameStarts(text);
+  const inner: Inner[] = [];
+  const classesIn = async (of: string) => {
+    const said = await omc.call(`getClassNames(${of}, showProtected=true)`).catch(() => "");
+    for (const n of list(parseValue(said || "{}")).map(atom)) {
+      const at = (before: RegExp) => written.find(([i, x]) => x === n && before.test(text.slice(0, i)))?.[0];
+      const from = at(/\b(?:class|model|record|block|connector|type|package|function)\s+(?:extends\s+)?$/),
+        to = at(/\bend\s+$/);
+      // one with no end is written in one statement, and declares nothing
+      if (from === undefined || to === undefined) continue;
+      inner.push({ from, to, names: new Set(await declared(`${of}.${n}`, false)) });
+      await classesIn(`${of}.${n}`);
+    }
+  };
+  await classesIn(cls);
   // what a `for` counts with is its own name too
   for (const [, n] of text.matchAll(/(?:\bfor|,)\s+([A-Za-z_]\w*)\s+in\b/g)) own.add(n);
   // the class's places, innermost first: its own classes, then each enclosing package, with what it inherits, and its
@@ -185,7 +206,7 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
           }
     }
   }
-  return renamed(qualify(text, full), short, name);
+  return renamed(qualify(text, full, inner), short, name);
 }
 
 /** A class's text, that of `short`, as that of `name`: its own name at its head and its end. */

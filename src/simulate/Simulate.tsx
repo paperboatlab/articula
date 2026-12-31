@@ -608,7 +608,7 @@ export function Simulate({
     ? [
         ...entryInputs,
         // plain `input Real`, inherited inputs and custom connectors the server can drive (#567)
-        ...Object.keys(held.inputs).filter((n) => !entrySet.has(n) && !pinSet.has(n) && !off.has(n)),
+        ...Object.keys(held.inputs ?? {}).filter((n) => !entrySet.has(n) && !pinSet.has(n) && !off.has(n)),
         ...(board ? (held.pins ?? []) : []),
       ]
     : [];
@@ -752,7 +752,7 @@ export function Simulate({
         askedOf.current = model;
         lastAsked.current = idOf(model);
         void acts.current.heldInputs?.({ model: model.name, from: model.file }).then(
-          (h) => askedOf.current === model && setHeld(h),
+          (h) => askedOf.current === model && setHeld({ ...h, inputs: h.inputs ?? {} }),
           // refused, or edited meanwhile: asked again as the model is read again or a run ends
           () => void (askedOf.current === model && (askedOf.current = null)),
         );

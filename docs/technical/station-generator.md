@@ -76,7 +76,21 @@ In a [step flow](pb:simplicial/guides/write/write-a-step-flow) the model takes o
 
 ## A model with a board
 
-For a model with a board, the generator first wraps it in a class with a port at each pin that is in use, `<Model>__articula_rig`, and goes on with that class. `server/src/rig.cpp` says which port each pin gets.
+For a model with a board, the generator first wraps it in a class with a port at each pin that is in use, `<Model>__articula_rig`, and goes on with that class. A port has the name of its pin. A wired pin gives one port, the way its kind goes, which is `PaperboatHardware.Kind`:
+
+| Kind | Port | In the run |
+| --- | --- | --- |
+| `pwm_out` | Input | The share of the time that the pin is on |
+| `digital_out` | Input | On above 0.5 |
+| `analog_in` | Output | The voltage, as the board's converter reads it, from 0 to 1 |
+| `digital_in` | Output | 1 above half the board's voltage |
+| `pullup_in` | Output | The same, with the pull-up on |
+
+Without a setting, an analog pin is `analog_in`, a PWM pin `pwm_out` and any other `digital_in`. The servo, encoder and distance sensor parts give their ports from the pins that are set in their cards. `server/src/rig.cpp` says which port each pin gets.
+
+The port of a wired pin says its kind, as `pin` in the description of the block and in `model.json`, so Simplicial knows which pins the station uses. A station with such a port asks in `station.toml` and `CMakeLists.txt` for an engine of Simplicial that knows pins. Its block draws the wired pins first, hollow, then a line and the other ports, each with its name. The flow that the station opens with wires nothing to the pins.
+
+A PWM output switches. `server/modelica/PaperboatHardware/package.mo` turns the pin on at the start of each period and off after its share of it, at the frequency that the board file gives for the pin in `pwm_hz`, as `analogWrite` does. Each switching is an [event](#events). Without `pwm_hz` the pin gives the mean voltage.
 
 ## Equations that are solved together
 

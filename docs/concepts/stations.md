@@ -21,7 +21,7 @@ Whoever opens the file needs Simplicial and nothing more.
 | A public parameter. You untick those to keep back when you [[guides/share/export-a-station#choose-what-simplicial-may-change\|export]] | A property of the thing, to be changed in Simplicial |
 | A value that the model sets on a part, such as `motor.R` | A property too |
 | The start value of a state, such as `h(start = 0)` | A property too: `h_start` |
-| The wired pins of a board | Inputs and outputs of the block |
+| The wired pins of a board | Ports of the block with the pins' names, each an input or an output |
 | The bodies of a `MultiBody` model | The scene, drawn in 3D |
 | Everything else | Not visible |
 

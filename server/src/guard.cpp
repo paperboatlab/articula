@@ -332,6 +332,7 @@ const std::set<std::string_view>& reading_functions() {
                                                    "isConnector",
                                                    "isPackage",
                                                    "isPartial",
+                                                   "isReplaceable",
                                                    "list",
                                                    "loadFile",
                                                    "loadModel",

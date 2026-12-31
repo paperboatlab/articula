@@ -11,10 +11,11 @@ import type { EditorSettings } from "@paperboatlab/ui/editor";
 import type { Workspace } from "../shell/workspace.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, parseValue } from "../omc/parse.ts";
-import { KINDS, fileFor, packageOptions, skeleton, type ClassKind, type NewClassSpec } from "../shell/newClass.ts";
+import { extension, fileFor, packageOptions, type NewClassSpec } from "../shell/newClass.ts";
 import { CodeView } from "../source/CodeView.tsx";
 import { NO_PARTS } from "./found.ts";
 import { duplicateText } from "./duplicate.ts";
+import { derivation, type Derivation } from "./extend.ts";
 import { HELP } from "../shell/docs.ts";
 
 const short = (cls: string) => cls.slice(cls.lastIndexOf(".") + 1);
@@ -61,6 +62,17 @@ export function LibraryClass({
   const [view, setView] = useState<"diagram" | "text">("text");
   const [model, setModel] = useState<StudioModel | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
+  // no Extend… where Modelica takes nothing over from the class
+  const [sealed, setSealed] = useState("");
+  useEffect(() => {
+    if (file) return;
+    let live = true;
+    derivation(omc, cls).then(
+      (d) => live && setSealed(d.by ? "" : cls),
+      () => undefined,
+    );
+    return () => void (live = false);
+  }, [omc, cls, file]);
   useEffect(() => {
     let live = true;
     setText(null);
@@ -130,9 +142,11 @@ export function LibraryClass({
             <Key size="sm" onClick={onDuplicate}>
               Duplicate…
             </Key>
-            <Key size="sm" onClick={onExtend}>
-              Extend…
-            </Key>
+            {sealed !== cls && (
+              <Key size="sm" onClick={onExtend}>
+                Extend…
+              </Key>
+            )}
             <Segmented<"diagram" | "text">
               label="View"
               size="sm"
@@ -186,7 +200,8 @@ export function LibraryClass({
 }
 
 /** Duplicate… or Extend…: a class of the workspace from `cls`. A copy is its text, renamed, its relative names made
- *  full; an extension is a model that extends it, with its comment and nothing else: the user adds to it. */
+ *  full; an extension is a class of the same kind that takes it over, with its comment and nothing else: the user adds to
+ *  it. Where Modelica takes nothing over (extend.ts), there is only the copy. */
 export function ExtendDialog({
   omc,
   cls,
@@ -211,11 +226,12 @@ export function ExtendDialog({
     ),
   );
   const [within, setWithin] = useState("");
-  const [kind, setKind] = useState<ClassKind>("model");
+  const [from, setFrom] = useState<Derivation>(); // what omc says of `cls`: nothing is extended before it did
   const [comment, setComment] = useState(`${short(cls)}, extended`);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [as, setAs] = useState(initial);
+  const [chosen, setAs] = useState(initial);
+  const as = from && !from.by ? "copy" : chosen;
   const [copy, setCopy] = useState<string | null>(null); // the copy's text as it will be written
   useEffect(() => {
     let live = true;
@@ -230,14 +246,8 @@ export function ExtendDialog({
     };
   }, [omc, cls, as, name]);
   useEffect(() => {
-    // a block extends as a block, a connector as a connector; the class's own words open its comment
-    void omc.call(`getClassRestriction(${cls})`).then(
-      (a) => {
-        const r = atom(parseValue(a)) as ClassKind;
-        if (KINDS.some((k) => k.kind === r)) setKind(r);
-      },
-      () => undefined,
-    );
+    // a block extends as a block, a type as a type; the class's own words open its comment
+    void derivation(omc, cls).then(setFrom, (e: Error) => setError(e.message));
     void omc.call(`getClassComment(${cls})`).then(
       (a) => {
         const words = atom(parseValue(a)).split(/[(,.]/)[0].trim();
@@ -247,16 +257,20 @@ export function ExtendDialog({
     );
   }, [omc, cls]);
   const valid = /^[A-Za-z_]\w*$/.test(name.trim());
+  const kind = from?.kind ?? "model";
+  const aKind = `${/^[aeio]/.test(kind) ? "an" : "a"} ${kind}`;
+  const isShort = from?.by === "short";
+  const unread = as === "copy" ? copy === null : !from;
   const file = fileFor(workspace, within, name.trim() || "NewClass");
   const go = async () => {
-    if (!valid || busy) return;
+    if (!valid || busy || unread) return;
     setBusy(true);
     setError("");
     try {
       await onCreate(
         as === "copy"
           ? { file, name: name.trim(), kind, within, content: copy ?? (await duplicateText(omc, cls, name.trim())) }
-          : { file, name: name.trim(), kind, within, base: cls, comment, bare: true },
+          : { file, name: name.trim(), kind, within, base: cls, comment, bare: true, short: isShort },
       );
       onClose();
     } catch (e) {
@@ -275,38 +289,35 @@ export function ExtendDialog({
       actions={
         <>
           <Key onClick={onClose}>Cancel</Key>
-          <Key
-            kind="primary"
-            disabled={!valid || busy || (as === "copy" && copy === null)}
-            busy={busy}
-            onClick={() => void go()}
-          >
+          <Key kind="primary" disabled={!valid || busy || unread} busy={busy} onClick={() => void go()}>
             {as === "copy" ? "Duplicate" : "Extend"}
           </Key>
         </>
       }
     >
-      <div className="set-row">
-        <div className="sl">
-          <b>As</b>
-          <small>a copy to change, or a {kind} that extends it</small>
+      {(!from || from.by) && (
+        <div className="set-row">
+          <div className="sl">
+            <b>As</b>
+            <small>a copy to change, or {aKind} that extends it</small>
+          </div>
+          <Segmented<"copy" | "extend">
+            label="As"
+            size="sm"
+            value={as}
+            onChange={setAs}
+            options={[
+              { value: "copy", label: "Copy" },
+              { value: "extend", label: "Extend" },
+            ]}
+          />
         </div>
-        <Segmented<"copy" | "extend">
-          label="As"
-          size="sm"
-          value={as}
-          onChange={setAs}
-          options={[
-            { value: "copy", label: "Copy" },
-            { value: "extend", label: "Extend" },
-          ]}
-        />
-      </div>
+      )}
       <div className="set-row">
         <div className="sl">
           <b>Name</b>
           <small>
-            a {kind} of yours {as === "copy" ? `copied from ${short(cls)}` : `that extends ${short(cls)}`}
+            {aKind} of yours {as === "copy" ? `copied from ${short(cls)}` : `that extends ${short(cls)}`}
           </small>
         </div>
         <span className="well sm">
@@ -328,9 +339,9 @@ export function ExtendDialog({
         <Select label="Into" size="sm" value={within} options={options} onChange={setWithin} />
       </div>
       <pre className="new-class-skeleton" aria-label="The class it writes">
-        {as === "extend"
-          ? skeleton(kind, name.trim() || "NewClass", within, cls, comment, true)
-          : copy === null
+        {as === "extend" && from
+          ? extension(kind, isShort, name.trim() || "NewClass", within, cls, comment)
+          : as === "extend" || copy === null
             ? `reading ${short(cls)}…`
             : `${within ? `within ${within};\n\n` : ""}${copy.split("\n").slice(0, 8).join("\n")}\n  …\nend ${name.trim()};  // ${copy.split("\n").length} lines, its names made full`}
       </pre>

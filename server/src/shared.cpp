@@ -860,6 +860,7 @@ bool reads_only(std::string_view expr) {
                                                      "getVersion",
                                                      "isConnector",
                                                      "isPartial",
+                                                     "isReplaceable",
                                                      "list",
                                                      "uriToFilename"};
   const auto call = plain_call(expr);

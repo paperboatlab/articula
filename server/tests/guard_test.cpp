@@ -583,7 +583,7 @@ TEST_CASE("The reading calls evaluate nothing", "[articula][omc]") {
   // and each of the folder's classes by the calls that read one
   for (const char* cls : {"Guarded", "Guarded.External", "Guarded.Library", "Guarded.Renamed.M", "Guarded.Own"})
     for (const char* name : {"getClassInformation", "getComponents", "getClassRestriction", "getParameterNames",
-                             "getInheritedClasses", "getSimulationOptions", "list"}) {
+                             "getInheritedClasses", "getSimulationOptions", "isReplaceable", "list"}) {
       INFO(name << "(" << cls << ")");
       omc.call(std::string(name) + "(" + cls + ")");
       CHECK_FALSE(marker.ran());

@@ -6,15 +6,17 @@ import type { Workspace, WorkspaceEntry } from "./workspace.ts";
 export type ClassKind = "model" | "block" | "connector" | "record" | "function";
 
 /** What the sheet asks the server to write. */
-/** `comment`: the class's own words (else "A new model."); `bare`: the extends alone, no placeholder body (Extend… on a library class). */
+/** `comment`: the class's own words (else "A new model."). `bare`: the base taken over and nothing else (Extend… on a
+ *  library class), and `kind` is then the base's own, as omc says it; `short`: by a short class definition. */
 export type NewClassSpec = {
   file: string;
   name: string;
-  kind: ClassKind;
+  kind: string;
   within: string;
   base?: string;
   comment?: string;
   bare?: boolean;
+  short?: boolean;
   content?: string;
 };
 
@@ -61,16 +63,25 @@ export function fileFor(workspace: Workspace | null, within: string, name: strin
   return `${dir.replace(/[\\/]$/, "")}/${name}.mo`;
 }
 
-/** The class text the server writes: same shape as the sheet's preview. */
-export function skeleton(
-  kind: ClassKind,
+const head = (within: string) => (within ? `within ${within};\n\n` : "");
+const described = (comment: string) => `"${comment.replace(/["\\\n\r]/g, "")}"`;
+
+/** The class text that Extend… has the server write: `base` taken over, with `comment` and nothing else. */
+export function extension(
+  kind: string,
+  short: boolean,
   name: string,
   within: string,
-  base = "",
-  comment = `A new ${kind}.`,
-  bare = false,
+  base: string,
+  comment: string,
 ): string {
-  const head = within ? `within ${within};\n\n` : "";
+  return short
+    ? `${head(within)}${kind} ${name} = ${base}\n  ${described(comment)};\n`
+    : `${head(within)}${kind} ${name}\n  ${described(comment)}\n  extends ${base};\nend ${name};\n`;
+}
+
+/** The class text the server writes: same shape as the sheet's preview. */
+export function skeleton(kind: ClassKind, name: string, within: string, base = ""): string {
   const ext = base ? `  extends ${base};\n` : "";
   const body: Record<ClassKind, string> = {
     model: "  Real x;\nequation\n  der(x) = -x;\n",
@@ -80,5 +91,5 @@ export function skeleton(
     record: "  Real x;\n",
     function: "  input Real u;\n  output Real y;\nalgorithm\n  y := u;\n",
   };
-  return `${head}${kind} ${name}\n  "${comment.replace(/["\\\n\r]/g, "")}"\n${ext}${bare && base ? "" : body[kind]}end ${name};\n`;
+  return `${head(within)}${kind} ${name}\n  ${described(`A new ${kind}.`)}\n${ext}${body[kind]}end ${name};\n`;
 }

@@ -1748,6 +1748,9 @@ struct Spec {
     bool equal = false;   // true at g = 0: a >= b, a <= b
   };
   std::vector<std::string> discrete_fields, discrete_names, discrete_starts;  // eval()'s v.<field>, its name, its start
+  // The inputs held as discrete variables, whose change is an event: (the slot in d, the index in u)
+  std::vector<std::pair<std::size_t, std::size_t>> input_events;
+  std::set<std::string> whole_inputs;  // eval()'s fields of the Boolean, Integer and enumeration inputs
   std::vector<Relation> relations;
   // The when-clauses (F3b): each branch's condition (C++, in d after the relations), whether it may run at the start
   // (it reads initial()), and settle()'s code running them
@@ -1818,6 +1821,26 @@ std::set<std::string> fields_in(std::string_view code) {
     out.emplace(code.substr(at + 2, end - at - 2));
   }
   return out;
+}
+
+// Whether `code`, C++ as eval() has it, changes only at events: it reads no state, no time and no torn set, and only
+// fields in `kept`, which do too.
+bool changes_at_events(std::string_view code, const std::set<std::string>& kept) {
+  const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+  for (std::size_t at = 0; at < code.size();) {
+    if (!word(code[at])) {
+      ++at;
+      continue;
+    }
+    std::size_t end = at;
+    while (end < code.size() && word(code[end])) ++end;
+    const std::string_view name = code.substr(at, end - at);
+    const bool member = at > 0 && code[at - 1] == '.';
+    if (!member && (name == "t" || name.starts_with("torn_") || (name == "x" && code.substr(end, 1) == "[")))
+      return false;
+    at = end;
+  }
+  return std::ranges::all_of(fields_in(code), [&](const std::string& f) { return kept.contains(f); });
 }
 
 // Takes the equations that say where the closed chains are out of eq_lines, each with those it reads.
@@ -3137,6 +3160,31 @@ class SpecBuilder {
         s.discrete_names.push_back(v.name);
         s.discrete_starts.push_back(v.start.empty() ? "0.0" : v.start);  // translated with the params, below
       }
+    // A Boolean, Integer or enumeration input is held too, where the model asks when it changes (a when-clause, pre(),
+    // edge(), change()): a change of it is then an event of its own.
+    const bool asks = asks_when_inputs_change();
+    for (std::size_t j = 0; j < s.inputs.size(); ++j) {
+      const std::string& name = s.inputs[j].modelica;
+      const auto unknown = ordered.find(name), given = known.find(name);
+      const Var* v = unknown != ordered.end() ? unknown->second : given != known.end() ? given->second : nullptr;
+      if (!v || v->type == "Real") continue;
+      s.whole_inputs.insert(cname(name));
+      if (!asks || discrete_slot.contains(name)) continue;
+      s.input_events.emplace_back(discrete_slot.size(), j);
+      discrete_slot.emplace(name, discrete_slot.size());
+      s.discrete_fields.push_back(cname(name));
+      s.discrete_names.push_back(name);
+      s.discrete_starts.push_back(v->start.empty() ? "0.0" : v->start);
+    }
+  }
+
+  bool asks_when_inputs_change() const {
+    if (!when_clauses(flat).empty()) return true;
+    return std::ranges::any_of(s.inputs, [&](const Port& p) {
+      return std::ranges::any_of(std::initializer_list<const char*>{"pre(", "edge(", "change("}, [&](const char* f) {
+        return flat.find(f + p.modelica + ")") != std::string_view::npos;
+      });
+    });
   }
 
   // The variables an equation or an expression names: der(x) too, an alias by what it stands for, an array by its
@@ -4090,7 +4138,9 @@ std::string ode_cpp(const Spec& s) {
                 s.cls + "*>(this)->discrete());\n"
           : "";
   std::string events, members, construct;
-  if ((!s.asserts.empty() || chained) && s.relations.empty()) {
+  std::string event_members;  // the class's private members for the events
+  bool begins = false;        // the station finds its discrete state again at the run's start
+  if ((!s.asserts.empty() || chained) && s.relations.empty() && s.input_events.empty()) {
     members = std::string(s.asserts.empty()
                               ? "  // No event of its own: the run asks for these, which keeps the closed chains' last "
                                 "place near.\n"
@@ -4107,7 +4157,15 @@ std::string ode_cpp(const Spec& s) {
   }
   if (hybrid) {
     const std::size_t nd = s.discrete_fields.size(), nr = s.relations.size(), nc = s.conditions.size();
-    std::string d0, next, gs, above, equal, names, cs, starts_at;
+    const std::size_t na = s.asserts.size(), ni = s.input_events.size();
+    // the discrete state found with every input at 0 is found again at the run's start, with the inputs there
+    begins = !s.inputs.empty() && nd + nr + nc > 0;
+    std::string d0, next, gs, above, equal, jumps, names, cs, starts_at;
+    std::set<std::string> kept = s.whole_inputs;  // eval()'s fields that change only at events, not by a way there
+    for (const auto& line : s.eq_lines)
+      if (const auto eq = line.find(" = "); line.starts_with("v.") && eq != std::string::npos &&
+                                            changes_at_events(std::string_view(line).substr(eq + 3), kept))
+        kept.insert(line.substr(2, eq - 2));
     for (std::size_t i = 0; i < nd; ++i) {
       d0 += (i ? ", " : "") + ("static_cast<double>(" + s.discrete_starts[i] + ")");
       next += "    next[" + std::to_string(i) + "] = static_cast<double>(v." + s.discrete_fields[i] + ");\n";
@@ -4119,6 +4177,7 @@ std::string ode_cpp(const Spec& s) {
       gs += "      " + r.g + (k + 1 < nr ? "," : "") + "  // " + r.text + "\n";
       above += std::string(k ? ", " : "") + (r.above ? "true" : "false");
       equal += std::string(k ? ", " : "") + (r.equal ? "true" : "false");
+      jumps += std::string(k ? ", " : "") + (changes_at_events(r.g, kept) ? "true" : "false");
       names += (nd + k ? ", " : "") + ("{" + cpp_string(r.text) + ", \"\"}");
     }
     for (std::size_t j = 0; j < nc; ++j) {
@@ -4159,11 +4218,13 @@ std::string ode_cpp(const Spec& s) {
         nr == 0 ? std::string()
                 : "    const double g[] = {\n" + gs +
                       "    };\n"
+                      "    if (round == 0 && crossed < kRelations) at_crossing = g[crossed];\n"
                       "    for (std::size_t k = 0; k < kRelations; ++k) {\n"
-                      "      if (k == crossed) continue;\n"
+                      "      // it keeps the side it took while its function stands as it did at the crossing\n"
+                      "      if (k == crossed && g[k] == at_crossing) continue;\n"
                       "      if (g[k] != 0.0) next[kDiscrete + k] = (g[k] > 0.0) == kAbove[k] ? 1.0 : 0.0;\n"
-                      "      else if (crossed == kStart) next[kDiscrete + k] = kEqual[k] ? 1.0 : 0.0;  // at 0, as "
-                      "written\n"
+                      "      else if (crossed == kStart || kJumps[k]) next[kDiscrete + k] = kEqual[k] ? 1.0 : 0.0;  "
+                      "// at 0, as written\n"
                       "    }\n";
     events =
         "// The discrete state d (articula#183): the discrete variables, then the held relations (1 true, 0 false). A\n"
@@ -4179,7 +4240,13 @@ std::string ode_cpp(const Spec& s) {
         "relation has crossed\n"
         "constexpr int kEventRounds = 100;\n" +
         (nr ? "constexpr bool kAbove[] = {" + above + "};  // true when g > 0\nconstexpr bool kEqual[] = {" + equal +
-                  "};  // true at g = 0\n\n"
+                  "};  // true at g = 0\n"
+                  "// reads no state, time or Real input: it changes only at events, so that at 0 it is as written; "
+                  "another one\n"
+                  "// keeps its value there, as in OpenModelica\n"
+                  "constexpr bool kJumps[] = {" +
+                  jumps +
+                  "};\n\n"
                   "// The relations' functions, in d's order: an event is a sign change of one.\n"
                   "std::array<double, kRelations> crossings(double t, Span x, Span u, const Params& p_, const State& "
                   "d) "
@@ -4190,12 +4257,15 @@ std::string ode_cpp(const Spec& s) {
         "equations,\n"
         "// until none changes (pre() reads the last round's), each round's reinit() applied after it; the relation "
         "that\n"
-        "// crossed keeps the side it took, one at exactly 0 keeps its value. At most kEventRounds, else it throws, "
-        "and the\n"
-        "// run ends.\n"
+        "// crossed keeps the side it took until a reinit() or a when-clause's assignment moves its function; one at "
+        "exactly 0\n"
+        "// keeps its value, unless it changes only at events. At most kEventRounds, else it throws, and the run "
+        "ends.\n"
         "void settle(double t, [[maybe_unused]] std::span<double> x, Span u, const Params& p_, State& d, "
         "[[maybe_unused]] std::size_t crossed) {\n"
-        "  [[maybe_unused]] const bool initial_ = crossed == kStart;\n"
+        "  [[maybe_unused]] const bool initial_ = crossed == kStart;\n" +
+        std::string(nr ? "  double at_crossing = 0.0;  // the function of the relation that crossed, as it was then\n"
+                       : "") +
         "  for (int round = 0; round < kEventRounds; ++round) {\n"
         "    [[maybe_unused]] const Vars v = eval(t, x, u, p_, d);\n"
         "    State next = d;\n" +
@@ -4216,6 +4286,27 @@ std::string ode_cpp(const Spec& s) {
         (chained ? "  d = chain_::first_place(props, std::move(d));\n" : "") +
         "  settle(0.0, x, kNoInputs, p_, d, kStart);\n  return " +
         (chained ? "chain_::moved_on(0.0, x, kNoInputs, p_, d)" : "d") + ";\n}\n\n";
+    if (nr + ni)
+      events +=
+          "// What events_into() gives for one of them, its function `g`, on whose side `side` (±1) its held value is. "
+          "One at\n"
+          "// exactly 0 is on the held side, as Simplicial puts a function an event left at 0 on the side it came "
+          "from: "
+          "a run fires\n"
+          "// on a sign change into or through 0, never on one out of an exact 0. One on the other side at the very "
+          "time it was\n"
+          "// last seen on the held one is so because an input jumped between two steps of the run, which looks only "
+          "for a sign\n"
+          "// change within a step: it is given as held at this first look and as it is at any later one, so that it "
+          "crosses at\n"
+          "// once.\n"
+          "void held_side(double t, double side, double& g, double& seen) {\n"
+          "  if (g == 0.0) g = side * 1e-300;\n"
+          "  if ((g > 0.0) == (side > 0.0))\n"
+          "    seen = t;\n"
+          "  else if (t - seen <= 8.0 * std::numeric_limits<double>::epsilon() * std::max(1.0, t))\n"
+          "    g = side * 1e-300;\n"
+          "}\n\n";
     if (!s.time_tables.empty()) {
       std::string saves, restores;
       for (std::size_t k = 0; k < s.time_tables.size(); ++k) {
@@ -4240,11 +4331,19 @@ std::string ode_cpp(const Spec& s) {
     // The relations say what drives a chain: its last place is taken before they change, so that the way from it goes
     // by the new ones from where the chain is now.
     if (chained) on_event_body += "    d = chain_::moved_on(t, x, u, p_, d);\n";
-    on_event_body +=
+    std::string taken =
         "    const double g = crossings(t, x, u, p_, d)[which];\n"
-        "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0) : d[kDiscrete + "
-        "which] != 0.0 ? 0.0 : 1.0;\n"
-        "    settle(t, x, u, p_, d, which);\n";
+        "    d[kDiscrete + which] = g != 0.0 ? ((g > 0.0) == kAbove[which] ? 1.0 : 0.0)\n"
+        "                           : kJumps[which] ? (kEqual[which] ? 1.0 : 0.0)\n"
+        "                           : d[kDiscrete + which] != 0.0 ? 0.0 : 1.0;\n";
+    if (nr && ni) {  // a relation's event, not an input's
+      std::string inner;
+      std::istringstream lines(taken);
+      for (std::string line; std::getline(lines, line);) inner += "  " + line + "\n";
+      taken = "    if (which < kRelations) {\n" + inner + "    }\n";
+    }
+    on_event_body += (nr ? taken : std::string()) + "    settle(t, x, u, p_, d, which);\n";
+    if (nr + ni) on_event_body += "    seen_.fill(t);  // each as the event iteration left it\n";
     if (chained) on_event_body += "    d = chain_::moved_on(t, x, u, p_, d);\n";
     if (!s.time_tables.empty()) {  // articula#258: the tables' C state goes back with d when the event fails
       std::string inner;
@@ -4260,33 +4359,92 @@ std::string ode_cpp(const Spec& s) {
           "      throw;\n"
           "    }\n";
     }
-    if (!s.asserts.empty() && nr)  // after the relations' events, those of the asserts
-      on_event_body = "    if (which >= kRelations) return check(t, x, u, p_, d());\n" + on_event_body;
+    if (na && (nr || ni))  // after the relations' events, those of the asserts
+      on_event_body = std::string(ni ? "    if (which - kRelations < " + std::to_string(na) + ")"
+                                     : "    if (which >= kRelations)") +
+                      " return check(t, x, u, p_, d());\n" + on_event_body;
+    // the inputs held as discrete variables, after the relations and the asserts: 1 while u is as held, -1 once it isn't
+    std::string held_inputs, looks;
+    for (std::size_t i = 0; i < ni; ++i) {
+      const auto [slot, j] = s.input_events[i];
+      const std::string at = "g[" + std::to_string(nr + na + i) + "]";
+      held_inputs += "    " + at + " = u[" + std::to_string(j) + "] == d()[" + std::to_string(slot) +
+                     "] ? 1.0 : -1.0;  // " + s.discrete_names[slot] + "\n";
+      looks += "    held_side(t, 1.0, " + at + ", seen_[" + std::to_string(nr + i) + "]);\n";
+    }
+    if (nr)
+      looks =
+          "    for (std::size_t k = 0; k < kRelations; ++k) {\n"
+          "      if (kJumps[k] && g[k] == 0.0) g[k] = kEqual[k] == kAbove[k] ? 1e-300 : -1e-300;  // as written\n"
+          "      held_side(t, (d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0, g[k], seen_[k]);\n"
+          "    }\n" +
+          looks;
+    const std::string begun = begins ? "    begin(t, x, u);\n" : "";
     members +=
-        (nr ? "  // The relations' functions; one at exactly 0 is put on the side its held value has (±1e-300), "
-              "as Simplicial\n"
-              "  // puts a function an event left at 0 on the side it came from: a run fires on a sign change "
-              "into or through\n"
-              "  // 0, never on one out of an exact 0, so a relation at 0 is on its held side and crosses when g "
-              "leaves it.\n"
-              "  std::size_t event_count() const override { return " +
-                  std::to_string(nr + s.asserts.size()) +
-                  "; }\n  void events_into(double t, Span x, Span u, std::span<double> g) const override {\n" + near +
-                  "    std::ranges::copy(crossings(t, x, u, p_, d()), g.begin());\n"
-                  "    for (std::size_t k = 0; k < kRelations; ++k)\n"
-                  "      if (g[k] == 0.0) g[k] = ((d()[kDiscrete + k] != 0.0) == kAbove[k] ? 1.0 : -1.0) * 1e-300;\n" +
-                  watch +
-                  "  }\n\n"
-                  "  // A relation crossed: it takes the side its function is on now (at exactly 0, the other side "
-                  "from the one\n"
-                  "  // it held: it came from there), then the event iteration. Another relation's event at the same "
-                  "time may\n"
-                  "  // have settled it already, so it is not simply flipped.\n"
-                  "  void take_event(std::size_t which, double t, std::span<double> x, Span u) override {\n" +
-                  on_event_body + "  }\n\n"
-            : std::string()) +
+        (nr + ni
+             ? "  // The relations' functions and the held inputs', each as held_side() gives it.\n"
+               "  std::size_t event_count() const override { return " +
+                   std::to_string(nr + na + ni) +
+                   "; }\n  void events_into(double t, Span x, Span u, std::span<double> g) const override {\n" + near +
+                   begun + (nr ? "    std::ranges::copy(crossings(t, x, u, p_, d()), g.begin());\n" : "") +
+                   held_inputs + looks + watch +
+                   "  }\n\n"
+                   "  // A relation crossed, it takes the side its function is on now (at exactly 0, the other side "
+                   "from the one\n"
+                   "  // it held: it came from there); then, as for a held input that changed, the event iteration. "
+                   "Another\n"
+                   "  // event at the same time may have settled it already, so it is not simply flipped.\n"
+                   "  void take_event(std::size_t which, double t, std::span<double> x, Span u) override {\n" +
+                   on_event_body + "  }\n\n"
+             : std::string()) +
         "  std::vector<paperboat::toolkit::StateDef> discrete_states() const override { return {" + names + "}; }\n\n";
-    construct = " discrete() = discrete_start(state(), p_" + std::string(chained ? ", props" : "") +
+    if (begins) {
+      events +=
+          "// The discrete state before the event iteration: the discrete variables' starts, nothing else held.\n"
+          "State unsettled([[maybe_unused]] const Params& p_) { return {" +
+          d0 + "}; }\n\n";
+    }
+    if (nr + ni) {
+      const std::string n = std::to_string(nr + ni);
+      event_members +=
+          "  // When each function was last seen on the side its held value has (held_side()).\n"
+          "  mutable std::array<double, " +
+          n +
+          "> seen_ = [] {\n"
+          "    std::array<double, " +
+          n +
+          "> never{};\n"
+          "    never.fill(-std::numeric_limits<double>::infinity());\n"
+          "    return never;\n"
+          "  }();\n";
+    }
+    if (begins) {
+      const bool tables = !s.time_tables.empty();
+      event_members +=
+          std::string(
+              "  // The run's start: the station was made before any input was there, its discrete state found with "
+              "every input at 0,\n"
+              "  // so it is found again with the inputs as they are. A condition that holds from the start so fires "
+              "no when-clause,\n"
+              "  // as in Modelica.\n"
+              "  void begin(double t, Span x, Span u) const {\n"
+              "    begun_ = begun_ || t > 0.0;\n"
+              "    if (begun_ || std::ranges::all_of(u, [](double v) { return v == 0.0; })) return;\n"
+              "    State& kept = const_cast<") +
+          s.cls +
+          "*>(this)->discrete();\n"
+          "    State d = unsettled(p_);\n"
+          "    d.insert(d.end(), kept.begin() + static_cast<std::ptrdiff_t>(d.size()), kept.end());\n"
+          "    State from(x.begin(), x.end());  // a when initial() that reinits from an input is not applied to x\n" +
+          (tables ? "    restore_tables(p_, made_);\n" : "") +
+          "    settle(0.0, from, u, p_, d, kStart);\n"
+          "    kept = std::move(d);\n"
+          "  }\n"
+          "  mutable bool begun_ = false;\n" +
+          (tables ? "  TableStates made_{};  // the tables' event state before the start\n" : "");
+    }
+    construct = (begins && !s.time_tables.empty() ? std::string(" made_ = save_tables(p_);") : std::string()) +
+                " discrete() = discrete_start(state(), p_" + std::string(chained ? ", props" : "") +
                 "); ";  // a when initial() may reinit the state
   }
   std::string start = "State start([[maybe_unused]] const Values& in, [[maybe_unused]] const Params& p_) { return {" +
@@ -4425,7 +4583,8 @@ std::string ode_cpp(const Spec& s) {
                                     "      outputs_of(std::max(t_, d()[chain_::kLast]), x, u_, p_" +
                                     own_d + ", y);\n    }\n";
   return header("ode") + "\n#include \"" + s.id + ".hpp\"\n\n#include <algorithm>\n#include <array>\n" +
-         (chained ? "#include <bit>\n" : "") + "#include <cmath>\n#include <optional>\n" +
+         (chained ? "#include <bit>\n" : "") + "#include <cmath>\n" + (hybrid ? "#include <limits>\n" : "") +
+         "#include <optional>\n" +
          "#include <map>\n#include <span>\n#include <stdexcept>\n#include <string>\n#include <vector>\n" +
          (solver || hybrid || s.says || !externs.empty() || !shapes.empty() ? "#include <cstdio>\n#include <utility>\n"
                                                                             : "") +
@@ -4460,12 +4619,13 @@ std::string ode_cpp(const Spec& s) {
          "(props, params_of(props)) {}\n\n"
          "  void derivatives_into([[maybe_unused]] double t, [[maybe_unused]] Span x, [[maybe_unused]] Span u,\n"
          "                        [[maybe_unused]] std::span<double> dx) const override {\n" +
-         (keeps ? "    keep(t, u);  // for the shapes\n" : "") +
+         (begins ? "    begin(t, x, u);\n" : "") + (keeps ? "    keep(t, u);  // for the shapes\n" : "") +
          (sampled ? "    std::ranges::copy(u, held_.begin());  // for the pins' readings\n" : "") +
          "    [[maybe_unused]] const Vars v = eval(t, x, u, p_" + own_d + ");\n" + ders + "  }\n\n" + members +
          "  // g, at the run's time and state, and its inputs when it has feedthrough (else zeros).\n"
          "  void outputs_into(double t, Span x, " +
          (sampled ? "[[maybe_unused]] " : "") + "Span u, std::span<double> y) const override {\n" +
+         (begins && s.feedthrough && !sampled ? "    begin(t, x, u);\n" : "") +
          (keeps ? "    if (t > t_) keep(t, " + given +
                       ");  // for the shapes; at a time derivatives_into() had, its inputs (all of them) stay\n"
                 : "") +
@@ -4509,8 +4669,8 @@ std::string ode_cpp(const Spec& s) {
          (!sampled ? std::string()
                    : "  mutable std::array<double, " + n_inputs + "> held_{" + held +
                          "};  // the inputs of the step before\n") +
-         "};\n\n}  // namespace\n\n" + register_cpp(s) + (s.shapes.empty() ? "" : kStartView) + "\n}  // namespace " +
-         s.id + "\n";
+         event_members + "};\n\n}  // namespace\n\n" + register_cpp(s) + (s.shapes.empty() ? "" : kStartView) +
+         "\n}  // namespace " + s.id + "\n";
 }
 
 // domain/externals/<id>_externals.c: the wrappers of the external functions the station calls, each after its

@@ -6,7 +6,7 @@ Most models run well with the settings Articula starts with. Open **Simulation s
 
 *The first tab holds what matters for most runs.*
 
-{menu}`Model > Simulation setup…` opens the dialog, and so does the chip in the notch, which shows the solver and the tolerance, for example *DASSL · 1e-6*.
+{menu}`Model > Simulation setup…` opens the dialog, and so does the solver in the notch, which stands there with its tolerance, for example *DASSL · 1e-6*.
 
 ## Get a smooth curve
 
@@ -65,7 +65,7 @@ The **Simulation flags** tab is for the options of OpenModelica itself. Its **Lo
 
 ## Keep the setup
 
-With **Keep in the model** on, **Done** writes the setup into the model's text, and {kbd}`Ctrl S` saves it with the model. Every Modelica program reads it there, and everyone who opens the model runs it the same way:
+With **Keep in the model** on, closing the dialog writes the setup into the model's text, and {kbd}`Ctrl S` saves it with the model. Every Modelica program reads it there, and everyone who opens the model runs it the same way:
 
 ```modelica
 annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval = 0.02),

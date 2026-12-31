@@ -26,7 +26,7 @@ Three things are left out of a result:
 
 A result has one row for each output interval, and one for the start: with 500 intervals that is 501. An event adds two rows with the same time. The first has the values just before it, the second those just after, so a jump is drawn as a jump. The last moment can stand there twice as well. When a run stops early, the rows end there.
 
-A plot draws at most 10,001 rows of a run: of a longer one, every k-th row and the last. The two CSV files have every row.
+A plot draws a run from its results file and shows every row as you zoom in. The two CSV files have every row.
 
 ## The runs
 
@@ -57,7 +57,7 @@ The newest 20 runs of each model are kept until you open another folder or close
 | In a figure with several runs | How it looks |
 | --- | --- |
 | The table at the head of the figure | A column for each run, a row for each parameter that differs |
-| Over time | A plot for each variable, with a curve for every run |
+| Over time | A plot for each variable, with a curve for every run, and one bar of tools under the last |
 | Colours | Each run has its own, the same on its card and in the table. From the seventh run on the colours come again, dashed |
 
 ## The two files
@@ -68,13 +68,14 @@ The newest 20 runs of each model are kept until you open another folder or close
 | File | `Coffee-run1-2.csv`, with the numbers of the runs | `runs/2026-03-14_coffee/run.csv` |
 | Goes to | The downloads of the browser | The open folder |
 | Has | The curves of the plot, for every run in the figure | Every variable of the open run, or else of the newest |
+| Names a column | `name (run 1) (unit)`, the time as `time (run 1) (s)`, or `name (run 1)` alone where the run says no unit; an element of an array as `x[1]` | `t (s)` for the time, then `name (unit)`, or the name alone where the run says no unit; an element of an array as `x[1]` |
 
 Both are text with commas between the columns and a line with the names at the top. Numbers have a decimal point. A name with a comma in it stands in quotation marks, such as `"x[1,2]"`. An empty cell means that there was no number at that moment.
 
 The file of a plot has a column with the time for each run, because two runs need not have the same rows. A run that lacks a variable, or has it in another unit, has no column for it. This one has two runs of the coffee from [[getting-started|Getting started with Articula]]:
 
 ```text
-time (run 1),T (run 1),time (run 2 · tau=1800),T (run 2 · tau=1800)
+time (run 1) (s),T (run 1),time (run 2 · tau=1800) (s),T (run 2 · tau=1800)
 0,90,0,90
 7.2,89.1650149157513,7.2,89.7205590456525
 14.4,88.339969526608,14.4,89.4422323758129
@@ -82,7 +83,7 @@ time (run 1),T (run 1),time (run 2 · tau=1800),T (run 2 · tau=1800)
 
 For an **x–y** plot there are two columns for each run, the one across and the one up, without the time.
 
-The file `run.csv` begins with the column `time`. The date in the name of its folder is that of UTC, the time in London without summer time. [[guides/share/export-results|Export results]] reads the file with Python.
+The file `run.csv` begins with the column `t (s)`. The date in the name of its folder is that of UTC, the time in London without summer time. [[guides/share/export-results|Export results]] reads the file with Python.
 
 ## The motion in 3D
 

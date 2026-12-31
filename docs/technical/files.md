@@ -20,7 +20,7 @@ OpenModelica sees less, because it runs in a container. It gets the open folder,
 | An export | In a hub, into the hub. In a folder, also to any other place that you type or choose. A file that is there already is replaced only when you say so |
 | What Articula remembers | Into Paperboat's folder: the recent models, the settings, and which code you have allowed |
 | The curves of the last runs | Into Paperboat's folder, under `cache/articula/runs/`, never into yours. They go when you open another folder or Articula ends. Together they take at most 2 GiB and half of the free disk |
-| A pinned run | Into the open folder under `.articula/runs/`, or into the hub under `.paperboat/articula/runs/` |
+| A pinned run | Into the open folder under `.articula/runs/`, or into the hub under `.paperboat/articula/runs/`, as one results file (`.pbr`) |
 | A Board | Into the open folder under `.articula/boards/`, or into the hub under `.paperboat/articula/boards/` |
 | What a run or an export needs on the way | Into the folder for temporary files, with names that begin with `articula`. The folder of an export is open to you alone, and goes when the export ends |
 

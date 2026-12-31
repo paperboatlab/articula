@@ -23,15 +23,19 @@ The parameters `A` and `k` are properties of the tank on the Station page, and s
 
 ## Choose what Simplicial may change
 
-**Settings in Simplicial** lists the parameters of the model, each with its value. A ticked parameter is a property of the station, which whoever runs the flow can change. Untick one that has to keep its value, and Articula moves it into the `protected` part of the model.
+**Settings in Simplicial** lists every setting that the station gets, each with its value: the parameters of the model, and after them what the model sets on its parts, as in `motor(R = 20.8)`, under the name `motor.R`. A ticked one is a property of the station, which whoever runs the flow can change. Untick a parameter of the model that has to keep its value, and Articula moves it into the `protected` part of the model.
 
-A parameter that the model has from a class it extends is ticked and can't be changed here. Change it in that class.
+Some ticks are grey, and pointing at the row says why. A setting of a part is changed on the part, and a parameter that the model has from a class it extends is changed in that class.
 
 ## Place the pins
 
 **Block** shows the block with its pins: the inputs on the left and the outputs on the right, unless the icon of the model says otherwise. Drag a pin along its edge or onto another one. With the keyboard, select the pin and use the arrow keys. A pin that the model inherits stays where the class that declares it has put it.
 
 Both the ticks and the places of the pins are written into the model as you set them, so they are there for every later export. {kbd}`Ctrl Z` takes a change back. An example shows them and can't be changed.
+
+## Export a model with a board
+
+A model with a board, such as the Arduino Uno of the package `arduino`, becomes a station with the pins of the board. **Block** names them, for example *From the board: D9 in; D2, D9 out*. A controller in Simplicial then drives the pins and reads them, as it would on the real board. [[reference/export-station#a-model-with-a-board|Station export]] says which pin gives what, and [[guides/run/drive-inputs#try-a-boards-pins|Try a board's pins]] tries them without a station.
 
 ## Try it while you work on the model
 
@@ -53,6 +57,8 @@ If you have a station but no longer its model, this command makes the station ag
 articula export --from-pst tank.pst
 ```
 
+A station keeps the program that it was built with, also when Articula is updated. A station from an older Articula can have faults where the model has events: a sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps the value that it had at the start. Export such a station again, and its program is built anew. Runs in Articula don't have these faults.
+
 ## Troubleshooting
 
 | Problem | Cause and fix |
@@ -61,6 +67,7 @@ articula export --from-pst tank.pst
 | The block in Simplicial has no pins | The model has no input and no output. [[guides/write/choose-the-interface\|Choose inputs and outputs]] shows how to add them. |
 | **Station** is grey: *only a model or a block can be exported to Paperboat* | You have a package, a connector or a function open. Open the model. |
 | *the station isn't packed: …* | The build failed, and the message says why. It runs in a container, so Podman or Docker must be installed. |
+| A sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps its first value | The station holds a program from an older Articula. [[guides/share/export-a-station#export-again\|Export it again]]. |
 | *Simplicial isn't installed* | Install it from the **Apps** page of the Launcher. |
 | *can't read model.json beside descriptor.toml…* | The program that runs the station is too old for it. Update Simplicial or Julix on the **Apps** page of the Launcher. |
 

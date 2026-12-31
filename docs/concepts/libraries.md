@@ -23,7 +23,7 @@ The first word is the library, here `Modelica`, the short name of the standard l
 | `Modelica.Fluid`, `Modelica.Media` | Pipes, tanks and valves, and the fluids in them |
 | `Modelica.Units.SI` | Types with a unit, such as `Voltage` |
 
-The **Library** tab beside Files shows the same tree, with the icon of each part. It has a row for every library that is installed. Articula reads the Modelica Standard Library when it starts, and another one when you open its row or a model that uses it.
+The **Library** tab beside Files shows the same tree, with the icon of each part, and in the standard library also its examples, interfaces and types. It has a row for every library that is installed. Articula reads the Modelica Standard Library when it starts, and another one when you open its row or a model that uses it.
 
 ## How a model remembers its libraries
 

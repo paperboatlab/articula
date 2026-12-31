@@ -54,7 +54,7 @@ These go to the program that OpenModelica builds from the model.
 | Setting | Values | What it does |
 | --- | --- | --- |
 | **Initialization** | **symbolic**, **none** | **symbolic** finds a state in which all equations hold. **none** takes the start values as they stand |
-| **Override** | `d=2, k=20` | Gives parameters other values in every run of this setup. The model keeps its own |
+| **Override** | `d=2, k=20` | Gives parameters other values in every run of this setup. The model keeps its own. One element of an array or a matrix goes by its name, as in `R[1,2]=5` |
 | **More flags** | `-name` or `-name=value` | Any other option of the program, with spaces between them |
 | **Log** | **Statistics**, **Initialization**, **Solver steps**, **Nonlinear systems** | Writes down more about the run, in **Messages**. When a run stops, its figure has the log too, behind **Show the log** |
 
@@ -71,7 +71,7 @@ While an **Override** isn't a number, nothing of the setup is written into the m
 
 ## Keep in the model
 
-With **Keep in the model** on, **Done** and **Simulate** write what you changed into the model's text, and {kbd}`Ctrl S` saves it. Whoever opens the model gets the same setup, in Articula and in OMEdit. This setup has the solver Runge–Kutta 4 and a stronger damper:
+With **Keep in the model** on, closing the dialog, or **Simulate**, writes what you changed into the model's text, and {kbd}`Ctrl S` saves it. Whoever opens the model gets the same setup, in Articula and in OMEdit. This setup has the solver Runge–Kutta 4 and a stronger damper:
 
 ```modelica
 annotation(experiment(StartTime = 0, StopTime = 10, Tolerance = 1e-6, Interval = 0.02),
@@ -111,8 +111,8 @@ A Boolean input is true with any constant but 0. With **step** or **ramp** it tu
 | What | Limit |
 | --- | --- |
 | The time a run may take | None. It ends at the stop time of the model, when you press **Stop**, or when you close its window. In a shared hub it goes on without you |
-| Output intervals that a model brings along in its `experiment` alone | 10,000. In the dialog you can set more |
-| Rows of a run that a plot draws | 10,001: of a longer run, every k-th row and the last. The [[reference/results#the-two-files\|CSV files]] have every row |
+| Output intervals | 1 to 1,000,000, from the dialog or from the model's `experiment` |
+| Rows of a run that a kept card of a [[guides/see-results/build-a-board\|Board]] holds | 10,001, spread evenly over a longer run. A line over its plot says how many it shows, as in *10,001 of 200,001 times shown* |
 | Runs that are kept | The newest 20 of each model, until you open another folder or close Articula. Pinned runs stay with the folder and don't count |
 | Runs at the same time | One. In a shared hub one for everybody |
 

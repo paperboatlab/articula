@@ -20,7 +20,7 @@ The build runs in a container, so it needs Podman or Docker and no compiler. Whe
 | Option | For | At first | What it does |
 | --- | --- | --- | --- |
 | **Save to** | Both | `stations/<name>.pst` | The place of the file, counted from the open folder |
-| **Settings in Simplicial** | **Station** | Every public parameter ticked | Which parameters of the model are properties of the station. Unticking one makes it `protected` in the model |
+| **Settings in Simplicial** | **Station** | Every public parameter ticked | Which parameters of the model are properties of the station. Unticking one makes it `protected` in the model. What the model sets on its parts is listed too, ticked and grey |
 | **Block** | **Station** | As the icon of the model has them | The side and the place of each pin of the block, written into the icon |
 | **Parameters** | **Linear station** | None | Other values at the operating point, such as `phi0 = 0.1`. The model keeps its own |
 | **At** | **Linear station** | 0 | The time of the operating point, in seconds. An input has its start value there |
@@ -52,7 +52,8 @@ In Simplicial it is a block with the input `on` and the outputs `T` and `warm`. 
 | An array, such as `RealInput u[2]` | One for each element: `u[1]` and `u[2]` |
 | A public parameter of the model, `C`, also one that it inherits | A property with the same name. A Boolean one is 0 or 1 |
 | A parameter that follows from others, `tau` | No property. When you change `C`, it follows |
-| A parameter of a part | No property. [[guides/write/set-parameters\|Join it to a parameter of the model]] to make it one |
+| A value that the model sets on a part, as in `motor(R = 20.8)` | A property, `motor.R`. A computed or `final` one is none, and a matrix, such as the table of a `CombiTimeTable`, keeps its values |
+| Any other parameter of a part, also one further inside, such as `motor.winding.R` | No property. [[guides/write/set-parameters\|Join it to a parameter of the model]] to make it one |
 | A `protected` parameter | No property |
 | A parameter that decides how the model is built: the size of an array, or whether a part is there | No property. It keeps its value: change it in the model and export again |
 | A start value, `T(start = 18)` | A property, `T_start`. That of `joint.phi`, inside a part, is `joint_phi_start`. One that is a parameter, `T(start = T0)`, follows it |
@@ -70,6 +71,19 @@ The export names each public parameter that became no property, and says why:
 | *parameter k = 2 is fixed in the station, not a prop: the station's equations don't read it (change it in the model and export again)* | No equation of the station uses `k`, so a property would change nothing |
 
 A station begins before a signal has reached it. If the model has an `initial equation` section, or a part such as `PID` has one, the station solves these equations at its start with every input at 0. The states they decide have no property for their start.
+
+## A model with a board
+
+The station of a model with a board has ports at the pins that are in use, beside the model's own inputs and outputs:
+
+| On the board | In the station |
+| --- | --- |
+| A pin that a wire reaches, such as D9 | An input `D9`, which [[guides/run/drive-inputs#try-a-boards-pins\|drives the pin]], and an output `D9_read` with what the board reads there |
+| The pin of a servo | An input for its angle, in degrees |
+| The first pin of an encoder | An output with its speed, in rad/s |
+| The trigger pin of a distance sensor | An output with its distance, in metres |
+
+The board and the parts on its pins must stand in the model itself. A model has one board, and each pin does one thing: it is wired, or one part names it. Else the export says what is in the way, such as *pin D2 is wired and also set in encoder: use it one way*, and writes no file.
 
 ## Library parts in a station
 

@@ -55,7 +55,7 @@ What the program can't hold ends the export with a reason: [[reference/export-st
 
 ## The model class
 
-The program holds the model as the class `Station`, derived from `paperboat::Model`. Every model has the same names for its files and its class, and what tells it apart stands in `model.json`. A change of numbers, names or the icon alone leaves the C++ as it was, so Paperboat has nothing to compile. In a run, Simplicial's solver takes the steps, for the model and the blocks around it together, and calls these functions:
+The program holds the model as the class `Station`, derived from `paperboat::NumericModel`. Every model has the same names for its files and its class, and what tells it apart stands in `model.json`. A change of numbers, names or the icon alone leaves the C++ as it was, so Paperboat has nothing to compile. In a run, Simplicial's solver takes the steps, for the model and the blocks around it together, and calls these functions:
 
 | Function | What it gives |
 | --- | --- |
@@ -72,7 +72,11 @@ An output has *feedthrough* when it reads an input through the equations. One th
 
 In a [step flow](pb:simplicial/guides/write/write-a-step-flow) the model takes one step of its own at each tick of the clock, and its outputs are those at the end of the step.
 
-[C++ API](pb:simplicial/reference/cpp-api) describes the class `Model`.
+[C++ API](pb:simplicial/reference/cpp-api) describes the classes that a station can derive from.
+
+## A model with a board
+
+For a model with a board, the generator first wraps it in a class with a port at each pin that is in use, `<Model>__articula_rig`, and goes on with that class. `server/src/rig.cpp` says which port each pin gets.
 
 ## Equations that are solved together
 
@@ -161,12 +165,16 @@ For each relation the program gives Simplicial a function that changes its sign 
 Then this happens:
 
 1. Simplicial finds the moment at which one of them changes its sign, and ends the step there.
-2. The relation takes the side to which it has crossed.
+2. The relation takes the side to which it has crossed. It keeps that side until a `reinit` or an equation of a `when` moves what it compares, and is computed like any other from then on. So a `when` that resets what it waits for fires again, as in a sawtooth.
 3. The program computes the relations and the discrete variables from the equations, round after round, until none of them changes. This is Modelica's *event iteration*. In it, `pre(v)` is the value from the round before, also for `edge(v)` and `change(v)`.
 4. In the round in which the condition of a `when` becomes true, its equations run. Of `when` and its `elsewhen` branches, the first one that becomes true runs. A `reinit` sets its state when the round is over, and `pre(x)` in it is the value before the event.
 5. After 100 rounds without an end the run stops with *the event iteration at t = … did not settle in 100 rounds*.
 
 The discrete variables and the relations are the *discrete state* of the station. The solver doesn't see it, and `states()` doesn't list it. A discrete variable that a `when` sets holds its value until the next event.
+
+A station is made before any input is there. At the first step of a run it computes its relations and discrete variables again, with the inputs as they are.
+
+An input can also jump between two steps of a run, so that no function changes its sign inside a step. The station then reports the change at the next step. A Boolean, Integer or enumeration input that the model watches, in a `when` or with `pre()`, `edge()` or `change()`, is held as a discrete variable, and a change of it is an event of its own. A signal that changes and changes back within one step is not seen.
 
 | In the model | What the station does |
 | --- | --- |
@@ -176,7 +184,8 @@ The discrete variables and the relations are the *discrete state* of the station
 | `assert` in a `when` | Is checked where the branch runs. When it doesn't hold, the run ends |
 | `noEvent`, `smooth` | No event. The relation inside is computed as it is |
 | A relation inside a nonlinear set | No event either, since the search tries values on both sides. OpenModelica makes one, so `articula generate` names the relation in a note. `pre(v)` keeps the held value |
-| A relation whose two sides are equal | It keeps its value until they differ |
+| A relation on a state, the time or a `Real` input, with its two sides equal | It keeps its value until they differ |
+| A relation that changes only at events, such as one on an `Integer` input or a discrete variable, with its two sides equal | It is computed as written |
 
 Simplicial sees an event when a function reaches or passes 0, and none when it leaves a 0 that no event has put there. So the program reports a function that is 0 with the sign that fits the value of its relation. `v > 0` with a `v` that starts at 0 then turns when `v` leaves 0. And `time >= 1`, with steps of 0.25 s, turns at the start of the step after 1 s, at most 1e-12 s late.
 
@@ -274,7 +283,7 @@ A model without shapes has no scene.
 
 The name of a station is the name of the model in small letters with hyphens: `MotorMSD` becomes `motor-msd`. The program calls itself by the same name, so Simplicial opens a flow that was saved with the station without a question.
 
-A `parameter Real` of the model becomes a property of the station's object, in the code a *prop*. What depends on it follows when somebody changes it. That needs some care, because OpenModelica builds a parameter into the equations when it decides how the model is put together. It does the same with every parameter that this one is computed from. `LimPID` is an example: it compares its limit `yMax` with its start value in an `if`. In a model with `yMax = umax`, the parameter `umax` would be gone.
+A `parameter Real` of the model becomes a property of the station's object, in the code a *prop*. So does a value that the model sets on a part, in the part's declaration or in an `extends`, under the name `part.parameter`. What depends on it follows when somebody changes it. That needs some care, because OpenModelica builds a parameter into the equations when it decides how the model is put together. It does the same with every parameter that this one is computed from. `LimPID` is an example: it compares its limit `yMax` with its start value in an `if`. In a model with `yMax = umax`, the parameter `umax` would be gone.
 
 So the generator works on a copy of the model, `<Model>__articula_station`, in which these parameters have the mark `annotation(Evaluate = false)`. The copy is in OpenModelica's memory only and goes at the end of the export, also when you cancel it. Your model and its file stay as they are.
 

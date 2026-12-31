@@ -1,6 +1,14 @@
 // The station generator and export: expressions as C++, station names, .pst packages, the path choice, check.
 #include "support.hpp"
 
+#include "../src/run_flags.hpp"
+
+TEST_CASE("a matrix's element is overridden by its name, comma and all", "[modelica]") {
+  CHECK(mo::override_list({{"R[1,2]", 2}, {"k", "3"}}) == "R[1,2]=2,k=3");
+  CHECK(mo::names_in("R[1,2]=2, k = 3") == std::vector<std::string>{"R[1,2]=2", "k=3"});
+  CHECK_THROWS(mo::override_list({{"k,R[1]", 2}}));
+}
+
 TEST_CASE("Modelica expressions become C++", "[modelica]") {
   auto name = [](std::string_view n, bool der) { return (der ? "d_" : "") + std::string(n == "load.w" ? "w" : n); };
   CHECK(mo::to_cpp("1/2", name) == "(1.0 / 2.0)");  // Modelica's / is real division

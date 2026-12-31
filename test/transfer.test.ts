@@ -23,6 +23,9 @@ test("the operating point: name = number, comma-separated; anything else is name
   assert.deepEqual(parseSet(""), { set: {} });
   assert.equal(parseSet("alpha0=0, x=sin(1)").bad, "x=sin(1)");
   assert.deepEqual(parseSet("pendulum.m=1e-3").set, { "pendulum.m": "1e-3" });
+  // a matrix's element keeps the comma between its subscripts
+  assert.deepEqual(parseSet("R[1,2]=3, a.K[2, 1] = 0.5,k=1"), { set: { "R[1,2]": "3", "a.K[2,1]": "0.5", k: "1" } });
+  assert.equal(parseSet("R[1,2]=3, k 2=1").bad, "k 2=1");
 });
 
 test("exports land where they belong: stations/, the model's out/, runs/", () => {

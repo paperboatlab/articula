@@ -24,6 +24,7 @@ import { parse as parseToml } from "smol-toml";
 import type { Of, OmcClient } from "../omc/omc.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { say, type Said } from "../messages.ts";
+import { settings } from "../simulate/solver.ts";
 import type { Actions } from "../store/index.tsx";
 import { freeSpot } from "../store/plans.ts";
 import { HELP } from "../shell/docs.ts";
@@ -191,13 +192,10 @@ type Opts = {
 /** `alpha0=0, km = 0.04` → {alpha0: "0", km: "0.04"}; a part that isn't name=number is the error. */
 export function parseSet(text: string): { set: Record<string, string>; bad?: string } {
   const set: Record<string, string> = {};
-  for (const part of text
-    .split(",")
-    .map((p) => p.trim())
-    .filter(Boolean)) {
-    const m = /^([A-Za-z_][\w.[\]]*)\s*=\s*([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)$/.exec(part);
+  for (const part of settings(text)) {
+    const m = /^([A-Za-z_](?:[\w.]|\[[\w., ]+\])*)\s*=\s*([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)$/.exec(part);
     if (!m) return { set, bad: part };
-    set[m[1]] = m[2];
+    set[m[1].replace(/ /g, "")] = m[2];
   }
   return { set };
 }

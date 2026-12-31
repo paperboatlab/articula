@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -13,6 +14,9 @@ namespace articula {
 // "a=1,b=2" from {"a": 1, "b": "2"}, as omc's -override takes it: names as Modelica writes them and finite numbers only,
 // so nothing else reaches the simulator's flags.
 std::string override_list(const nlohmann::json& given, const std::string& prefix = "");
+// The parts of a list of names, or of name=value, spaces left out. A comma inside brackets is between an array's
+// subscripts (R[1,2]), so its name stays whole, as omc's -override keeps it.
+std::vector<std::string> names_in(std::string_view list);
 // The flags of a run: its solver, the parameters it overrides (an override_list) and any others, as -name or -name=value.
 struct RunFlags {
   std::string method = "dassl", set;

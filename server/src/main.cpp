@@ -5,7 +5,6 @@
 #include <fstream>
 #include <iostream>
 #include <map>
-#include <sstream>
 #include <set>
 #include <string>
 #include <string_view>
@@ -236,8 +235,7 @@ int cmd_export(const std::vector<std::string_view>& args) {
     }
     const std::string value(args[i + 1]);
     if (args[i] == "--set") {
-      std::stringstream all(value);
-      for (std::string kv; std::getline(all, kv, ',');) {
+      for (const std::string& kv : mo::names_in(value)) {
         const auto eq = kv.find('=');
         if (eq == std::string::npos) {
           std::cerr << "error: --set takes name=number\n";
@@ -298,19 +296,6 @@ int cmd_export(const std::vector<std::string_view>& args) {
   }
 }
 
-// The names of a --vars list. A comma inside brackets is between an array's subscripts.
-std::vector<std::string> names_in(std::string_view list) {
-  std::vector<std::string> out(1);
-  int depth = 0;
-  for (const char c : list) {
-    depth += c == '[' || c == '(' ? 1 : c == ']' || c == ')' ? -1 : 0;
-    if (c == ',' && depth == 0) out.emplace_back();
-    else if (c != ' ') out.back() += c;
-  }
-  std::erase(out, "");
-  return out;
-}
-
 // One column as a JSON array, a block at a time: null where there is no number.
 void json_column(std::ostream& out, const mo::Values& values, std::size_t column) {
   std::vector<double> block(4096);
@@ -346,7 +331,7 @@ int cmd_simulate(const std::vector<std::string_view>& args) {
     const std::string value(args[i + 1]);
     if (args[i] == "--model" || args[i] == "-m") model = value;
     else if (args[i] == "--csv") csv = value;
-    else if (args[i] == "--vars") wanted = names_in(value);
+    else if (args[i] == "--vars") wanted = mo::names_in(value);
     else {
       std::cerr << "error: unknown option " << args[i] << '\n';
       return 2;

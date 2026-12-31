@@ -60,22 +60,27 @@ const n = (v: number) =>
       ? (+v.toPrecision(12)).toExponential()
       : String(+v.toPrecision(12)); // 1e-6, not 0.000001
 
+/** "a=1, R[1,2]=3" cut at its commas, each part trimmed: a comma inside brackets is between an element's subscripts,
+ *  so its name stays whole. */
+export const settings = (text: string): string[] =>
+  text
+    .split(/,(?![^[\]]*\])/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
 /** "a=1, b=2" to {a: 1, b: 2}; a part that isn't name=number is dropped (the field says so, see badOverride). */
 export function overridesOf(text = ""): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const part of text.split(",")) {
-    const m = /^\s*([A-Za-z_][\w.\[\]]*)\s*=\s*(\S+)\s*$/.exec(part);
-    if (m && Number.isFinite(Number(m[2]))) out[m[1]] = Number(m[2]);
+  for (const part of settings(text)) {
+    const m = /^([A-Za-z_](?:[\w.]|\[[\w., ]+\])*)\s*=\s*(\S+)$/.exec(part);
+    if (m && Number.isFinite(Number(m[2]))) out[m[1].replace(/ /g, "")] = Number(m[2]);
   }
   return out;
 }
 
 /** The first part of an Override that is no name=number, as `k=2*3`: an expression a model's own setup may hold. */
 export const badOverride = (text = ""): string | undefined =>
-  text
-    .split(",")
-    .map((part) => part.trim())
-    .find((part) => part && !Object.keys(overridesOf(part)).length);
+  settings(text).find((part) => !Object.keys(overridesOf(part)).length);
 
 /** The flags of a setup but for its "More flags", as their names and values: `()` for one without a value. */
 function ownFlags(v: SolverChoice): [string, string][] {
@@ -190,7 +195,7 @@ export function fromAnnotations(base: SolverChoice, read: ModelSetup): { solver:
     if (k === "s" && SOLVERS.some((s) => s.id === x)) v.method = x;
     else if (k === "iim" && (x === "symbolic" || x === "none")) v.iim = x;
     else if (k === "lv") v.lv = x.split(",").filter(Boolean);
-    else if (k === "override") v.override = x.replace(/,/g, ", ");
+    else if (k === "override") v.override = settings(x).join(", ");
     else if (k === "emit_protected") v.protected = true;
     else if (k === "noEquidistantTimeGrid") v.equidistant = false;
     else if (k === "noEventEmit") v.events = false;

@@ -612,9 +612,7 @@ export function Simulate({
   // a unit is as the model says it, else as its open run had the input
   const unitOfInput = (name: string) => {
     const units = session.run?.units;
-    return (
-      model.entries.find((e) => e.name === name)?.unit ?? held.units?.[name] ?? units?.[name] ?? units?.[`${name}[1]`]
-    );
+    return model.entries.find((e) => e.name === name)?.unit ?? units?.[name] ?? units?.[`${name}[1]`];
   };
   // the model whose run shows: another than the one to simulate, once a card of it is opened
   const [other, setOther] = useState<string | null>(null);

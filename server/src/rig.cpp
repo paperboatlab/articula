@@ -253,9 +253,6 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
   return {.model = std::move(out), .picture = std::move(picture), .kinds = std::move(kinds)};
 }
 
-// What a component is in a rig.
-enum class Part { other, board, driver, encoder, servo, sensor };
-
 // The elements of a class in getModelInstance's JSON.
 const nlohmann::json& elements(const nlohmann::json& cls) {
   static const nlohmann::json none = nlohmann::json::array();
@@ -270,41 +267,26 @@ const nlohmann::json* base_of(const nlohmann::json& element) {
   return base != element.end() && base->is_object() ? &*base : nullptr;
 }
 
-// By the class's name, or else a base's: somebody's own servo that extends Articula's is one.
-Part part_of(const nlohmann::json& cls) {
+// A board is one of the library's classes, but its pin and its pins' kinds, or a class that extends one.
+bool is_board(const nlohmann::json& cls) {
   const std::string name = cls.value("name", "");
-  if (name == "PaperboatHardware.Parts.Driver") return Part::driver;
-  if (name == "PaperboatHardware.Parts.Encoder") return Part::encoder;
-  if (name == "PaperboatHardware.Parts.Servo") return Part::servo;
-  if (name == "PaperboatHardware.Parts.DistanceSensor") return Part::sensor;
-  if (name.starts_with("PaperboatHardware.") && !name.starts_with("PaperboatHardware.Parts.") &&
-      name != "PaperboatHardware.Pin")
-    return Part::board;
+  if (name.starts_with("PaperboatHardware.") && name != "PaperboatHardware.Pin" && name != "PaperboatHardware.Kind")
+    return true;
   for (const nlohmann::json& e : elements(cls))
     if (const nlohmann::json* base = base_of(e))
-      if (const Part part = part_of(*base); part != Part::other) return part;
-  return Part::other;
+      if (is_board(*base)) return true;
+  return false;
 }
 
-// Whether the modifiers of an element give a driver's `logic`.
-bool gives_logic(const nlohmann::json& element) {
-  const auto given = element.find("modifiers");
-  return given != element.end() && given->is_object() && given->contains("logic");
-}
-
-struct Parts {
-  std::vector<std::pair<std::string, Part>> found;  // the rig's parts, in the model's order
-  std::set<std::string> names;                      // of every component of the model
-  std::set<std::string> logic;                      // drivers whose logic the model gives
+struct Components {
+  std::vector<std::string> boards;  // in the model's order
+  std::set<std::string> names;      // of every component of the model
 };
 
-void find_parts(const nlohmann::json& cls, const std::string& within, Parts& out) {
+void find_boards(const nlohmann::json& cls, const std::string& within, Components& out) {
   for (const nlohmann::json& e : elements(cls)) {
     if (const nlohmann::json* base = base_of(e)) {
-      if (const auto given = e.find("modifiers"); given != e.end() && given->is_object())
-        for (const auto& [component, its] : given->items())
-          if (its.is_object() && its.contains("logic")) out.logic.insert(within + component);
-      find_parts(*base, within, out);
+      find_boards(*base, within, out);
       continue;
     }
     if (e.value("$kind", "") != "component") continue;
@@ -312,18 +294,14 @@ void find_parts(const nlohmann::json& cls, const std::string& within, Parts& out
     if (within.empty()) out.names.insert(name);
     const auto type = e.find("type");
     if (type == e.end() || !type->is_object()) continue;
-    const Part part = part_of(*type);
-    if (part == Part::other) {
-      find_parts(*type, name + ".", out);
+    if (!is_board(*type)) {
+      find_boards(*type, name + ".", out);
       continue;
     }
     if (!within.empty())
       throw GenerateError(name + " is inside " + within.substr(0, within.size() - 1) +
-                          ": put a station's board, and what is wired to its pins, into the model itself");
-    if (part == Part::driver &&
-        (gives_logic(e) || std::ranges::any_of(elements(*type), [](const auto& of) { return gives_logic(of); })))
-      out.logic.insert(name);
-    out.found.emplace_back(name, part);
+                          ": put a station's board into the model itself");
+    out.boards.push_back(name);
   }
 }
 
@@ -356,15 +334,6 @@ bool pin_switches(std::string_view flat, const std::string& pin) {
   if (at == std::string_view::npos) return false;
   const std::string_view line = flat.substr(at, flat.find('\n', at) - at);
   return line.find(") = 0.0 ") == std::string_view::npos;
-}
-
-// The text that the flat model gives the String parameter `name`: `  parameter String encoder.a = "D2" …`.
-std::optional<std::string> text_of_parameter(std::string_view flat, const std::string& name) {
-  const std::string lead = "String " + name + " = \"";
-  const std::size_t at = flat.find(lead);
-  if (at == std::string_view::npos) return std::nullopt;
-  const std::size_t from = at + lead.size(), to = flat.find('"', from);
-  return std::string(flat.substr(from, to - from));
 }
 
 // The entries of `folder` that `keep` takes, by name.
@@ -404,9 +373,8 @@ BoardLibrary board_library(const fs::path& toolkits) {
       const std::string title = board["name"].value_or(id);
       const std::string cls = class_of(title);
       const auto first = taken.find(cls);  // of two boards of one name, the first package's has the part
-      const Board made = !modelica_name(cls) ? Board{.why = "no class can be named after it"}
-                         : cls == "Parts" || cls == "Pin" || cls == "Kind"
-                             ? Board{.why = "a board can't be called " + cls}
+      const Board made = !modelica_name(cls)             ? Board{.why = "no class can be named after it"}
+                         : cls == "Pin" || cls == "Kind" ? Board{.why = "a board can't be called " + cls}
                          : first != taken.end() ? Board{.why = first->second + " has the part " + cls + " already"}
                                                 : board_of(board, cls, title);
       if (made.model.empty()) {
@@ -422,7 +390,6 @@ BoardLibrary board_library(const fs::path& toolkits) {
     std::string package(kBoardsPackage);  // the boards go into the library's own file, before what it hides
     package.insert(package.find("\nprotected\n") + 1, models);
     out.files.emplace_back("package.mo", std::move(package));
-    out.files.emplace_back("Parts.mo", std::string(kBoardsParts));
   }
   return out;
 }
@@ -441,11 +408,9 @@ Rig rig_of(Omc& omc, const std::string& model) {
   const auto instance = nlohmann::json::parse(parse_value(omc.call("getModelInstance(" + model + ")")).atom, nullptr,
                                               /*allow_exceptions=*/false);
   if (!instance.is_object()) throw GenerateError("omc can't say what " + model + " is made of: " + omc.errors());
-  Parts parts;
-  find_parts(instance, "", parts);
-  std::vector<std::string> boards;
-  for (const auto& [name, part] : parts.found)
-    if (part == Part::board) boards.push_back(name);
+  Components components;
+  find_boards(instance, "", components);
+  const std::vector<std::string>& boards = components.boards;
   Rig rig;
   if (boards.empty()) return rig;
   if (boards.size() > 1)
@@ -458,103 +423,51 @@ Rig rig_of(Omc& omc, const std::string& model) {
   if (pins.empty()) return rig;  // a board that a condition takes out
   rig.board = true;
 
-  // What the parts' cards say of the pins: the port that a pin gets, and what part named it
-  struct Card {
-    std::string part, unit, value;  // value: the variable it gives; "" for an input, which the part takes
-  };
-  std::map<std::string, Card> cards;  // by the pin whose name the port has
-  std::map<std::string, std::string> used;
-  std::map<std::string, std::vector<std::string>> modified;  // by component
-  for (const auto& [name, part] : parts.found) {
-    const auto pin_at = [&](const char* setting) -> std::optional<std::string> {
-      const std::string at = name + "." + setting;
-      if (flat.find("String " + at + " ") == std::string::npos) return std::nullopt;  // a part a condition takes out
-      const auto pin = text_of_parameter(flat, at);
-      if (!pin) throw GenerateError(name + ": give " + setting + " as a pin's name in quotes, as \"D2\"");
-      if (std::ranges::find(pins, *pin) == pins.end())
-        throw GenerateError(name + " names the pin \"" + *pin + "\", which " + board + " doesn't have");
-      if (const auto [it, fresh] = used.emplace(*pin, name); !fresh)
-        throw GenerateError("pin " + *pin + " is set in " + (it->second == name ? "" : it->second + " and in ") + name +
-                            (it->second == name ? " twice" : "") + ": a pin does one thing");
-      return pin;
-    };
-    if (part == Part::encoder) {
-      const auto a = pin_at("a"), b = pin_at("b");
-      if (a && b) cards.emplace(*a, Card{name, "rad/s", name + ".speed"});
-    } else if (part == Part::sensor) {
-      const auto trigger = pin_at("trigger"), echo = pin_at("echo");
-      if (trigger && echo) cards.emplace(*trigger, Card{name, "m", name + ".distance"});
-    } else if (part == Part::servo) {
-      if (const auto pin = pin_at("pin")) {
-        cards.emplace(*pin, Card{name, "deg", ""});
-        modified[name].push_back("angle = " + *pin);
-      }
-    } else if (part == Part::driver && !parts.logic.contains(name)) {
-      modified[name].push_back("logic = " + board + ".volts");  // full at what the board's pins give
-    }
-  }
-
-  const auto port = [&](const std::string& variable, const std::string& pin) {
-    if (parts.names.contains(variable))
-      throw GenerateError("the model has " + variable + " already, and a station names a port after pin " + pin +
+  std::string modified;  // of the board
+  const auto port = [&](const std::string& pin) {
+    if (components.names.contains(pin))
+      throw GenerateError("the model has " + pin + " already, and a station names a port after pin " + pin +
                           ": rename it");
-    rig.variables.push_back(variable);
+    rig.variables.push_back(pin);
   };
-  const auto input = [&](const std::string& pin, const std::string& unit, int start) {
-    port(pin, pin);
-    rig.declarations += "  input Real " + pin + (unit.empty() ? "(" : "(unit = \"" + unit + "\", ") +
-                        "start = " + std::to_string(start) + ");\n";
+  const auto input = [&](const std::string& pin) {
+    port(pin);
+    rig.declarations += "  input Real " + pin + "(start = 0);\n";  // low while nothing drives it
     rig.inputs.insert(pin);
-    if (!unit.empty()) rig.units.emplace(pin, unit);
   };
-  const auto output = [&](const std::string& pin, const std::string& unit, const std::string& value) {
-    port(pin, pin);
-    rig.declarations += "  output Real " + pin + (unit.empty() ? "" : "(unit = \"" + unit + "\")") + ";\n";
+  const auto output = [&](const std::string& pin, const std::string& value) {
+    port(pin);
+    rig.declarations += "  output Real " + pin + ";\n";
     rig.equations += "  " + pin + " = " + value + ";\n";
   };
   for (const std::string& pin : pins) {
     // omc says of a pin that nothing is wired to that no current flows into it
     const bool wired = flat.find("\n  " + board + "." + pin + ".i = 0.0;") == std::string::npos;
-    if (wired && used.contains(pin))
-      throw GenerateError("pin " + pin + " is wired and also set in " + used.at(pin) + ": use it one way");
     std::string drive, kind;
     if (wired) {
       // one port, the way the pin goes: what the flow drives it with, or what the board reads there
       kind = kind_of(flat, board, pin);
       if (kind == "pwm_out" || kind == "digital_out") {
-        input(pin, "", 0);  // low while nothing drives it
+        input(pin);
         drive =
             kind == "pwm_out" ? "noEvent(max(0.0, " + pin + "))" : "noEvent(if " + pin + " > 0.5 then 1.0 else 0.0)";
       } else {
         if (kind == "pullup_in") drive = "-2";
         const std::string voltage = board + "." + pin + ".v - " + board + ".GND.v", volts = board + ".volts",
                           steps = "2^" + board + ".bits";
-        output(pin, "",
-               kind == "analog_in" ? "noEvent(min(floor(max(0.0, " + voltage + ")/" + volts + "*" + steps + "), " +
-                                         steps + " - 1)/(" + steps + " - 1))"
-                                   : "noEvent(if " + voltage + " > " + volts + "/2 then 1.0 else 0.0)");
+        output(pin, kind == "analog_in" ? "noEvent(min(floor(max(0.0, " + voltage + ")/" + volts + "*" + steps + "), " +
+                                              steps + " - 1)/(" + steps + " - 1))"
+                                        : "noEvent(if " + voltage + " > " + volts + "/2 then 1.0 else 0.0)");
       }
       rig.pins.emplace(pin, kind);
-    } else if (const auto card = cards.find(pin); card != cards.end()) {
-      if (card->second.value.empty()) {
-        input(pin, card->second.unit, -1);
-        rig.open.insert(pin);
-      } else {
-        output(pin, card->second.unit, card->second.value);
-      }
     }
     std::string set = drive.empty() ? "" : "drive = " + drive;
     // only a PWM output switches: each other pin would keep a period for nobody
     if (kind != "pwm_out" && pin_switches(flat, board + ".pin" + pin))
       set += (set.empty() ? "" : ", ") + std::string("hz = 0");
-    if (!set.empty()) modified[board].push_back("pin" + pin + "(" + set + ")");
+    if (!set.empty()) modified += (modified.empty() ? "" : ", ") + ("pin" + pin + "(" + set + ")");
   }
-  std::ranges::stable_partition(rig.variables, [&](const std::string& v) { return rig.pins.contains(v); });
-  for (const auto& [component, its] : modified) {
-    std::string all;
-    for (const std::string& one : its) all += (all.empty() ? "" : ", ") + one;
-    rig.modifiers += (rig.modifiers.empty() ? "" : ", ") + component + "(" + all + ")";
-  }
+  if (!modified.empty()) rig.modifiers = board + "(" + modified + ")";
   return rig;
 }
 

@@ -187,10 +187,7 @@ test("a board's wired pins have rows though the model has no such inputs, and wh
     const rows = page.getByRole("group", { name: "Inputs" }).locator(".val-name");
     await rows.getByText("D9").waitFor();
     assert.deepEqual(await rows.allInnerTexts(), ["D2", "D9"]);
-    await page.waitForFunction(
-      () => document.querySelector<HTMLInputElement>('input[aria-label="D9"]')?.value === "-1",
-    );
-    assert.match(await page.getByRole("group", { name: "Inputs" }).innerText(), /deg/);
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="D9"]')?.value === "0");
     await page.getByRole("textbox", { name: "D9", exact: true }).fill("0.5");
     const before = await page.evaluate(() => (window as unknown as Win).runs.length);
     await page.getByRole("button", { name: "Simulate", exact: true }).click();

@@ -4,8 +4,10 @@
 import { SettingsSection, valueText } from "@paperboatlab/ui";
 import type { IconPort } from "@paperboatlab/ui/canvas";
 import { type KeyboardEvent, type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
+import { type Inst, shownUnit } from "../component/dialog.ts";
 import { pinsOf, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
 import { hasBoard, type ModelVar, type StudioApi, type StudioModel } from "../model/types.ts";
+import { atom, parseValue } from "../omc/parse.ts";
 import { belongsTo } from "../simulate/SetupRows.tsx";
 import type { HeldInputs } from "../store/index.tsx";
 
@@ -36,6 +38,69 @@ export function settable(model: StudioModel) {
       },
     ];
   });
+}
+
+/** A value the model gives a parameter of one of its parts, which its station has as a setting too (`motor.R`): it is
+ *  changed on the part. */
+export type PartValue = { part: string; name: string; value: string; unit?: string };
+
+/** What a model, and the classes it extends, give their parts, as `part.name`: server/src/generate.cpp's set_on_parts. */
+export function setOnParts(cls: Inst, set = new Set<string>()): Set<string> {
+  const take = (part: string, modifiers: unknown) => {
+    if (typeof modifiers !== "object" || !modifiers) return;
+    for (const [name, given] of Object.entries(modifiers)) {
+      // `{"v": {"start": "1"}}` gives v's start and no value
+      const value = given as string | { $value?: unknown; final?: boolean };
+      if (name !== "$value" && (typeof value !== "object" || (value.$value !== undefined && !value.final)))
+        set.add(`${part}.${name}`);
+    }
+  };
+  for (const e of cls.elements ?? []) {
+    if (e.$kind === "extends") {
+      if (typeof e.baseClass === "object") setOnParts(e.baseClass, set);
+      for (const [part, inside] of Object.entries(e.modifiers ?? {})) take(part, inside);
+    } else if (e.$kind === "component" && e.name) take(e.name, e.modifiers);
+  }
+  return set;
+}
+
+// A line of the flat model that is a public parameter with its number: one that omc has made `final`, as a value that
+// decides the model's structure, takes no setting.
+const FLAT =
+  /^ {2}parameter (?:Real|Integer|Boolean) ([A-Za-z_][\w.]*(?:\[\d+\])?)(?:\((.*?)\))? = (true|false|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=[ ;])/gm;
+
+/** Of the flat model's parameters, those the station takes as settings among what is `set` on parts: the same ones the
+ *  server makes props of (server/src/generate.cpp, props), an array's each by itself. */
+export function partValues(flat: string, set: Set<string>): PartValue[] {
+  return [...flat.matchAll(FLAT)].flatMap(([, name = "", attributes = "", value = ""]) => {
+    if (!set.has(name.replace(/\[\d+\]$/, ""))) return [];
+    const unit = shownUnit(/\bunit = "([^"]*)"/.exec(attributes)?.[1]);
+    const said = value === "true" || value === "false" ? value : String(Number(value));
+    return [{ part: name.slice(0, name.indexOf(".")), name, value: said, ...(unit ? { unit } : {}) }];
+  });
+}
+
+/** The open model's settings from its parts, as omc has it now; none yet until it is read. */
+function usePartValues(api: Pick<StudioApi, "model" | "onFile" | "omc">): PartValue[] | undefined {
+  const none = !api.model.components.length && !api.model.undrawn?.inherited;
+  const [read, setRead] = useState<PartValue[]>();
+  useEffect(() => {
+    if (none) return;
+    let gone = false;
+    const { name } = api.model;
+    void api
+      .onFile(async (of) => {
+        const ask = async (call: string) => atom(parseValue(await api.omc.call(`${call}(${name})`, of)));
+        const set = setOnParts(JSON.parse(await ask("getModelInstance")) as Inst);
+        return set.size ? partValues(await ask("instantiateModel"), set) : [];
+      }, true)
+      .catch((): PartValue[] => []) // a model that omc can't instantiate: none to say
+      .then((found) => !gone && setRead(found));
+    return () => {
+      gone = true;
+    };
+  }, [none, api.model]);
+  return none ? [] : read;
 }
 
 /** The model with what's drawn in Icon and not saved yet: what a save writes (articula#419). */
@@ -171,7 +236,8 @@ export function StationAsks({
 }) {
   const ro = api.readOnly; // an example: both show, neither changes
   const model = drawnIn(api);
-  const rows = settable(model);
+  const parts = usePartValues(api);
+  const rows = [...settable(model), ...(parts ?? []).map((p) => ({ ...p, on: true, from: undefined }))];
   // what was set here and the model doesn't say yet
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [moved, setMoved] = useState<Record<string, Place>>({});
@@ -208,20 +274,27 @@ export function StationAsks({
   return (
     <>
       <SettingsSection title="Settings in Simplicial">
-        {rows.length === 0 && <p className="settings-note">No parameters.</p>}
+        {rows.length === 0 && <p className="settings-note">{parts ? "No parameters." : "…"}</p>}
         {rows.length > 0 && (
           <div className="station-sets">
             {rows.map((r) => (
               <label
                 key={r.name}
                 className="station-set"
-                title={ro ?? (r.from ? `It comes from ${r.from}: change it there` : undefined)}
+                title={
+                  ro ??
+                  (r.from
+                    ? `It comes from ${r.from}: change it there`
+                    : "part" in r
+                      ? `Set on ${r.part}: change it there`
+                      : undefined)
+                }
               >
                 <input
                   type="checkbox"
                   aria-label={r.name}
                   checked={ticked[r.name] ?? r.on}
-                  disabled={!!ro || !!r.from}
+                  disabled={!!ro || !!r.from || "part" in r}
                   onChange={(e) => tick(r.name, e.target.checked)}
                 />
                 <b>{r.name}</b>

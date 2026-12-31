@@ -51,6 +51,6 @@ sleep = 2
 max_kb = 120
 
 [shots.crop]
-on = [{ help = "articula.panel.stage" }, { help = "articula.panel.variables" }]
+on = [{ help = "articula.panel.stage" }, { css = "section.panel.simside" }]
 pad = 0
 

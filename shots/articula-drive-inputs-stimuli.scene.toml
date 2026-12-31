@@ -30,7 +30,7 @@ click = { text = "step", in = { css = "[role=\"menu\"]" } }
 sleep = 1
 
 [[step]]
-click = { css = "input[aria-label=\"q_in height\"]" }
+click = { css = "input[aria-label=\"q_in\"]" }
 
 [[step]]
 press = "Control+a"

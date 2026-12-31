@@ -14,12 +14,14 @@ Right-click a class to open its menu.
 
 | To | Do this |
 | --- | --- |
-| Give it another name | **Rename…**. The file and the class inside it get the name together. Models that use the class still say the old name; change it in their text. |
+| Give it another name | **Rename…**. The file and the class inside it get the name together, and the models that use the class are changed with it. |
 | Make a copy | **Duplicate…**, then type a name for the copy. Two classes in one folder can't share a name. |
 | Put it into a package | Drag its row onto the package. |
 | Take its path | **Copy path** |
 
 For several classes at once, choose them with {kbd}`Ctrl` click or {kbd}`Shift` click.
+
+Before you confirm a new name, the dialog lists the models that use the class, under *Renamed along in the models that use it:*. A model that Articula can't change stands under the reason, for example *Not changed, because the file is read-only:*, and keeps the old name. Change it in its text. Afterwards a message says what was renamed, as in *Renamed Pump to Impeller, also in CoolingLoop, Plant and Tests*, and one **Undo** takes all of it back. A package can't be renamed here.
 
 In a folder under Git, a letter at the end of a row marks a class that changed since the last commit (**M**) or that Git doesn't know yet (**U**). In a hub, Malachite keeps the history and Files shows no marks.
 
@@ -41,6 +43,10 @@ In a folder under Git, a letter at the end of a row marks a class that changed s
 | Problem | Cause and fix |
 | --- | --- |
 | *… already exists* | The folder has a class of that name. Choose another one. |
+| *both names must be Modelica identifiers, and none of Modelica's own words* | A class name starts with a letter or `_` and holds letters, digits and `_`. A word such as `model` or `time` is Modelica's own. |
+| *Nothing is renamed: Impeller is already used in Plant.mo* | That model has a class, a part or an import with the new name already. Choose another name. |
+| *Nothing is renamed: Plant.mo can't be changed, as it has a mistake in it* | Every model that uses the class is renamed, or none. Mend that file, or make it writable, and rename again. |
+| *Nothing is renamed: there are more than 20,000 model files here, too many to look through* | Open the folder that holds the models you work on, and rename there. |
 | A row has no **Rename…** or **Move to trash** | The folder is an example, which is read-only. [[guides/organise/open-examples\|Copy it]] to change it. |
 | A class isn't in the trash any more | It was there for longer than the 30 days of a folder, or the time that the hub's settings give. Or somebody emptied the trash. |
 

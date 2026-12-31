@@ -47,9 +47,6 @@ sleep = 3
 sleep = 1
 
 [[step]]
-eval = "[...document.querySelectorAll('button.vgh')].find((b) => b.textContent.startsWith('C1')).click()"
-
-[[step]]
 sleep = 2
 
 [[step]]

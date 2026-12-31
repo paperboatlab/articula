@@ -1,6 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-choose-the-interface-sheet"
+size = [1440, 600]
 
 [open]
 launch = "articula"
@@ -20,7 +21,7 @@ sleep = 8
 press = "Alt+v"
 
 [[step]]
-wait = { css = ".studio-sheet-section" }
+wait = { css = ".modelvars" }
 
 [[step]]
 sleep = 2
@@ -35,5 +36,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = "[aria-label=\"Tab\"].seg", pad = [74, 0] }, { css = ".studio-sheet .var-tree" }, { css = ".studio-sheet-section" }]
-pad = 6
+on = { css = "section.panel.simside" }
+pad = 0

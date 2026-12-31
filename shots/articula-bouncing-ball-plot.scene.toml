@@ -45,9 +45,6 @@ eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 90
 sleep = 3
 
 [[step]]
-eval = "[...document.querySelectorAll('.var-row-head')].find((h) => h.querySelector('b').textContent === 'e').click()"
-
-[[step]]
 sleep = 1
 
 [[step]]

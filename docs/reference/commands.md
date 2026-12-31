@@ -16,7 +16,8 @@ Every command of Articula, as its menus have them, and the commands for a termin
 | **Model › Messages** | Shows what the last check and the last run said |
 | **View › Simulate and check** | Opens the notch, with the keys for a check and a run |
 | **View › C++** | Shows the program that a station is made of, in the **Text** view |
-| **View › Interface sheet** | Shows the inputs, outputs and parameters: [[guides/write/choose-the-interface\|Choose inputs and outputs]] |
+| **View › Variables** | Opens the **Variables** side of the right panel, with the parameters, inputs and outputs: [[guides/write/choose-the-interface\|Choose inputs and outputs]] |
+| **View › Board** | Shows the Board in place of the model: [[guides/see-results/build-a-board\|Build a Board of results]] |
 | **View › Light**, **Dark**, **System** | Choose the colours of all Paperboat apps |
 | **Make a package from these…** | Puts the files that you have selected into a package: [[guides/organise/make-a-package\|Make a package]] |
 
@@ -44,7 +45,8 @@ These commands are in Articula's menus too, and they do the same in every app.
 | **View › Screenshot the window to the clipboard** | | Copies a picture of the window |
 | **View › Retake the last screenshot** | | Takes it again, with your marks |
 | **Help › Search…** | {kbd}`Ctrl K` | Opens the search |
-| **Help › Help…** | {kbd}`F1` | Opens [[reference/interface#help\|Help]], with what the authors wrote about the classes of the libraries |
+| **Help › Articula docs** | {kbd}`F1` | Opens this guide in a window over your work: [[reference/interface#help\|Help]] |
+| **Help › Help…** | | Opens what the authors wrote about the classes of the libraries |
 
 In a hub, **Close folder** is called **Close hub**.
 
@@ -186,7 +188,7 @@ linearizing…
 wrote Pendulum.py (567 bytes)
 ```
 
-An export says what it is doing, because a station can take a minute or two. These lines go to the error output, and the answer goes to the normal one, so a script reads the answer alone.
+An export says what it is doing, because building a station takes a while. These lines go to the error output, and the answer goes to the normal one, so a script reads the answer alone.
 
 The dialog **Export** shows the line for what you have chosen in it, ready to copy.
 
@@ -201,8 +203,9 @@ $ articula generate Tank.mo --model Tank
 Tank -> tank-cpp/ (ODE: no events, no external functions)
   wrote CMakeLists.txt
   wrote main.cpp
-  wrote domain/tank.hpp
-  wrote domain/tank.cpp
+  wrote model.json
+  wrote domain/model.hpp
+  wrote domain/model.cpp
   wrote modelica/Tank.mo
   wrote station.toml
   wrote descriptor.toml
@@ -210,7 +213,7 @@ Tank -> tank-cpp/ (ODE: no events, no external functions)
 next: paperboat build tank-cpp && paperboat run tank-cpp
 ```
 
-The folder has the program of the station, in C++. It is for those who want to read it or to change it. `--out <folder>` puts it elsewhere.
+The folder has the program of the station, in C++, and `model.json` with the numbers, names and icon of the model. It is for those who want to read the station or to change it. `--out <folder>` puts it elsewhere.
 
 A line that begins with `note:` names something the station does differently, for example a parameter that became no property. When you run the command again, it keeps your changes in `station.toml`, `descriptor.toml` and `README.md`.
 

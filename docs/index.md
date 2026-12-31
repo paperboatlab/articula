@@ -14,7 +14,7 @@ Articula is an editor for Modelica, a language for models made of equations. You
 | --- | --- |
 | [[guides/write/index\|Write models]] | Draw a model from parts, write it as text, set its parameters, draw its icon |
 | [[guides/run/index\|Run simulations]] | Check a model, run it, drive its inputs, compare runs, find why a run stopped |
-| [[guides/see-results/index\|See results]] | Plot variables over time or against each other, watch bodies in 3D, read the flat equations |
+| [[guides/see-results/index\|See results]] | Plot variables over time or against each other, keep results on a Board, watch bodies in 3D, read the flat equations |
 | [[guides/organise/index\|Organise models and libraries]] | Open folders and hubs, manage files, install Modelica libraries, make packages |
 | [[guides/share/index\|Export and share models]] | Make a station, an FMU, a linear model or a table; bring in parameters and data; work together |
 | [[with-other-apps\|Work with other apps]] | Take a model to Simplicial, Julix or Malachite and back |

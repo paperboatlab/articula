@@ -45,9 +45,6 @@ eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 90
 sleep = 3
 
 [[step]]
-eval = "[...document.querySelectorAll('.var-row-head')].find((h) => h.querySelector('b').textContent === 'tau').click()"
-
-[[step]]
 sleep = 1
 
 [[step]]
@@ -99,24 +96,25 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = "section.panel.figure" }, { css = "label[title=\"der(T)\"]" }]
-pad = 8
+on = [{ css = "section.panel.figure" }, { css = "section.panel.simside" }]
+pad = -1
 
 [[mark]]
 kind = "number"
 n = 1
-on = { text = "as the model", in = { css = "section.panel.simside" } }
-place = "right"
+on = { css = "input[aria-label=\"Compare Run 1\"]" }
+place = "left"
+dx = -21
 
 [[mark]]
 kind = "number"
 n = 2
-on = { css = ".var-row b", nth = 2 }
-place = "right"
-dx = -347
+on = { css = ".val-name[title=\"tau\"]" }
+place = "left"
 
 [[mark]]
 kind = "number"
 n = 3
 on = { label = "Save the plotted curves (CSV)" }
 place = "top"
+

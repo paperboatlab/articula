@@ -18,8 +18,8 @@ The numbers are those in the picture.
 4. **Views.** The same model as a diagram, as an icon or as text. A model of moving bodies also has a 3D view.
 5. **Model.** The model you work on, here an electric circuit.
 6. **Notch.** The small panel at the foot of the model. It says whether the model is complete, and opens when you point at it.
-7. **Simulate.** The runs of the model, each on a card, with the variables and parameters below. The figure of a run opens between this panel and the diagram.
-8. **Keys.** Check the model, open the Console with its messages, see how OpenModelica runs, look at the last notifications, and show or hide panels.
+7. **Simulate** and **Variables.** The two sides of the right panel. **Simulate** holds what the next run takes and the runs of the model, each on a card. **Variables** lists what the model declares. The figure of a run opens between this panel and the diagram.
+8. **Keys.** Check the model, open the Console with its messages, see how OpenModelica runs, look at the last notifications, open the [[guides/see-results/build-a-board|Board]] and show or hide panels.
 
 ## Before you start
 
@@ -63,17 +63,17 @@ OpenModelica turns the model into a program and runs it. When it is done, a card
 
 A thermos cup loses its heat three times more slowly.
 
-1. Under the cards, click `tau` under **Parameters** (2) and change its value to `1800`.
+1. In the **Simulate** panel, click the value of `tau` under **Parameters** (2), type `1800` and press {kbd}`Enter`.
 2. Press **Re-simulate** in the notch.
 3. Tick the card of *Run 1* (1).
 
 The program is built already, so the second run takes a moment. Its figure opens alone, and with the tick it shows both cups, each in its own colour, below a table of the two values of `tau`. In the thermos cup the coffee still has 70 °C after ten minutes.
 
-![A figure with two falling curves in two colours, a table of the values of tau, and two cards.](shots/articula-getting-started-result-light.webp)
+![A figure with two falling curves in two colours, a table of the values of tau, the parameters and two run cards.](shots/articula-getting-started-result-light.webp)
 
 *The two cups in one figure. In the thermos cup the coffee stays warm longer.*
 
-To make the new value part of the model, click `tau` again and press **Keep in model**.
+To make the new value part of the model, right-click the row `tau` and choose **Keep in model**.
 
 ## Save the result
 

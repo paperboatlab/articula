@@ -48,10 +48,11 @@ async function guest(name) {
 }
 
 /** The picture `name` in both themes from the second guest's window, with number labels at `marks`. */
-async function take(p, name, clip, marks) {
+async function take(p, name, clip, marks, before) {
   for (const theme of ["light", "dark"]) {
     await p.emulateMedia({ colorScheme: theme });
     await wait(3);
+    await before?.();
     await p.screenshot({ path: `${out}/${name}-${theme}.raw.png`, ...(clip && { clip }) });
   }
   const { width, height } = clip ?? p.viewportSize();
@@ -76,7 +77,7 @@ const mei = await guest("Mei"),
 const box = (p, q) => p.locator(q).filter({ visible: true }).first().boundingBox();
 await mei.p.mouse.click(1062, 224);
 await wait(2);
-await mei.p.mouse.move(1012, 335, { steps: 8 });
+await mei.p.mouse.move(975, 385, { steps: 8 });
 await tomas.p.mouse.move(2, 638);
 await wait(3);
 const bar = await box(tomas.p, '.pb-person[title^="Mei"]:not(.small)'),
@@ -102,8 +103,6 @@ await mei.p.keyboard.press("Home");
 for (let i = 0; i < 8; i++) await mei.p.keyboard.press("ArrowRight");
 for (let i = 0; i < 15; i++) await mei.p.keyboard.press("Shift+ArrowRight");
 await mei.p.mouse.move(2, 460);
-await tomas.p.mouse.move(2, 460);
-await wait(2);
 const boxes = [];
 for (const q of [".editor-tabs-strip", '[aria-label="View"].seg', ".notch-peek"]) boxes.push(await box(tomas.p, q));
 const x = Math.min(...boxes.map((r) => r.x)) - 12,
@@ -118,6 +117,13 @@ await take(
     height: Math.max(...boxes.map((r) => r.y + r.height)) + 12 - y,
   },
   [],
+  // the name shows while Tomas points at the caret
+  async () => {
+    const caret = await box(tomas.p, ".pb-text-peer-caret");
+    await tomas.p.mouse.move(caret.x - 3, caret.y + caret.height / 2);
+    await tomas.p.mouse.move(caret.x + 1, caret.y + caret.height / 2);
+    await wait(0.5);
+  },
 );
 await mei.c.close();
 await tomas.c.close();

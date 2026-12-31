@@ -54,6 +54,6 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ help = "articula.panel.stage" }, { help = "articula.panel.variables" }]
+on = [{ help = "articula.panel.stage" }, { css = "section.panel.simside" }]
 pad = 0
 

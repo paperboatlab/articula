@@ -4,7 +4,7 @@ A battery charges a capacitor through a resistor. You draw the circuit from part
 
 ![The diagram of a circuit: a source, a resistor, a capacitor and a ground in a loop.](../shots/articula-rc-circuit-diagram-light.webp)
 
-*The finished circuit. The notch says that it is balanced.*
+*The finished circuit.*
 
 ## Before you start
 
@@ -66,19 +66,19 @@ Now the notch says **balanced**. Point at it, and it shows `23 / 23`: there are 
 
 A figure opens beside the diagram, with three curves. Articula chose them itself: the voltage of the capacitor, `C1.v`, and two currents. The currents are a thousand times smaller than the voltage, so they lie on the axis.
 
-3. In the list under the cards of the **Simulate** panel, open `C1` and `R1` and untick `i` in both.
+3. Press the **×** on the chips of the two currents.
 
-![A plot of a voltage that rises to 5 V, beside the card of the run and the variables.](../shots/articula-rc-circuit-plot-light.webp)
+![A plot of a voltage that rises to 5 V, beside the card of the run.](../shots/articula-rc-circuit-plot-light.webp)
 
 *The capacitor charges to 5 V. After one second it has 63 % of it.*
 
 The voltage climbs fast at first and then more and more slowly. After one second it is 3.16 V, 63 % of the 5 V of the battery. That is the time constant of the circuit, R · C = 1000 Ω · 0.001 F = 1 s. At the end of the run, 4.97 V are reached.
 
-Press **+** beside **Plot 1** for a second plot and tick `i` under `C1`. The current starts at 5 mA and dies away. The fuller the capacitor is, the less voltage is left for the resistor to drive a current.
+To see the current, take `C1.v` out too, press **+** and tick `i` under `C1`. The current starts at 5 mA and dies away. The fuller the capacitor is, the less voltage is left for the resistor to drive a current.
 
 ## Change a part
 
-Click `R1` on the diagram, change `R` to `2k`, and press {kbd}`Ctrl R` again. Go back to **Plot 1** and tick the card of *Run 1*. Now both runs are in one figure, each in its own colour:
+Click `R1` on the diagram, change `R` to `2k`, and press {kbd}`Ctrl R` again. In the new figure, press **+** and tick `v` under `C1` again. Then tick the card of *Run 1*. Now both runs are in one figure, each in its own colour, with a plot for the voltage and one for the current. These are the two voltages:
 
 ![[data/rc-circuit.csv]]
 

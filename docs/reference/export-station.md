@@ -11,7 +11,7 @@
 
 The files go to the folder `stations`. They have the name of the model in small letters with hyphens: `SpeedControl` becomes `speed-control.pst`, or `speed-control-linear.pst`. The station has this name too.
 
-Only a model or a block can be exported, and it can't be named `System`, `Clock`, `Time` or `Round`: for these the export says *the station isn't packed: no station module*. A station needs no input, no output and no parameter: a double pendulum without any of them is a block without pins, and it swings in the 3D scene of Simplicial. A linear station needs at least one state, one input and one output. For a model with one state alone the export says *a linear station needs a state, an input and an output (1, 0, 0)*.
+Only a model or a block can be exported. A station needs no input, no output and no parameter: a double pendulum without any of them is a block without pins, and it swings in the 3D scene of Simplicial. A linear station needs at least one state, one input and one output. For a model with one state alone the export says *a linear station needs a state, an input and an output (1, 0, 0)*.
 
 The build runs in a container, so it needs Podman or Docker and no compiler. When it fails, no file is written.
 
@@ -20,6 +20,8 @@ The build runs in a container, so it needs Podman or Docker and no compiler. Whe
 | Option | For | At first | What it does |
 | --- | --- | --- | --- |
 | **Save to** | Both | `stations/<name>.pst` | The place of the file, counted from the open folder |
+| **Settings in Simplicial** | **Station** | Every public parameter ticked | Which parameters of the model are properties of the station. Unticking one makes it `protected` in the model |
+| **Block** | **Station** | As the icon of the model has them | The side and the place of each pin of the block, written into the icon |
 | **Parameters** | **Linear station** | None | Other values at the operating point, such as `phi0 = 0.1`. The model keeps its own |
 | **At** | **Linear station** | 0 | The time of the operating point, in seconds. An input has its start value there |
 
@@ -51,6 +53,7 @@ In Simplicial it is a block with the input `on` and the outputs `T` and `warm`. 
 | A public parameter of the model, `C`, also one that it inherits | A property with the same name. A Boolean one is 0 or 1 |
 | A parameter that follows from others, `tau` | No property. When you change `C`, it follows |
 | A parameter of a part | No property. [[guides/write/set-parameters\|Join it to a parameter of the model]] to make it one |
+| A `protected` parameter | No property |
 | A parameter that decides how the model is built: the size of an array, or whether a part is there | No property. It keeps its value: change it in the model and export again |
 | A start value, `T(start = 18)` | A property, `T_start`. That of `joint.phi`, inside a part, is `joint_phi_start`. One that is a parameter, `T(start = T0)`, follows it |
 | An `assert` | It ends the run, with the message from the model. [A few are left out](#when-a-station-stops) |
@@ -103,7 +106,9 @@ A closed chain of bodies, such as a slider-crank or a linkage of four bars, move
     phi(start = 1.2, fixed = true), w(start = 12, fixed = true));
 ```
 
-Where a chain can't go on, the run ends and says why, for example *the closed chain with the joints j2 and j3 can't go on: it lies flat or is at a dead point, or it is pulled apart (at 0.485 s)*. A linkage that comes to lie flat ends its run there, so a parallelogram doesn't turn all the way round, and one that starts exactly flat makes no station. A station starts with its inputs at 0: a linkage that lies flat with those inputs ends at the start.
+A linkage that passes through lying flat goes on in the way it was moving, so a parallelogram turns all the way round. Where a chain can't go on, the run ends and says why, for example *the closed chain with the joints j2 and j3 can't go on: it is at a dead point, or it stands still where it lies flat, or it is pulled apart (at 0.4855 s)*.
+
+A linkage that starts exactly flat makes no station. A station starts with its inputs at 0, so what counts is how the linkage lies with those inputs.
 
 ## What a station cannot take
 
@@ -147,7 +152,7 @@ The other messages are about equations that must be solved together, at every st
 articula export Tank.mo --model Tank --as station --out stations/tank.pst
 ```
 
-It says what it is doing, and after a minute or two what it wrote:
+It says what it is doing, and then what it wrote:
 
 ```text
 loading Tank.mo…

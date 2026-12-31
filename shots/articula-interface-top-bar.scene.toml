@@ -23,13 +23,7 @@ wait = { css = ".notch-peek" }
 sleep = 8
 
 [[step]]
-click = { label = "Hide Furuta Lab" }
-
-[[step]]
-sleep = 1
-
-[[step]]
-click = { label = "Hide Simulate" }
+eval = "(async () => { for (const k of document.querySelectorAll('[aria-label^=\"Hide \"]')) { k.click(); await new Promise((ok) => setTimeout(ok, 600)); } })()"
 
 [[step]]
 sleep = 1
@@ -68,13 +62,13 @@ place = "bottom"
 [[mark]]
 kind = "number"
 n = 4
-on = { css = "[aria-label^=\"Console\"]" }
+on = { css = "[aria-label^=\"Runtimes\"]" }
 place = "bottom"
 
 [[mark]]
 kind = "number"
 n = 5
-on = { css = "[aria-label^=\"Runtimes\"]" }
+on = { css = "[aria-label^=\"Console\"]" }
 place = "bottom"
 
 [[mark]]
@@ -87,6 +81,12 @@ dy = 11
 [[mark]]
 kind = "number"
 n = 7
+on = { css = ".board-key" }
+place = "bottom"
+
+[[mark]]
+kind = "number"
+n = 8
 on = { label = "Panels: show or hide" }
 place = "bottom"
 dy = 11

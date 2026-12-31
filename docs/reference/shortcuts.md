@@ -19,7 +19,7 @@ On a Mac, {kbd}`Cmd` takes the place of {kbd}`Ctrl`, and {kbd}`Option` that of {
 | {kbd}`Alt F` or {kbd}`Shift F` | Flips them top to bottom |
 | {kbd}`Ctrl D` | Makes a copy with the same values |
 | {kbd}`Delete` or {kbd}`Backspace` | Removes the parts with their wires, the selected wire, or the selected drawing |
-| {kbd}`Esc` | Ends the selection |
+| {kbd}`Esc` | Ends the selection, or gives up the drag of a wire |
 | {kbd}`?` | Lists what the mouse and the keys do on a diagram |
 
 With the mouse:
@@ -33,6 +33,8 @@ With the mouse:
 | Double-click a text that is drawn on the diagram | Opens it for typing. {kbd}`Enter` keeps the new words, {kbd}`Esc` goes back to the old ones |
 | Click a wire | Selects it. Drag a small square on it to move that stretch |
 | Drag from one connector to another | Joins the two with a wire |
+| {kbd}`Ctrl` and drag from a wire, or drag from it with the right button | Pulls a branch out of the wire |
+| Drag a wire just beside a connector where it ends | Moves that end to another connector. Let go on the empty diagram, and the wire is removed |
 | Drag the empty diagram, turn the wheel | Moves the view, and zooms |
 
 ## In the text
@@ -95,8 +97,8 @@ A few keys do what fits the place where you are.
 | --- | --- | --- |
 | {kbd}`Ctrl /` | In the text | Turns lines into comments, or back |
 | | Elsewhere | Shows the list of keys |
-| {kbd}`F1` | On the model | Opens [[reference/interface#help\|Help]] with what the author wrote about the class |
-| | In a panel or a dialog | Opens its section in [[reference/interface\|Interface]] |
+| {kbd}`F1` | With a part, a class in the Library or a name in the text | Opens [[reference/interface#help\|Help]] with what the author wrote about the class |
+| | Elsewhere | Opens this guide at the section about the panel or dialog you are in |
 | {kbd}`Ctrl Z` | On the diagram, in the icon, in the text | Takes back your last change there |
 | | In **Files** | Takes back the last move, new name or deletion |
 | {kbd}`Ctrl D` | On the diagram, in the icon | Copies the part or the shape |

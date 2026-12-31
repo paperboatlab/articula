@@ -103,6 +103,7 @@ int connect_unix(const fs::path& path) {
 int daemon_connection(const std::function<void()>& waiting = {}) {
   const fs::path sock = control_socket();
   if (const int fd = connect_unix(sock); fd >= 0) return fd;
+  if (waiting) waiting();
   const std::string d = daemon_path();
   if (d.empty())
     throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
@@ -112,6 +113,7 @@ int daemon_connection(const std::function<void()>& waiting = {}) {
   for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
     if (waiting) waiting();
     std::this_thread::sleep_for(100ms);
+    if (waiting) waiting();
     if (const int fd = connect_unix(sock); fd >= 0) return fd;
   }
   throw OmcError("paperboatd did not start; see " + (sock.parent_path() / "paperboatd.log").string());
@@ -152,6 +154,7 @@ std::string replace_all(std::string s, const std::string& from, const std::strin
 }  // namespace
 
 void start_paperboatd() { ::close(daemon_connection()); }
+void start_paperboatd_until(const std::function<void()>& waiting) { ::close(daemon_connection(waiting)); }
 
 // ── Modelica libraries are yours, in every workspace (the owner, 2026-12-06): paperboat's packages, its user scope ──
 

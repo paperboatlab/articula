@@ -1066,14 +1066,24 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   }
   // Held before omc or any child starts, so what this server starts gets PAPERBOAT_SESSION and PAPERBOAT_OWNED and
   // ends with the session. A shared hub's server holds nothing: closing a window ends nothing there.
+  std::atomic<bool> stop_holder{false};
   std::optional<paperboat::session::Holder> holder;
+  // Declared after `holder` so it runs before ~Holder() joins the thread blocked in daemon startup.
+  struct StopHolder {
+    std::atomic<bool>& flag;
+    ~StopHolder() { flag.store(true, std::memory_order_relaxed); }
+  } stop_holder_on_exit{stop_holder};
   const std::int64_t started_at = static_cast<std::int64_t>(std::time(nullptr));
   const char* example_env = std::getenv("PAPERBOAT_EXAMPLE");
   const std::string example = example_env ? example_env : "";
   if (!shared)
-    holder.emplace(paperboat::session::Daemon{paperboat_runtime_dir() / "control.sock", [] {
+    holder.emplace(paperboat::session::Daemon{paperboat_runtime_dir() / "control.sock", [&stop_holder] {
                                                 try {
-                                                  start_paperboatd();
+                                                  start_paperboatd_until([&stop_holder] {
+                                                    if (stop_requested.load(std::memory_order_relaxed) ||
+                                                        stop_holder.load(std::memory_order_relaxed))
+                                                      throw OmcError("server is stopping");
+                                                  });
                                                 } catch (const std::exception&) {}
                                               }});
   Omc omc(std::move(options));

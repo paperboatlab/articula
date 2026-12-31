@@ -137,6 +137,8 @@ json op_board_forget_pin(const json& in);
 // ── omc.cpp: paperboatd, starting it.
 
 void start_paperboatd();  // returns when it answers; throws an OmcError that says why it doesn't
+// Same, calling `waiting` before spawning and while waiting for it to answer (what `waiting` throws ends the wait).
+void start_paperboatd_until(const std::function<void()>& waiting);
 
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
 

@@ -12,6 +12,7 @@ type Win = {
   off: string[];
   read: () => void;
   board: () => void;
+  plain: () => void;
   show: (on: boolean) => void;
   runs: unknown[];
   asked: number;
@@ -194,6 +195,35 @@ test("a board's wired pins have rows though the model has no such inputs, and wh
     await page.waitForFunction((n) => (window as unknown as Win).runs.length > n, before);
     assert.deepEqual(await page.evaluate(() => (window as unknown as Win).runs.at(-1)), {
       D9: { kind: "constant", k: 0.5 },
+    });
+  } finally {
+    await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a plain `input Real` (and other server-drivable inputs) gets a row in Simulate (#567)", {
+  skip: skipPage,
+  timeout: 60_000,
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "articula-inputrows-"));
+  const browser = await launch();
+  try {
+    const url = await buildPage("inputRows", dir);
+    const page = await browser.newPage();
+    await page.goto(url);
+    await page.evaluate(() => (window as unknown as Win).plain());
+    const rows = page.getByRole("group", { name: "Inputs" }).locator(".val-name");
+    await rows.getByText("u").waitFor();
+    assert.deepEqual(await rows.allInnerTexts(), ["u", "c"]);
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="u"]')?.value === "5");
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="c"]')?.value === "2");
+    await page.getByRole("textbox", { name: "u", exact: true }).fill("3");
+    const before = await page.evaluate(() => (window as unknown as Win).runs.length);
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
+    await page.waitForFunction((n) => (window as unknown as Win).runs.length > n, before);
+    assert.deepEqual(await page.evaluate(() => (window as unknown as Win).runs.at(-1)), {
+      u: { kind: "constant", k: 3 },
     });
   } finally {
     await browser.close();

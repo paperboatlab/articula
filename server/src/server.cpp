@@ -263,7 +263,7 @@ Person person_of(const ix::WebSocketHttpHeaders& headers) {
   };
   const std::string may = said("X-Articula-May");
   return {said("X-Articula-Person"), unescape(said("X-Articula-Name")), std::atoi(said("X-Articula-Color").c_str()),
-          may.empty() ? std::nullopt : std::optional(may == "run")};
+          may.empty() ? std::nullopt : std::optional(may == "run"), said("X-Articula-Session")};
 }
 
 // The token every request and upgrade of a shared server carries (shared.hpp): only its own front has it.
@@ -776,7 +776,7 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
       if ((runs && !waits) || op == "check_model" || op == "instantiate_model" || op == "generate") load_named(omc);
       if (runs && !waits) {
         // an export that waited for omc while its person's right was taken away doesn't start
-        if (shared && !still_may_run(*shared, session.person.id)) throw say("articula.msg.needs-run");
+        if (shared && !still_may_run(*shared, session.person)) throw say("articula.msg.needs-run");
         refuse_unread(omc, in.value("model", ""));
         omc.allow_code();  // whoever asks to run it has allowed it
       }

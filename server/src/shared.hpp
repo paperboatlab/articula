@@ -52,9 +52,12 @@ bool guests_may_not_run();
 // Whether this server is shared and who this thread answers may run code: what they allow is kept for the share.
 bool guests_may_run();
 
-// Whether the share's front still says that the person `id` may run code, asked as their run's turn comes: the right may
-// have been taken away while it waited. True where there is no front to ask.
-bool still_may_run(const Shared& shared, const std::string& id);
+// Whether the share's front still says that `who` is signed in, with the sign-in they asked with, and may run code:
+// asked as their run's turn comes, as that may have ended while it waited. True where there is no front to ask.
+bool still_may_run(const Shared& shared, const Person& who);
+
+// Whether the front says that no more, asked while their run goes, which then ends. No answer says nothing.
+bool may_go_on(const Shared& shared, const Person& who);
 
 // Where the writer of the live text says what it wrote (Shared::live_writes); "" on the desktop.
 std::string live_writes_path();

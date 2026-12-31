@@ -1,5 +1,6 @@
 // The guard every test with paperboatd or podman goes through (scripts/sandbox.sh): with nothing set it refuses or
 // makes a sandbox of its own, never the user's home, daemon or podman store.
+import "./ownFolders.ts";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 

@@ -140,7 +140,10 @@ and CI fails when either is stale. The format is the kit's: paperboat-ui's `docs
 | `server/tests/` | The server's tests (Catch2), one file per subject: `omc_test.cpp`, `generate_test.cpp` (the generator and export), `station_test.cpp` (generated stations compiled and run), `cli_test.cpp`, `http_test.cpp`, `icon_test.cpp`, `packages_test.cpp`, `files_test.cpp`, `workspace_test.cpp`, `live_share_test.cpp` (a stand-in share), `examples_test.cpp`, `model_ops_test.cpp` (a model's ops over `handle`). What they share is in `support.hpp`: `op()` (one request over `handle`), `have_omc()`, `SetEnv`, `Store` (a paperboatd of a test's own). Tagged by area (`[omc]`, `[modelica]`, `[station]`, `[server]`, `[trash]`, …). | `[omc]`: paperboatd. `[station]`: Simplicial's SDK (`Paperboat_DIR`) and CMake with Ninja. Skipped without them. |
 
 `npm test` and `npm run test:server` run inside `scripts/sandbox.sh`, so a test never touches your own Paperboat
-home, containers or hubs.
+home, containers or hubs. A test run directly doesn't either: every test and helper that starts something imports
+`test/ownFolders.ts` (`test/ownFolders.test.ts` fails for one that doesn't; `server/tests/own_folders.cpp` is the same
+rule for the server's tests), which gives the run a `HOME`, a Paperboat home and runtime folders of its own where they
+would be yours.
 
 ## Where to change what
 

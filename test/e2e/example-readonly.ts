@@ -3,6 +3,7 @@
 // `git status` is clean. Needs paperboat, paperboatd (omc) and a built server:
 //
 //   node test/e2e/example-readonly.ts <paperboat-examples checkout> [example id, default modelica/03-tank-loop]
+import "../ownFolders.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";

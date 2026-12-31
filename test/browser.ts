@@ -153,9 +153,37 @@ export interface App extends Server {
 }
 
 // With PB_FAILED=<dir> (CI's job for the tests on the server) the windows of a test that fails are kept there, as they were
-// when it closed them: <test>-<n>.png.
+// when it closed them: <test>-<n>.png, and beside each what it asked the server and heard back: <test>-<n>.txt, where a
+// window that waited in vain shows what for.
 const keepFailed = process.env.PB_FAILED;
-let lastSeen: Buffer[] = [];
+let lastSeen: { picture: Buffer; said: string[] }[] = [];
+const heard = new WeakMap<Page, () => string[]>();
+/** What `page` asks the server and hears: the requests with no answer yet, then the last lines, without the server's
+ *  pushes of its status and omc's log, which would crowd out all else in a long wait. */
+function listen(page: Page) {
+  const lines: string[] = [],
+    waiting = new Map<string, string>();
+  heard.set(page, () => ["no answer yet:", ...waiting.values(), "", ...lines]);
+  const note = (line: string) => {
+    lines.push(line);
+    if (lines.length > 300) lines.shift();
+  };
+  let sockets = 0;
+  page.on("websocket", (ws) => {
+    const at = sockets++;
+    const frame = (way: ">" | "<", text: string) => {
+      const { id, op, ok, type } = JSON.parse(text);
+      if (op === "status" || type === "log") return;
+      const line = `${(performance.now() / 1000).toFixed(2)} ${at} ${way} ${text.slice(0, 200)}`;
+      if (way === ">") waiting.set(`${at} ${id}`, line);
+      else if (ok !== undefined) waiting.delete(`${at} ${id}`);
+      note(line);
+    };
+    ws.on("framesent", ({ payload }) => frame(">", String(payload)));
+    ws.on("framereceived", ({ payload }) => frame("<", String(payload)));
+  });
+  page.on("pageerror", (e) => note(`thrown: ${e.message}`));
+}
 if (keepFailed)
   afterEach((t) => {
     const { name, passed } = t as { name: string; passed?: boolean };
@@ -164,7 +192,10 @@ if (keepFailed)
     if (passed) return;
     fs.mkdirSync(keepFailed, { recursive: true });
     const file = name.replace(/[^\w]+/g, "-").slice(0, 80);
-    for (const [i, picture] of seen.entries()) fs.writeFileSync(path.join(keepFailed, `${file}-${i + 1}.png`), picture);
+    for (const [i, { picture, said }] of seen.entries()) {
+      fs.writeFileSync(path.join(keepFailed, `${file}-${i + 1}.png`), picture);
+      fs.writeFileSync(path.join(keepFailed, `${file}-${i + 1}.txt`), said.join("\n"));
+    }
   });
 
 /** The server on `target` in the folder `tmp` (serverEnv plus `env`) and a browser open on it. Close it in a
@@ -183,7 +214,7 @@ export async function startApp(
     if (keepFailed)
       for (const page of browser?.contexts().flatMap((c) => c.pages()) ?? [])
         await page.screenshot({ timeout: 5000 }).then(
-          (picture) => lastSeen.push(picture),
+          (picture) => lastSeen.push({ picture, said: heard.get(page)?.() ?? [] }),
           () => undefined, // a window that is gone
         );
     await browser?.close();
@@ -194,6 +225,7 @@ export async function startApp(
     server = await startServer(target, serverEnv(tmp, env));
     browser = await launch();
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, ...context })).newPage();
+    if (keepFailed) listen(page);
     if (go) await page.goto(server.url);
     return { ...server, browser, page, close };
   } catch (e) {

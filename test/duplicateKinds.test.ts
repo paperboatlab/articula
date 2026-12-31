@@ -34,8 +34,17 @@ test("Duplicate of a type, an enumeration, a signal connector and an operator re
       const short = cls.slice(cls.lastIndexOf(".") + 1);
       await page.getByRole("tab", { name: "Library" }).click();
       await page.getByLabel("Search components").fill(cls.slice("Modelica.".length));
-      await page.locator(`.library-card[data-f1-class="${cls}"]`).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Duplicate into the workspace…" }).click();
+      // the Library is still coming in after the start, and a menu opened just then may go again: opened once more then
+      const item = page.getByRole("menuitem", { name: "Duplicate into the workspace…" });
+      for (let tries = 1; ; tries++) {
+        await page.locator(`.library-card[data-f1-class="${cls}"]`).click({ button: "right" });
+        const pressed = await item.click({ timeout: 5_000 }).then(
+          () => true,
+          () => false,
+        );
+        if (pressed) break;
+        assert.ok(tries < 5, `${kind}: no menu on ${cls}`);
+      }
       const dialog = page.getByRole("dialog", { name: `Duplicate ${short}` });
       // the text as it is written, with no `end` that it hasn't
       const preview = dialog.getByLabel("The class it writes");

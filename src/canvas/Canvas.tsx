@@ -438,15 +438,21 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   );
   useEffect(() => {
     // of React Flow's own view, which it keeps while another tab hides the diagram
-    actions.centre.current = () => {
+    actions.centre.current = (at) => {
       const { width, height, transform } = store.getState();
       const [x, y, zoom] = transform;
-      return { x: snap((width / 2 - x) / zoom), y: snap((height / 2 - y) / zoom) };
+      const mid = { x: snap((width / 2 - x) / zoom), y: snap((height / 2 - y) / zoom) };
+      if (flow.getNodes().length) return at ?? mid;
+      // An empty diagram shows nothing of where the model's middle is, and a new one's view has it in its corner: the
+      // view's middle becomes the model's, and the first part stays where it was put in the view. A connector then
+      // stands on the icon at the side it was put nearest to (#986).
+      void flow.setViewport({ x: width / 2, y: height / 2, zoom });
+      return at ? { x: snap(at.x - mid.x), y: snap(at.y - mid.y) } : { x: 0, y: 0 };
     };
     return () => {
       actions.centre.current = null;
     };
-  }, [actions, store]);
+  }, [actions, store, flow]);
   const place = (cls: string, at?: { x: number; y: number }, dropped = false) =>
     void actions.place(cls, at, dropped).then((name) => name && api.select([name]));
 

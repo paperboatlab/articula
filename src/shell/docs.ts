@@ -60,6 +60,7 @@ export const INTERFACE = [
   { id: "articula.dialog.msl-offer", kind: "dialog", title: "Install the Modelica Standard Library" },
   { id: "articula.dialog.app-switcher", kind: "dialog", title: "Switch app" },
   { id: "articula.dialog.server-gone", kind: "dialog", title: "Articula stopped" },
+  { id: "articula.dialog.access-ended", kind: "dialog", title: "Access ended" },
 ] as const satisfies readonly HelpEntry[];
 
 /** What F1 does, for its entry in Settings › Shortcuts and keys.json. */

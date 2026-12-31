@@ -1,3 +1,7 @@
+---
+help: ["articula.dialog.access-ended#troubleshooting"]
+---
+
 # Work in a shared hub
 
 Several people can work on the same models at the same time. One of them, the host, shares a hub from their computer or from a server that stays on. The others, the guests, open it in a browser, or in a window of their own, and see each other's changes as they are typed or drawn.

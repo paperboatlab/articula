@@ -209,6 +209,11 @@
       "title": "Articula stopped"
     },
     {
+      "id": "articula.dialog.access-ended",
+      "kind": "dialog",
+      "title": "Access ended"
+    },
+    {
       "id": "articula.msg.omc-back",
       "kind": "message",
       "title": "OpenModelica is back"

@@ -74,6 +74,11 @@ TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
   // the supply, where the picture prints 3V3
   CHECK(library.find("PositivePin V3_3 \"The board's supply\" annotation(Placement(transformation(extent = "
                      "{{44, -64}, {50, -58}})))") != std::string::npos);
+  // what each pin can do, by the file's lists
+  const nlohmann::json digital = {"digital_out", "digital_in", "pullup_in"};
+  CHECK(boards.kinds.at("PaperboatHardware.RoverMk2") ==
+        nlohmann::json{
+            {"D1", digital}, {"D2", {"pwm_out", "digital_out", "digital_in", "pullup_in"}}, {"IN1", {"analog_in"}}});
   // its picture for the diagram, with the supply's pin under the connector's name
   REQUIRE(boards.pictures.size() == 2);
   CHECK(boards.pictures.contains("PaperboatHardware.ArduinoUnoR3"));
@@ -115,8 +120,10 @@ end Wired;
   CHECK(at(omc, "board.D1.v", 0.5) == Catch::Approx(3.3 * 100 / (100 + 0.1 * 3.3 / 0.008)));
   CHECK(at(omc, "board.V3_3.v", 0.5) == Catch::Approx(3.3));
   CHECK(at(omc, "board.D2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
-  // a new one on a diagram is called after the board
-  CHECK(op(omc, {{"op", "icon"}, {"class", "PaperboatHardware.RoverMk2"}})["result"]["named"] == "mk2");
+  // a new one on a diagram is called after the board, and its card can list what a pin does
+  const json look = op(omc, {{"op", "icon"}, {"class", "PaperboatHardware.RoverMk2"}})["result"];
+  CHECK(look["named"] == "mk2");
+  CHECK(look["kinds"]["IN1"] == json{"analog_in"});
   // the Library lists the boards and what is wired to them, not the pin that boards are made of
   const json listed = op(omc, {{"op", "parts"}, {"package", "PaperboatHardware"}})["result"]["names"];
   INFO(listed.dump());

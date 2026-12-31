@@ -94,6 +94,7 @@ struct Board {
   std::string model;  // its part, or "" with why it has none
   std::string why;
   nlohmann::json picture;  // as the diagram draws it, or null: then the part is a plain plate
+  nlohmann::json kinds;    // by a pin: what it can do
 };
 
 // Whether a board prints `text` at its supply of `volts`: 5V, 3.3V or 3V3.
@@ -208,6 +209,17 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
   at.emplace("GND", At{-width / 2 + 4, 0});
   at.emplace(supply, At{-width / 2 + 4, 16});
 
+  // what each pin can do, by the file's lists, as a program for the board is held to them
+  nlohmann::json kinds = nlohmann::json::object();
+  for (const std::string& pin : pins) {
+    nlohmann::json can = nlohmann::json::array();
+    if (analog.contains(pin)) can.push_back("analog_in");
+    if (pwm.contains(pin)) can.push_back("pwm_out");
+    if (std::ranges::find(digital, pin) != digital.end())
+      for (const char* kind : {"digital_out", "digital_in", "pullup_in"}) can.push_back(kind);
+    if (!can.empty()) kinds[pin] = std::move(can);
+  }
+
   std::string out = "  model " + cls + " " + quote(title) + "\n";
   out += "    final parameter Modelica.Units.SI.Voltage volts = " + number(*volts) + " \"Of a pin that is on\";\n";
   out += "    final parameter Integer bits = " + std::to_string(*bits) + " \"Of an analog reading\";\n";
@@ -233,7 +245,7 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
          "Icon(graphics = {Rectangle(extent = {{-" + x + ", " + y + "}, {" + x + ", -" + y +
          "}}), Text(extent = {{-60, 12}, {60, -12}}, textString = " + quote(called) + ")}));\n";
   out += "  end " + cls + ";\n";
-  return {.model = std::move(out), .picture = std::move(picture)};
+  return {.model = std::move(out), .picture = std::move(picture), .kinds = std::move(kinds)};
 }
 
 // What a component is in a rig.
@@ -390,6 +402,7 @@ BoardLibrary board_library(const fs::path& toolkits) {
       }
       taken.emplace(cls, id);
       if (!made.picture.is_null()) out.pictures.emplace("PaperboatHardware." + cls, made.picture);
+      out.kinds.emplace("PaperboatHardware." + cls, made.kinds);
       models += made.model;
     }
   if (!models.empty()) {

@@ -21,6 +21,7 @@ struct BoardLibrary {
   std::vector<std::pair<std::string, std::string>> files;  // of the folder PaperboatHardware; none without a board
   std::vector<std::string> notes;                          // why a board has no part
   std::map<std::string, nlohmann::json> pictures;          // by a part's class, for those the diagram draws
+  std::map<std::string, nlohmann::json> kinds;             // by a board's class: what each of its pins can do
   bool operator==(const BoardLibrary&) const = default;
 };
 

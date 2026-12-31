@@ -64,7 +64,8 @@ const tags = (html: string, ...has: string[]) =>
   (html.match(/<[a-z]+\b[^>]*>/g) ?? []).filter((t) => has.every((h) => t.includes(h)));
 
 test("an example's popover: the values read-only, Bind greyed with the example's words", () => {
-  const view = () => createElement(ComponentPopover, { component: "tank", onClose: () => undefined });
+  const view = () =>
+    createElement(ComponentPopover, { component: "tank", onClose: () => undefined, onSetting: () => undefined });
   const live = render(view),
     example = render(view, WORDS);
   assert.deepEqual(tags(live, "readOnly"), []);

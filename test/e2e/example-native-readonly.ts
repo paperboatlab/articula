@@ -10,6 +10,7 @@
 // simulator with, and a perl with JSON::PP), and a built server (npm run build:server):
 //
 //   PAPERBOATD=… PAPERBOAT_BIN=… node test/e2e/example-native-readonly.ts
+import "../ownFolders.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";

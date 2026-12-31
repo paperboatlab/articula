@@ -219,6 +219,11 @@
       "title": "OpenModelica stopped"
     },
     {
+      "id": "articula.msg.drop-class",
+      "kind": "message",
+      "title": "{name} was left out: this folder has a {name} already"
+    },
+    {
       "id": "articula.msg.library-updated",
       "kind": "message",
       "title": "Modelica library {name} updated to {version}{more}"

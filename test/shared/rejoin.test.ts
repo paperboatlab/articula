@@ -231,22 +231,27 @@ test("the hub is shared again: a page from before says that its access ended, an
   assert.deepEqual(errors, []);
 });
 
-test("the right to run taken while her run goes: no failure is said, and the run ends as usual", {
+test("the right to run taken while her run goes: the run ends as a stopped one, and no failure is said", {
   skip,
   timeout: 240_000,
 }, async (t) => {
   const hub = await threeOnThePendulum(t);
   const [ada, ben] = hub.people;
+  // it takes long, so that her right goes while it is simulated: one that is stopped as it is built leaves no run
+  await ada.page.keyboard.press("Escape");
+  await ada.page.keyboard.press("Control+.");
+  await ada.page.getByRole("textbox", { name: "Stop time" }).fill("1000000");
   await simulate(ada.page);
-  // a run that still waits for its turn says "starting…": one whose right goes then doesn't start at all
-  await ben.page.locator(".run-list", { hasText: /compiling…/ }).waitFor({ timeout: 60_000 });
+  await ben.page.locator(".run-list .pb-picture-card", { hasText: / of .+ s/ }).waitFor({ timeout: 90_000 });
   hub.front.say("Ada", "edit", 3000);
-  // her page's line is cut, which stops nothing at the server
+  // her page's line is cut, and the server ends the run she started, as Stop does
   await stopKey(ada.page).waitFor({ state: "detached" });
   assert.equal(await ada.page.getByText(/went away|Simulating|failed/).count(), 0, "a cut line reads as a failed run");
-  await completes(ben.page, 1, "as Ben sees it");
-  await completes(ada.page, 1, "as Ada does");
+  const stopped = (page: Page) => page.locator(".run-list .pb-picture-card .stopped", { hasText: "stopped at " });
+  await stopped(ben.page).waitFor({ timeout: 90_000 });
+  await stopped(ada.page).waitFor({ timeout: 90_000 });
   assert.equal(await ada.page.getByText(/went away|failed/).count(), 0);
+  assert.equal(await ben.page.getByText(/went away|failed/).count(), 0);
   assert.deepEqual(ada.errors, []);
 });
 

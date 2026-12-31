@@ -20,6 +20,7 @@ import {
   type WorkspaceEntry,
 } from "./workspace.ts";
 import { HELP } from "./docs.ts";
+import { lookAtDrop } from "./drop.ts";
 import { useGuestWhy } from "./guest.ts";
 
 /** Files' width, as it opens. */
@@ -367,7 +368,7 @@ export function Rail({
             ]
       }
     >
-      <div className="rail-body" hidden={tab !== "files"}>
+      <div className="rail-body" hidden={tab !== "files"} onDropCapture={(e) => lookAtDrop(e.dataTransfer)}>
         <FileTree
           ref={tree}
           entries={entries}

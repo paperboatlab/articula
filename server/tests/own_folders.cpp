@@ -98,7 +98,8 @@ struct OwnFolders : Catch::EventListenerBase {
     if (left.empty()) return;
     std::string names;
     for (const std::string& name : left) names += " " + name;
-    std::fprintf(stderr, "articula_tests: this run would use your own folders:%s: npm run test:server\n", names.c_str());
+    std::fprintf(stderr, "articula_tests: this run would use your own folders:%s: npm run test:server\n",
+                 names.c_str());
     std::exit(2);
   }
   void testRunEnded(Catch::TestRunStats const&) override {

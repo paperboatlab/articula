@@ -50,6 +50,11 @@ test("Duplicate of a type, an enumeration, a signal connector and an operator re
       const preview = dialog.getByLabel("The class it writes");
       await preview.filter({ hasText: `My${short} = ` }).waitFor();
       assert.doesNotMatch((await preview.textContent()) ?? "", new RegExp(`end My${short}`), kind);
+      // another name is in the preview's text at once, and the first one again
+      await dialog.getByLabel("Name").fill("Other");
+      await preview.filter({ hasText: "Other = " }).waitFor();
+      await dialog.getByLabel("Name").fill(`My${short}`);
+      await preview.filter({ hasText: `My${short} = ` }).waitFor();
       await shot(page, `library-duplicate-${kind.replaceAll(" ", "-")}`);
       await dialog.getByRole("button", { name: "Duplicate", exact: true }).click();
       await dialog.waitFor({ state: "detached" });

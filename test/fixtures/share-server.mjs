@@ -3,10 +3,16 @@
 // real one, it answers one request on a connection and says nothing of closing it: what comes on it next is lost.
 // FAKE_UNGUARDED=1: a server from before shared mode, which answers anybody.
 // FAKE_SLOW=<ms>: it listens at once and answers only that much later, as on a busy computer.
+// FAKE_TAKEN=<port> FAKE_TAKEN_ONCE=<file>: the first start listens on <port>, which another program holds, and ends as
+// the real server does when its port was taken; a later start listens where it is told.
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 
-const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+const told = Number(process.argv[process.argv.indexOf("--port") + 1]);
+const once = process.env.FAKE_TAKEN_ONCE;
+const port = once && !fs.existsSync(once) ? Number(process.env.FAKE_TAKEN) : told;
+if (port !== told) fs.writeFileSync(once, "");
 const guarded = (req) =>
   process.env.FAKE_UNGUARDED === "1" || req.headers["x-articula-shared"] === process.env.ARTICULA_SHARED_TOKEN;
 const said = (req) => ({

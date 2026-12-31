@@ -212,6 +212,26 @@ test("a server that never answers ends the start, and says so", { skip }, async 
   );
 });
 
+test("a server whose port another program took is started again on another one", { skip }, async (t) => {
+  // the port the share probes for is taken before the server listens on it
+  const held = net.createServer().listen(0, "127.0.0.1");
+  await once(held, "listening");
+  t.after(() => held.close());
+  const first = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "share-taken-")), "first");
+  process.env.ARTICULA_SERVER = path.resolve("test/fixtures/share-server.mjs");
+  process.env.FAKE_TAKEN = String((held.address() as AddressInfo).port);
+  process.env.FAKE_TAKEN_ONCE = first;
+  t.after(() => {
+    delete process.env.FAKE_TAKEN;
+    delete process.env.FAKE_TAKEN_ONCE;
+  });
+  const share = await mountShared("/hubs/Furuta Lab", { execute: false }, (req: IncomingMessage) =>
+    req.headers["x-who"] === "ada" ? ada : undefined,
+  );
+  t.after(() => share.close());
+  assert.equal((await fetch(`http://127.0.0.1:${share.port}/api/file`, { headers: { "x-who": "ada" } })).status, 200);
+});
+
 async function until(done: () => boolean) {
   for (let i = 0; i < 200; i++, await delay(10)) if (done()) return;
   assert.fail("nothing came of it");

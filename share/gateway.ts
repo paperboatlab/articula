@@ -116,18 +116,8 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
   const frontPort = (front.address() as AddressInfo).port;
   // picked once the front has its own: the system can hand out a port just let go again, and a front on the server's
   // would leave this waiting for an answer from itself
-  const port = await freePort();
-  const child = spawn(server, [root, "--port", String(port), "--app", path.join(app(), "dist")], {
-    env: {
-      ...process.env,
-      ARTICULA_SHARED_TOKEN: token,
-      ARTICULA_SHARED_RUN: grant.execute === true ? "1" : "0",
-      ARTICULA_HOLD_URL: `http://127.0.0.1:${frontPort}/_hold`,
-      ARTICULA_LIVE_WRITES: writes,
-    },
-    // the server ends when this pipe closes, however this process ends
-    stdio: ["pipe", "inherit", "inherit"],
-  });
+  let port = 0;
+  let child!: ChildProcess;
   let closed = false;
   function close() {
     if (closed) return;
@@ -149,21 +139,40 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     }
   }, 1000);
   signedOut.unref();
-  child.on("error", () => {});
+  // another program can take the port between the probe and the server's listen: it then ends at once, and is started
+  // again on another port, three times at most. One that is up and answers otherwise is not started again.
+  for (let again = 0; ; again++) {
+    port = await freePort();
+    child = spawn(server, [root, "--port", String(port), "--app", path.join(app(), "dist")], {
+      env: {
+        ...process.env,
+        ARTICULA_SHARED_TOKEN: token,
+        ARTICULA_SHARED_RUN: grant.execute === true ? "1" : "0",
+        ARTICULA_HOLD_URL: `http://127.0.0.1:${frontPort}/_hold`,
+        ARTICULA_LIVE_WRITES: writes,
+      },
+      // the server ends when this pipe closes, however this process ends
+      stdio: ["pipe", "inherit", "inherit"],
+    });
+    child.on("error", () => {});
+    const until = Date.now() + startMs;
+    try {
+      await listening(child, port, until);
+      // a server from before shared mode would give every guest the host's Articula
+      if ((await bareStatus(child, port, until)) !== 403)
+        throw new Error("Articula's server has no rules for guests. Update Articula.");
+      break;
+    } catch (error) {
+      if (again === 2 || running(child)) {
+        close();
+        throw error;
+      }
+    }
+  }
   child.once("exit", () => {
     models.release();
     if (!closed) console.error("Articula's server stopped. Stop sharing and share again.");
   });
-  try {
-    const until = Date.now() + startMs;
-    await listening(child, port, until);
-    // a server from before shared mode would give every guest the host's Articula
-    if ((await bareStatus(child, port, until)) !== 403)
-      throw new Error("Articula's server has no rules for guests. Update Articula.");
-  } catch (error) {
-    close();
-    throw error;
-  }
 
   const forwarded = (req: IncomingMessage, person: Person) => {
     const headers: http.OutgoingHttpHeaders = {};

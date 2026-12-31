@@ -256,8 +256,8 @@ TEST_CASE("a guest's omc calls only read", "[shared]") {
   for (const char* expr :
        {"getClassNames()", "getClassNames(Modelica.Blocks, recursive=true)", "getNthConnection(Furuta.Rig, 1)",
         "getParameterValue(Rig, \"a.b\")", "getComponentModifierValue(Rig, r1.R.start)", "getModelInstance(Rig)",
-        " getClassRestriction ( 'Odd name'.Part ) ", "uriToFilename(\"modelica://Furuta/a \\\" ).png\")",
-        "getErrorString()"}) {
+        " getClassRestriction ( 'Odd name'.Part ) ", "isReplaceable(Furuta.Rig)",
+        "uriToFilename(\"modelica://Furuta/a \\\" ).png\")", "getErrorString()"}) {
     INFO(expr);
     CHECK(mo::reads_only(expr));
   }

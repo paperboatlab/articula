@@ -442,6 +442,21 @@ TEST_CASE("create_class writes a class and keeps package.order in step", "[artic
         "model MyRevolute\n  \"Revolute joint, extended\"\n  extends "
         "Modelica.Mechanics.MultiBody.Joints.Revolute;\nend MyRevolute;\n");
 
+  // of the base's own kind, and by a short class definition what Modelica takes no extends of
+  const json alias = op(omc, {{"op", "create_class"},
+                              {"file", (dir / "MyAngle.mo").string()},
+                              {"name", "MyAngle"},
+                              {"kind", "type"},
+                              {"base", "Modelica.Units.SI.Angle"},
+                              {"comment", "Angle, extended"},
+                              {"bare", true},
+                              {"short", true}});
+  REQUIRE(alias["ok"] == true);
+  CHECK(read_text(dir / "MyAngle.mo") == "type MyAngle = Modelica.Units.SI.Angle\n  \"Angle, extended\";\n");
+  // a kind that the New Class sheet hasn't is written only as Extend… does
+  CHECK(op(omc, {{"op", "create_class"}, {"file", (dir / "T.mo").string()}, {"name", "T"}, {"kind", "type"}})["ok"] ==
+        false);
+
   // A name that is taken, a bad name, and a bad kind are refused without touching the disk.
   CHECK(op(omc, {{"op", "create_class"},
                  {"file", (dir / "Pkg" / "A.mo").string()},

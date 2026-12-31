@@ -1,6 +1,6 @@
 model SpeedControl "A PI controller holds a loaded shaft at a speed set point, its torque limited"
   parameter Modelica.Units.SI.AngularVelocity w_ref = 10 "Speed set point";
-  Modelica.Blocks.Sources.Step setpoint(height = w_ref, startTime = 0.5) annotation(
+  Modelica.Blocks.Sources.Step setpoint(height = w_ref, startTime = 0.5, y(unit = "rad/s")) annotation(
     Placement(transformation(origin = {-130, 0}, extent = {{-10, -10}, {10, 10}})));
   Modelica.Blocks.Continuous.LimPID pi(controllerType = Modelica.Blocks.Types.SimpleController.PI, k = 2, Ti = 0.2, yMax = 5, initType = Modelica.Blocks.Types.Init.InitialState) annotation(
     Placement(transformation(origin = {-70, 0}, extent = {{-10, -10}, {10, 10}})));

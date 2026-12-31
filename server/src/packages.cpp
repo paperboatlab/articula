@@ -218,7 +218,7 @@ json op_packages(Omc& omc, const json& in) {
 
 // A model's uses(): each library its top-level class names, with the version it asks for (omc's getUses) and, when
 // this session has that library loaded, the version loaded (`have`: what omc has that Paperboat may not know, such as
-// its own Modelica). `[{name, version, have?}]`.
+// its own Modelica; "" where the library names none). `[{name, version, have?}]`.
 json op_uses(Omc& omc, const json& in) {
   static const std::regex name(R"([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*)");
   const std::string model = in.value("model", "");
@@ -231,9 +231,7 @@ json op_uses(Omc& omc, const json& in) {
   for (const auto& u : parse_value(omc.call("getUses(" + top + ")")).items) {
     if (!u.is_list || u.size() == 0 || !std::regex_match(u[0].atom, name)) continue;
     json one{{"name", u[0].atom}, {"version", u.size() > 1 ? u[1].atom : ""}};
-    if (loaded.contains(u[0].atom))
-      if (const std::string have = text_of(omc.call("getVersion(" + u[0].atom + ")")); !have.empty())
-        one["have"] = have;
+    if (loaded.contains(u[0].atom)) one["have"] = text_of(omc.call("getVersion(" + u[0].atom + ")"));
     out.push_back(one);
   }
   return out;

@@ -569,7 +569,13 @@ export function Workbench(o: WorkbenchProps) {
               />
             </Gutter>
           </IconEditorProvider>
-          {popover && <ComponentPopover component={popover} onClose={() => setPopover(null)} />}
+          {popover && (
+            <ComponentPopover
+              component={popover}
+              onClose={() => setPopover(null)}
+              onSetting={(name, value) => void actions.modify(popover, { [name]: value })}
+            />
+          )}
           {editing && (
             <ComponentDialog
               component={editing}

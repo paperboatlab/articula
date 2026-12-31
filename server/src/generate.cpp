@@ -1720,6 +1720,7 @@ struct Prop {
 };
 struct Port {
   std::string id, unit, modelica;
+  std::string pin = {};  // of a port that is a pin of the board: what the pin does (rig.hpp)
 };
 
 struct Spec {
@@ -1766,6 +1767,10 @@ struct Spec {
   std::vector<std::string> chain_starts, chain_states;  // C++: a place that closes them, and the states there
   std::vector<std::string> place_lines;                 // of eq_lines, those that say where the chains are
   bool events() const { return !discrete_fields.empty() || !relations.empty() || !conditions.empty(); }
+  bool pin_ports() const {  // a port of the block is a pin of the board, which takes Simplicial 0.19.0
+    const auto pin = [](const Port& p) { return !p.pin.empty(); };
+    return std::ranges::any_of(inputs, pin) || std::ranges::any_of(outputs, pin);
+  }
   bool hybrid() const { return events() || !chains.empty(); }
   // Relations inside a nonlinear torn set: the Newton evaluates them as they are, with no event (omc makes one)
   std::vector<std::string> unheld;
@@ -3793,11 +3798,24 @@ std::string props_cpp(const Spec& s) {
 
 std::string ports_cpp(const std::vector<Port>& ports) {
   std::string out;
-  for (std::size_t i = 0; i < ports.size(); ++i)
-    out +=
-        std::string(i ? ", " : "") + "{" + cpp_string(ports[i].id) + ", \"signal\", " + cpp_string(ports[i].unit) + "}";
+  for (std::size_t i = 0; i < ports.size(); ++i) {
+    const Port& p = ports[i];
+    const std::string port = "{" + cpp_string(p.id) + ", \"signal\", " + cpp_string(p.unit) + "}";
+    out += std::string(i ? ", " : "") +
+           (p.pin.empty() ? port : "pin_port(paperboat::PortDef" + port + ", " + cpp_string(p.pin) + ")");
+  }
   return out;
 }
+
+// A board's ports say their pins, so that a flow is wired straight to them and a pin block goes to them.
+constexpr const char* kPinPort = R"cpp(
+// A port that is a pin of the board says what the pin does (Simplicial 0.19.0); an SDK before it has no such field.
+template <class Port>
+Port pin_port(Port port, const char* pin) {
+  if constexpr (requires { port.pin = pin; }) port.pin = pin;
+  return port;
+}
+)cpp";
 
 // start_view() of a model with shapes, after register_model: the numbers move the view without a new export.
 constexpr const char* kStartView = R"(
@@ -3853,7 +3871,7 @@ std::string register_cpp(const Spec& s) {
       (!s.icon.is_null() && !s.icon.empty())
           ? ",\n                                    .view = {.icon = nlohmann::json::parse(about.icon)}"
           : "";
-  return "void register_" + s.id +
+  return std::string(s.pin_ports() ? kPinPort : "") + "void register_" + s.id +
          "(paperboat::Registry& registry, const About& about) {\n  model_numbers = about.numbers;\n" + conns +
          "  registry.add(paperboat::define_object<" + s.cls +
          ">(\n"
@@ -4560,9 +4578,13 @@ std::string ode_cpp(const Spec& s) {
   // input of its step, and a controller's loop through the rig is no algebraic loop.
   const bool sampled = s.pins && !s.states.empty() && s.linear.empty();
   const std::string given = sampled ? "Span(held_)" : "u";  // what the outputs are read under
-  std::string held;  // before the first step: an analog pin floats, another one is high, as with its pull-up on
+  // before the first step: a pin the board drives is low; a card's analog pin floats, another one is high, as with its
+  // pull-up on
+  std::string held;
   for (const auto& in : s.inputs)
-    held += (held.empty() ? "" : ", ") + std::string(in.id.starts_with('A') ? "-1.0" : "-2.0");
+    held += (held.empty() ? "" : ", ") + std::string(!s.open.contains(in.id)  ? "0.0"
+                                                     : in.id.starts_with('A') ? "-1.0"
+                                                                              : "-2.0");
   const std::string pass =
       chained ? chains_cpp(s, inputs, eqs)
               : "Vars eval([[maybe_unused]] double t, [[maybe_unused]] Span x, [[maybe_unused]] Span u,\n"
@@ -4744,7 +4766,14 @@ if(PAPERBOAT_ENGINE_DIR)
   add_subdirectory(${PAPERBOAT_ENGINE_DIR} paperboat EXCLUDE_FROM_ALL)
 else()
   find_package(Paperboat CONFIG REQUIRED)
-endif()
+)" +
+                    std::string(s.pin_ports() ? R"(  if(Paperboat_VERSION AND Paperboat_VERSION VERSION_LESS 0.19)
+    message(FATAL_ERROR "A station whose block has a board's pins takes Paperboat Simplicial 0.19.0 or later, "
+                        "and this is ${Paperboat_VERSION}: update Simplicial")
+  endif()
+)"
+                                              : "") +
+                    R"(endif()
 # The program lands in build/ under every generator (station.toml's run), also multi-config ones.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}")
@@ -4884,13 +4913,83 @@ std::string connectors_toml(const Spec& s) {
   return out;
 }
 
+// A rig's block: each port says its name inside the plate (paperboat-ui's view.icon.names), inputs on the left and
+// outputs on the right, 16 px apart. The board's pins come first, hollow, and below a line what is no pin. The model's
+// drawing is made as small as the room above the line and stands there, between the pins' names.
+nlohmann::json pin_icon(const nlohmann::json& drawing, const std::vector<IconPort>& ports, const Spec& s) {
+  constexpr double kPad = 8, kRow = 16, kLetter = 7.5;  // px: the plate's margin, a port's row, a letter of a name
+  std::vector<IconPort> pins[2], others[2];             // on the left, on the right
+  std::size_t letters = 0;                              // of the longest pin's name
+  for (const bool out : {false, true})
+    for (const Port& p : out ? s.outputs : s.inputs) {
+      IconPort port = *std::ranges::find(ports, p.id, &IconPort::id);
+      port.side = out ? "right" : "left";
+      if (!p.pin.empty()) {
+        port.variant = "hollow";
+        letters = std::max(letters, p.id.size());
+      }
+      (p.pin.empty() ? others : pins)[out].push_back(std::move(port));
+    }
+  const double pin_rows = static_cast<double>(std::max(pins[0].size(), pins[1].size()));
+  const double other_rows = static_cast<double>(std::max(others[0].size(), others[1].size()));
+  const double gap = other_rows > 0 ? 8 : 0, below = kRow * other_rows;
+  const int h = static_cast<int>(std::ceil((kPad + std::max(kRow * pin_rows, 48.0) + gap + below) / 56));
+  const double height = 56.0 * h, above = height - kPad - gap - below;  // a plate's cell is 64 by 56 px
+  const double was_w = 64.0 * drawing.value("w", 1) - 2 * kPad, was_h = 56.0 * drawing.value("h", 1) - 2 * kPad;
+  const double scale = std::min(1.0, (above - 4) / was_h);
+  const int w =
+      std::max(1, static_cast<int>(std::ceil((20 + 2 * kLetter * static_cast<double>(letters) + was_w * scale) / 64)));
+  // on the icon's grid: 0 to 100 in steps of 5
+  const auto grid = [](double v) { return std::clamp(5 * static_cast<int>(std::lround(v / 5)), 0, 100); };
+  const auto x = [&](double was) {
+    const double px = 32.0 * w - was_w * scale / 2 + was / 100 * was_w * scale;
+    return grid(100 * (px - kPad) / (64.0 * w - 2 * kPad));
+  };
+  const auto y = [&](double was) {
+    const double px = 4 + (above - was_h * scale) / 2 + was / 100 * was_h * scale;
+    return grid(100 * (px - kPad) / (height - 2 * kPad));
+  };
+
+  nlohmann::json out = drawing, shapes = nlohmann::json::array(), placed = nlohmann::json::array();
+  for (nlohmann::json shape : drawing.value("g", nlohmann::json::array())) {
+    if (shape.contains("p")) {
+      for (auto& point : shape["p"]) point = {x(point.at(0).get<double>()), y(point.at(1).get<double>())};
+    } else {
+      const double left = shape.value("x", 0.0), top = shape.value("y", 0.0);
+      if (shape.contains("w")) {
+        shape["w"] = std::max(5, x(left + shape.value("w", 0.0)) - x(left));
+        shape["h"] = std::max(5, y(top + shape.value("h", 0.0)) - y(top));
+      }
+      shape["x"] = x(left), shape["y"] = y(top);
+    }
+    shapes.push_back(std::move(shape));
+  }
+  const auto row = [&](std::vector<IconPort>& list, double first) {  // `first`: the px of the first port's row
+    for (std::size_t i = 0; i < list.size(); ++i) {
+      list[i].at = grid(100 * (first + kRow * static_cast<double>(i) - 1) / height);
+      placed.push_back(to_json(list[i]));
+    }
+  };
+  const double pins_at = 4 + (above - kRow * pin_rows) / 2 + kRow / 2;
+  const double others_at = 4 + above + gap + kRow / 2;
+  for (auto& side : pins) row(side, pins_at);
+  for (auto& side : others) row(side, others_at);
+  if (other_rows > 0) {
+    const int line = grid(100 * (4 + above + gap / 2 - kPad) / (height - 2 * kPad));
+    shapes.push_back({{"t", "line"}, {"p", {{0, line}, {100, line}}}, {"stroke", "muted"}, {"weight", "thin"}});
+  }
+  out["w"] = w, out["h"] = h, out["names"] = true, out["g"] = std::move(shapes), out["ports"] = std::move(placed);
+  return out;
+}
+
 std::string descriptor(const Spec& s, bool scene = false) {
   std::string nodes =
       "  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) + ", pos = [260, 0] },\n";
   std::string edges;
   int y = 0;
   for (const auto& p : s.inputs) {
-    // an input of a board's pin with nothing on it reads 0, which drives the pin low: -1 leaves it open
+    if (!p.pin.empty()) continue;  // a pin is wired on the block; with nothing on it the pin is low
+    // a card's pin with nothing on it reads 0: -1 leaves it open
     const bool open = s.open.contains(p.id);
     const std::string from = (open ? "constant-" : "step-") + p.id;
     nodes += "  { id = " + toml_string(from) +
@@ -4926,13 +5025,14 @@ std::string descriptor(const Spec& s, bool scene = false) {
          "\n  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) +
          " },\n]\n\n"
          "# Starter: a step on each input" +
-         (s.open.empty() ? "" : ", -1 on each pin of the board") + ", a graph on each output.\n[graph]\nnodes = [\n" +
-         nodes + "]\nedges = [\n" + edges + "]\n";
+         (s.pins ? " that is no pin of the board" : "") + (s.open.empty() ? "" : ", -1 on each card's pin") +
+         ", a graph on each output.\n[graph]\nnodes = [\n" + nodes + "]\nedges = [\n" + edges + "]\n";
 }
 
 std::string station_toml(const Spec& s, int port) {
   return "[station]\nformat = 0\nname = " + toml_string(s.name) +
-         "\nversion = \"0.1.0\"\nengine = \">=0.1\"\n"
+         "\nversion = \"0.1.0\"\nengine = \">=" + std::string(s.pin_ports() ? "0.19" : "0.1") +
+         "\"\n"
          "language = \"cpp\"\nrun = \"build/paperboat-" +
          s.name + "\"\nport = " + std::to_string(port) + "\ndescriptor = \"descriptor.toml\"\n";
 }
@@ -5844,8 +5944,9 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   // A model with a board is a rig: its station is built from a class that extends it, with a port at each wired pin.
   const Rig rig = rig_of(omc, r.model);
   RigClass wired(omc, rig, r.model);
-  components.insert(components.end(), rig.variables.begin(), rig.variables.end());  // the ports, in the board's order
-  std::string model = unfolded.model;                                               // what the station is built from
+  // the ports, in the board's order, before the model's own inputs and outputs
+  components.insert(components.begin(), rig.variables.begin(), rig.variables.end());
+  std::string model = unfolded.model;  // what the station is built from
   Spec spec = equations(wired.around(model), unfolded.fixed);
   if (spec.ode_blocker && model != r.model) {
     // Kept a parameter, a structural if-equation stays one, and the model can't be an ODE: it can as it was,
@@ -5855,8 +5956,9 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     if (Spec as_was = equations(wired.around(r.model), all); !as_was.ode_blocker)
       spec = std::move(as_was), model = r.model;
   }
-  for (Port& port : spec.outputs)
-    if (const auto at = rig.ports.find(port.modelica); at != rig.ports.end()) port.id = at->second;
+  for (auto* ports : {&spec.inputs, &spec.outputs})
+    for (Port& port : *ports)
+      if (const auto at = rig.pins.find(port.id); at != rig.pins.end()) port.pin = at->second;
   spec.pins = rig.board;
   spec.open = rig.open;
   const OmValue description = parse_value(omc.call("getClassComment(" + r.model + ")"));
@@ -5899,7 +6001,9 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
     const std::vector<IconPort> causal_ports = quantise_ports(causal_raw, port_notice, imp.extent);
     spec.icon = imp.icon;
     spec.icon.erase("ports");
-    if (!causal_ports.empty()) {
+    if (spec.pin_ports()) {
+      spec.icon = pin_icon(spec.icon, causal_ports, spec);
+    } else if (!causal_ports.empty()) {
       nlohmann::json p_arr = nlohmann::json::array();
       for (const auto& p : causal_ports) p_arr.push_back(to_json(p));
       spec.icon["ports"] = std::move(p_arr);
@@ -6023,19 +6127,24 @@ GenerateResult generate(Omc& omc, const GenerateOptions& o) {
   if (!o.dry && std::ranges::find(r.written, fs::path("descriptor.toml")) == r.written.end()) {
     const std::string text = read_file(r.out / "descriptor.toml"), end = "[" + toml_string(spec.name + "-1") + ", \"";
     std::string gone;
-    std::set<std::string> known;
-    for (const auto* ports : {&spec.inputs, &spec.outputs})
-      for (const auto& p : *ports) known.insert(p.id);
+    std::set<std::string> said;
     for (auto at = text.find(end); at != std::string::npos; at = text.find(end, at)) {
+      // an edge goes into an input (`to = […]`) and out of an output; a board's pin is one of the two
+      const std::size_t word = at ? text.find_last_not_of(" =", at - 1) : std::string::npos;
+      const bool to = word != std::string::npos && word > 0 && text.compare(word - 1, 2, "to") == 0;
       at += end.size();
       const std::string port = text.substr(at, text.find('"', at) - at);
-      if (known.insert(port).second) gone += (gone.empty() ? "" : ", ") + port;
+      if (std::ranges::find(to ? spec.inputs : spec.outputs, port, &Port::id) ==
+              (to ? spec.inputs : spec.outputs).end() &&
+          said.insert(port).second)
+        gone += (gone.empty() ? "" : ", ") + port;
     }
     if (spec.pins && text.find("\"pins\"") == std::string::npos)
       r.notices.push_back("descriptor.toml is kept as it was: add \"pins\" to its import, for the board's pin blocks");
     if (!gone.empty())
       r.notices.push_back("descriptor.toml is kept as it was, and wires " + gone +
-                          ", which the model no longer has: change it there, or delete the file and generate again");
+                          ", which the model no longer has that way: change it there, or delete the file and generate "
+                          "again");
   }
   write(r, "README.md", readme(spec, r), true);
   progress("generate", 1);

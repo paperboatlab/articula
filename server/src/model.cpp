@@ -169,8 +169,9 @@ json op_icon(Omc& omc, const json& in) {
   json out = imp.to_json();
   out["art"] = imp.art;
   if (cls.starts_with("PaperboatHardware.")) {  // a board's part is drawn from its picture
-    if (const BoardLibrary boards = installed_boards(); boards.pictures.contains(cls))
-      out["picture"] = boards.pictures.at(cls);
+    const BoardLibrary boards = installed_boards();
+    if (boards.pictures.contains(cls)) out["picture"] = boards.pictures.at(cls);
+    if (boards.kinds.contains(cls)) out["kinds"] = boards.kinds.at(cls);  // its card lists what a pin can do
     // a new one is called after the board, "uno", not by a letter and a number
     if (const std::string named = text_of(omc.call("getDefaultComponentName(" + cls + ")")); !named.empty())
       out["named"] = named;

@@ -1,4 +1,5 @@
 // Generated stations compiled and run: torn sets, events, initial equations, shapes, external C functions, MSL tables.
+#include "../src/rig.hpp"
 #include "support.hpp"
 #include "articula/guard.hpp"
 
@@ -621,7 +622,8 @@ namespace solve = toolkit::solve;
 using toolkit::Model;
 using toolkit::NumericModel;
 enum class Kind { Source };
-struct Port { std::string id = {}, kind = {}, unit = {}; };
+struct Port { std::string id = {}, kind = {}, unit = {}, pin = {}; };
+using PortDef = Port;
 struct BlockDef { std::string type = {}, label = {}; Kind kind = Kind::Source; std::vector<Port> inputs = {}, outputs = {}; std::vector<int> params = {}; bool feedthrough = false; };
 struct PropDef { std::string id = {}; double default_value = 0; std::string unit = {}; };
 struct ObjectDef { std::string type = {}, label = {}, role = {}; std::vector<PropDef> props = {}; std::vector<int> links = {}; BlockDef block = {}; std::string description = {}; };
@@ -3916,6 +3918,19 @@ amps = 0.02
 [pins]
 digital = ["D2", "D3", "D9", "D10"]
 analog = ["A0"]
+pwm = ["D9", "D10"]
+)";
+
+// A board whose PWM pins switch 100 times a second.
+constexpr std::string_view kSwitchingBoard = R"(name = "Chopper"
+volts = 5
+bits = 10
+amps = 0.02
+pwm_hz = { D3 = 100, D9 = 100 }
+
+[pins]
+digital = ["D3", "D4", "D9"]
+pwm = ["D3", "D9"]
 )";
 
 // `Ideal` is the same motor on an ideal source: the pin's 25 Ω into the driver's 100 kΩ leave its input that much short.
@@ -3971,17 +3986,35 @@ constexpr std::string_view kRigs = R"(package Rigs
     connect(board.D10, driver.in1);
   end Moved;
 
-  model Button "from D9 to ground, pressed from 1 s on"
-    PaperboatHardware.Uno board;
+  model Button "from D9 to ground, pressed from 1 s on, and D10 read back at A0"
+    PaperboatHardware.Uno board(pinD9(kind = PaperboatHardware.Kind.pullup_in));
     Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
     Modelica.Blocks.Sources.BooleanStep finger(startTime = 1);
+    Modelica.Electrical.Analog.Basic.Resistor link(R = 1000);
     Modelica.Electrical.Analog.Basic.Ground ground;
   equation
     connect(board.D9, press.p);
     connect(press.n, board.GND);
+    connect(board.D10, link.p);
+    connect(link.n, board.A0);
     connect(finger.y, press.control);
     connect(board.GND, ground.p);
   end Button;
+
+  model Lamp "D9 switches a load, and D4 reads it back"
+    PaperboatHardware.Chopper board;
+    Modelica.Electrical.Analog.Basic.Resistor load(R = 1000);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(board.D9, load.p);
+    connect(board.D4, load.p);
+    connect(load.n, board.GND);
+    connect(board.GND, ground.p);
+  end Lamp;
+
+  model Steady "D9 on or off, as a digital output"
+    extends Lamp(board(pinD9(kind = PaperboatHardware.Kind.digital_out)));
+  end Steady;
 
   model Ideal
     Modelica.Blocks.Interfaces.RealInput D9;
@@ -4040,7 +4073,7 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
   { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
-  const Toolkit rover("rig-station", {{"uno", std::string(kRigBoard)}});
+  const Toolkit rover("rig-station", {{"uno", std::string(kRigBoard)}, {"chopper", std::string(kSwitchingBoard)}});
   const SetEnv home("PAPERBOAT_HOME", rover.home.string());
   const fs::path dir = fs::temp_directory_path() / "articula-rig-station-test";
   fs::remove_all(dir);
@@ -4055,23 +4088,45 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   exported("Moved", "moved");
   exported("Ideal", "ideal");
   exported("Button", "button");
+  exported("Lamp", "lamp");
 
   const std::string bench = read_text(dir / "bench" / "descriptor.toml");
   CHECK(bench.find(R"(import = ["signal", "math", "board", "pins"])") != std::string::npos);
-  // each wired pin is an input, held at -1, and an output; the encoder's speed is named after its pin a
-  CHECK(bench.find(R"({ id = "constant-D9", type = "constant", params = { value = -1 })") != std::string::npos);
-  CHECK(bench.find(R"({ id = "constant-A0", type = "constant")") != std::string::npos);
-  CHECK(bench.find("type = \"step\"") == std::string::npos);
-  for (const char* edge : {R"(to = ["bench-1", "D9"])", R"(from = ["bench-1", "D9"])", R"(from = ["bench-1", "D2"])",
-                           R"(from = ["bench-1", "A0"])"})
+  // a wired pin is one port, the way it goes: nothing is wired into D9 for the flow, A0 and the encoder's speed, named
+  // after its pin a, are read
+  for (const char* edge : {R"(from = ["bench-1", "A0"])", R"(from = ["bench-1", "D2"])"})
     CHECK(bench.find(edge) != std::string::npos);
-  for (const char* none : {R"("D3")", R"("D10")", R"("V5")"}) CHECK(bench.find(none) == std::string::npos);
-  const std::string moved = read_text(dir / "moved" / "descriptor.toml");
-  CHECK(moved.find(R"(to = ["moved-1", "D10"])") != std::string::npos);
-  CHECK(moved.find(R"("D9")") == std::string::npos);
+  for (const char* none : {"constant", "\"step\"", R"("D9")", R"("D3")", R"("D10")", R"("V5")"})
+    CHECK(bench.find(none) == std::string::npos);
+  const std::string code = read_text(dir / "bench" / "domain" / "model.cpp");
+  CHECK(code.find(R"(pin_port(paperboat::PortDef{"D9", "signal", ""}, "pwm_out"))") != std::string::npos);
+  CHECK(code.find(R"(pin_port(paperboat::PortDef{"A0", "signal", ""}, "analog_in"))") != std::string::npos);
+  CHECK(read_text(dir / "moved" / "domain" / "model.cpp").find(R"({"D10", "signal", ""}, "pwm_out"))") !=
+        std::string::npos);
+  CHECK(read_text(dir / "bench" / "station.toml").find("engine = \">=0.19\"") != std::string::npos);
+  CHECK(read_text(dir / "bench" / "CMakeLists.txt").find("Paperboat_VERSION VERSION_LESS 0.19") != std::string::npos);
+  // the block: the pins with their names, hollow, and what is no pin below a line
+  const auto icon = nlohmann::json::parse(read_text(dir / "bench" / "model.json")).at("icon");
+  INFO(icon.dump());
+  CHECK(icon.at("names") == true);
+  CHECK(icon.at("h") == 2);
+  std::vector<std::string> ports;
+  for (const auto& port : icon.at("ports"))
+    ports.push_back(port.at("id").get<std::string>() + " " + port.at("side").get<std::string>() + " " +
+                    std::to_string(port.at("at").get<int>()) + " " + port.value("variant", ""));
+  CHECK(ports == std::vector<std::string>{"D9 left 40 hollow", "A0 right 40 hollow", "D2 right 90 "});
+  CHECK(icon.at("g").back().at("p") == nlohmann::json{{0, 85}, {100, 85}});
   const std::string ideal = read_text(dir / "ideal" / "descriptor.toml");
   CHECK(ideal.find("\"pins\"") == std::string::npos);
   CHECK(ideal.find("constant") == std::string::npos);
+  CHECK(read_text(dir / "ideal" / "station.toml").find("engine = \">=0.1\"") != std::string::npos);
+  // a kept starter's wire out of a pin that the board now drives is said
+  const std::string kept = read_text(dir / "moved" / "descriptor.toml");
+  std::ofstream(dir / "moved" / "descriptor.toml")
+      << kept << "# { from = [\"moved-1\", \"D10\"], to = [\"graph-D2\", \"in\"] },\n";
+  const auto again = exported("Moved", "moved");
+  CHECK_THAT(Catch::Detail::stringify(again.notices),
+             Catch::Matchers::ContainsSubstring("wires D10, which the model no longer has that way"));
 
   CHECK_THROWS_WITH(exported("Two", "two"), Catch::Matchers::ContainsSubstring("two boards, board and second"));
   CHECK_THROWS_WITH(exported("Both", "both"),
@@ -4082,19 +4137,27 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Lost.mo", .model = "Lost", .out = dir / "lost"}),
                     Catch::Matchers::ContainsSubstring("A board comes with its toolkit"));
 
-  const auto on = port_values(dir / "bench", R"({"D9", 0.6}, {"A0", -1.0})");
+  const auto on = port_values(dir / "bench", R"({"D9", 0.6})");
   const auto source = port_values(dir / "ideal", R"({"D9", 0.6})");
   CHECK(on.at("D2") == Catch::Approx(source.at("D2")).epsilon(1e-12));
   CHECK(on.at("D2") > 10);
-  CHECK(on.at("D9") == 1.0);  // what the board reads at the pin it drives
   CHECK(on.at("A0") == Catch::Approx(511.0 / 1023));
-  const auto open = port_values(dir / "bench", R"({"D9", -1.0}, {"A0", -1.0})");
-  CHECK(open.at("D2") == 0.0);
-  CHECK(open.at("D9") == 0.0);
-  // -2 is the pull-up: the reading is the level on the pin, high until the button is pressed
-  CHECK(port_values(dir / "button", R"({"D9", -2.0})", 0.5).at("D9") == 1.0);
-  CHECK(port_values(dir / "button", R"({"D9", -2.0})", 2.0).at("D9") == 0.0);
-  CHECK(port_values(dir / "button", R"({"D9", -1.0})", 0.5).at("D9") == 0.0);
+  CHECK(port_values(dir / "bench", R"({"D9", 0.0})").at("D2") == 0.0);
+  // with its pull-up a pin gives the level on it, high until the button is pressed
+  const auto before = port_values(dir / "button", R"({"D10", 1.0})", 0.5);
+  CHECK(before.at("D9") == 1.0);
+  CHECK(before.at("A0") == 1.0);
+  CHECK(port_values(dir / "button", R"({"D10", 0.0})", 2.0).at("D9") == 0.0);
+  CHECK(port_values(dir / "button", R"({"D10", 0.0})", 2.0).at("A0") == 0.0);
+  // a switching pin: 2.5 ms on in each 10 ms for a quarter
+  CHECK(port_values(dir / "lamp", R"({"D9", 0.25})", 2.002).at("D4") == 1.0);
+  CHECK(port_values(dir / "lamp", R"({"D9", 0.25})", 2.006).at("D4") == 0.0);
+  CHECK(port_values(dir / "lamp", R"({"D9", 1.0})", 2.006).at("D4") == 1.0);
+  // only a PWM output keeps a period: not a pin that nothing is wired to, nor one that is only on or off
+  CHECK_THAT(mo::rig_of(omc, "Rigs.Lamp").modifiers,
+             Catch::Matchers::ContainsSubstring("pinD3(hz = 0)") && !Catch::Matchers::ContainsSubstring("pinD9(hz"));
+  CHECK_THAT(mo::rig_of(omc, "Rigs.Steady").modifiers,
+             Catch::Matchers::ContainsSubstring("then 1.0 else 0.0), hz = 0)"));
   // with states, a pin is read from the step before, as on a board: a controller's loop through the rig is no algebraic
   // loop. Without them, a button's level follows its pin in the step
   CHECK(read_text(dir / "bench" / "domain" / "model.cpp").find("feedthrough() const override { return false; }") !=
@@ -4103,20 +4166,22 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
         std::string::npos);
   if (std::getenv("Paperboat_DIR") &&
       std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    // wired straight to the pin and the encoder's speed
     std::ofstream(dir / "loop.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
     {"id": "bench-1", "type": "bench", "pos": [0, 0], "params": {}},
     {"id": "want", "type": "constant", "pos": [0, 100], "params": {"value": 5}},
     {"id": "error", "type": "sum", "pos": [100, 100], "params": {"signs": "+-"}},
     {"id": "pid", "type": "pid", "pos": [200, 100], "params": {"kp": 0.03, "ki": 0.5, "u_min": 0, "u_max": 1}},
-    {"id": "drive", "type": "pwm_out", "pos": [300, 100], "params": {"pin": "D9"}},
-    {"id": "shaft", "type": "encoder", "pos": [300, 200], "params": {"a": "D2", "b": "D3"}},
-    {"id": "open", "type": "constant", "pos": [0, 300], "params": {"value": -1}},
     {"id": "graph-speed", "type": "graph", "pos": [400, 200], "params": {}}],
-  "edges": [{"from": ["want", "y"], "to": ["error", "a"]}, {"from": ["shaft", "speed"], "to": ["error", "b"]},
-    {"from": ["error", "y"], "to": ["pid", "e"]}, {"from": ["pid", "u"], "to": ["drive", "u"]},
-    {"from": ["drive", "sim"], "to": ["bench-1", "D9"]}, {"from": ["bench-1", "D2"], "to": ["shaft", "sim"]},
-    {"from": ["open", "y"], "to": ["bench-1", "A0"]}, {"from": ["shaft", "speed"], "to": ["graph-speed", "in"]}]},
+  "edges": [{"from": ["want", "y"], "to": ["error", "a"]}, {"from": ["bench-1", "D2"], "to": ["error", "b"]},
+    {"from": ["error", "y"], "to": ["pid", "e"]}, {"from": ["pid", "u"], "to": ["bench-1", "D9"]},
+    {"from": ["bench-1", "D2"], "to": ["graph-speed", "in"]}]},
   "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
+    // an SDK before 0.19.0 builds it too once its CMakeLists.txt doesn't ask for that one, with ports that say no pin
+    std::string lists = read_text(dir / "bench" / "CMakeLists.txt");
+    const auto from = lists.find("  if(Paperboat_VERSION AND"), to = lists.find("  endif()\n", from);
+    REQUIRE(from != std::string::npos);
+    std::ofstream(dir / "bench" / "CMakeLists.txt") << lists.erase(from, to + 10 - from);
     const auto y = run_station(dir / "bench", "bench", dir / "loop.psf", "graph-speed");
     REQUIRE_FALSE(y.empty());
     CHECK(y.rbegin()->second == Catch::Approx(5).margin(0.1));

@@ -5,6 +5,8 @@ import { say } from "../messages.ts";
 
 /** The server holds a request whole in memory, so a file goes in parts of this size. */
 const PART = 2 * 1024 * 1024;
+/** The largest file a drop brings: kDropMax in server/src/files.cpp. */
+const DROP_MAX = 2 ** 31;
 
 // The class a .mo file holds: the first one after its comments and its `within`.
 const HEAD =
@@ -54,6 +56,11 @@ async function secondOf(name: string, file: File | null, folders: Folders) {
 
 export function dropWrite(root: string, headers: () => Record<string, string>): DropWrite {
   return async (path, file, job) => {
+    // its size is known before anything is sent: one over the limit is refused here, not after it was copied
+    if (file && file.size > DROP_MAX) {
+      const { id, title } = say("articula.msg.drop-too-large");
+      throw Object.assign(new Error(title), { reason: "refused", msg: id });
+    }
     const drop = underway.get(job.signal) ?? { folders: dropped, made: new Set<string>() };
     underway.set(job.signal, drop);
     const cut = path.lastIndexOf("/");

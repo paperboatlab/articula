@@ -74,6 +74,39 @@ test("files and a folder dropped on Files from this computer are copied in, and 
   }
 });
 
+test("a dropped file over 2 GiB is refused at once, before any of it is sent", { skip, timeout: 300_000 }, async () => {
+  const tmp = tempDir("articula-toobig-");
+  const work = path.join(tmp, "work"),
+    outside = path.join(tmp, "outside"),
+    big = path.join(outside, "camera.mp4");
+  fs.mkdirSync(path.join(work, "meshes"), { recursive: true });
+  fs.writeFileSync(path.join(work, "meshes/README.md"), "beside it");
+  fs.mkdirSync(outside, { recursive: true });
+  // 2 GiB and a byte, a sparse file: nothing of it is on the disk
+  fs.writeFileSync(big, "");
+  fs.truncateSync(big, 2 ** 31 + 1);
+  const { page, close } = await startApp(work, tmp);
+  try {
+    const meshes = page.locator(`.side-files [role=treeitem][data-path="${path.join(work, "meshes")}"]`);
+    await meshes.waitFor({ timeout: 120_000 });
+    let asked = 0;
+    page.on("request", (r) => {
+      if (r.url().includes("api/add?")) asked++;
+    });
+    const cdp = await page.context().newCDPSession(page);
+    const box = (await meshes.boundingBox())!;
+    const where = { x: box.x + 40, y: box.y + box.height / 2 };
+    const data = { items: [], files: [big], dragOperationsMask: 1 };
+    for (const type of ["dragEnter", "dragOver", "drop"] as const)
+      await cdp.send("Input.dispatchDragEvent", { type, ...where, data });
+    await page.locator(".toast", { hasText: "too large: 2 GiB at most" }).waitFor({ timeout: 60_000 });
+    assert.equal(asked, 0, "nothing of it was sent");
+    assert.ok(!fs.existsSync(path.join(work, "meshes/camera.mp4")));
+  } finally {
+    await close();
+  }
+});
+
 test("a dropped .mo file or package folder whose name is taken is left out, and said; the rest goes in", {
   skip,
   timeout: 300_000,

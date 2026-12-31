@@ -87,7 +87,7 @@ test("Plotting (#119): the runs as cards, one plot with chips, an x–y plot, CS
     ]);
     const csv = fs.readFileSync(await download.path(), "utf8");
     assert.equal(download.suggestedFilename(), "Decay-run2.csv");
-    assert.match(csv.split("\n")[0]!, /^time \(run 2 · k=1\),x \(run 2 · k=1\)/);
+    assert.match(csv.split("\n")[0]!, /^time \(run 2 · k=1\) \(s\),x \(run 2 · k=1\)/);
     // kept for the model across reload
     await page.reload();
     await page.waitForFunction(() => document.querySelector(".notch-peek")?.textContent === "balanced", null, {

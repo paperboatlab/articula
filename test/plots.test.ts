@@ -123,7 +123,7 @@ test("a run that has a variable in another unit stays out of its plot, and is sa
   // the CSV has the runs in the order the plots name them
   assert.match(
     await csv(time, runs, figure),
-    /^time \(run 2\),x \(run 2\),v \(run 2\),time \(run 3\),.*,v \(run 1\)\n/,
+    /^time \(run 2\) \(s\),x \(run 2\) \(rad\/s\),v \(run 2\),time \(run 3\) \(s\),.*,v \(run 1\)\n/,
   );
   // one run alone is all in its own units
   assert.deepEqual(otherUnits(time, runs, choose(NO_FIGURE, [1])), []);
@@ -254,7 +254,7 @@ test("another in the place of a variable: the runs that lack it have that one in
   );
   assert.equal(
     (await csv(plot, runs, choose(NO_FIGURE, [1, 2]))).split("\n")[0],
-    "time (run 1),load.w (run 1),i (run 1),time (run 2),rotor.w (run 2),i (run 2)",
+    "time (run 1) (s),load.w (run 1),i (run 1),time (run 2) (s),rotor.w (run 2),i (run 2)",
   );
   // one that was plotted by itself is no longer; another in its place is asked first; it goes with the variable
   assert.deepEqual(putFor({ ...W, picks: ["load.w", "rotor.w"] }, "load.w", "rotor.w").picks, ["load.w"]);
@@ -273,7 +273,7 @@ test("a figure's CSV: per run its time and variables, side by side", async () =>
   const runs = [run(1), { ...run(2, { k: 1 }, 2), t: [0, 0.5, 1], series: { x: [1, 1.5, 2], v: [0, null, -2] } }];
   assert.equal(
     await csv({ name: "Plot 1", kind: "time", picks: ["x"] }, runs, choose(NO_FIGURE, [1, 2])),
-    "time (run 1),x (run 1),time (run 2 · k=1),x (run 2 · k=1)\n0,1,0,1\n1,1,0.5,1.5\n,,1,2\n",
+    "time (run 1) (s),x (run 1),time (run 2 · k=1) (s),x (run 2 · k=1)\n0,1,0,1\n1,1,0.5,1.5\n,,1,2\n",
   );
   assert.equal(
     await csv({ name: "Plot 2", kind: "xy", picks: ["x", "v"] }, runs, alone(2)),
@@ -283,7 +283,7 @@ test("a figure's CSV: per run its time and variables, side by side", async () =>
   const odd = [{ ...run(1), series: { "x[1,2]": [1, 2], 'a"b': [3, null] } }];
   assert.equal(
     await csv({ name: "Plot 3", kind: "time", picks: ["x[1,2]", 'a"b'] }, odd, alone(1)),
-    'time (run 1),"x[1,2] (run 1)","a""b (run 1)"\n0,1,3\n1,2,\n',
+    'time (run 1) (s),"x[1,2] (run 1)","a""b (run 1)"\n0,1,3\n1,2,\n',
   );
 });
 

@@ -9,11 +9,9 @@
 
 import {
   Banner,
-  Dialog as KitDialog,
   DocsScope,
   HelpScope,
   hubsWindow,
-  Key,
   NoConnection,
   type NotchHandle,
   type NotchOwner,
@@ -26,8 +24,8 @@ import {
 import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import { GoneBanner } from "@paperboatlab/ui/files";
-import { HubGone } from "@paperboatlab/ui/hub";
 import {
+  AccessEnded,
   type LoadedSettings,
   loadSettings,
   Morph,
@@ -249,7 +247,9 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   });
   const ended = useAccessEnded(actions.live, cut);
   const takenBy = useTakenOutBy(ended);
-  const [readTakenOut, setReadTakenOut] = useState(false);
+  // the window that says so was closed: the line over the page goes on saying it
+  const [readEnded, setReadEnded] = useState(false);
+  useEffect(() => void (ended || setReadEnded(false)), [ended]);
   // another server answers there: ServerGone says so, and nothing typed here goes on
   const [replaced, setReplaced] = useState(false);
   useEffect(() => onServerReplaced(() => setReplaced(true), SERVER), []);
@@ -843,19 +843,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
             {/* a shared hub's server is out of reach, or it lets this page in no more */}
             <NoConnection up={!cut || ended || replaced} onTry={() => omc.tryNow()} />
             {ended && !replaced && <Banner float>{endedWords()}</Banner>}
-            {takenBy !== undefined && !readTakenOut && (
-              <KitDialog
-                type="question"
-                title="Taken out of this hub"
-                onClose={() => setReadTakenOut(true)}
-                actions={
-                  <Key kind="primary" onClick={() => setReadTakenOut(true)}>
-                    Close
-                  </Key>
-                }
-              >
-                <HubGone by={takenBy} />
-              </KitDialog>
+            {ended && !replaced && takenBy !== undefined && !readEnded && (
+              <AccessEnded by={takenBy ?? undefined} onClose={() => setReadEnded(true)} />
             )}
             {elsewhere && unsaved && (
               <OtherPlace

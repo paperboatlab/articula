@@ -103,6 +103,11 @@ test("a page that the hub lets in no more says so on the diagram, in place of a 
   await says.waitFor({ timeout: 20_000 });
   assert.equal(await banner(page).count(), 0, "and not that typing goes on");
   assert.equal(await page.getByRole("button", { name: "Try now" }).count(), 0);
+  // the window every app shows, with the key back in; closed, what is behind it stays to be read and copied
+  const dialog = page.getByRole("dialog", { name: "Access ended" });
+  await dialog.getByRole("button", { name: "Sign in, in a new tab" }).waitFor();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
   // the text says the same, and takes no more
   await page.getByRole("radio", { name: "Text" }).click();
   await page.locator(".stage-text").getByText("Access ended.").waitFor({ timeout: 20_000 });
@@ -167,7 +172,10 @@ test("signed out and in again in another tab: back in the page, the text goes on
   await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
   const ended = page.locator(".stage-text [role=status]", { hasText: "Access ended." });
   await ended.waitFor({ timeout: 20_000 });
+  const dialog = page.getByRole("dialog", { name: "Access ended" });
+  await dialog.waitFor();
   await signInElsewhere(page, hub.front);
+  await dialog.waitFor({ state: "detached" }); // nobody closed it: it goes by itself
   await page.getByText("Access ended.").first().waitFor({ state: "detached" }); // in the text and over the page
   await typeAfter(page, "// The rod", "// typed after signing in again");
   assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));

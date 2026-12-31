@@ -5,15 +5,15 @@
 #include "shared.hpp"
 #include "state.hpp"
 
-#include <cerrno>
 #include <charconv>
-#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <fstream>
 #include <list>
 #include <optional>
 #include <system_error>
+
+#include <paperboat/files/drop.hpp>
 
 #include "common.hpp"
 #include "articula/draw.hpp"
@@ -1395,53 +1395,31 @@ json op_save_screenshot(const std::string& name, const std::string& bytes) {
 
 namespace {
 
-constexpr std::uint64_t kDropMax = std::uint64_t{2} << 30;  // a video from a lab camera, not a disk image
-// a half left by a window that closed midway goes with the next drop into its folder, an hour on
-constexpr auto kHalfKept = std::chrono::hours(1);
-constexpr std::string_view kHalf = ".pb-drop-", kPart = ".part";
+constexpr std::string_view kDropAppFolder = ".articula";
 
-// Whether a drop may take or leave the name `rel`: no way up or aside, no control character, and nothing of Git's (its
-// hooks and settings run on this computer) or of what Paperboat and Articula keep, in any case.
-bool drop_name(const std::string& rel) {
-  if (rel.empty()) return false;
-  for (std::size_t from = 0; from <= rel.size();) {
-    const std::size_t to = std::min(rel.find('/', from), rel.size());
-    std::string part = rel.substr(from, to - from);
-    if (part.empty() || part == "." || part == "..") return false;
-    for (char& c : part) {
-      const auto byte = static_cast<unsigned char>(c);
-      if (byte < 0x20 || byte == 0x7f || c == '\\') return false;
-      c = static_cast<char>(std::tolower(byte));
-    }
-    if (part == ".git" || part == ".paperboat" || part == ".articula") return false;
-    from = to + 1;
-  }
-  return true;
-}
-
-std::optional<std::uint64_t> number(const std::string& text) {
+std::optional<std::uint64_t> drop_number(const std::string& text) {
   std::uint64_t value = 0;
   const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
   return error == std::errc() && !text.empty() && end == text.data() + text.size() ? std::optional(value)
                                                                                    : std::nullopt;
 }
 
-bool upload_id(const std::string& id) {
-  return id.size() >= 8 && id.size() <= 64 && std::all_of(id.begin(), id.end(), [](char c) {
-           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-';
-         });
-}
-
-// The halves in `folder`, where `file` is, that nobody writes any more.
-void sweep(const files::Beneath& file, const fs::path& folder) {
-  std::error_code ec;
-  const auto old = fs::file_time_type::clock::now() - kHalfKept;
-  for (const auto& entry : fs::directory_iterator(folder, ec)) {
-    const std::string name = entry.path().filename().string();
-    if (!name.starts_with(kHalf) || !name.ends_with(kPart)) continue;
-    std::error_code gone;
-    if (const auto at = entry.last_write_time(gone); !gone && at < old) file.beside(name).remove();
+json drop_reply(const Place& p, const std::string& rel, const files::DropResult& r, bool stop = false) {
+  switch (r.status) {
+    case files::DropStatus::ok: return stop ? json::object() : json{{"path", rel}};
+    case files::DropStatus::partial: return json::object();
+    case files::DropStatus::bad_name: throw say("articula.msg.drop-name", {{"name", rel}});
+    case files::DropStatus::outside:
+      throw say("articula.msg.outside-workspace", {{"path", rel}, {"root", p.root.string()}});
+    case files::DropStatus::bad_id: throw say("articula.msg.bad-request", {{"why", "an upload's id"}});
+    case files::DropStatus::bad_range: throw say("articula.msg.bad-request", {{"why", "more than the file's size"}});
+    case files::DropStatus::too_large: throw say("articula.msg.drop-too-large");
+    case files::DropStatus::exists: throw say("articula.msg.drop-exists", {{"name", rel}});
+    case files::DropStatus::broken: throw say("articula.msg.drop-broken", {{"name", rel}});
+    case files::DropStatus::unwritten:
+      throw say("articula.msg.cannot-write", {{"path", rel}, {"why", r.error.message()}});
   }
+  throw say("articula.msg.cannot-write", {{"path", rel}, {"why", r.error.message()}});
 }
 
 }  // namespace
@@ -1450,70 +1428,18 @@ json op_drop(const Drop& drop, const std::string& bytes) {
   const Place p = current_place();
   if (p.kind.empty()) throw say("articula.msg.no-folder-open");
   const std::string& rel = drop.path;
-  if (!drop_name(rel)) throw say("articula.msg.drop-name", {{"name", rel}});
+  if (!files::drop_name(rel, kDropAppFolder)) throw say("articula.msg.drop-name", {{"name", rel}});
   if (p.example)
     throw say("articula.msg.example-read-only",
               {{"name", p.example->name.empty() ? p.root.filename().string() : p.example->name}});
-  const fs::path file = refuse_outside_workspace(p.root / rel);
-  // and by the names of the place itself: a link in the folder may lead into what a drop never touches
-  const std::string place = in_root(file);
-  if (!drop_name(place)) throw say("articula.msg.drop-name", {{"name", rel}});
-  refuse_in_example(file);
-  const auto exists = [&] { return say("articula.msg.drop-exists", {{"name", rel}}); };
-  const auto unwritten = [&](const std::error_code& why) {
-    return say("articula.msg.cannot-write", {{"path", rel}, {"why", why.message()}});
-  };
-  try {
-    // beneath the folder and through no link: what is written is the place whose names were just read
-    const files::Beneath to = files::Beneath::under(real_path(workspace_root()), place);
-    if (drop.folder) {
-      if (to.what() != files::Beneath::What::nothing || !to.make_folder()) throw exists();
-      return {{"path", rel}};
-    }
-    if (!upload_id(drop.id)) throw say("articula.msg.bad-request", {{"why", "an upload's id"}});
-    // the parts go into a hidden file beside the one it becomes: this server holds a request whole in memory
-    const files::Beneath half = to.beside(std::string(kHalf) + drop.id + std::string(kPart));
-    if (drop.stop) {
-      half.remove();
-      return json::object();
-    }
-    const auto begin = number(drop.at), size = number(drop.size);
-    if (!begin || !size) throw say("articula.msg.bad-request", {{"why", "at and size"}});
-    if (*size > kDropMax) throw say("articula.msg.drop-too-large");
-    if (*begin > *size || bytes.size() > *size - *begin)
-      throw say("articula.msg.bad-request", {{"why", "more than the file's size"}});
-    if (to.what() != files::Beneath::What::nothing) {
-      if (*begin) half.remove();
-      throw exists();
-    }
-    if (*begin == 0) {
-      to.make_parents();
-      sweep(to, file.parent_path());
-    } else if (half.what() != files::Beneath::What::file || half.bytes() != *begin) {
-      half.remove();
-      throw say("articula.msg.drop-broken", {{"name", rel}});
-    }
-    errno = 0;
-    std::ofstream out = half.write(*begin > 0);
-    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    out.close();
-    if (!out) {
-      const std::error_code why(errno, std::generic_category());
-      half.remove();
-      throw unwritten(why);
-    }
-    if (*begin + bytes.size() < *size) return json::object();
-    // whole, and only now under its name: never over one that came meanwhile
-    if (!half.rename_new(to)) {
-      half.remove();
-      throw exists();
-    }
-    return {{"path", rel}};
-  } catch (const files::Refused&) {
-    throw say("articula.msg.outside-workspace", {{"path", rel}, {"root", p.root.string()}});
-  } catch (const fs::filesystem_error& e) {
-    throw unwritten(e.code());
-  }
+  const fs::path parent = real_path((p.root / rel).parent_path());
+  if (at_or_inside(parent, real_path(p.root))) refuse_in_example(parent);
+  if (drop.folder) return drop_reply(p, rel, files::drop_folder(p.root, rel, kDropAppFolder));
+  if (drop.stop) return drop_reply(p, rel, files::drop_stop(p.root, rel, drop.id, kDropAppFolder), true);
+  if (!files::drop_upload_id(drop.id)) throw say("articula.msg.bad-request", {{"why", "an upload's id"}});
+  const auto begin = drop_number(drop.at), size = drop_number(drop.size);
+  if (!begin || !size) throw say("articula.msg.bad-request", {{"why", "at and size"}});
+  return drop_reply(p, rel, files::drop_part(p.root, rel, {drop.id, *begin, *size, bytes}, kDropAppFolder));
 }
 
 json op_added() { return {{"made", true}}; }
@@ -1522,7 +1448,8 @@ json op_delete_file(const json& in) {
   const std::string given = in.value("file", "");
   if (given.empty()) throw say("articula.msg.bad-request", {{"why", "delete_file needs a file"}});
   const fs::path file = refuse_outside_workspace(fs::absolute(given));
-  if (const std::string rel = in_root(file); !drop_name(rel)) throw say("articula.msg.drop-name", {{"name", rel}});
+  if (const std::string rel = in_root(file); !files::drop_name(rel, kDropAppFolder))
+    throw say("articula.msg.drop-name", {{"name", rel}});
   refuse_in_example(file);
   if (!fs::exists(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
   json out = to_trash(file);  // it can come back

@@ -45,8 +45,8 @@ FetchContent_MakeAvailable(nlohmann_json tomlplusplus ixwebsocket)
 
 # From paperboat at PAPERBOAT_COMMIT (cmake/pins.cmake): paperboat::files, a file of the folder or hub is opened and put in
 # place beneath it, paperboat::local, whose program a connection to the server is, paperboat::trash, the trash every
-# Paperboat app shares, paperboat::shares, the running share of a hub, and paperboat::pbr, by which the page's requests
-# go to Paperboat's results service.
+# Paperboat app shares, paperboat::shares, the running share of a hub, paperboat::pbr, by which the page's requests
+# go to Paperboat's results service, and paperboat::session, this server's session in paperboatd's list of what runs.
 # -DFETCHCONTENT_SOURCE_DIR_PAPERBOAT_SRC=<a paperboat checkout> builds another.
 pinned_url(paperboat_url PAPERBOAT)
 FetchContent_Declare(paperboat_src SYSTEM
@@ -55,6 +55,7 @@ FetchContent_Declare(paperboat_src SYSTEM
   SOURCE_SUBDIR src/files)
 FetchContent_MakeAvailable(paperboat_src)
 add_subdirectory(${paperboat_src_SOURCE_DIR}/src/local ${paperboat_src_BINARY_DIR}-local SYSTEM)
+add_subdirectory(${paperboat_src_SOURCE_DIR}/src/session ${paperboat_src_BINARY_DIR}-session SYSTEM)
 add_subdirectory(${paperboat_src_SOURCE_DIR}/src/trash ${paperboat_src_BINARY_DIR}-trash SYSTEM)
 # cpp-httplib, which src/shares declares too: declared here first, so that it comes from the kept copy
 pinned_url(httplib_url HTTPLIB)
@@ -145,8 +146,8 @@ if(APPLE)  # Apple's libc++ keeps std::jthread and std::stop_token (omc.hpp) beh
 endif()
 target_link_libraries(articula_lib
   PUBLIC nlohmann_json::nlohmann_json paperboat::files paperboat::trash
-  PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::local paperboat::shares paperboat::pbr articula_miniz
-          articula_warnings ${CMAKE_DL_LIBS}
+  PRIVATE ixwebsocket tomlplusplus::tomlplusplus paperboat::local paperboat::session paperboat::shares paperboat::pbr
+          articula_miniz articula_warnings ${CMAKE_DL_LIBS}
 )
 if(WIN32)
   # processes and the environment on Windows; the POSIX code stays in place

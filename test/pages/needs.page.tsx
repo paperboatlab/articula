@@ -87,6 +87,17 @@ const io: NeedsIO = {
   openPackages: async () => {
     window.calls.push("open packages");
   },
+  // #newer: installing Buildings would update Articula
+  plan: async (pkg) =>
+    location.hash === "#newer" && pkg === "buildings"
+      ? {
+          ok: true,
+          app_updates: [{ app: "articula", label: "Articula", from: "0.16.0", to: "0.99.0", needed: "0.99.0" }],
+        }
+      : { ok: true },
+  openLauncher: async (on) => {
+    window.calls.push(`launcher ${on}`);
+  },
   index: async () => [{ name: "VehicleInterfaces", versions: ["2.0.1"] }],
   add: async (library, version) => {
     window.calls.push(`add ${library}@${version}`);
@@ -115,6 +126,7 @@ function Page() {
       style={{ height: 520, width: 1040, display: "flex", flexDirection: "column", gap: 8, padding: 8 }}
     >
       {needs.notice}
+      {needs.offer}
       <main className="panel stage" aria-label="PumpStation" style={{ flex: 1, padding: 16 }}>
         <pre className="mono" style={{ margin: 0 }}>{`within ;
 model PumpStation "Two pumps, a tank and a controller"

@@ -342,9 +342,11 @@ export function treeCounts(names: string[]): Map<string, number> {
 }
 
 /** Whether a class that is no package is offered to be placed, by the Library and by a search alike: a file's own at the
- *  top, always; one in a package by where it stands and its name. */
+ *  top, always; one in a package by where it stands and its name. Not the boards' type of what a pin does, which a
+ *  board's card writes into the model. */
 export const isPart = (full: string) =>
-  !full.includes(".") || (isPartPath(full) && /^[A-Z]/.test(full.slice(full.lastIndexOf(".") + 1)));
+  !full.includes(".") ||
+  (full !== "PaperboatHardware.Kind" && isPartPath(full) && /^[A-Z]/.test(full.slice(full.lastIndexOf(".") + 1)));
 
 /** The sub-packages of `pkg`, for the tree: one omc call per child (omc answers one at a time). */
 const seen = new Map<string, Promise<Entry[]>>();

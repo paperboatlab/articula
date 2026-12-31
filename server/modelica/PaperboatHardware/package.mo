@@ -1,10 +1,16 @@
 within ;
 package PaperboatHardware "Boards, and what is wired to their pins"
+  type Kind = enumeration(
+      analog_in "Analog input",
+      digital_in "Digital input",
+      pullup_in "Digital input with pull-up",
+      digital_out "Digital output",
+      pwm_out "PWM output") "What a board does with a pin";
 protected
   model Pin "One pin of a board"
     parameter Modelica.Units.SI.Voltage volts = 5 "Of the board";
     parameter Modelica.Units.SI.Current amps = 0.02 "That a pin can give";
-    parameter Boolean analog = false "A station reads it as analogRead does, not as digitalRead";
+    parameter Kind kind = Kind.digital_in "What the board does with it, which a station's port goes by";
     Modelica.Electrical.Analog.Interfaces.PositivePin p;
     Modelica.Electrical.Analog.Interfaces.NegativePin n "The board's ground";
     // no current limit and no readings here: each makes a step of a station several times as dear

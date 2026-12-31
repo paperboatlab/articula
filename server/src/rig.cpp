@@ -149,7 +149,7 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
     return v;
   }();
   std::vector<std::string> pins, digital;
-  std::set<std::string> analog;
+  std::set<std::string> analog, pwm;
   std::set<std::string> names = {"volts", "bits", "amps", "supply", "GND", supply};
   std::set<std::string> listed;
   for (const std::string_view list : {"digital", "analog", "pwm", "interrupt"})
@@ -157,6 +157,7 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
       for (const toml::node& item : *of) {
         const auto pin = item.value_exact<std::string>();
         if (pin && list == "analog") analog.insert(*pin);
+        if (pin && list == "pwm") pwm.insert(*pin);
         if (!pin || !listed.insert(*pin).second) continue;
         // the part has a connector of the pin's name and the pin's model, "pin" and its name
         if (!modelica_name(*pin) || !names.insert(*pin).second || !names.insert("pin" + *pin).second)
@@ -215,9 +216,13 @@ Board board_of(const toml::table& file, const std::string& cls, const std::strin
   for (const std::string& pin : pins) out += positive + pin + placed(at.at(pin));
   out += "    Modelica.Electrical.Analog.Interfaces.NegativePin GND" + placed(at.at("GND"));
   out += positive + supply + " \"The board's supply\"" + placed(at.at(supply));
+  // what a pin does where the model doesn't say: an analog pin reads, a PWM pin drives, another reads a level
   for (const std::string& pin : pins)
-    out +=
-        "    Pin pin" + pin + "(volts = volts, amps = amps" + (analog.contains(pin) ? ", analog = true" : "") + ");\n";
+    out += "    Pin pin" + pin + "(volts = volts, amps = amps, kind = Kind." +
+           (analog.contains(pin) ? "analog_in"
+            : pwm.contains(pin)  ? "pwm_out"
+                                 : "digital_in") +
+           ");\n";
   out += "  protected\n    Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = volts);\n  equation\n";
   for (const std::string& pin : pins)
     out += "    connect(pin" + pin + ".p, " + pin + ");\n    connect(pin" + pin + ".n, GND);\n";
@@ -317,6 +322,17 @@ std::vector<std::string> pins_of(std::string_view flat, const std::string& board
   return out;
 }
 
+// What the flat model says `pin` of `board` does, by `parameter enumeration(…) uno.pinD3.kind = …Kind.pwm_out "…"`. A
+// station's port says it, so it is one of Kind's own, not a value that is worked out.
+std::string kind_of(std::string_view flat, const std::string& board, const std::string& pin) {
+  const std::string lead = " " + board + ".pin" + pin + ".kind = PaperboatHardware.Kind.";
+  const std::size_t at = flat.find(lead);
+  if (at == std::string_view::npos)
+    throw GenerateError("pin " + pin + " of " + board + ": set its kind to one of PaperboatHardware.Kind's own");
+  const std::size_t from = at + lead.size();
+  return std::string(flat.substr(from, flat.find_first_of(" ;", from) - from));
+}
+
 // The text that the flat model gives the String parameter `name`: `  parameter String encoder.a = "D2" …`.
 std::optional<std::string> text_of_parameter(std::string_view flat, const std::string& name) {
   const std::string lead = "String " + name + " = \"";
@@ -363,8 +379,9 @@ BoardLibrary board_library(const fs::path& toolkits) {
       const std::string title = board["name"].value_or(id);
       const std::string cls = class_of(title);
       const auto first = taken.find(cls);  // of two boards of one name, the first package's has the part
-      const Board made = !modelica_name(cls)              ? Board{.why = "no class can be named after it"}
-                         : cls == "Parts" || cls == "Pin" ? Board{.why = "a board can't be called " + cls}
+      const Board made = !modelica_name(cls) ? Board{.why = "no class can be named after it"}
+                         : cls == "Parts" || cls == "Pin" || cls == "Kind"
+                             ? Board{.why = "a board can't be called " + cls}
                          : first != taken.end() ? Board{.why = first->second + " has the part " + cls + " already"}
                                                 : board_of(board, cls, title);
       if (made.model.empty()) {
@@ -457,17 +474,17 @@ Rig rig_of(Omc& omc, const std::string& model) {
                           ": rename it");
     rig.variables.push_back(variable);
   };
-  const auto input = [&](const std::string& pin, const std::string& unit) {
+  const auto input = [&](const std::string& pin, const std::string& unit, int start) {
     port(pin, pin);
-    rig.declarations += "  input Real " + pin + (unit.empty() ? "(" : "(unit = \"" + unit + "\", ") + "start = -1);\n";
-    rig.open.insert(pin);
+    rig.declarations += "  input Real " + pin + (unit.empty() ? "(" : "(unit = \"" + unit + "\", ") +
+                        "start = " + std::to_string(start) + ");\n";
+    rig.inputs.insert(pin);
     if (!unit.empty()) rig.units.emplace(pin, unit);
   };
-  const auto output = [&](const std::string& variable, const std::string& pin, const std::string& unit,
-                          const std::string& value) {
-    port(variable, pin);
-    rig.declarations += "  output Real " + variable + (unit.empty() ? "" : "(unit = \"" + unit + "\")") + ";\n";
-    rig.equations += "  " + variable + " = " + value + ";\n";
+  const auto output = [&](const std::string& pin, const std::string& unit, const std::string& value) {
+    port(pin, pin);
+    rig.declarations += "  output Real " + pin + (unit.empty() ? "" : "(unit = \"" + unit + "\")") + ";\n";
+    rig.equations += "  " + pin + " = " + value + ";\n";
   };
   for (const std::string& pin : pins) {
     // omc says of a pin that nothing is wired to that no current flows into it
@@ -475,22 +492,34 @@ Rig rig_of(Omc& omc, const std::string& model) {
     if (wired && used.contains(pin))
       throw GenerateError("pin " + pin + " is wired and also set in " + used.at(pin) + ": use it one way");
     if (wired) {
-      // both ways, as nobody says which way a pin goes: what it is driven with, and what the board reads there
-      input(pin, "");
-      modified[board].push_back("pin" + pin + "(drive = " + pin + ")");
-      const std::string voltage = board + "." + pin + ".v - " + board + ".GND.v", volts = board + ".volts",
-                        steps = "2^" + board + ".bits";
-      const bool analog = flat.find("Boolean " + board + ".pin" + pin + ".analog = true") != std::string::npos;
-      output(pin + "_read", pin, "",
-             analog ? "noEvent(min(floor(max(0.0, " + voltage + ")/" + volts + "*" + steps + "), " + steps + " - 1)/(" +
-                          steps + " - 1))"
-                    : "noEvent(if " + voltage + " > " + volts + "/2 then 1.0 else 0.0)");
-      rig.ports.emplace(pin + "_read", pin);
+      // one port, the way the pin goes: what the flow drives it with, or what the board reads there
+      const std::string kind = kind_of(flat, board, pin);
+      if (kind == "pwm_out" || kind == "digital_out") {
+        input(pin, "", 0);  // low while nothing drives it
+        modified[board].push_back(
+            "pin" + pin + "(drive = " +
+            (kind == "pwm_out" ? "noEvent(max(0.0, " + pin + "))" : "noEvent(if " + pin + " > 0.5 then 1.0 else 0.0)") +
+            ")");
+      } else {
+        if (kind == "pullup_in") modified[board].push_back("pin" + pin + "(drive = -2)");
+        const std::string voltage = board + "." + pin + ".v - " + board + ".GND.v", volts = board + ".volts",
+                          steps = "2^" + board + ".bits";
+        output(pin, "",
+               kind == "analog_in" ? "noEvent(min(floor(max(0.0, " + voltage + ")/" + volts + "*" + steps + "), " +
+                                         steps + " - 1)/(" + steps + " - 1))"
+                                   : "noEvent(if " + voltage + " > " + volts + "/2 then 1.0 else 0.0)");
+      }
+      rig.pins.emplace(pin, kind);
     } else if (const auto card = cards.find(pin); card != cards.end()) {
-      if (card->second.value.empty()) input(pin, card->second.unit);
-      else output(pin, pin, card->second.unit, card->second.value);
+      if (card->second.value.empty()) {
+        input(pin, card->second.unit, -1);
+        rig.open.insert(pin);
+      } else {
+        output(pin, card->second.unit, card->second.value);
+      }
     }
   }
+  std::ranges::stable_partition(rig.variables, [&](const std::string& v) { return rig.pins.contains(v); });
   for (const auto& [component, its] : modified) {
     std::string all;
     for (const std::string& one : its) all += (all.empty() ? "" : ", ") + one;

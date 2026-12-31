@@ -238,13 +238,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   /** The window is on its way to another app, its unsaved work settled: the page doesn't ask again on leaving. */
   const [leaving, setLeaving] = useState(false);
   const leftAt = useRef(0);
-  const { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } = useServerEvents({
-    actions,
-    dispatch,
-    guest,
-    omc,
-    status,
-  });
+  const { cut, engine, fail, launcherFailed, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show } =
+    useServerEvents({ actions, dispatch, guest, omc, status });
   const ended = useAccessEnded(actions.live, cut);
   const takenBy = useTakenOutBy(ended);
   // the window that says so was closed: the line over the page goes on saying it
@@ -277,7 +272,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
         for (const line of why.split("\n").filter(Boolean)) say(line, "error");
         openConsole("log");
       },
-      onError: (e) => fail(e, "articula.msg.launcher-not-opened"),
+      onError: launcherFailed,
     },
     !!guest,
   );
@@ -738,6 +733,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     canExport,
     exportWhy,
     fail,
+    launcherFailed,
     fileSteps,
     fit,
     focusMode,
@@ -808,7 +804,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     labels: Object.fromEntries(apps.map((a) => [a.name, a.label])),
     openExample,
     offerExample,
-    fail,
+    launcherFailed,
     shared,
     settle,
     show,

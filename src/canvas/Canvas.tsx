@@ -74,7 +74,8 @@ import { IconArt, mainHue, shown } from "../icon/art.tsx";
 import { drawingAt, drawingId, textNow, type TextThere } from "../model/drawings.ts";
 import { wireLook } from "./wireLook.ts";
 
-type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors };
+/** `wired`: the paths that the model's wires reach, which a board's pins are drawn by. */
+type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors; wired: ReadonlySet<string> };
 type PartNode = Node<PartData, "part">;
 type CanvasNode = PartNode | DrawingNode;
 /** `points`: the bends in drawn order (source end first); `wire`: the connection as the model has it. */
@@ -114,7 +115,7 @@ function inside(connectors: Connectors, part: ComponentInst): Connectors {
 }
 
 function PartView({ id, data, selected }: NodeProps<PartNode>) {
-  const { part, icon, connectors } = data;
+  const { part, icon, connectors, wired } = data;
   const def = useMemo<BlockDef>(
     () => ({
       type: part.class,
@@ -129,7 +130,7 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
   );
   const params = { ...part.defaults, ...part.params };
   const art = part.picture ? (
-    <BoardArt part={part} picture={part.picture} connectors={connectors} />
+    <BoardArt part={part} picture={part.picture} connectors={connectors} wired={wired} />
   ) : (
     part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={{ ...part.words, ...params }} />
   );
@@ -341,6 +342,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   }, [nodes, flow, allInView]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
   useEffect(() => {
+    const wired = new Set(model.connections.flatMap((c) => [c.a, c.b]));
     // a node keeps its size: one without `measured` is hidden until measured again, and a double-click's second press
     // (a click selects) would land on the pane
     setNodes((prev) => [
@@ -367,6 +369,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
             part,
             icon: placedIcon(part),
             connectors: inked(part.class, isConnector(part) ? inside(plates, part) : plates),
+            wired,
           },
         };
       }),

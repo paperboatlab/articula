@@ -41,7 +41,7 @@ test("a card's name is whole; the library's name takes what is left, and goes fr
 
     // a search of every library says each card's
     await page.getByRole("button", { name: "Close components" }).click();
-    await page.getByRole("textbox", { name: "Search components" }).fill("sensor");
+    await page.getByRole("searchbox", { name: "Search components" }).fill("sensor");
     await cards.locator('b.card-name:text-is("PotentialSensor")').waitFor();
     await shot(page, "card-names-search");
     assert.deepEqual((await names()).sort(), ["DistanceSensor", "PotentialSensor"]);

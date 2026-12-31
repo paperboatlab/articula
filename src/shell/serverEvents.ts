@@ -1,6 +1,6 @@
 // The server's events: omc's log lines into the Console, libraries installed or removed anywhere
 // (paperboat#258), omc's session lost and back; and the toasts and the Console's say and fail they speak through.
-import { engineEventOf, type Log, useEngineNotices, useToasts } from "@paperboatlab/ui";
+import { engineEventOf, kitToast, type Log, useEngineNotices, useToasts } from "@paperboatlab/ui";
 import { type Dispatch, useCallback, useEffect, useRef, useState } from "react";
 import { libraryNews } from "../library/news.ts";
 import type { MessageId, Values } from "../messages.ts";
@@ -41,6 +41,11 @@ export function useServerEvents(o: ServerEventsOf) {
     say(e.message, "error");
     if (id) show(failed(id, e, params));
     else notes.fail(e);
+  };
+  // the Launcher didn't open: the kit's words for it, as its own windows say it
+  const launcherFailed = (e: Error) => {
+    say(e.message, "error");
+    show(kitToast("kit.msg.launcher-not-opened", { error: e.message }));
   };
   // a Modelica library installed or removed anywhere (paperboat#258): an added one is loaded at once and the Library
   // reads it again, with no restart; the toast says what and from where
@@ -124,5 +129,5 @@ export function useServerEvents(o: ServerEventsOf) {
   // a shared hub's page that lost its server (the kit's NoConnection says it once that lasts a moment)
   const [cut, setCut] = useState(false);
   useEffect(() => omc.onLine?.((up) => setCut(!up)), [omc]);
-  return { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show };
+  return { cut, engine, fail, launcherFailed, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show };
 }

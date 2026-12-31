@@ -14,6 +14,7 @@ type Look = {
   icon?: IconDef;
   art?: ArtLayer[];
   picture?: PinoutPicture;
+  kinds?: Record<string, string[]>;
   connectors: Connectors;
   inner?: string;
   named?: string;
@@ -66,13 +67,13 @@ export async function classLook(
       const restriction = known || (await omc.call(`getClassRestriction(${cls})`).catch(() => "")).replace(/"/g, "");
       // no answer, or a class omc doesn't know (yet): asked again the next time
       if (!got || !restriction) cache.delete(cls);
-      const { icon, art, picture, connectors = {}, inner, named } = got ?? {};
+      const { icon, art, picture, kinds, connectors = {}, inner, named } = got ?? {};
       if (restriction === "expandable connector") connectors[cls] = EXPANDABLE;
-      return { icon, art, picture, connectors, inner, named, connector: restriction.endsWith("connector") };
+      return { icon, art, picture, kinds, connectors, inner, named, connector: restriction.endsWith("connector") };
     })();
     cache.set(cls, entry);
   }
-  const { icon, art, picture, connectors, inner, named, connector } = await entry;
+  const { icon, art, picture, kinds, connectors, inner, named, connector } = await entry;
   const merged: Connectors = { ...connectors };
   const name = short(cls);
   if (!merged[cls] && BUILTIN[name]) merged[cls] = BUILTIN[name];
@@ -84,5 +85,5 @@ export async function classLook(
   // A class without an Icon annotation is drawn as its name, so a part is never an empty plate.
   const drawn: IconDef | undefined =
     icon && icon.g.length === 0 ? { ...icon, g: [{ t: "text", x: 50, y: 50, s: name }] } : icon;
-  return { icon: drawn, art, picture, connectors: merged, inner, named };
+  return { icon: drawn, art, picture, kinds, connectors: merged, inner, named };
 }

@@ -63,12 +63,22 @@ TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
   CHECK(library.find("model ArduinoUnoR3 \"Arduino Uno R3\"") != std::string::npos);
   CHECK(library.find("model Rover \"") == std::string::npos);
   CHECK(library.find("defaultComponentName = \"uno\"") != std::string::npos);
+  // what a pin does where the model doesn't say: D1 reads a level, D2 (PWM) drives, IN1 reads a voltage
+  for (const char* pin : {"Pin pinD1(volts = volts, amps = amps, kind = Kind.digital_in);",
+                          "Pin pinD2(volts = volts, amps = amps, kind = Kind.pwm_out);",
+                          "Pin pinIN1(volts = volts, amps = amps, kind = Kind.analog_in);"})
+    CHECK(library.find(pin) != std::string::npos);
   // D1 at (40, 8) of 300x200, the longer side made 200: (-73, 61)
   CHECK(library.find("PositivePin D1 annotation(Placement(transformation(extent = {{-76, 58}, {-70, 64}})))") !=
         std::string::npos);
   // the supply, where the picture prints 3V3
   CHECK(library.find("PositivePin V3_3 \"The board's supply\" annotation(Placement(transformation(extent = "
                      "{{44, -64}, {50, -58}})))") != std::string::npos);
+  // what each pin can do, by the file's lists
+  const nlohmann::json digital = {"digital_out", "digital_in", "pullup_in"};
+  CHECK(boards.kinds.at("PaperboatHardware.RoverMk2") ==
+        nlohmann::json{
+            {"D1", digital}, {"D2", {"pwm_out", "digital_out", "digital_in", "pullup_in"}}, {"IN1", {"analog_in"}}});
   // its picture for the diagram, with the supply's pin under the connector's name
   REQUIRE(boards.pictures.size() == 2);
   CHECK(boards.pictures.contains("PaperboatHardware.ArduinoUnoR3"));
@@ -110,8 +120,10 @@ end Wired;
   CHECK(at(omc, "board.D1.v", 0.5) == Catch::Approx(3.3 * 100 / (100 + 0.1 * 3.3 / 0.008)));
   CHECK(at(omc, "board.V3_3.v", 0.5) == Catch::Approx(3.3));
   CHECK(at(omc, "board.D2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));
-  // a new one on a diagram is called after the board
-  CHECK(op(omc, {{"op", "icon"}, {"class", "PaperboatHardware.RoverMk2"}})["result"]["named"] == "mk2");
+  // a new one on a diagram is called after the board, and its card can list what a pin does
+  const json look = op(omc, {{"op", "icon"}, {"class", "PaperboatHardware.RoverMk2"}})["result"];
+  CHECK(look["named"] == "mk2");
+  CHECK(look["kinds"]["IN1"] == json{"analog_in"});
   // the Library lists the boards and what is wired to them, not the pin that boards are made of
   const json listed = op(omc, {{"op", "parts"}, {"package", "PaperboatHardware"}})["result"]["names"];
   INFO(listed.dump());
@@ -250,7 +262,7 @@ end Bench;
   fs::remove_all(dir);
 }
 
-TEST_CASE("a run drives a board's wired pins as inputs, and none of them without a signal", "[rig][omc]") {
+TEST_CASE("a run drives the pins a board drives and reads the others, and one without a signal is low", "[rig][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
   { mo::Omc(in_tmp()).call("getVersion()"); }
@@ -258,7 +270,7 @@ TEST_CASE("a run drives a board's wired pins as inputs, and none of them without
   const SetEnv home("PAPERBOAT_HOME", installed.home.string());
   std::ofstream(installed.home / "Driven.mo") << R"(model Driven
   input Real u(start = 2);
-  PaperboatHardware.RoverMk2 board;
+  PaperboatHardware.RoverMk2 board(pinD1(kind = PaperboatHardware.Kind.digital_out));
   PaperboatHardware.Parts.Servo horn(pin = "D2");
   Modelica.Electrical.Analog.Basic.Resistor load(R = 1000);
   Modelica.Electrical.Analog.Basic.Ground ground;
@@ -266,6 +278,7 @@ equation
   connect(board.D1, load.p);
   connect(load.n, board.GND);
   connect(board.GND, ground.p);
+  connect(board.IN1, board.V3_3);
 end Driven;
 )";
   mo::Omc omc(in_tmp());
@@ -273,9 +286,9 @@ end Driven;
   const json asked = op(omc, {{"op", "inputs"}, {"model", "Driven"}});
   INFO(asked.dump());
   REQUIRE(asked["ok"] == true);
-  CHECK(asked["result"]["inputs"] == json{{"u", {2.0}}, {"D1", {-1.0}}, {"D2", {-1.0}}});
-  CHECK(asked["result"]["pins"] == json{"D1", "D2"});
-  CHECK(asked["result"]["outs"] == json{"D1"});  // what the board reads on the wired pin, under its name
+  CHECK(asked["result"]["inputs"] == json{{"u", {2.0}}, {"D1", {0.0}}, {"D2", {-1.0}}});
+  CHECK(asked["result"]["pins"] == json{"D1", "D2"});  // a driven pin, and the card's open one
+  CHECK(asked["result"]["outs"] == json{"IN1"});       // what the board reads, under the pin's name
   CHECK(asked["result"]["units"] == json{{"D2", "deg"}});
   // a rig that export refuses is answered as the model is, with why
   std::ofstream(installed.home / "Two.mo")
@@ -293,6 +306,7 @@ end Driven;
     return ran["result"]["series"]["load.v"].back().get<double>();
   };
   CHECK(run({{"D1", {{"kind", "constant"}, {"k", 1.0}}}}) == Catch::Approx(3.3 * 1000 / (1000 + 0.1 * 3.3 / 0.008)));
+  CHECK(run({{"D1", {{"kind", "constant"}, {"k", 0.4}}}}) == Catch::Approx(0.0).margin(1e-9));  // on above a half
   CHECK(op(omc, {{"op", "build_fresh"}, {"model", "Driven"}})["result"]["fresh"] == true);
   CHECK(run(json::object()) == Catch::Approx(0.0).margin(1e-9));
 }

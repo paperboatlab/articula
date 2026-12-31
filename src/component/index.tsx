@@ -17,11 +17,17 @@ import {
   VAR_DRAG,
 } from "./popover.ts";
 import { classRows, shownUnit } from "./dialog.ts";
+import { isPinKind, PinsInUse } from "./pins.tsx";
 import "./popover.css";
 
-export type ComponentPopoverProps = { component: string; onClose: () => void };
+/** `onSetting`: a setting of the part, "" for none, as the dialog writes it. */
+export type ComponentPopoverProps = {
+  component: string;
+  onClose: () => void;
+  onSetting: (name: string, value: string) => void;
+};
 
-export function ComponentPopover({ component, onClose }: ComponentPopoverProps) {
+export function ComponentPopover({ component, onClose, onSetting }: ComponentPopoverProps) {
   const api = useStudio();
   const ro = api.readOnly; // an example: the values show, nothing changes them
   const rootRef = useRef<HTMLDivElement>(null);
@@ -102,7 +108,7 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
 
   const shortClass = comp.class.split(".").pop() ?? comp.class;
   // every numeric parameter of the class, set or not; a set one (a modifier) shows over the default
-  const paramEntries = Object.entries({ ...comp.defaults, ...comp.params });
+  const paramEntries = Object.entries({ ...comp.defaults, ...comp.params }).filter(([name]) => !isPinKind(comp, name));
   // an array (R[3]): its parameters each, or per element; per element needs a size the popover can count
   const size = comp.dims?.length === 1 && /^\d+$/.test(comp.dims[0]) ? Number(comp.dims[0]) : 0;
   const perElement = !!size && (per ?? paramEntries.some(([, v]) => v.trim().startsWith("{")));
@@ -376,6 +382,8 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
             })
         )}
       </div>
+
+      <PinsInUse part={comp} wires={api.model.connections} readOnly={!!ro} onKind={onSetting} />
 
       {comp.ports.length > 0 && (
         <div className="studio-popover-section">

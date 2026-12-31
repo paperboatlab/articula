@@ -437,12 +437,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => {
     if (stageView === "text" && actions.dirty) void actions.save().catch((e) => fail(e, "articula.msg.not-saved"));
   }, [stageView, actions.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
-  // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved
+  // leaving the page (a reload, a morph, the window closing) asks while something typed isn't saved or running
   useUnsaved(
     fileDirty && !leaving ? workingFile : undefined,
     actions,
     editorHandle,
     leaving ? undefined : () => boardsNow.current,
+    (running || checking) && !guest,
   );
   useEffect(() => {
     document.title = workingFile ? `${fileDirty ? "● " : ""}${workingFile} · Articula` : "Articula";

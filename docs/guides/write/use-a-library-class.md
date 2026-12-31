@@ -27,7 +27,7 @@ equation
 
 ## Open an example of the standard library
 
-The Modelica Standard Library comes with examples that run, such as a motor with its controller. In the tree they stand in **Examples**, under the package that they belong to. **Interfaces** and **Types** stand there too.
+The Modelica Standard Library comes with examples that run, such as a motor with its controller. In the tree they stand in **Examples**, under the package that they belong to. **Interfaces** and **Types** stand there too. Most of what they hold opens to be read. The connectors of **Interfaces**, such as `Flange_a`, are parts: you place them like any other, and [[guides/write/choose-the-interface#add-an-input-or-an-output|your model gets that port]]. A partial one, such as `HeatPort`, opens to be read.
 
 1. In the **Library** tab, open **Modelica**, then **Blocks**, and choose **Examples** (1).
 2. Double-click the card of `PID_Controller` (2).
@@ -43,7 +43,7 @@ The class opens in a tab, to read. **Duplicate…** and **Extend…** (3) make a
 
 Extend a class when it does what you need and you only want to add to it. This makes a flywheel that also tells how much energy it holds:
 
-1. On the card of `Inertia` in `Modelica.Mechanics.Rotational.Components`, choose **⋮** and **Extend into a new model…**.
+1. On the card of `Inertia` in `Modelica.Mechanics.Rotational.Components`, choose **⋮** and **Extend…**.
 2. Type `Flywheel` under **Name** and choose **Extend**.
 3. In the new model, choose **Text**, add the line with `E` and press {kbd}`Ctrl S`:
 
@@ -59,9 +59,11 @@ end Flywheel;
 
 Your class refers to the library's. When the library is updated, a correction there reaches your class too.
 
+The new class is of the same kind as the library's: a record from a record, a type from a type. From a few classes Modelica takes nothing over, such as `ExternalCombiTable1D`, and these have no **Extend…**.
+
 ## Copy a class
 
-Copy a class when you want to change what it does inside. Choose **⋮** and **Duplicate into the workspace…**, and give the copy a name. You get a file with the whole text of the class, and it is yours: change its equations, its parameters or its icon.
+Copy a class when you want to change what it does inside. Choose **⋮** and **Duplicate into the workspace…**, and give the copy a name. You get a file with the whole text of the class, and it is yours: change its equations, its parameters or its icon. You can copy a type, an enumeration or a signal connector in the same way.
 
 Inside a library, a class may use short names, such as `SI.Inertia` for `Modelica.Units.SI.Inertia`. Articula writes them in full, so that the copy also works in your folder. The copy no longer follows the library.
 
@@ -72,7 +74,7 @@ An open library class has the same two choices, **Duplicate…** and **Extend…
 | Problem | Cause and fix |
 | --- | --- |
 | The Library doesn't show a class that you know is there | It lists the parts of a library, and of the Modelica Standard Library also the examples, interfaces and types. Type the full name of any other class as the **base class** of a new one, as in [[guides/write/make-a-class\|Make a model or another class]]. |
-| *… isn't a part to place: double-click it in the Library to open it* | You dragged an example or an interface onto a diagram. Open it, and duplicate or extend it. |
+| *… isn't a part to place: double-click it in the Library to open it* | You dragged an example, a partial class or a type from a **Types** package onto a diagram. Open it, and duplicate or extend it. |
 | The search finds nothing in a library that you have | Articula hasn't read it yet. Open its row in the tree once. |
 | The whole library is missing | It isn't installed: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
 

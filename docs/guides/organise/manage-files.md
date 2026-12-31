@@ -31,6 +31,8 @@ Drag files or folders from your file manager onto a folder in Files, and Articul
 
 A file that is there already stays as it is, and the new one gets the next free name: `level.csv` becomes `level 2.csv`. A message says what was added, such as *2 files added to data*, and offers **Undo**. {kbd}`Ctrl Z` takes it back too, while the keyboard is in **Files**.
 
+A model is the exception: `Tank.mo` and `Tank 2.mo` would both hold `model Tank`. So a `.mo` file that holds the class of its own name is left out where one of its name is there already, and Articula says *Tank.mo was left out: this folder has a Tank.mo already*. Rename one of the two to have both. The same goes for a folder with a `package.mo`. The rest of what you dragged is added.
+
 ## Delete, and bring back
 
 **Move to trash** in the menu, or {kbd}`Del`, takes a class out of the folder and keeps it in the trash. In a folder it stays there for 30 days. In a hub it stays until you empty the trash, unless you chose a time under **Keep in Trash** in the hub's settings.

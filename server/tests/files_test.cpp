@@ -3,6 +3,8 @@
 
 #include <paperboat/files/files.hpp>
 
+#include <ctime>
+
 #include "../src/ops.hpp"
 
 TEST_CASE("an import reads a data file whole, or says that it is too large", "[server]") {
@@ -922,31 +924,45 @@ TEST_CASE("Delete moves a class or a package to the trash; restore puts it back 
   fs::remove_all(dir);
 }
 
+// `days` days before now, as a trash entry's name and as the time in its trashed.json
+static std::pair<std::string, std::string> days_ago(int days) {
+  const std::time_t then =
+      std::chrono::system_clock::to_time_t(std::chrono::system_clock::now() - std::chrono::hours(24 * days));
+  char name[32], time[32];
+  std::strftime(name, sizeof name, "%Y-%m-%dT%H-%M-%S-000Z", std::gmtime(&then));
+  std::strftime(time, sizeof time, "%Y-%m-%dT%H:%M:%S.000Z", std::gmtime(&then));
+  return {name, time};
+}
+
 TEST_CASE("items trashed by Articula 0.11.2 and 0.12.0 restore cleanly (#661)", "[server][trash]") {
   mo::Omc omc;  // never started: the trash ops only touch the disk
   const auto dir = fs::temp_directory_path() / "articula_trash_old_format";
   fs::remove_all(dir);
   const fs::path trash_dir = dir / ".articula" / "trash";
-  // Articula 0.11.2 / 0.12.0 wrote { path, kind, time, actor } with no seq field
-  const fs::path e_file = trash_dir / "2026-12-01T10-00-00-000Z";
+  // Articula 0.11.2 / 0.12.0 wrote { path, kind, time, actor } with no seq field. The entries are from the last days:
+  // a folder's trash lets go of what is older than 30
+  const auto [file_id, file_at] = days_ago(3);
+  const auto [pkg_id, pkg_at] = days_ago(2);
+  const auto [stored_id, stored_at] = days_ago(1);
+  const fs::path e_file = trash_dir / file_id;
   fs::create_directories(e_file / "P");
   std::ofstream(e_file / "P" / "Old.mo") << "within P;\nmodel Old\nend Old;\n";
-  std::ofstream(e_file / "trashed.json")
-      << R"({"path":"P/Old.mo","kind":"file","time":"2026-12-01T10:00:00.000Z","actor":"Articula"})" << "\n";
+  std::ofstream(e_file / "trashed.json") << R"({"path":"P/Old.mo","kind":"file","time":")" << file_at
+                                         << R"(","actor":"Articula"})" << "\n";
   // package folder from 0.11.2 / 0.12.0
-  const fs::path e_pkg = trash_dir / "2026-12-02T11-00-00-000Z";
+  const fs::path e_pkg = trash_dir / pkg_id;
   fs::create_directories(e_pkg / "OldPkg");
   std::ofstream(e_pkg / "OldPkg" / "package.mo") << "package OldPkg\nend OldPkg;\n";
   std::ofstream(e_pkg / "OldPkg" / "Sub.mo") << "within OldPkg;\nmodel Sub\nend Sub;\n";
-  std::ofstream(e_pkg / "trashed.json")
-      << R"({"path":"OldPkg","kind":"folder","time":"2026-12-02T11:00:00.000Z","actor":"Articula"})" << "\n";
+  std::ofstream(e_pkg / "trashed.json") << R"({"path":"OldPkg","kind":"folder","time":")" << pkg_at
+                                        << R"(","actor":"Articula"})" << "\n";
   // stored: "_/trashed.json" from 0.11.2 / 0.12.0
-  const fs::path e_stored = trash_dir / "2026-12-03T12-00-00-000Z";
+  const fs::path e_stored = trash_dir / stored_id;
   fs::create_directories(e_stored / "_");
   std::ofstream(e_stored / "_" / "trashed.json") << R"({"mine":true})";
   std::ofstream(e_stored / "trashed.json")
-      << R"({"path":"trashed.json","stored":"_/trashed.json","kind":"file","time":"2026-12-03T12:00:00.000Z","actor":"Articula"})"
-      << "\n";
+      << R"({"path":"trashed.json","stored":"_/trashed.json","kind":"file","time":")" << stored_at
+      << R"(","actor":"Articula"})" << "\n";
 
   fs::create_directories(dir / "P");
   std::ofstream(dir / "P" / "package.mo") << "package P\nend P;\n";
@@ -956,19 +972,19 @@ TEST_CASE("items trashed by Articula 0.11.2 and 0.12.0 restore cleanly (#661)", 
   REQUIRE(call({{"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
   const json listed = call({{"op", "trash_list"}})["result"]["list"];
   REQUIRE(listed.size() == 3);
-  CHECK(listed[0]["id"] == "2026-12-03T12-00-00-000Z");
-  CHECK(listed[1]["id"] == "2026-12-02T11-00-00-000Z");
-  CHECK(listed[2]["id"] == "2026-12-01T10-00-00-000Z");
+  CHECK(listed[0]["id"] == stored_id);
+  CHECK(listed[1]["id"] == pkg_id);
+  CHECK(listed[2]["id"] == file_id);
 
-  REQUIRE(call({{"op", "trash_restore"}, {"entry", "2026-12-01T10-00-00-000Z"}})["ok"] == true);
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", file_id}})["ok"] == true);
   CHECK(read_text(dir / "P" / "Old.mo") == "within P;\nmodel Old\nend Old;\n");
   CHECK(read_text(dir / "P" / "package.order") == "Keep\nOld\n");
 
-  REQUIRE(call({{"op", "trash_restore"}, {"entry", "2026-12-02T11-00-00-000Z"}})["ok"] == true);
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", pkg_id}})["ok"] == true);
   CHECK(read_text(dir / "OldPkg" / "package.mo") == "package OldPkg\nend OldPkg;\n");
   CHECK(read_text(dir / "OldPkg" / "Sub.mo") == "within OldPkg;\nmodel Sub\nend Sub;\n");
 
-  REQUIRE(call({{"op", "trash_restore"}, {"entry", "2026-12-03T12-00-00-000Z"}})["ok"] == true);
+  REQUIRE(call({{"op", "trash_restore"}, {"entry", stored_id}})["ok"] == true);
   CHECK(read_text(dir / "trashed.json") == R"({"mine":true})");
   CHECK(call({{"op", "trash_list"}})["result"]["list"].empty());
   call({{"op", "close_workspace"}});

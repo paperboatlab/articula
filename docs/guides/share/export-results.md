@@ -4,7 +4,7 @@ Take the numbers of a run into a script, a spreadsheet or a report. There are tw
 
 ## Save the curves of a figure
 
-Press **Save the plotted curves (CSV)** at the head of the figure. It saves the curves that the figure shows, with every row of the run. For each run in the figure, the file has a column with the time and one for each curve. The names say which run it was and what was changed for it, for example `time (run 1)`, `T (run 1)`, `time (run 2 · tau=1800)`, `T (run 2 · tau=1800)`. Take this file to compare runs.
+Press **Save the plotted curves (CSV)** at the head of the figure. It saves the curves that the figure shows, with every row of the run. For each run in the figure, the file has a column with the time and one for each curve. A column has the variable's name, then the run and what was changed for it, for example `time (run 1) (s)`, `T (run 1)`, `time (run 2 · tau=1800) (s)`, `T (run 2 · tau=1800)`. The unit comes last, as in `load.w (run 1) (rad/s)`, where the variable has one. Take this file to compare runs.
 
 ## Save everything
 

@@ -3,11 +3,12 @@
 // means: delete the wire R1.n-L1.p, add R2, connect R1.n to R2.p and R2.n to L1.p. The line
 // shown before you confirm is built here, from the same plan the expressions come from.
 
-import { type Connectors, type IconPort } from "@paperboatlab/ui/canvas";
-import type { Connection, Placement } from "../model/types.ts";
+import type { Connectors, IconPort } from "@paperboatlab/ui/canvas";
+import type { Connection, Placement, StudioModel } from "../model/types.ts";
+import { gives } from "./bus.ts";
 import * as x from "./exprs.ts";
 import { short } from "./looks.ts";
-import { domainName, sameVariables } from "./wires.ts";
+import { domainName, endOf, sameVariables, split } from "./wires.ts";
 
 export type SplicePlan = { line: string; exprs: string[]; at: Placement };
 
@@ -15,6 +16,26 @@ const family = (cls: string) => {
   const name = short(cls);
   return /^(Positive|Negative)Pin$/.test(name) ? "Pin" : name.replace(/_[ab]$/, "");
 };
+
+/**
+ * What runs through `wire`, of connector class `cls`, and whether a part in it is entered at its `b` end (`reversed`).
+ * A signal comes from the end that gives it, seen from inside the model: its own input is a source there, its own output
+ * is not. A bus's signal (`bus.speed`) doesn't say, so the other end does. A physical wire has no direction: the part
+ * stands left to right, however omc happens to store it. null when an end of the wire is gone.
+ */
+export function wireRun(
+  model: StudioModel,
+  wire: Connection,
+): { cls: string; reversed: boolean } | { why: string } | null {
+  const a = endOf(model, wire.a),
+    b = endOf(model, wire.b);
+  if (!a || !b) return null;
+  const end = a.kind === "expandable" ? b : a;
+  if (end.kind === "expandable") return { why: "it joins one bus to another, with no signal for a part to take" };
+  const at = (path: string) => model.components.find((c) => c.name === split(path).part)?.placement.x ?? 0;
+  const reversed = end.kind === "acausal" ? at(wire.a) > at(wire.b) : gives(end) !== (end === a);
+  return { cls: end.cls, reversed };
+}
 
 /**
  * The two ports of the new part the wire runs through: for a physical wire, its first two ports
@@ -45,8 +66,7 @@ export function throughPorts(
 
 /**
  * `wire` is the connection to cut; `mid` where the new part goes (px, snapped here). The part
- * is entered at the wire's `a` end, or its `b` end when `reversed`: a causal wire runs output
- * to input, a physical one runs left to right, however omc happens to store it.
+ * is entered at the wire's `a` end, or its `b` end when `reversed` (wireRun).
  */
 export function splicePlan(
   model: string,

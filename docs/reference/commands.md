@@ -196,7 +196,7 @@ These go with some kinds only:
 
 | Option | For | What you give |
 | --- | --- | --- |
-| `--set <values>` | Both linear kinds | Values for parameters, as in `a=1,b=2` |
+| `--set <values>` | Both linear kinds | Values for parameters, as in `a=1,b=2`, or `R[1,2]=5` for one element of a matrix |
 | `--at <seconds>` | Both linear kinds | A moment of the run. Without it, the start |
 | `--lang <name>` | `linear` | `julia`, `python`, `matlab` or `modelica`. Without it, `julia` |
 | `--fmi <version>` | `fmu` | The version of the standard. `2.0` is the only one, and what you get without it |

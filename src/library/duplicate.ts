@@ -113,6 +113,15 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
   const short = cls.slice(cls.lastIndexOf(".") + 1);
   const text = atom(parseValue(await omc.call(`list(${cls})`)));
   if (!text) throw new Error(`omc has no text for ${cls}`);
+  // `model extends Name` holds only what it changes in the Name its package inherits: omc has no text of the whole, and
+  // outside that package there is nothing of that name to extend (#1000)
+  const changes = new RegExp(
+    `^\\s*(?:(?:partial|encapsulated|final|redeclare|replaceable|expandable|operator|pure|impure)\\s+)*\\w+\\s+extends\\s+${short}\\b`,
+  );
+  if (changes.test(text))
+    throw new Error(
+      `${short} can't be duplicated. It is written “extends ${short}”: its text is only what it changes in the ${short} its package inherits, so a copy of it wouldn't be the whole class.`,
+    );
   // the names the class itself declares (its parts, its own classes, what it inherits) stay as they are
   const own = new Set<string>();
   const walk = (i: { elements?: unknown[] }) => {

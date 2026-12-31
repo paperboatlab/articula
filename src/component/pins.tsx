@@ -1,13 +1,14 @@
 // A board's wired pins on its card: what the board does with each, which a station's port for it goes by (rig.cpp).
-import { Select } from "@paperboatlab/ui";
+import { type IconName, Select } from "@paperboatlab/ui";
 import type { ComponentInst, Connection } from "../model/types.ts";
 
-const WORDS: Record<string, string> = {
-  analog_in: "Analog input",
-  digital_out: "Digital output",
-  digital_in: "Digital input",
-  pullup_in: "Digital input with pull-up",
-  pwm_out: "PWM output",
+/** What each kind is called, and its drawing. */
+const KINDS: Record<string, { label: string; icon: IconName }> = {
+  analog_in: { label: "Analog input", icon: "pin-analog-in" },
+  digital_out: { label: "Digital output", icon: "pin-digital-out" },
+  digital_in: { label: "Digital input", icon: "pin-digital-in" },
+  pullup_in: { label: "Digital input with pull-up", icon: "pin-pull-up" },
+  pwm_out: { label: "PWM output", icon: "pin-pwm-out" },
 };
 
 /** What a pin that can do `can` does where the model doesn't say, as the board's part has it (rig.cpp). */
@@ -55,7 +56,7 @@ export function PinsInUse({
               size="sm"
               readOnly={readOnly}
               value={kindOf(part, pin)!}
-              options={can.map((kind) => ({ value: kind, label: WORDS[kind] ?? kind }))}
+              options={can.map((kind) => ({ value: kind, ...(KINDS[kind] ?? { label: kind }) }))}
               // what it does anyway is not written down: changed and changed back, the model's text is as it was
               onChange={(kind) =>
                 onKind(`pin${pin}.kind`, kind === unsaid(can) ? "" : `PaperboatHardware.Kind.${kind}`)

@@ -89,7 +89,7 @@ The Paperboat guide has [every command](pb:paperboat/reference/commands), with i
 
 ## The command articula
 
-Checks and exports also run without a window, for example in a script. The command for this is a part of the app. The shell doesn't find it by itself, so give it a short name first:
+Checks, runs and exports also work without a window, for example in a script. The command for this is a part of the app. The shell doesn't find it by itself, so give it a short name first:
 
 ```sh
 alias articula=~/.local/share/paperboat/apps/articula/bin/articula
@@ -100,6 +100,7 @@ In this table, `< >` marks what you fill in, and `[ ]` what you can leave out.
 | Command | What it does |
 | --- | --- |
 | `articula check <file> [--model <name>]` | [Counts the equations and variables](#articula-check) of a model |
+| `articula simulate <file or folder> [--model <name>]` | [Runs a model](#articula-simulate) and writes its results |
 | `articula export <file> --model <name> --as <kind>` | [Writes the model for another program](#articula-export) |
 | `articula export --from-pst <station>` | [Makes a station again](#a-station-from-an-old-one) from the model inside it |
 | `articula generate <file> [--model <name>]` | [Writes the program of a station](#articula-generate) into a folder |
@@ -148,6 +149,30 @@ Class Coffee has 1 equation(s) and 2 variable(s).
 ```
 
 A part with connectors of `MultiBody` passes with fewer equations, because the rest comes from what it is wired to. So does a connector, which has none of its own.
+
+### articula simulate
+
+A run in a terminal takes the settings that the model brings with it, in its `experiment` annotation and its simulation flags, as in the window:
+
+```text
+$ articula simulate Coffee.mo --csv run.csv
+loading Coffee.mo…
+simulating Coffee…
+wrote run.csv…
+$ head -3 run.csv
+t (s),T,der(T)
+0,90,-0.116666666666667
+7.2,89.1650149157513,-0.115275024859586
+```
+
+| Option | What it does |
+| --- | --- |
+| `--csv <file>` | Writes a table: the time, then a column for each variable, with its unit in the heading |
+| `--json` | Writes JSON to the normal output, such as `{"time":[…],"T":[…]}`, with `null` where there is no number. It is what you get without `--csv` |
+| `--vars <names>` | Writes only these variables, as in `T,der(T)` |
+| `--model <name>` | Names the model, when the file or the folder has more than one |
+
+The lines that say what is going on go to the error output, as with an export. The exit code is 1 when the model can't be built or its run stops early, and what was calculated until then is written all the same. A name under `--vars` that the run doesn't have is refused: *error: the run has no variable nothing*.
 
 ### articula export
 

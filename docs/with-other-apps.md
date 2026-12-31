@@ -55,6 +55,7 @@ If the folder is a hub, Malachite also keeps its history: [go back to an earlier
 | `stations/tank.pst` | **Station** in the export | A flow in Simplicial, a script in Julix |
 | `out/Pendulum-lin.jl` | **Linear model** in the export | A script in Julix |
 | `Tank-run1.csv`, `run.csv` | **Save the plotted curves (CSV)** at a figure, **Results** in the export | A note in Malachite, a script in Julix |
+| `.articula/runs/…/run-1-2026-03-14-101500.pbr` | A [[guides/see-results/compare-runs#how-long-runs-are-kept\|pinned run]] | Julix, Malachite and Simplicial, which open it as a results file |
 | `gain.toml` | A script in Julix | {menu}`Model > Import > Linear model…` |
 | `measured.toml` | A script, or typed by hand | {menu}`Model > Import > Parameters…` |
 | `inflow.csv` | A measurement, or a script | {menu}`Model > Import > Data table…` |

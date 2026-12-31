@@ -66,7 +66,7 @@ Now the notch says **balanced**. Point at it, and it shows `23 / 23`: there are 
 
 A figure opens beside the diagram, with three curves. Articula chose them itself: the voltage of the capacitor, `C1.v`, and two currents. The currents are a thousand times smaller than the voltage, so they lie on the axis.
 
-3. Press the **×** on the chips of the two currents.
+3. Press the **×** on the buttons of the two currents, over the plot.
 
 ![A plot of a voltage that rises to 5 V, beside the card of the run.](../shots/articula-rc-circuit-plot-light.webp)
 

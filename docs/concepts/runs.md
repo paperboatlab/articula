@@ -36,7 +36,7 @@ Articula finds out by itself which of the two is needed.
 
 ## What is kept
 
-Articula keeps the newest 20 runs of a model until you open another folder or close Articula, each with its curves and the values that were changed for it. A run that you pin stays with the folder. No run is part of the model's file. [[guides/see-results/compare-runs|Compare runs]] shows how to work with them, and [[guides/share/export-results|Export results]] how to take the numbers elsewhere.
+Articula keeps the newest 20 runs of a model until you open another folder or close Articula, each with its curves and the values that were changed for it. A run that you pin stays with the folder, as a results file (`.pbr`) that the other Paperboat apps open too. No run is part of the model's file. [[guides/see-results/compare-runs|Compare runs]] shows how to work with them, and [[guides/share/export-results|Export results]] how to take the numbers elsewhere.
 
 The same model with the same setup gives the same curves again. For this, the setup can be kept in the model: with **Keep in the model** on, the stop time, the tolerance and the solver are written into its text, and everybody who opens the file runs it in the same way.
 

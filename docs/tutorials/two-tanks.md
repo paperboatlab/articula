@@ -105,7 +105,7 @@ The notch says **balanced**, with 10 equations for 10 unknowns.
 
 1. Point at the notch and type `300` in the **stop** field.
 2. Press {kbd}`Ctrl R`.
-3. The plot has the two levels and a pressure, `P1.a.p`, which is thousands of times larger. Press the **×** on the chip of `P1.a.p` to take it out.
+3. The plot has the two levels and a pressure, `P1.a.p`, which is thousands of times larger. Press the **×** on the button of `P1.a.p` to take it out.
 
 ![A figure with two water levels that meet, beside two tanks joined by a pipe.](../shots/articula-two-tanks-plot-light.webp)
 

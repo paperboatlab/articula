@@ -42,6 +42,39 @@ The signals belong to the open window, not to the model. Nobody else sees them, 
 
 An input can be optional, declared with an `if` at its end, such as `RealInput v if useV`. While its condition is false, the model has no such input, and it has no row here. Its signal is kept for the day it comes back.
 
+## Try a board's pins
+
+A model can have a board in it, such as an Arduino Uno from the package `arduino` (`paperboat package install arduino`). It then has a row under **Inputs** for each pin of the board that a wire reaches, and for the pin of each servo. The value of a row says what the board does with the pin:
+
+| Value | The pin |
+| --- | --- |
+| -1 | Is open: it drives nothing. Every row starts like this |
+| 0 to 1 | Drives, from nothing to the full voltage of the board |
+| -2 | Is an input with its pull-up |
+
+The row of a servo takes its angle in degrees.
+
+The package brings an example, a motor with a gear on pin D9. Copy it into the folder you are in:
+
+```sh
+paperboat example copy arduino/motor-rig --to .
+```
+
+1. Open the folder `motor-rig`. The board (1) drives the motor through the wire at D9 (2), and the row `D9` (3) stands at -1.
+2. Type `1` into the row and press {kbd}`Ctrl R`.
+
+The motor turns, and its speed, `load.w`, reaches about 18 rad/s. The run also has what the board reads on each wired pin, such as `D9_read`.
+
+> [!note] Picture: articula-drive-inputs-rig
+> **Shows:** a model with an Arduino Uno, the input row of its wired pin, and the speed of the motor in the figure.
+> **State:** the package `arduino` installed; a copy of the example `arduino/motor-rig`; in **Simulate** set the row `D9` to `1`; {kbd}`Ctrl R`; in the figure take all variables out and add `load.w`.
+> **Labels:** 1 the board, 2 the wire at pin 9, 3 the row `D9`.
+> **Crop:** the diagram, the figure and the right panel.
+> **Alt:** A diagram of an Arduino board wired to a motor, beside a plot of a speed that rises and the input row D9.
+> **Caption:** Pin D9 at 1: the motor turns up to 18 rad/s.
+
+Only a board that stands in the model itself has rows, not one inside a part. A [[guides/share/export-a-station|station]] of the model has the same pins as ports.
+
 ## See also
 
 - **Topics:** [[guides/write/choose-the-interface|Choose inputs and outputs]], [[tutorials/station-for-simplicial|Control a model in Simplicial]]

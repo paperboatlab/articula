@@ -27,11 +27,17 @@ The parameters `A` and `k` are properties of the tank on the Station page, and s
 
 A parameter that the model has from a class it extends is ticked and can't be changed here. Change it in that class.
 
+The list has the model's own parameters. What the model sets on its parts, as in `motor(R = 20.8)`, becomes a property as well, under the name `motor.R`.
+
 ## Place the pins
 
 **Block** shows the block with its pins: the inputs on the left and the outputs on the right, unless the icon of the model says otherwise. Drag a pin along its edge or onto another one. With the keyboard, select the pin and use the arrow keys. A pin that the model inherits stays where the class that declares it has put it.
 
 Both the ticks and the places of the pins are written into the model as you set them, so they are there for every later export. {kbd}`Ctrl Z` takes a change back. An example shows them and can't be changed.
+
+## Export a model with a board
+
+A model with a board, such as the Arduino Uno of the package `arduino`, becomes a station with the pins of the board. **Block** names them, for example *From the board: D9 in; D2, D9 out*. A controller in Simplicial then drives the pins and reads them, as it would on the real board. [[reference/export-station#a-model-with-a-board|Station export]] says which pin gives what, and [[guides/run/drive-inputs#try-a-boards-pins|Try a board's pins]] tries them without a station.
 
 ## Try it while you work on the model
 

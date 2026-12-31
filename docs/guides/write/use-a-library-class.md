@@ -25,6 +25,24 @@ equation
 
 **Diagram** at the top shows the parts of a class that is built from others. **Documentation** in the card's menu opens **Help** with the name of the class: choose the class in the list to read what its authors wrote. {kbd}`F1` with a part selected on the diagram does the same.
 
+## Open an example of the standard library
+
+The Modelica Standard Library comes with examples that run, such as a motor with its controller. In the tree they stand in **Examples**, under the package that they belong to. **Interfaces** and **Types** stand there too.
+
+1. In the **Library** tab, open **Modelica**, then **Blocks**, and choose **Examples** (1).
+2. Double-click the card of `PID_Controller` (2).
+3. Choose **Diagram** in the line above the class.
+
+The class opens in a tab, to read. **Duplicate…** and **Extend…** (3) make a model of your own from it. {kbd}`Ctrl R` runs your own model and not the library's: to run the example, duplicate it and run the copy. {kbd}`Ctrl K` finds these classes too, under **Classes**.
+
+> [!note] Picture: articula-use-a-library-class-example
+> **Shows:** the Library with the examples of Blocks, and one of them open, read-only.
+> **State:** a copy of the example *04 DC motor*; **Library**, unfold **Modelica**, **Blocks**, choose **Examples**; double-click the card `PID_Controller`; then **Diagram** in the line above it.
+> **Labels:** 1 **Examples** in the tree, 2 the card, 3 **Duplicate…** and **Extend…**.
+> **Crop:** the Library and the model pane.
+> **Alt:** The Library with a list of example classes, and the diagram of one of them under a line that says it is read-only.
+> **Caption:** An example of the standard library. You read it here and change a copy of it.
+
 ## Extend a class
 
 Extend a class when it does what you need and you only want to add to it. This makes a flywheel that also tells how much energy it holds:
@@ -57,7 +75,8 @@ An open library class has the same two choices, **Duplicate…** and **Extend…
 
 | Problem | Cause and fix |
 | --- | --- |
-| The Library doesn't show a class that you know is there | The Library lists ready parts, and leaves out the interfaces, icons, types and examples of a library. Type the full name of such a class as the **base class** of a new one, as in [[guides/write/make-a-class\|Make a model or another class]]. |
+| The Library doesn't show a class that you know is there | It lists the parts of a library, and of the Modelica Standard Library also the examples, interfaces and types. Type the full name of any other class as the **base class** of a new one, as in [[guides/write/make-a-class\|Make a model or another class]]. |
+| *… isn't a part to place: double-click it in the Library to open it* | You dragged an example or an interface onto a diagram. Open it, and duplicate or extend it. |
 | The search finds nothing in a library that you have | Articula hasn't read it yet. Open its row in the tree once. |
 | The whole library is missing | It isn't installed: [[guides/organise/manage-libraries\|Install Modelica libraries]]. |
 

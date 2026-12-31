@@ -55,7 +55,7 @@ What the program can't hold ends the export with a reason: [[reference/export-st
 
 ## The model class
 
-The program holds the model as the class `Station`, derived from `paperboat::Model`. Every model has the same names for its files and its class, and what tells it apart stands in `model.json`. A change of numbers, names or the icon alone leaves the C++ as it was, so Paperboat has nothing to compile. In a run, Simplicial's solver takes the steps, for the model and the blocks around it together, and calls these functions:
+The program holds the model as the class `Station`, derived from `paperboat::NumericModel`. Every model has the same names for its files and its class, and what tells it apart stands in `model.json`. A change of numbers, names or the icon alone leaves the C++ as it was, so Paperboat has nothing to compile. In a run, Simplicial's solver takes the steps, for the model and the blocks around it together, and calls these functions:
 
 | Function | What it gives |
 | --- | --- |
@@ -72,7 +72,11 @@ An output has *feedthrough* when it reads an input through the equations. One th
 
 In a [step flow](pb:simplicial/guides/write/write-a-step-flow) the model takes one step of its own at each tick of the clock, and its outputs are those at the end of the step.
 
-[C++ API](pb:simplicial/reference/cpp-api) describes the class `Model`.
+[C++ API](pb:simplicial/reference/cpp-api) describes the classes that a station can derive from.
+
+## A model with a board
+
+For a model with a board, the generator first wraps it in a class with a port at each pin that is in use, `<Model>__articula_rig`, and goes on with that class. `server/src/rig.cpp` says which port each pin gets.
 
 ## Equations that are solved together
 
@@ -274,7 +278,7 @@ A model without shapes has no scene.
 
 The name of a station is the name of the model in small letters with hyphens: `MotorMSD` becomes `motor-msd`. The program calls itself by the same name, so Simplicial opens a flow that was saved with the station without a question.
 
-A `parameter Real` of the model becomes a property of the station's object, in the code a *prop*. What depends on it follows when somebody changes it. That needs some care, because OpenModelica builds a parameter into the equations when it decides how the model is put together. It does the same with every parameter that this one is computed from. `LimPID` is an example: it compares its limit `yMax` with its start value in an `if`. In a model with `yMax = umax`, the parameter `umax` would be gone.
+A `parameter Real` of the model becomes a property of the station's object, in the code a *prop*. So does a value that the model sets on a part, in the part's declaration or in an `extends`, under the name `part.parameter`. What depends on it follows when somebody changes it. That needs some care, because OpenModelica builds a parameter into the equations when it decides how the model is put together. It does the same with every parameter that this one is computed from. `LimPID` is an example: it compares its limit `yMax` with its start value in an `if`. In a model with `yMax = umax`, the parameter `umax` would be gone.
 
 So the generator works on a copy of the model, `<Model>__articula_station`, in which these parameters have the mark `annotation(Evaluate = false)`. The copy is in OpenModelica's memory only and goes at the end of the export, also when you cancel it. Your model and its file stay as they are.
 

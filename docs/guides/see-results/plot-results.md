@@ -1,20 +1,20 @@
 # Plot results
 
-When a run ends, a card for it appears in the **Simulate** panel at the right, and its figure opens beside the diagram. The figure has one plot, and over it a chip for each variable that the plot shows. After the first run Articula has put up to three variables into it. You can put in any variable of the run, over time or one against another.
+When a run ends, a card for it appears in the **Simulate** panel at the right, and its figure opens beside the diagram. The figure has one plot, over it a button for each variable that it shows, and under it a bar with its tools. After the first run Articula has put up to three variables into it. You can put in any variable of the run, over time or one against another.
 
 The examples on this page are two models that come with Articula: a speed controller and a mass on a spring. [[guides/organise/open-examples|Open an example]] shows how to get them.
 
 ## Choose the curves
 
-![A plot of two speeds with a chip for each, and beside it a list of variables with their last values.](../../shots/articula-plot-results-chips-light.webp)
+![A plot of two speeds with a button for each, and beside it a list of variables with their last values.](../../shots/articula-plot-results-chips-light.webp)
 
-*The chips name the curves. The list opened by + has every variable of the run.*
+*The buttons name the curves. The list opened by + has every variable of the run.*
 
-A chip names a variable and shows the colour of its curve. The **×** on it (1) takes the variable out. **+** (2) opens the list of all variables of the run beside the figure, where a tick puts one in. The list is grouped by part, because most variables belong to one.
+A button over the plot names a variable and shows the colour of its curve. The **×** on it (1) takes the variable out. **+** (2) opens the list of all variables of the run beside the figure, where a tick puts one in. The list is grouped by part, because most variables belong to one.
 
 Run *06 Speed control* and compare the speed of its shaft with the speed it should have:
 
-1. Take out the variables that you don't want with the **×** of their chips.
+1. Take out the variables that you don't want with the **×** of their buttons.
 2. Press **+**.
 3. Type `speed` in the filter (4) and tick `w` under **speed**.
 4. Clear the filter, open **setpoint** and tick `y`.
@@ -27,16 +27,25 @@ The set point jumps to 10 rad/s at half a second. The shaft gets there at 1.8 se
 
 Why does it take that long? Press **+** and tick `tau` under **torque** too. The torque stands at 5 N·m, the most that the controller may give, until 1.75 seconds. The shaft can't speed up faster than that.
 
-All curves of one run share the plot and its axes. When the figure holds [[guides/see-results/compare-runs|several runs]], each variable has a plot of its own.
+All curves of one run share the plot and its time. Each unit has an axis of its own, so a speed in rad/s and a torque in N·m both fill the height. When the figure holds [[guides/see-results/compare-runs|several runs]], each variable has a plot of its own.
 
 Articula remembers the variables of each model, so they are there again after the next run, also when you have renamed or moved its file in **Files**.
 
 ## Read values
 
-Point at a curve to read its value there. The small keys under the plot do the rest:
+Point at the plot to read the values at that time. The bar under it has the tools:
 
-- **Move and zoom:** drag to move the plot, turn the wheel to zoom, and double-click to see everything again. {kbd}`Z` switches to a rectangle that you draw around the part to enlarge.
-- **Measure:** {kbd}`C` puts two lines on the plot, A and B, which you drag. The plot shows the distance between them in time and in value, for example for the period of an oscillation.
+| Tool | What it does | Key |
+| --- | --- | --- |
+| **Move** | Drag to move the plot along, and turn the wheel to zoom | |
+| **Zoom** | Drag a box around the part to enlarge. A drag with {kbd}`Ctrl` held does the same in **Move** | {kbd}`Z` |
+| **Fit** | Shows the whole run again, as a double-click does | {kbd}`A` |
+| **Measure** | Puts two lines on the plot, A and B, which you drag. The plot shows the distance between them in time and in value, for example for the period of an oscillation | {kbd}`C` |
+| **More** | **Grid** on and off; **Per unit**, with an axis for each unit (**Axis**) or a band of the plot for each (**Lane**); and ways to save the plot | {kbd}`G` for the grid |
+
+The keys work when the plot has the focus, which {kbd}`Tab` gives it.
+
+A plot draws a run from its results file. A long run looks smooth from afar, and as you zoom in you see every row of it.
 
 ## Plot one variable against another
 
@@ -49,7 +58,7 @@ Some behaviour shows best without time. For the mass on a spring, *02 Mass-sprin
 
 *Velocity over position. The spiral winds in towards the point where the mass is at rest.*
 
-Each turn of the spiral is one swing. Every turn is smaller than the one before, and in the middle the mass would be at rest. The chips say which variable is on which axis. To change one, take its chip out and tick another. **time** in the list goes back to curves over time.
+Each turn of the spiral is one swing. Every turn is smaller than the one before, and in the middle the mass would be at rest. The buttons over the plot say which variable is on which axis. To change one, take it out with its **×** and tick another. **time** in the list goes back to curves over time.
 
 ## Keep the plot on a Board
 
@@ -61,7 +70,7 @@ The head of the figure names the run and its model, the values that were changed
 
 ## Take the numbers with you
 
-The key **Save the plotted curves (CSV)** at the head of the figure saves the curves of the runs that it shows. [[guides/share/export-results|Export results]] shows what is in the file, and how to save everything a run computed.
+The key **Save the plotted curves (CSV)** at the head of the figure saves the curves of the runs that it shows. **More** under the plot saves them too, all of it or only the part that you see, and the plot as a picture: **Picture, PNG**, **Picture, SVG** or **Copy picture** ({kbd}`Ctrl Shift C`). [[guides/share/export-results|Export results]] shows what is in the file, and how to save everything a run computed.
 
 ## Troubleshooting
 
@@ -69,8 +78,9 @@ The key **Save the plotted curves (CSV)** at the head of the figure saves the cu
 | --- | --- |
 | *Choose a variable with +.* | The plot is empty. Press **+** and tick a variable. |
 | *Choose two variables: x, then y.* | The plot is set to **x–y** and has fewer than two. Press **+** and tick them, or choose **time** there. |
-| A chip is grey and says *not in Run 2* | The run has no variable of that name, most often because the model changed. Click the chip and tick the variable that takes its place, or press **×** on the chip. |
+| A button over the plot is grey and says *not in Run 2* | The run has no variable of that name, most often because the model changed. Click the button and tick the variable that takes its place, or press its **×**. |
 | *It stopped before its first row: there is nothing to plot.* | The run failed at its start. [[guides/run/fix-a-stopped-run\|Fix a run that stops]] shows what to do. |
+| {kbd}`Z` or {kbd}`C` does nothing | The plot hasn't got the focus. Press {kbd}`Tab` until a frame stands around it, or use the bar. |
 | A variable isn't in the list | It is protected, or the **Variable filter** leaves it out. Both are on the **Output** tab of [[guides/run/set-up-a-simulation\|Simulation setup]]. |
 
 ## See also

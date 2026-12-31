@@ -13,6 +13,13 @@ const WORDS: Record<string, string> = {
 /** What a pin that can do `can` does where the model doesn't say, as the board's part has it (rig.cpp). */
 const unsaid = (can: string[]) => ["analog_in", "pwm_out"].find((kind) => can.includes(kind)) ?? "digital_in";
 
+/** What the pin `pin` of the board `part` does: as the model says, else as the board has it. Undefined for no pin. */
+export function kindOf(part: ComponentInst, pin: string) {
+  const set = part.params[`pin${pin}.kind`];
+  const can = part.kinds?.[pin];
+  return can && (set ? set.slice(set.lastIndexOf(".") + 1) : unsaid(can));
+}
+
 /** Whether the setting `name` of `part` is what one of its board's pins does: the pin's row has it, no parameter's. */
 export const isPinKind = (part: ComponentInst, name: string) =>
   !!part.kinds && /^pin.+\.kind$/.test(name) && name.slice(3, -5) in part.kinds;
@@ -40,7 +47,6 @@ export function PinsInUse({
     <div className="studio-popover-section">
       <span className="studio-popover-label">Pins in use</span>
       {pins.map(({ pin, can }) => {
-        const set = part.params[`pin${pin}.kind`];
         return (
           <div key={pin} className="studio-port-row">
             <span className="studio-port-name">{pin}</span>
@@ -48,7 +54,7 @@ export function PinsInUse({
               label={`What pin ${pin} is`}
               size="sm"
               readOnly={readOnly}
-              value={set ? set.slice(set.lastIndexOf(".") + 1) : unsaid(can)}
+              value={kindOf(part, pin)!}
               options={can.map((kind) => ({ value: kind, label: WORDS[kind] ?? kind }))}
               // what it does anyway is not written down: changed and changed back, the model's text is as it was
               onChange={(kind) =>

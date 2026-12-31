@@ -147,3 +147,47 @@ test("a board's part has a port on each pin's pad, wires go to the nearest GND, 
     await browser.close();
   }
 });
+
+test("a wired pin of a board is an arrow: into it where the board reads, out of it where it drives", {
+  skip: skipBuilt,
+  timeout: 60_000,
+}, async () => {
+  const picture = {
+    size: [300, 200],
+    shapes: [{ rect: [0, 0, 300, 200], look: "board" }],
+    pins: ["A0", "D1", "D2"].map((pin, i) => ({ pin, at: [60 + 60 * i, 8] })),
+  };
+  const icon = {
+    icon: { g: [], ports: [port("A0", "top", 20), port("D1", "top", 40), port("D2", "top", 60)] },
+    picture,
+    connectors,
+    // D2 is set in the model, the two others do what the board has them do
+    kinds: { A0: ["analog_in", "digital_out"], D1: ["pwm_out", "digital_in"], D2: ["digital_in", "digital_out"] },
+  };
+  const uno = { ...INSTANCE.elements[0]!, modifiers: { pinD2: { kind: "PaperboatHardware.Kind.digital_out" } } };
+  const wired = (pins: string[]) => ({
+    ...INSTANCE,
+    elements: [uno, INSTANCE.elements[1]],
+    connections: pins.map((pin) => ({ lhs: cref("uno", pin), rhs: cref("load", "p") })),
+  });
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    await openTank(page, dist, (m) => {
+      if (m.expr === "getModelInstance(Tank)") return JSON.stringify(JSON.stringify(wired(["A0", "D2"])));
+      const cls = (m as { class?: string }).class ?? "";
+      return m.op === "icon" ? (cls === "PaperboatHardware.RoverUno" ? icon : (ICONS[cls] ?? {})) : reply(m);
+    });
+    await page.locator('.react-flow__node[data-id="uno"] .pb-pinout').waitFor();
+    await page.locator(".react-flow__edge-path").first().waitFor();
+    const looks = await page.locator('.react-flow__node[data-id="uno"] .react-flow__handle.source').evaluateAll((all) =>
+      all.map((h) => {
+        const has = (c: string) => h.classList.contains(c);
+        return `${h.getAttribute("data-handleid")} ${has("ip-triangle") ? (has("k-input") ? "in" : "out") : "plain"}`;
+      }),
+    );
+    assert.deepEqual(looks, ["A0 in", "D1 plain", "D2 out"]); // nothing is wired to D1
+  } finally {
+    await browser.close();
+  }
+});

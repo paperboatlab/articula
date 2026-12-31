@@ -104,7 +104,7 @@ Task: [[guides/organise/manage-files|Manage files]]. The keys of the tree are [t
 
 ## Library
 
-The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages, and under those of the standard library also its **Examples**, **Interfaces** and **Types**, which open to be read. Choose one, and its classes stand beside it as cards. Every library that is installed has a row. Articula reads a library when you open its row, in the version that the open model names, or else the newest; the row says *reading…* meanwhile. Your own packages have their names there, and single classes are under **Project**, both once you have opened them or a model that uses them.
+The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages, and under those of the standard library also its **Examples**, **Interfaces** and **Types**, which open to be read. The connectors of **Interfaces** that aren't partial are parts, which you place like any other. Choose one, and its classes stand beside it as cards. Every library that is installed has a row. Articula reads a library when you open its row, in the version that the open model names, or else the newest; the row says *reading…* meanwhile. Your own packages have their names there, and single classes are under **Project**, both once you have opened them or a model that uses them.
 
 ![The card of an inertia with a menu: add, open, duplicate, extend, documentation, copy name.](../shots/articula-use-a-library-class-card-light.webp)
 
@@ -113,9 +113,9 @@ The parts that you can place on a diagram: the Modelica Standard Library, the ot
 | Control | What it does |
 | --- | --- |
 | **Search components, ports, domains…** | Finds a class by its name, its description, a connector or a field, such as `rotational`. With a package chosen it searches there first. It doesn't look into a library that hasn't been read |
-| A card | Shows the icon, the name, the package, a few words and the connectors of a class. Drag it onto the diagram, or double-click it. An example, an interface or a type opens with a double click or {kbd}`Enter` |
+| A card | Shows the icon, the name, the package, a few words and the connectors of a class. Drag it onto the diagram, or double-click it. An example, a partial class or a type opens with a double click or {kbd}`Enter` |
 | **Add** | Places the part on the diagram |
-| **⋮** on the card, or a right click | **Add to** the open model, **Open (read-only)**, **Duplicate into the workspace…**, **Extend into a new model…**, **Documentation** and **Copy name** |
+| **⋮** on the card, or a right click | **Add to** the open model, **Open (read-only)**, **Duplicate into the workspace…**, **Extend…**, **Documentation** and **Copy name** |
 
 Tasks: [[guides/write/draw-a-diagram|Draw a diagram]], [[guides/write/use-a-library-class|Start from a library class]].
 
@@ -397,7 +397,7 @@ Makes a class of your own from one of a library. It opens from the card in the L
 
 | Field | What it takes |
 | --- | --- |
-| **As** | **Copy** takes the whole text over, so that you can change it. **Extend** makes a class that adds to the library's |
+| **As** | **Copy** takes the whole text over, so that you can change it. **Extend** makes a class of the same kind that adds to the library's |
 | **Name** | The name of your class |
 | **Into** | A package of yours, or the folder itself |
 
@@ -473,7 +473,7 @@ Every setting: [[reference/simulation-settings|Simulation settings]]. Task: [[gu
 
 | Control | What it does |
 | --- | --- |
-| **Settings in Simplicial**, **Block** | For a station: a tick for each parameter that becomes a setting, and the plate of the block with its pins, which you drag to their places. For a model with a board, **Block** names the board's pins |
+| **Settings in Simplicial**, **Block** | For a station: a tick for each setting that it gets, also for those that the model sets on its parts, and the plate of the block with its pins, which you drag to their places. For a model with a board, **Block** names the board's pins |
 | **Save to** | The file that is written. In a hub, **Change…** picks another place |
 | **In a terminal** | The same export as a command, with a key that copies it |
 | The key at the head | Starts the export or the import. It is named after the kind, for example **Export FMU** |

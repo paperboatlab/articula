@@ -57,7 +57,7 @@ time,q_in
 - The first line has the names of the columns, with commas between them. A name with a comma in it stands in quotation marks: `"x[1,2]"`.
 - The first column is the time in seconds, and it goes up from row to row.
 - Every other cell is a number with a decimal point, such as `0.01`, `-3` or `1e-3`.
-- Every row has as many cells as the first line. Empty lines are skipped.
+- Every row has as many cells as the first line. Empty lines are skipped, and so are lines with nothing in any cell, such as the `,,` that a spreadsheet can leave under its table.
 - The rows are written into the model, with every column of the file. It takes at most 100,000 rows and 500,000 numbers.
 - The file `run.csv` of an export has this form too.
 

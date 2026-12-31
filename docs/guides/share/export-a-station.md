@@ -23,11 +23,9 @@ The parameters `A` and `k` are properties of the tank on the Station page, and s
 
 ## Choose what Simplicial may change
 
-**Settings in Simplicial** lists the parameters of the model, each with its value. A ticked parameter is a property of the station, which whoever runs the flow can change. Untick one that has to keep its value, and Articula moves it into the `protected` part of the model.
+**Settings in Simplicial** lists every setting that the station gets, each with its value: the parameters of the model, and after them what the model sets on its parts, as in `motor(R = 20.8)`, under the name `motor.R`. A ticked one is a property of the station, which whoever runs the flow can change. Untick a parameter of the model that has to keep its value, and Articula moves it into the `protected` part of the model.
 
-A parameter that the model has from a class it extends is ticked and can't be changed here. Change it in that class.
-
-The list has the model's own parameters. What the model sets on its parts, as in `motor(R = 20.8)`, becomes a property as well, under the name `motor.R`.
+Some ticks are grey, and pointing at the row says why. A setting of a part is changed on the part, and a parameter that the model has from a class it extends is changed in that class.
 
 ## Place the pins
 
@@ -59,6 +57,8 @@ If you have a station but no longer its model, this command makes the station ag
 articula export --from-pst tank.pst
 ```
 
+A station keeps the program that it was built with, also when Articula is updated. A station from an older Articula can have faults where the model has events: a sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps the value that it had at the start. Export such a station again, and its program is built anew. Runs in Articula don't have these faults.
+
 ## Troubleshooting
 
 | Problem | Cause and fix |
@@ -67,6 +67,7 @@ articula export --from-pst tank.pst
 | The block in Simplicial has no pins | The model has no input and no output. [[guides/write/choose-the-interface\|Choose inputs and outputs]] shows how to add them. |
 | **Station** is grey: *only a model or a block can be exported to Paperboat* | You have a package, a connector or a function open. Open the model. |
 | *the station isn't packed: …* | The build failed, and the message says why. It runs in a container, so Podman or Docker must be installed. |
+| A sawtooth stops after its first tooth, a counter or a PWM clock stands still, or a condition on an input keeps its first value | The station holds a program from an older Articula. [[guides/share/export-a-station#export-again\|Export it again]]. |
 | *Simplicial isn't installed* | Install it from the **Apps** page of the Launcher. |
 | *can't read model.json beside descriptor.toml…* | The program that runs the station is too old for it. Update Simplicial or Julix on the **Apps** page of the Launcher. |
 

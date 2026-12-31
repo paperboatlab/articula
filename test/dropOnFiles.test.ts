@@ -130,7 +130,8 @@ test("a dropped .mo file or package folder whose name is taken is left out, and 
       const where = frame?.contentWindow?.location;
       return !!where && `${where.pathname}${where.hash}` === at;
     }, `/docs/${doc}.html#${heading}`);
-    await page.locator(".pb-docs-window").getByRole("button", { name: /close/i }).first().click();
+    // the guide's own key: the window's first one is gone once the guide is in it
+    await page.frameLocator(".pb-docs-window iframe").getByRole("button", { name: "Close the docs (Esc)" }).click();
     if (process.env.PB_SHOTS)
       for (const theme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: theme });

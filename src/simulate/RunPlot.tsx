@@ -1,6 +1,6 @@
 // One plot with its variables as chips over it and the variable picker opened beside it (+).
 // Reusable by the figure pane (FigurePanel.tsx) and Board cards: takes `runs`, `plot`, and `onChange`.
-import { Icon, Key, pageZoom, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
+import { FindField, Icon, Key, pageZoom, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
 import { NamesLine, PlotLink, ResultsPlot } from "@paperboatlab/ui/plot";
 import type { RemoteResults } from "@paperboatlab/ui/results";
 import { type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -297,19 +297,18 @@ function VariablePicker({
           </Key>
         </p>
       )}
-      <label className="well vars-find">
-        <input
-          ref={inputRef}
-          placeholder={`Filter ${allNames.length} variables`}
-          aria-label="Filter variables"
-          value={filter}
-          onChange={(e) => {
-            setFilter(e.target.value);
-            setScrollTop(0);
-            if (listRef.current) listRef.current.scrollTop = 0;
-          }}
-        />
-      </label>
+      <FindField
+        className="well vars-find"
+        ref={inputRef}
+        label="Filter variables"
+        placeholder={`Filter ${allNames.length} variables`}
+        value={filter}
+        onChange={(v) => {
+          setFilter(v);
+          setScrollTop(0);
+          if (listRef.current) listRef.current.scrollTop = 0;
+        }}
+      />
       <div
         className="vars-list"
         ref={listRef}

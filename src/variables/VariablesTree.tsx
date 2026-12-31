@@ -3,7 +3,15 @@
 // into the model.
 
 import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { PictureCardGroup, RemoveKey, TextField, typeLine, VariableGroup, VariableRow } from "@paperboatlab/ui";
+import {
+  FindField,
+  PictureCardGroup,
+  RemoveKey,
+  TextField,
+  typeLine,
+  VariableGroup,
+  VariableRow,
+} from "@paperboatlab/ui";
 import type { OmcClient } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import type { ComponentInst, EntryPoint, ModelVar, Param } from "../model/types.ts";
@@ -328,15 +336,7 @@ export function VariablesTree() {
   return (
     <div className="modelvars">
       <div className="modelvars-head">
-        <label className="well vars-find">
-          <input
-            type="search"
-            placeholder="Filter variables"
-            aria-label="Filter variables"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
+        <FindField className="well vars-find" label="Filter variables" value={query} onChange={setQuery} />
         <button
           type="button"
           className="key sm"

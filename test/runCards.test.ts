@@ -738,7 +738,7 @@ test("Choose… lists what the run without the variable has, and its own name st
     assert.equal(await picker.locator('label[title="rotor.w"]').count(), 0);
     // what of that run isn't read has no value to show, and none stands there; what is read has its own
     assert.doesNotMatch((await picker.locator('label[title="load.w"] .vv').allInnerTexts()).join(" "), /\d/);
-    const filter = picker.getByRole("textbox", { name: "Filter variables" });
+    const filter = picker.getByRole("searchbox", { name: "Filter variables" });
     await filter.fill("motor");
     assert.match(await picker.locator('label[title="motor.i"] .vv').innerText(), /\d/);
     await filter.fill("w");

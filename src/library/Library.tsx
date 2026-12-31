@@ -1,7 +1,7 @@
 // The component browser: a package tree, and the cards of the chosen package (or of a search)
 // in a column beside it: vector thumbnails, docstrings, connector summaries, drag-and-drop.
 
-import { composing, ActionMenu, type ActionPoint, copyText, Icon, Key, RemoveKey } from "@paperboatlab/ui";
+import { ActionMenu, type ActionPoint, copyText, FindField, Icon, Key, RemoveKey } from "@paperboatlab/ui";
 import type { IconPort } from "@paperboatlab/ui/canvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { OmcClient } from "../omc/omc.ts";
@@ -516,17 +516,13 @@ export function Library({ omc, index, model, onPlace, onOpenClass, onExtend, onH
     <nav className={`library${panel ? " with-cards" : ""}`} aria-label="Component library">
       <div className="lib-tree-col">
         <div className="lib-search-bar">
-          <span className="well">
-            <Icon name="search" />
-            <input
-              placeholder="Search components, ports, domains…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && !composing(e) && (setQuery(""), setChosen(null))}
-              aria-label="Search components"
-            />
-            {query && <RemoveKey label="Clear search" onClick={() => setQuery("")} />}
-          </span>
+          <FindField
+            label="Search components"
+            placeholder="Search components, ports, domains…"
+            value={query}
+            onChange={setQuery}
+            onKeyDown={(e) => e.key === "Escape" && setChosen(null)}
+          />
         </div>
         <div className="lib-tree" role="tree" aria-label="Packages">
           {roots.map((r) => (

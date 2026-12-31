@@ -26,7 +26,7 @@ wait = { css = ".dialog" }
 click = { css = "button[data-kind=\"station\"]" }
 
 [[step]]
-wait = { css = ".station-asks" }
+wait = { css = ".station-plate" }
 
 [[step]]
 sleep = 2
@@ -41,11 +41,11 @@ hover = { css = ".dialog-head h2" }
 sleep = 2
 
 [[step]]
-eval = "document.head.insertAdjacentHTML('beforeend', '<style>.station-asks ~ * { visibility: hidden !important }</style>')"
+eval = "document.head.insertAdjacentHTML('beforeend', '<style>.settings-section:has(.station-plate-bay) ~ * { visibility: hidden !important }</style>')"
 
 [[step]]
 sleep = 1
 
 [shots.crop]
-on = { css = ".station-asks" }
-pad = 1
+on = [{ css = ".settings-section:has(.station-sets)", pad = [10, 0] }, { css = ".settings-section:has(.station-plate-bay)", pad = [10, 0] }]
+pad = 0

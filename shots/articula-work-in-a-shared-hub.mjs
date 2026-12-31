@@ -1,6 +1,6 @@
 // Takes articula-work-in-a-shared-hub-diagram and -text: two guests of a shared hub, both seen by the second.
 // Shots cannot sign in two guests, so this one is a script. Share the hub first, and anew for every run, so that
-// nobody of an earlier run is still listed (paperboat share "<folder of Furuta Lab>"), then:
+// nobody of an earlier run is still listed (paperboat share "<folder of Furuta Lab>" --run-code, which only this computer reaches), then:
 //   SHOTS_DIR=<folder of the Shots tool> CHROMIUM=<browser> node <this file> <share url> <code file> <out folder>
 // and copy the four .webp files of the out folder to docs/shots.
 import { execFileSync } from "node:child_process";

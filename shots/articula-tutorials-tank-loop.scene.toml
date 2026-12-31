@@ -60,5 +60,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = { css = ".pb-results-plot" }
+on = { css = ".pb-results-plot", pad = [6, 0] }
 pad = 0

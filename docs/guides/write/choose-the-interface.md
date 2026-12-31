@@ -40,6 +40,8 @@ equation
 
 A pin of a circuit or a flange isn't a signal. Place a sensor on it first, and probe the sensor.
 
+You can also place a connector yourself, and it is a port of your model. Drag one from **Interfaces** in the Library onto the diagram, such as `RealInput` or `Flange_a`, or find it with {kbd}`Ctrl K`. Its side on the icon comes from its place on the diagram. To change it, choose the side under **Connectors** in the **Icon** view, as in [[guides/write/draw-an-icon|Draw an icon]].
+
 {kbd}`Alt V` opens the **Variables** side of the right panel. It lists what the model declares under **Parameters**, **Inputs**, **Outputs** and **Variables**, and below them the variables of its parts under **Components**. What the model inherits stands there too, with the class that it comes from. You change it in that class.
 
 The names of parameters are what other people will see, so make them clear before you export. Click the row of a parameter and type another name: the equations, the start values and the texts of the icon follow, and the unit, the description and the value stay. The **×** in the open row takes the parameter out of the model, and the row of an input or an output has one too.

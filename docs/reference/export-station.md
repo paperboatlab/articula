@@ -20,7 +20,7 @@ The build runs in a container, so it needs Podman or Docker and no compiler. Whe
 | Option | For | At first | What it does |
 | --- | --- | --- | --- |
 | **Save to** | Both | `stations/<name>.pst` | The place of the file, counted from the open folder |
-| **Settings in Simplicial** | **Station** | Every public parameter ticked | Which parameters of the model are properties of the station. Unticking one makes it `protected` in the model |
+| **Settings in Simplicial** | **Station** | Every public parameter ticked | Which parameters of the model are properties of the station. Unticking one makes it `protected` in the model. What the model sets on its parts is listed too, ticked and grey |
 | **Block** | **Station** | As the icon of the model has them | The side and the place of each pin of the block, written into the icon |
 | **Parameters** | **Linear station** | None | Other values at the operating point, such as `phi0 = 0.1`. The model keeps its own |
 | **At** | **Linear station** | 0 | The time of the operating point, in seconds. An input has its start value there |

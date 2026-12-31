@@ -54,7 +54,7 @@ These go to the program that OpenModelica builds from the model.
 | Setting | Values | What it does |
 | --- | --- | --- |
 | **Initialization** | **symbolic**, **none** | **symbolic** finds a state in which all equations hold. **none** takes the start values as they stand |
-| **Override** | `d=2, k=20` | Gives parameters other values in every run of this setup. The model keeps its own |
+| **Override** | `d=2, k=20` | Gives parameters other values in every run of this setup. The model keeps its own. One element of an array or a matrix goes by its name, as in `R[1,2]=5` |
 | **More flags** | `-name` or `-name=value` | Any other option of the program, with spaces between them |
 | **Log** | **Statistics**, **Initialization**, **Solver steps**, **Nonlinear systems** | Writes down more about the run, in **Messages**. When a run stops, its figure has the log too, behind **Show the log** |
 

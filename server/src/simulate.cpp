@@ -508,8 +508,21 @@ std::string sh_word(const std::string& s) {
 
 }  // namespace
 
+std::vector<std::string> names_in(std::string_view list) {
+  std::vector<std::string> out(1);
+  int depth = 0;
+  for (const char c : list) {
+    depth += c == '[' || c == '(' ? 1 : c == ']' || c == ')' ? -1 : 0;
+    if (c == ',' && depth == 0) out.emplace_back();
+    else if (c != ' ') out.back() += c;
+  }
+  std::erase(out, "");
+  return out;
+}
+
 std::string override_list(const json& given, const std::string& prefix) {
-  static const std::regex name(R"([A-Za-z_][A-Za-z0-9_.\[\]]*)"), number(R"([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)");
+  static const std::regex name(R"([A-Za-z_]([A-Za-z0-9_.]|\[[A-Za-z0-9_.,]+\])*)"),
+      number(R"([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?)");
   std::string out;
   for (const auto& [k, v] : given.items()) {
     const std::string value = v.is_string() ? v.get<std::string>() : v.is_number() ? v.dump() : "";
@@ -553,8 +566,7 @@ RunFlags own_flags(Omc& omc, const std::string& model, json& given) {
   }
   if (const auto kept = own.extract("override"); kept) {
     std::map<std::string, std::string> values;
-    std::istringstream parts(kept.mapped());
-    for (std::string part; std::getline(parts, part, ',');)
+    for (const std::string& part : names_in(kept.mapped()))
       if (const auto eq = part.find('='); eq != std::string::npos)
         values[trim(part.substr(0, eq))] = trim(part.substr(eq + 1));
     for (const auto& [name, value] : values) {

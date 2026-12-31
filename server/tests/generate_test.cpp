@@ -2,6 +2,13 @@
 #include "support.hpp"
 
 #include "../src/ops.hpp"
+#include "../src/run_flags.hpp"
+
+TEST_CASE("a matrix's element is overridden by its name, comma and all", "[modelica]") {
+  CHECK(mo::override_list({{"R[1,2]", 2}, {"k", "3"}}) == "R[1,2]=2,k=3");
+  CHECK(mo::names_in("R[1,2]=2, k = 3") == std::vector<std::string>{"R[1,2]=2", "k=3"});
+  CHECK_THROWS(mo::override_list({{"k,R[1]", 2}}));
+}
 
 TEST_CASE("Modelica expressions become C++", "[modelica]") {
   auto name = [](std::string_view n, bool der) { return (der ? "d_" : "") + std::string(n == "load.w" ? "w" : n); };

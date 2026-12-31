@@ -47,6 +47,12 @@ TEST_CASE("export --from-pst reads --from-pst and --out as named, in either orde
   fs::remove_all(dir);
 }
 
+TEST_CASE("export --set takes a matrix's element by its name, comma and all", "[cli]") {
+  const auto [code, said] = run("export M.mo --set 'R[1,2]=2,k=3'");
+  CHECK(code == 2);
+  CHECK_THAT(said, Catch::Matchers::ContainsSubstring("export needs --model and --as"));
+}
+
 TEST_CASE("generate and export have one way to a station, and no option that names it", "[cli]") {
   for (const char* args : {"generate Tank.mo --path ode", "export Tank.mo --model Tank --as station --path auto"}) {
     INFO(args);

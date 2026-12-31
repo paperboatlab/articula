@@ -28,6 +28,8 @@ Press {kbd}`Ctrl S`. A dot on the tab shows that a model has changes that aren't
 
 You seldom lose work by forgetting it. Articula also saves the model when you go to another one, and when you change from the diagram to its text. Before it closes a folder or a tab with unsaved changes, it asks.
 
+If you close Articula's window before some of your typing or drawing is saved, it asks *Save changes to Coffee.mo?*, with **Save**, **Don't save** and **Cancel**. For more than one file the title gives their number, and their names stand below it. When a file can't be written, the window stays open and the question says why. When Articula runs in a tab of a browser, the browser shows a warning of its own, which names no file.
+
 {menu}`File > Save as…` ({kbd}`Ctrl Shift S`) writes the model under another name and goes on with the new file.
 
 ## When another program changes the file

@@ -17,7 +17,7 @@ equation
 end Tank;
 ```
 
-`articula generate Tank.mo --model Tank` writes its program into the folder `tank-cpp`. The heart of it is one function in `domain/tank.cpp`. It goes through the equations once, in the order in which OpenModelica solves them:
+`articula generate Tank.mo --model Tank` writes its program into the folder `tank-cpp`. The heart of it is one function in `domain/model.cpp`. It goes through the equations once, in the order in which OpenModelica solves them:
 
 ```cpp
 Vars eval(double t, const State& x, const Values& in, const Params& p_) {
@@ -45,7 +45,8 @@ What the program can't hold ends the export with a reason: [[reference/export-st
 
 | File | What is in it | When you generate again |
 | --- | --- | --- |
-| `domain/<name>.cpp`, `.hpp` | The model | Written again |
+| `domain/model.cpp`, `model.hpp` | The equations of the model, in the namespace `model` | Written again |
+| `model.json` | The model's numbers, names, icon and connectors, which the program reads when it starts | Written again |
 | `domain/externals/` | The C of the external functions | Emptied and written again |
 | `main.cpp`, `CMakeLists.txt` | The program around the model | Written again |
 | `modelica/<Model>.mo` | The model as text | Written again |
@@ -54,7 +55,7 @@ What the program can't hold ends the export with a reason: [[reference/export-st
 
 ## The model class
 
-The program holds the model as a class of its own, derived from `paperboat::Model`. In a run, Simplicial's solver takes the steps, for the model and the blocks around it together, and calls these functions:
+The program holds the model as the class `Station`, derived from `paperboat::Model`. Every model has the same names for its files and its class, and what tells it apart stands in `model.json`. A change of numbers, names or the icon alone leaves the C++ as it was, so Paperboat has nothing to compile. In a run, Simplicial's solver takes the steps, for the model and the blocks around it together, and calls these functions:
 
 | Function | What it gives |
 | --- | --- |
@@ -115,7 +116,7 @@ A nonlinear set that calls a function the generator can't differentiate stops th
 
 ### Closed chains of bodies
 
-In a closed chain of bodies, such as a linkage of four bars, some sets only say where the parts are, and they hold for more than one way to lie. So the station goes on from the last place that it had the chain in. That place belongs to its discrete state, and a saved state gives the same run again. Each step from the place is halved until no unknown moves further than 0.5 rad or m. When even the smallest step is too far, or the chain lies flat, the run stops and names the chain by its joints.
+In a closed chain of bodies, such as a linkage of four bars, some sets only say where the parts are, and they hold for more than one way to lie. So the station goes on from the last place that it had the chain in. That place belongs to its discrete state, and a saved state gives the same run again. Each step from the place is halved until no unknown moves further than 0.5 rad or m. When even the smallest step is too far, when the chain is at a dead point, or when it stands still where it lies flat, the run stops and names the chain by its joints. Through a place where it lies flat it goes on in the way it was moving.
 
 ## The start
 
@@ -210,7 +211,7 @@ The station gets its C and one file that calls it:
 ```text
 domain/externals/Ext/include/ext_twice.h
 domain/externals/Ext/lib/ext_twice.c
-domain/externals/amplifier_externals.c
+domain/externals/model_externals.c
 ```
 
 ### Where the C comes from
@@ -228,7 +229,7 @@ A station has no files, no clock and no number of a process. So the C of the Mod
 
 ### How a function is called
 
-`amplifier_externals.c` has a small function for each external one. It passes the values as Modelica's specification says:
+`model_externals.c` has a small function for each external one. It passes the values as Modelica's specification says:
 
 | In Modelica | In C |
 | --- | --- |
@@ -314,7 +315,7 @@ All of it is in `server/src/generate.cpp`:
 | `Translator` | Turns one Modelica expression into C++ |
 | `find_c()` | Finds the C of external functions |
 | `multibody_shapes()` | Finds the shapes and places the camera |
-| `ode_cpp()` | Writes `domain/<name>.cpp` |
+| `ode_cpp()` | Writes `domain/model.cpp` |
 
 A quick way to work on it is to write a small model, call `articula generate`, and read the file it gives. The tests are in `server/tests/generate_test.cpp`, for names, expressions and what is refused, and in `server/tests/station_test.cpp`, which compiles stations and runs them. This runs the second kind:
 

@@ -61,7 +61,7 @@ Two things have no row of their own:
 
 For an array of parts, a value goes to all elements, and Articula writes it with `each`. Values in braces go to them one by one: `{1, 2, 3}`. The same braces fill a parameter that is an array.
 
-The sheet **Variables** lists the parameters, constants and variables of the model, first its own and then those that it inherits. You can add, rename and delete its own parameters there, and make them public or protected.
+The **Variables** side of the right panel lists the parameters, inputs, outputs and variables of the model, also those that it inherits. You can add, rename and delete its own there. Which parameters are public and which `protected` you choose in the dialog [[guides/share/export-a-station#choose-what-simplicial-may-change\|Export station]].
 
 ## The icon
 

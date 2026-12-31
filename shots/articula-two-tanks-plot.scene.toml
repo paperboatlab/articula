@@ -57,6 +57,12 @@ click = { label = "Fit to view" }
 sleep = 2
 
 [[step]]
+eval = "[...document.querySelectorAll('.editor-tab')].filter((t) => t.textContent.includes('Tanks.Port')).forEach((t) => (t.querySelector('[aria-label^=\"Close\"]') || t.querySelector('button')).click())"
+
+[[step]]
+sleep = 2
+
+[[step]]
 eval = "document.activeElement && document.activeElement.blur()"
 
 [[step]]

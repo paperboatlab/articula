@@ -53,6 +53,12 @@ wait = { css = ".cm-tooltip" }
 [[step]]
 sleep = 2
 
+[[step]]
+eval = "document.head.insertAdjacentHTML('beforeend', '<style>.cm-gutters { visibility: hidden !important }</style>')"
+
+[[step]]
+sleep = 1
+
 [shots.crop]
-on = [{ css = ".cm-line", nth = 1 }, { css = ".cm-line", nth = 7 }, { css = ".cm-tooltip" }]
-pad = 8
+on = [{ css = ".cm-line", nth = 1, pad = [0, 8] }, { css = ".cm-line", nth = 7, pad = [0, 8] }, { css = ".cm-tooltip", pad = 8 }]
+pad = 0

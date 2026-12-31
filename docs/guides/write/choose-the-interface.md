@@ -2,9 +2,9 @@
 
 Another program sees your model as a block: pins at its sides, a few properties, and nothing of what is inside. This page shows how you choose the pins and the properties. Do it before you [[guides/share/export-a-station|export a station]] or an [[guides/share/export-an-fmu|FMU]].
 
-![A list of the variables of a tank, with its entry points.](../../shots/articula-choose-the-interface-sheet-light.webp)
+![A list of the parameters, the input, the output and the components of a tank.](../../shots/articula-choose-the-interface-sheet-light.webp)
 
-*The Variables sheet lists what the model declares. Inputs and outputs are under **Entry points**.*
+***Variables** lists what the model declares, with its inputs and outputs.*
 
 ## What becomes what
 
@@ -40,33 +40,33 @@ equation
 
 A pin of a circuit or a flange isn't a signal. Place a sensor on it first, and probe the sensor.
 
-{kbd}`Alt V` opens the Variables sheet, which lists the variables of the model with their types and values. Those that the model inherits stand there too; you change them in the class they come from. The inputs and outputs are under **Entry points**, each with a key that removes it.
+{kbd}`Alt V` opens the **Variables** side of the right panel. It lists what the model declares under **Parameters**, **Inputs**, **Outputs** and **Variables**, and below them the variables of its parts under **Components**. What the model inherits stands there too, with the class that it comes from. You change it in that class.
 
-The names of parameters are what other people will see, so make them clear before you export. Click the name in the sheet and type another one: the equations, the start values and the texts of the icon follow, and the unit, the description and the value stay.
+The names of parameters are what other people will see, so make them clear before you export. Click the row of a parameter and type another name: the equations, the start values and the texts of the icon follow, and the unit, the description and the value stay. The **×** in the open row takes the parameter out of the model, and the row of an input or an output has one too.
 
-## Choose the properties
+## Choose the properties and place the pins
 
-![The block of a tank with an input at the left and an output at the right, and a list of its parameters.](../../shots/articula-choose-the-interface-pins-light.webp)
+You do both in the dialog that exports the station: press {kbd}`Ctrl E` and choose **Station**.
 
-*The block as Simplicial draws it. Each pin has a side and a position.*
+![Two ticked parameters beside the plate of a block with a pin at the left and one at the right.](../../shots/articula-choose-the-interface-pins-light.webp)
 
-The tab **paperboat** of the sheet lists the parameters with a key at the right of each. **passthrough** makes the parameter a property: whoever uses the station can change `A` without Articula. **off** keeps the value inside the model; in the text, the parameter becomes `protected`. Public parameters that the model inherits stand in the list too, with a grey key. You change them in the class they come from, and pointing at the key says which one that is.
+*The ticks choose the settings of the block, and the plate shows where its pins are.*
+
+Under **Settings in Simplicial**, a ticked parameter is a property: whoever uses the station can change `A` without Articula. Untick one to keep its value inside the model. In the text, the parameter becomes `protected`.
 
 Pass on what describes the thing, such as its size or its mass. Keep what holds only together with the equations, such as a factor you fitted.
 
-## Place the pins
+Under **Block** you see the block with its pins. Drag a pin along its edge or onto another one, or select it and use the arrow keys. Choose the sides so that flows run from left to right. The places are kept in the icon of the model, so the class looks the same on your own diagrams.
 
-Under **Paperboat block** you see the block as others see it. Each pin has a side and a position along it, from 0 to 100. Choose them so that flows run from left to right, and press **Save pins**. The places are kept in the model's icon, so the class looks the same on your own diagrams.
-
-Inputs and outputs that the model inherits are listed with the others. Their place is set in the class that declares them, and pointing at it says so.
+Both are written into the model as you set them, and {kbd}`Ctrl Z` takes a change back. You can close the dialog without exporting anything.
 
 ## Troubleshooting
 
 | Problem | Cause and fix |
 | --- | --- |
-| *No pins yet* | The model has no input and no output, neither its own nor inherited ones. Add one first. |
-| A variable has a dash instead of a key | Only parameters can become properties. To give out the value of a variable, declare a `RealOutput` for it. |
-| The sheet has no tab **paperboat** | The class can't be exported, for example a connector or a package. |
+| *No pins: the model has no input or output.* | Add an input or an output first. |
+| A tick can't be changed | The parameter comes from a class that the model extends. Change it in that class. |
+| A variable has no tick | Only parameters can become properties. To give out the value of a variable, declare a `RealOutput` for it. |
 
 ## See also
 

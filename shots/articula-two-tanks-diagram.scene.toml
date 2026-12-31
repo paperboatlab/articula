@@ -23,13 +23,13 @@ wait = { css = ".notch-peek" }
 sleep = 8
 
 [[step]]
-click = { label = "Hide water" }
+click = { text = "Diagram", in = { css = "[aria-label=\"View\"].seg" } }
 
 [[step]]
-sleep = 1
+sleep = 2
 
 [[step]]
-click = { label = "Hide Simulate" }
+eval = "(async () => { for (const k of document.querySelectorAll('[aria-label^=\"Hide \"]')) { k.click(); await new Promise((ok) => setTimeout(ok, 600)); } })()"
 
 [[step]]
 sleep = 1

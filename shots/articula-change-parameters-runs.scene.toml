@@ -27,9 +27,6 @@ eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.q
 sleep = 3
 
 [[step]]
-click = { css = ".var-row-head", nth = 3 }
-
-[[step]]
 sleep = 1
 
 [[step]]
@@ -72,16 +69,13 @@ eval = "document.querySelector('input[aria-label=\"Compare Run 1\"]').click()"
 sleep = 2
 
 [[step]]
-eval = "if (!document.querySelector('input[aria-label=\"d\"]')) document.querySelectorAll('.var-row-head')[2].click()"
-
-[[step]]
 sleep = 2
 
 [[step]]
 eval = "document.activeElement && document.activeElement.blur()"
 
 [[step]]
-hover = { css = ".panel-head b", in = { css = "section.panel.simside" } }
+hover = { css = ".editor-tabs-strip" }
 
 [[step]]
 sleep = 2
@@ -93,18 +87,13 @@ pad = -1
 [[mark]]
 kind = "number"
 n = 1
-on = { text = "as the model", in = { css = "section.panel.simside" } }
-place = "right"
+on = { css = "input[aria-label=\"Compare Run 1\"]" }
+place = "left"
+dx = -21
 
 [[mark]]
 kind = "number"
 n = 2
-on = { css = ".var-row.open b" }
+on = { css = ".val-name[title=\"d\"]" }
 place = "left"
 
-[[mark]]
-kind = "number"
-n = 3
-on = { text = "Keep in model" }
-place = "right"
-dx = 8

@@ -18,7 +18,7 @@ Whoever opens the file needs Simplicial and nothing more.
 | --- | --- |
 | `RealInput` | An input of the block |
 | `RealOutput` | An output of the block |
-| A parameter, unless you keep it back | A property of the thing, to be changed in Simplicial |
+| A public parameter. You untick those to keep back when you [[guides/share/export-a-station#choose-what-simplicial-may-change\|export]] | A property of the thing, to be changed in Simplicial |
 | The start value of a state, such as `h(start = 0)` | A property too: `h_start` |
 | The bodies of a `MultiBody` model | The scene, drawn in 3D |
 | Everything else | Not visible |

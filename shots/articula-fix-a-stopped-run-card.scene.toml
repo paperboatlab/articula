@@ -1,6 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-fix-a-stopped-run-card"
+size = [1440, 720]
 
 [open]
 launch = "articula"

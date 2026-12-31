@@ -1,6 +1,6 @@
 # Simulate a model
 
-A simulation computes every variable of a model from a start time to a stop time. Each run gets a card in the **Simulate** panel at the right. Its curves stand in a figure beside the diagram, and all other results in the list under the cards.
+A simulation computes every variable of a model from a start time to a stop time. Each run gets a card in the **Simulate** panel at the right. Its curves stand in a figure beside the diagram, where **+** lists every other variable of the run.
 
 ![The open notch with Simulate, the stop time and the solver, beside a plot and the card of a run.](../../shots/articula-simulate-done-light.webp)
 
@@ -12,7 +12,7 @@ A simulation computes every variable of a model from a start time to a stop time
 2. Type the stop time in seconds (2).
 3. Press **Simulate** (1), or {kbd}`Ctrl R` from anywhere.
 
-A card for the run appears at once. It says what the run is doing, for example *compiling… 1.4 s*, and then how far it is, as in *1.2 of 2 s*. When the model has something to say meanwhile, its last line stands at the top of the **Simulate** panel, and all of it in **Messages**. When the run ends, its figure opens beside the diagram. The first run plots up to three variables; tick others in the list to add them. [[guides/see-results/plot-results|Plot results]] shows how.
+A card for the run appears at once. It says what the run is doing, for example *compiling… 1.4 s*, and then how far it is, as in *1.2 of 2 s*. When the model has something to say meanwhile, its last line stands at the top of the **Simulate** panel, and all of it in **Messages**. When the run ends, its figure opens beside the diagram. The first run plots up to three variables; press **+** over the plot to add others. [[guides/see-results/plot-results|Plot results]] shows how.
 
 The mass in the picture hangs on a spring and is let go 10 cm from rest. After five seconds it still swings 3 cm to each side, after ten seconds less than 1 cm.
 

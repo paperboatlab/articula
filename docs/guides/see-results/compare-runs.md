@@ -1,6 +1,6 @@
 # Compare runs
 
-Put several runs of a model into one figure to see what a changed value did. Each run has a colour of its own, and a table above the plots says which values differ.
+Put several runs of a model into one figure to see what a changed value did. Each run has a colour of its own, and a table at the head of the figure says which values differ.
 
 ![A figure with swinging curves in three colours, a table of the values of d, and three ticked cards.](../../shots/articula-compare-runs-figure-light.webp)
 
@@ -10,9 +10,9 @@ The runs on this page are those of *02 Mass-spring-damper* with the damping `d` 
 
 ## Find a run
 
-Every run is a card in the **Simulate** panel at the right. A card has a small picture of the curve, the number of the run, the values that were changed for it, or *as the model*, and the time. The newest card stands on top, below the pinned ones. When the text or the diagram of the model changed between two runs, the line *model changed* stands between their cards. The runs of another model are folded away under its name.
+Every run is a card in the **Simulate** panel at the right. A card has a small picture of the curve, the number of the run, the values that were changed for it, and the time. The newest card stands on top, below the pinned ones. When the text or the diagram of the model changed between two runs, the line *model changed* stands between their cards. The runs of each model stand under its name, and those of the models you aren't looking at are folded away.
 
-Press a card and its figure opens beside the diagram. Press it again and the figure closes. The variables and the parameters stay under the cards.
+Press a card and its figure opens beside the diagram. Press it again and the figure closes. The parameters for the next run stay above the cards.
 
 ## Put runs into one figure
 
@@ -22,9 +22,9 @@ Press a card and its figure opens beside the diagram. Press it again and the fig
 
 {kbd}`Ctrl` and a click on a card does what the tick does. {kbd}`Shift` and a click takes every card from the open one to the one that you click.
 
-The table (2) has a column for each run and a row for each parameter that differs. A click on the number of a run at the head of its column takes it out of the figure. Below the table, each variable has a plot of its own with a curve for every run (3). The plots share the time, so they zoom together.
+The table (2) has a column for each run and a row for each parameter that differs. A click on the number of a run at the head of its column takes it out of the figure. Below the table stand the chips of the variables, and each variable has a plot of its own with a curve for every run (3). **+** and the **×** of a chip [[guides/see-results/plot-results#choose-the-curves|put variables in and take them out]] for all runs at once. The plots share the time, so they zoom together.
 
-A run keeps its colour on its card, in the table and in every plot. There are six colours. From the seventh run on they come again, with dashed lines.
+A run has the same colour on its card, in the table and in every plot. There are six colours. From the seventh run on they come again, with dashed lines.
 
 ## Keep one run beside the next
 
@@ -34,10 +34,13 @@ A pinned run is also kept for good: it stays with the folder when Articula is cl
 
 ## When the runs don't match
 
-| The figure says | What it means |
-| --- | --- |
-| *v is not in Run 6* | The run has no variable of that name, most often because the model changed in between. **Choose…** takes another variable for it. When exactly one new variable of that run ends in the same name, a key such as **Use rotor.w** takes it at once |
-| *x is in m in Run 3* | The run has the variable in another unit. It stays out of that plot |
+A variable that a run doesn't have makes its chip grey, most often because the model changed between the runs. The chip says, for example, *v not in Run 6*. Click it, and the list asks what stands in the place of `v` in that run. When exactly one new variable of the run ends in the same name, the chip also has a key such as **use rotor.w**, which takes it at once.
+
+A chip that says *m in Run 3* means that the run has the variable in another unit. That run stays out of the variable's plot.
+
+## Keep the runs side by side
+
+Drag one of the ticked cards to a [[guides/see-results/build-a-board|Board]], and a card there keeps the runs of the figure together with their curves.
 
 ## Delete runs
 

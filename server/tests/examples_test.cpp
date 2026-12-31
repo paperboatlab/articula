@@ -77,14 +77,13 @@ TEST_CASE("reopen: app_reopen, package_plan fallback on older Paperboat, and pac
   const json inst = op(omc, {{"op", "package_install"}, {"package", "msl"}, {"version", "4.0.0"}, {"reopen", true}});
   REQUIRE(inst["ok"] == true);
   const int job = inst["result"]["job"].get<int>();
+  json st;
   for (int i = 0; i < 50; ++i) {
-    const json st = op(omc, {{"op", "package_install_state"}, {"job", job}})["result"];
-    if (st.value("state", "") != "running") {
-      CHECK(st.value("state", "") == "done");
-      break;
-    }
+    st = op(omc, {{"op", "package_install_state"}, {"job", job}})["result"];
+    if (st.value("state", "") != "working") break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
+  CHECK(st.value("state", "") == "done");
 
   // older Paperboat: app_reopen fails, package_plan retries without --reopen (no ends)
   std::ofstream(store.home.parent_path() / "old-reopen") << "";

@@ -320,7 +320,7 @@ struct Store {
            "flag --reopen\"}'; exit 2; }; echo '{\"dry_run\": true, \"ok\": true, \"app_updates\": "
            "[{\"app\": \"articula\"}], \"ends\": [{\"kind\": \"people\", \"words\": \"2 people are in Lab\"}]}'; exit "
            "0; }\n"
-        << "[ \"$*\" = \"package install msl@4.0.0 --reopen --json\" ] && echo '{\"handed\": true}' && exit 0\n"
+        << "[ \"$*\" = \"package install msl@4.0.0 --reopen\" ] && echo '{\"handed\": true}' && exit 0\n"
         << "[ \"$*\" = \"app update articula --reopen --dry-run --json\" ] && { [ -e "
            "\"$(dirname \"$0\")/old-reopen\" ] && { echo '{\"msg\":\"paperboat.msg.unknown-flag\",\"error\":\"unknown "
            "flag --reopen\"}'; exit 2; }; echo '{\"app\": \"articula\", \"ends\": [{\"kind\": \"people\", "

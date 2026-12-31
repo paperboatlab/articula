@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { duplicateText, qualify } from "../src/library/duplicate.ts";
+import { duplicateText, qualify, renamed } from "../src/library/duplicate.ts";
 import { freeName } from "../src/library/LibraryClass.tsx";
 
 // a class in Lib.Pkg, whose names come from a sibling class, a named import and an unqualified one (import Other.*)
@@ -177,4 +177,54 @@ test("Duplicate says why there is no copy of a class written `extends Name` (#10
       /^Error: Base can't be duplicated\. It is written “extends/,
     );
   }
+});
+
+// an external object names itself in its constructor and destructor (#1002)
+test("Duplicate renames a class where it names itself inside its own text (#1002)", async () => {
+  const src =
+    'class ExternalCombiTable1D "External object"\n' +
+    "  extends ExternalObject;\n" +
+    "  function constructor\n" +
+    '    output ExternalCombiTable1D tableID "ExternalCombiTable1D";\n' +
+    "  end constructor;\n" +
+    "  function destructor\n" +
+    "    input ExternalCombiTable1D tableID;\n" +
+    "    input Lib.ExternalCombiTable1D other;\n" +
+    "  end destructor;\n" +
+    "end ExternalCombiTable1D;";
+  const expected =
+    'class MyTable "External object"\n' +
+    "  extends ExternalObject;\n" +
+    "  function constructor\n" +
+    '    output MyTable tableID "ExternalCombiTable1D";\n' +
+    "  end constructor;\n" +
+    "  function destructor\n" +
+    "    input MyTable tableID;\n" +
+    "    input Lib.ExternalCombiTable1D other;\n" +
+    "  end destructor;\n" +
+    "end MyTable;";
+  const omc = omcOf({
+    "list(Lib.Types.ExternalCombiTable1D)": JSON.stringify(src),
+    "getModelInstance(Lib.Types.ExternalCombiTable1D)": "",
+    "getComponents(Lib.Types.ExternalCombiTable1D)": "{}",
+    "getClassNames(Lib.Types.ExternalCombiTable1D, showProtected=true)": "{constructor, destructor}",
+    "getInheritedClasses(Lib.Types.ExternalCombiTable1D)": "{ExternalObject}",
+    "getComponents(ExternalObject)": "{}",
+    "getClassNames(ExternalObject, showProtected=true)": "{}",
+    "getInheritedClasses(ExternalObject)": "{}",
+    "getComponents(Lib.Types.ExternalCombiTable1D.constructor)": '{{ExternalCombiTable1D, tableID, "", "public"}}',
+    "getClassNames(Lib.Types.ExternalCombiTable1D.constructor, showProtected=true)": "{}",
+    "getInheritedClasses(Lib.Types.ExternalCombiTable1D.constructor)": "{}",
+    "getComponents(Lib.Types.ExternalCombiTable1D.destructor)": '{{ExternalCombiTable1D, tableID, "", "public"}}',
+    "getClassNames(Lib.Types.ExternalCombiTable1D.destructor, showProtected=true)": "{}",
+    "getInheritedClasses(Lib.Types.ExternalCombiTable1D.destructor)": "{}",
+    "getClassNames(Lib.Types)": "{ExternalCombiTable1D}",
+    "getClassNames(Lib)": "{Types}",
+    "getImportCount(Lib.Types.ExternalCombiTable1D)": "0",
+    "getImportCount(Lib.Types)": "0",
+    "getImportCount(Lib)": "0",
+  });
+  assert.equal(await duplicateText(omc, "Lib.Types.ExternalCombiTable1D", "MyTable"), expected);
+  // LibraryClass renames the already-qualified text as the user types a new name
+  assert.equal(renamed(src, "ExternalCombiTable1D", "MyTable"), expected);
 });

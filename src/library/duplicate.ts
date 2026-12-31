@@ -206,13 +206,11 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
           }
     }
   }
-  return renamed(qualify(text, full, inner), short, name);
+  return renamed(qualify(text, full, inner), short, name, inner);
 }
 
-/** A class's text, that of `short`, as that of `name`: its own name at its head and its end. */
-export function renamed(text: string, short: string, name: string): string {
-  const head = new RegExp(
-    `^(\\s*(?:(?:partial|encapsulated|final|replaceable|expandable|operator|pure|impure)\\s+)*\\w+\\s+)${short}\\b`,
-  );
-  return text.replace(head, `$1${name}`).replace(new RegExp(`end\\s+${short}\\s*;\\s*$`), `end ${name};`);
+/** A class's text, that of `short`, as that of `name`: at its head, its end and wherever it names itself inside (an
+ *  external object's constructor and destructor, #1002). */
+export function renamed(text: string, short: string, name: string, inner: Inner[] = []): string {
+  return short === name ? text : qualify(text, new Map([[short, name]]), inner);
 }

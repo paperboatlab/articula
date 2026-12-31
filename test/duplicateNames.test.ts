@@ -16,6 +16,7 @@ const CASES: [string, ((copy: string) => string)?][] = [
   ["Modelica.Media.Interfaces.PartialMedium.MassFlowRate", (copy) => `  ${copy} m;\n`], // the constant mediumName
   ["Modelica.Blocks.Interfaces.Adaptors.Functions.state1"], // annotation(derivative = state1der1)
   ["Modelica.Media.IdealGases.Common.SingleGasNasa.T_h"], // a function inside declares `data`, a constant of the package
+  ["Modelica.Blocks.Types.ExternalCombiTable1D"], // constructor and destructor name the class itself (#1002)
 ];
 
 test("The copy of a class that names its package's members by short names passes its check (#1001)", {

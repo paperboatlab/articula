@@ -1294,6 +1294,23 @@ TEST_CASE("a dropped file is whole or not there, and never over another", "[serv
     fs::remove(inside / half);
     fs::remove(dir / "box");
   }
+  // a symlink already holding the dropped name is treated as taken (drop-exists) wherever it leads, never written through
+  std::ofstream(base / "outside" / "target.txt") << "out";
+  std::ofstream(dir / "inside.txt") << "in";
+  std::ofstream(dir / ".git" / "target.txt") << "git";
+  fs::create_symlink(base / "outside" / "target.txt", dir / "link-out.txt");
+  fs::create_symlink(dir / "missing.txt", dir / "link-dangling.txt");
+  fs::create_symlink(dir / "inside.txt", dir / "link-in.txt");
+  fs::create_symlink(dir / ".git" / "target.txt", dir / "link-git.txt");
+  for (const std::string link : {"link-out.txt", "link-dangling.txt", "link-in.txt", "link-git.txt"}) {
+    INFO(link);
+    CHECK(refused([&] { mo::op_drop({.path = link, .folder = true}, ""); }) == "drop-exists");
+    CHECK(refused([&] { part(link, 0, 3, "new"); }) == "drop-exists");
+  }
+  CHECK(read_text(base / "outside" / "target.txt") == "out");
+  CHECK_FALSE(fs::exists(dir / "missing.txt"));
+  CHECK(read_text(dir / "inside.txt") == "in");
+  CHECK(read_text(dir / ".git" / "target.txt") == "git");
 #endif
   CHECK_FALSE(fs::exists(dir / "b.bin"));
   for (const auto& entry : fs::recursive_directory_iterator(dir))

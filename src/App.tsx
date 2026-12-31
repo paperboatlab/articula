@@ -21,6 +21,7 @@ import {
   useTheme,
   writeStored,
 } from "@paperboatlab/ui";
+import { lastWindow, toAnotherApp } from "@paperboatlab/ui/hold-window";
 import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
 import { GoneBanner } from "@paperboatlab/ui/files";
@@ -232,6 +233,17 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   );
   const textWaits = parseWaits(state.messages);
   const [checking, setChecking] = useState(false);
+  // Closing the last window ends the server, and what runs with it: the browser, or the Paperboat window, asks first
+  // ("is still working", Keep open or Close anyway). Switching to another app ends nothing: it asks nothing.
+  const working = running || checking;
+  useEffect(() => {
+    if (!working || guest) return;
+    const ask = (e: BeforeUnloadEvent) => {
+      if (lastWindow() && !toAnotherApp()) e.preventDefault();
+    };
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [working, guest]);
   const [sourceLine, setSourceLine] = useState(0);
   const [textDirty, setTextDirty] = useState(false);
   const editorHandle = useRef<TextEditorHandle | null>(null);

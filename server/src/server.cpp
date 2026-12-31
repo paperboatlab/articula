@@ -11,6 +11,8 @@
 #include "articula/guard.hpp"
 #include "articula/said.hpp"
 
+#include <cmath>
+#include <ctime>
 #include <shared_mutex>
 
 #include "common.hpp"
@@ -23,6 +25,7 @@
 #include <ixwebsocket/IXNetSystem.h>
 #include <nlohmann/json.hpp>
 #include <paperboat/local/local.hpp>
+#include <paperboat/session/session.hpp>
 
 #include "articula/generate.hpp"
 #include "articula/import.hpp"
@@ -878,6 +881,147 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   return shared ? dumped(guest_paths(*shared, std::move(out), op)) : wire(out);
 }
 
+constexpr const char* kWindowPath = "/__paperboat/window";
+
+// settings.json `keepMinutes`, read as the Launcher reads it: how long a window that went to another app is still ours.
+std::chrono::seconds kept_for_another_app() {
+  const json s = op_settings();
+  double minutes = s.contains("keepMinutes") && s["keepMinutes"].is_number() ? s["keepMinutes"].get<double>() : 10.0;
+  if (minutes < 0.0 || minutes > 1440.0) minutes = 10.0;
+  return std::chrono::seconds(static_cast<long long>(std::ceil(minutes * 60.0)));
+}
+
+json session_entry(int port, const std::string& project, const std::string& example, std::int64_t started) {
+  return {{"id", "articula-" + std::to_string(port)},
+          {"app", "articula"},
+          {"project", project},
+          {"example", example},
+          {"port", port},
+          {"url", "http://127.0.0.1:" + std::to_string(port) + "/"},
+          {"log", ""},
+          {"started", started}};
+}
+
+// The windows on this server, by the socket each page holds here for as long as its window lives (paperboat/docs/
+// control.md, "What runs"). The session in paperboatd's list is told how many there are, and so is each page: it asks
+// before the last one closes with something still running. A page with no socket says with a plain request that it is
+// there, and is counted until it says it is gone or has said nothing for a while.
+// A window that went on to another app stays counted in paperboatd for Settings' "Keep the previous app running", or
+// until its tab is back; what still runs then is not cut off.
+class PageWindows {
+ public:
+  PageWindows(ix::HttpServer& server, paperboat::session::Holder* holder) : server_(server), holder_(holder) {}
+
+  void came(const ix::WebSocket* key, const std::string& page, const std::string& tab) {
+    Snapshot snap;
+    {
+      std::lock_guard lock(mutex_);
+      away_.erase(tab);
+      for (const auto& client : server_.getClients())
+        if (client.get() == key) open_.emplace(key, Socket{page, client});
+      asked_.erase(page);
+      snap = snapshot_locked();
+    }
+    notify(snap);
+  }
+
+  bool went(const ix::WebSocket* key) {
+    Snapshot snap;
+    {
+      std::lock_guard lock(mutex_);
+      if (open_.erase(key) == 0) return false;
+      snap = snapshot_locked();
+    }
+    notify(snap);
+    return true;
+  }
+
+  std::size_t asked(const std::string& page, bool gone, const std::string& tab, std::chrono::seconds away) {
+    Snapshot snap;
+    bool changed = false;
+    std::size_t now = 0;
+    {
+      std::lock_guard lock(mutex_);
+      const bool has_socket = std::ranges::any_of(open_, [&](const auto& o) { return o.second.page == page; });
+      if (gone) {
+        changed = asked_.erase(page) > 0;
+        if (away.count() > 0 && !tab.empty()) {
+          away_[tab] = std::chrono::steady_clock::now() + away;
+          changed = true;
+        }
+      } else {
+        changed = away_.erase(tab) > 0;
+        if (!has_socket && asked_.insert_or_assign(page, std::chrono::steady_clock::now()).second) changed = true;
+      }
+      now = count_locked();
+      if (changed) snap = snapshot_locked();
+    }
+    if (changed) notify(snap);
+    return now;
+  }
+
+  bool away_over() const {
+    std::lock_guard lock(mutex_);
+    const auto now = std::chrono::steady_clock::now();
+    return std::ranges::any_of(away_, [&](const auto& a) { return a.second < now; });
+  }
+
+  void wait_on() {
+    std::lock_guard lock(mutex_);
+    const auto now = std::chrono::steady_clock::now();
+    for (auto& [tab, until] : away_)
+      if (until < now) until = now + kLookAgain;
+  }
+
+  void forget_silent() {
+    Snapshot snap;
+    bool changed = false;
+    {
+      std::lock_guard lock(mutex_);
+      const auto now = std::chrono::steady_clock::now();
+      const auto silent = std::erase_if(asked_, [&](const auto& a) { return a.second < now - kSaidFor; });
+      const auto over = std::erase_if(away_, [&](const auto& a) { return a.second < now; });
+      changed = silent + over > 0;
+      if (changed) snap = snapshot_locked();
+    }
+    if (changed) notify(snap);
+  }
+
+ private:
+  static constexpr std::chrono::seconds kSaidFor{150};
+  static constexpr std::chrono::seconds kLookAgain{5};
+  struct Socket {
+    std::string page;
+    std::shared_ptr<ix::WebSocket> ws;
+  };
+  struct Snapshot {
+    int total = 0;
+    std::string message;
+    std::vector<std::shared_ptr<ix::WebSocket>> sockets;
+  };
+  std::size_t count_locked() const { return open_.size() + asked_.size(); }
+  Snapshot snapshot_locked() const {
+    Snapshot out;
+    const std::size_t active = count_locked();
+    out.total = static_cast<int>(active + away_.size());
+    out.message = json{{"windows", active}}.dump();
+    out.sockets.reserve(open_.size());
+    for (const auto& [k, entry] : open_) out.sockets.push_back(entry.ws);
+    return out;
+  }
+  void notify(const Snapshot& snap) const {
+    if (holder_) holder_->windows(snap.total);
+    for (const auto& ws : snap.sockets) ws->sendText(snap.message);
+  }
+
+  ix::HttpServer& server_;
+  paperboat::session::Holder* holder_;
+  mutable std::mutex mutex_;
+  std::map<const ix::WebSocket*, Socket> open_;
+  std::map<std::string, std::chrono::steady_clock::time_point> asked_;
+  std::map<std::string, std::chrono::steady_clock::time_point> away_;
+};
+
 int serve_articula(int port, const fs::path& app, Omc::Options options, const fs::path& given) {
   if (!app.empty()) server_state().install = real_path(app).parent_path();
   server_state().shared = shared_from_env(given);
@@ -912,6 +1056,36 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
   sigaction(SIGTERM, &sa, nullptr);
   sigaction(SIGINT, &sa, nullptr);
 #endif
+  // port 0: Articula's home port 30472, else the first free one of 30500..30599 (further folders)
+  if (port == 0 && !listening(30472)) port = 30472;
+  for (int p = 30500; port == 0 && p <= 30599; ++p)
+    if (!listening(p)) port = p;
+  if (port == 0) {
+    std::cerr << "no free port: 30472 and 30500..30599 are taken\n";
+    return 1;
+  }
+  // Held before omc or any child starts, so what this server starts gets PAPERBOAT_SESSION and PAPERBOAT_OWNED and
+  // ends with the session. A shared hub's server holds nothing: closing a window ends nothing there.
+  std::atomic<bool> stop_holder{false};
+  std::optional<paperboat::session::Holder> holder;
+  // Declared after `holder` so it runs before ~Holder() joins the thread blocked in daemon startup.
+  struct StopHolder {
+    std::atomic<bool>& flag;
+    ~StopHolder() { flag.store(true, std::memory_order_relaxed); }
+  } stop_holder_on_exit{stop_holder};
+  const std::int64_t started_at = static_cast<std::int64_t>(std::time(nullptr));
+  const char* example_env = std::getenv("PAPERBOAT_EXAMPLE");
+  const std::string example = example_env ? example_env : "";
+  if (!shared)
+    holder.emplace(paperboat::session::Daemon{paperboat_runtime_dir() / "control.sock", [&stop_holder] {
+                                                try {
+                                                  start_paperboatd_until([&stop_holder] {
+                                                    if (stop_requested.load(std::memory_order_relaxed) ||
+                                                        stop_holder.load(std::memory_order_relaxed))
+                                                      throw OmcError("server is stopping");
+                                                  });
+                                                } catch (const std::exception&) {}
+                                              }});
   Omc omc(std::move(options));
   if (shared) {
     stop_with_stdin();
@@ -927,15 +1101,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
       return 1;
     }
   }
-  // port 0: Articula's home port 30472, else the first free one of 30500..30599 (further folders)
-  if (port == 0 && !listening(30472)) port = 30472;
-  for (int p = 30500; port == 0 && p <= 30599; ++p)
-    if (!listening(p)) port = p;
-  if (port == 0) {
-    std::cerr << "no free port: 30472 and 30500..30599 are taken\n";
-    return 1;
+  std::string held_project = current_place().root.string();
+  if (holder) {
+    holder->session(session_entry(port, held_project, example, started_at));
+    holder->said(std::chrono::milliseconds(3000));
   }
   ix::HttpServer server(port, "127.0.0.1");
+  PageWindows windows(server, holder ? &*holder : nullptr);
   // `mutex` guards the pages and what a new one is told. What is said to pages is said under it, so all hear it in one
   // order and a new page its hello first; it is sent by each page's own thread (Outbox), never under `mutex`. A send that
   // finds its page gone runs that socket's Close handler, which takes `mutex` with the socket's state locked; so does the
@@ -978,18 +1150,38 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
     push(wire(one));
   });
   Results results(port);
-  server.setOnConnectionCallback([&omc, &app, &results, port](const ix::HttpRequestPtr& request,
-                                                              const std::shared_ptr<ix::ConnectionState>& from) {
-    if (!this_computer(request->headers, port) || !fronted(request->headers))
-      return respond(403, "text/plain", "only for this computer's own page\n");
-    if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
-    const auto asked = request->headers.find(kServerHeader);
-    auto response = asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()
-                        ? respond(409, "text/plain", "another server: the one this page came from stopped\n")
-                        : http(omc, app, results, request);
-    response->headers[kServerHeader] = server_id();
-    return response;
-  });
+  server.setOnConnectionCallback(
+      [&omc, &app, &results, &windows, port](const ix::HttpRequestPtr& request,
+                                             const std::shared_ptr<ix::ConnectionState>& from) {
+        if (!this_computer(request->headers, port) || !fronted(request->headers))
+          return respond(403, "text/plain", "only for this computer's own page\n");
+        if (std::string no = not_ours(*from, port); !no.empty()) return respond(403, "text/plain", std::move(no));
+        const auto asked = request->headers.find(kServerHeader);
+        ix::HttpResponsePtr response;
+        const std::string path = request->uri.substr(0, request->uri.find('?'));
+        if (asked != request->headers.end() && !asked->second.empty() && asked->second != server_id()) {
+          response = respond(409, "text/plain", "another server: the one this page came from stopped\n");
+        } else if (path == kWindowPath) {
+          const auto page_hdr = request->headers.find("X-Paperboat-Page");
+          const std::string page_id = param(request->uri, "page");
+          if (request->method != "POST" || page_hdr == request->headers.end() || page_hdr->second != "1" ||
+              page_id.empty() || page_id.size() > 64) {
+            response = respond(405, "application/json", "{}");
+          } else if (server_state().shared) {
+            response = respond(200, "application/json", "{}");
+          } else {
+            const auto away = param(request->uri, "away").empty() ? std::chrono::seconds(0) : kept_for_another_app();
+            const std::size_t count = windows.asked(page_id, !param(request->uri, "gone").empty(),
+                                                    param(request->uri, "tab").substr(0, 64), away);
+            response = respond(200, "application/json", json{{"windows", count}}.dump());
+          }
+          response->headers["X-Content-Type-Options"] = "nosniff";
+        } else {
+          response = http(omc, app, results, request);
+        }
+        response->headers[kServerHeader] = server_id();
+        return response;
+      });
   // Podman's machine is made on a thread of its own, one at a time: a download of 936 MB must not hold this connection's
   // other calls (a save, an open) on its callback thread. Each page that asked hears every line as a `machine.progress`
   // and the end as the reply to its own ask; a page that went meanwhile is sent nothing.
@@ -1083,6 +1275,13 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           ws.close(4403, "only for this computer's own page");  // never a client: what it sends is never run
         } else if (msg->type == ix::WebSocketMessageType::Open) {
           if (const std::string no = not_ours(*from, port); !no.empty()) return ws.close(4403, no);
+          const std::string ws_path = msg->openInfo.uri.substr(0, msg->openInfo.uri.find('?'));
+          if (ws_path == kWindowPath) {
+            const std::string page_id = param(msg->openInfo.uri, "page");
+            if (shared || page_id.empty() || page_id.size() > 64) return ws.close(4403, "not from this server's page");
+            windows.came(&ws, page_id, param(msg->openInfo.uri, "tab").substr(0, 64));
+            return;
+          }
           bool being_made = false;  // the machine, now: `making.mutex` is taken alone, before the others
           {
             std::lock_guard lock(making.mutex);
@@ -1130,6 +1329,7 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
             page.out->say(wire(json{{"op", "log"}, {"level", "info"}, {"text", note}}));
           clients.emplace(&ws, std::move(page));
         } else if (msg->type == ix::WebSocketMessageType::Close) {
+          if (windows.went(&ws)) return;
           std::lock_guard lock(mutex);
           if (auto page = clients.extract(&ws)) {
             page.mapped().out->end();
@@ -1245,7 +1445,18 @@ int serve_articula(int port, const fs::path& app, Omc::Options options, const fs
           say_all(wire(share_said));
         }
       }
-      if (turn++ % 4 == 0) server_state().boards.look();
+      if (turn++ % 4 == 0) {
+        server_state().boards.look();
+        if (holder) {
+          const std::string now_project = current_place().root.string();
+          if (now_project != held_project) {
+            held_project = now_project;
+            holder->session(session_entry(port, held_project, example, started_at));
+          }
+          if (windows.away_over() && server_state().stops.any()) windows.wait_on();
+          windows.forget_silent();
+        }
+      }
       // a toolkit with boards installed, updated or removed: omc's library of them is made anew and the pages read what
       // they show of it again. While a call holds omc, after it.
       bool parts = false;

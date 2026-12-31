@@ -1249,4 +1249,103 @@ TEST_CASE("why a page's connection closed stays as it was said while another thr
   CHECK(said == "Abnormal closure");
   CHECK(later == said);
 }
+
+TEST_CASE("window count endpoint enforces its page header and origin and counts sockets", "[server]") {
+  ix::initNetSystem();
+  const fs::path tmp = fs::temp_directory_path() / ("articula_windows_" + std::to_string(::getpid()));
+  fs::remove_all(tmp);
+  fs::create_directories(tmp / "dist");
+  fs::create_directories(tmp / "run");
+  fs::create_directories(tmp / "home");
+  std::ofstream(tmp / "dist" / "index.html") << "<!doctype html><html></html>\n";
+  const int port = mo::free_port();
+  const std::string p = std::to_string(port), here = "127.0.0.1:" + p;
+  const pid_t pid = fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    setenv("PAPERBOATD", "/bin/false", 1);
+    setenv("PAPERBOAT_RUNTIME_DIR", (tmp / "run").c_str(), 1);
+    setenv("PAPERBOAT_HOME", (tmp / "home").c_str(), 1);
+    setenv("PAPERBOAT_BIN", "/bin/false", 1);
+    say_into(tmp / "server.log");
+    execl(ARTICULA_SERVER_BIN, ARTICULA_SERVER_BIN, "--port", p.c_str(), "--app", (tmp / "dist").c_str(),
+          static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  await_server(pid, port, tmp / "server.log");
+  auto stop = [&] {
+    kill(pid, SIGTERM);
+    int st = 0;
+    waitpid(pid, &st, 0);
+    fs::remove_all(tmp);
+  };
+  auto post_win = [&](const std::string& query) {
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    std::string out;
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0) {
+      const std::string req = "POST /__paperboat/window?" + query + " HTTP/1.1\r\nHost: " + here +
+                              "\r\nOrigin: http://" + here +
+                              "\r\nX-Paperboat-Page: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+      (void)::send(fd, req.data(), req.size(), 0);
+      char buf[512];
+      for (ssize_t n; (n = ::recv(fd, buf, sizeof buf, 0)) > 0;) out.append(buf, static_cast<std::size_t>(n));
+    }
+    ::close(fd);
+    return out;
+  };
+  try {
+    // Missing X-Paperboat-Page header -> 405; wrong Origin -> 403
+    CHECK(status_of(port, "POST", "/__paperboat/window?page=p1", here, "http://" + here).starts_with("HTTP/1.1 405 "));
+    CHECK(status_of(port, "POST", "/__paperboat/window?page=p1", here, "http://elsewhere.example") ==
+          "HTTP/1.1 403 Forbidden");
+
+    // Plain POST with X-Paperboat-Page: 1 counts the page
+    const std::string r1 = post_win("page=p1&tab=t1");
+    CHECK(r1.starts_with("HTTP/1.1 200 OK"));
+    const auto body_at = r1.find("\r\n\r\n");
+    REQUIRE(body_at != std::string::npos);
+    CHECK(json::parse(r1.substr(body_at + 4)).value("windows", 0) == 1);
+
+    // WebSocket from another origin is rejected; own page socket joins and replaces the plain request count
+    auto refused = open_from(port, "http://elsewhere.example");
+    CHECK(refused.closed != 0);
+
+    std::atomic<int> ws1_last{0}, ws2_last{0};
+    auto connect_win = [&](const std::string& query, std::atomic<int>& last) {
+      auto ws = std::make_unique<ix::WebSocket>();
+      ws->setUrl("ws://" + here + "/__paperboat/window?" + query);
+      ws->disableAutomaticReconnection();
+      ws->setExtraHeaders({{"Origin", "http://" + here}});
+      ws->setOnMessageCallback([&](const ix::WebSocketMessagePtr& m) {
+        if (m->type != ix::WebSocketMessageType::Message) return;
+        const json j = json::parse(m->str, nullptr, false);
+        if (j.is_object() && j.contains("windows")) last = j["windows"].get<int>();
+      });
+      ws->start();
+      return ws;
+    };
+    auto w1 = connect_win("page=p1&tab=t1", ws1_last);
+    for (int i = 0; i < 50 && ws1_last.load() != 1; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(ws1_last.load() == 1);
+
+    auto w2 = connect_win("page=p2&tab=t2", ws2_last);
+    for (int i = 0; i < 50 && (ws1_last.load() != 2 || ws2_last.load() != 2); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(ws1_last.load() == 2);
+    CHECK(ws2_last.load() == 2);
+
+    w1->stop();
+    for (int i = 0; i < 50 && ws2_last.load() != 1; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(ws2_last.load() == 1);
+    w2->stop();
+  } catch (...) {
+    stop();
+    throw;
+  }
+  stop();
+}
 #endif

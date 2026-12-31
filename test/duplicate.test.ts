@@ -109,6 +109,36 @@ test("Duplicate of a class omc has no instance of: its names and its base's are 
   );
 });
 
+// a package's members are its own and what it inherits, of its parts the constants (#1001)
+test("Duplicate makes full what an enclosing package inherits, and its constants (#1001)", async () => {
+  const part = (name: string, variability: string) =>
+    `{Real, ${name}, "", "public", false, false, false, false, "${variability}", "none", "unspecified", {}}`;
+  const omc = omcOf({
+    "list(Lib.Pkg.C)": JSON.stringify(
+      'function C\n  input Real h(quantity = "q." + mediumName);\n  output Density d(mediumName = scale);\n' +
+        "algorithm\n  for nX in 1:2 loop d := nX * h; end for;\n" +
+        "  annotation(derivative(noDerivative = h) = C_der, inverse(h = inv(d)), Icon(graphics = {Text(extent = {{-1, -1}, {1, 1}})}));\nend C;",
+    ),
+    "getModelInstance(Lib.Pkg.C)": JSON.stringify(
+      JSON.stringify({ name: "Lib.Pkg.C", elements: ["h", "d"].map((name) => ({ $kind: "component", name })) }),
+    ),
+    "getImportCount(Lib.Pkg.C)": "0",
+    "getImportCount(Lib.Pkg)": "0",
+    "getImportCount(Lib)": "0",
+    "getClassNames(Lib.Pkg)": "{C, C_der}",
+    "getInheritedClasses(Lib.Pkg)": "{Lib.Base}",
+    "getComponents(Lib.Base)": `{${part("mediumName", "constant")}, ${part("nX", "constant")}, ${part("scale", "parameter")}}`,
+    "getClassNames(Lib.Base)": "{Density, inv, Text}",
+  });
+  // left short: a modifier's name, what a `for` counts with, a part that is no constant, and an annotation's own names
+  assert.equal(
+    await duplicateText(omc, "Lib.Pkg.C", "D"),
+    'function D\n  input Real h(quantity = "q." + Lib.Pkg.mediumName);\n  output Lib.Pkg.Density d(mediumName = scale);\n' +
+      "algorithm\n  for nX in 1:2 loop d := nX * h; end for;\n" +
+      "  annotation(derivative(noDerivative = h) = Lib.Pkg.C_der, inverse(h = Lib.Pkg.inv(d)), Icon(graphics = {Text(extent = {{-1, -1}, {1, 1}})}));\nend D;",
+  );
+});
+
 test("Duplicate's default name is one no class of the workspace has", () => {
   assert.equal(freeName("MyRevolute", ["Pendulum"]), "MyRevolute");
   assert.equal(freeName("MyRevolute", ["MyRevolute", "MyRevolute2"]), "MyRevolute3");

@@ -50,21 +50,55 @@ function closeParen(text: string, from: number): number {
   return text.length;
 }
 
+/** Whether the name at `i` is that of a modifier or of a named argument, as `quantity` of `(quantity = "x")`: it names
+ *  nothing outside what it stands in. */
+const namesArgument = (text: string, i: number, name: string) =>
+  /(?:[(,]|\beach|\bfinal)\s*$/.test(text.slice(0, i)) && /^(?:\.\w+)*\s*=(?!=)/.test(text.slice(i + name.length));
+
+/** Where the annotation that ends at `end` names a function: after `derivative =` or `derivative(…) =`, and in each
+ *  `x = f(…)` of `inverse(…)`. */
+function functionsNamed(text: string, names: [number, string][], from: number, end: number): Set<number> {
+  const out = new Set<number>();
+  const next = (i: number) => text.length - text.slice(i).trimStart().length;
+  for (const [i, name] of names) {
+    if (i <= from || i >= end) continue;
+    let j = next(i + name.length);
+    if (name === "derivative") {
+      if (text[j] === "(") j = next(closeParen(text, j) + 1);
+      if (text[j] === "=") out.add(next(j + 1));
+    } else if (name === "inverse" && text[j] === "(") {
+      const close = closeParen(text, j);
+      for (const [f] of names)
+        if (f > j && f < close && /=\s*$/.test(text.slice(j, f)) && /^\w+(?:\.\w+)*\s*\(/.test(text.slice(f)))
+          out.add(f);
+    }
+  }
+  return out;
+}
+
 /** The text with each name in `full` (first segment → its full path) replaced where a name starts. */
 export function qualify(text: string, full: Map<string, string>): string {
   let out = "",
     at = 0,
-    skip = -1;
-  for (const [i, name] of nameStarts(text)) {
-    // an annotation's names (Rectangle, Line, Text…) are its own records: made full, its graphics are lost (#148); an
-    // enumeration's literals are names it declares (Fluid.Types.CvTypes has a `Cv`, and Fluid imports one)
-    if (i < skip) continue;
-    if (name === "annotation" || name === "enumeration") skip = closeParen(text, i + name.length);
+    skip = -1,
+    noted = -1,
+    functions = new Set<number>();
+  const names = nameStarts(text);
+  for (const [i, name] of names) {
+    // an annotation's names (Rectangle, Line, Text…) are its own records: made full, its graphics are lost (#148). The
+    // functions of a derivative and of an inverse are the library's all the same
+    if (name === "annotation" && i >= noted) {
+      noted = closeParen(text, i + name.length);
+      functions = functionsNamed(text, names, i, noted);
+    }
+    if (i < skip || (i < noted && !functions.has(i))) continue;
+    // an enumeration's literals are names it declares (Fluid.Types.CvTypes has a `Cv`, and Fluid imports one)
+    if (name === "enumeration") skip = closeParen(text, i + name.length);
     // an import's path is full already, and the name it declares stays: `import D = A.B;` made full was
     // `import A.B = A.B;`, which omc can't parse
     if (name === "import") skip = i + text.slice(i).search(/[;"]/); // up to its description or its end
     const to = full.get(name);
-    if (!to) continue;
+    if (!to || namesArgument(text, i, name)) continue;
     out += text.slice(at, i) + to;
     at = i + name.length;
   }
@@ -84,27 +118,36 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
       if (e.$kind === "extends" && typeof e.baseClass === "object") walk(e.baseClass as { elements?: unknown[] });
     }
   };
-  // the same names asked for one by one, of a class omc has no instance of
-  const seen = new Set<string>();
-  const ask = async (of: string) => {
-    if (seen.has(of)) return;
+  // the names a class declares and inherits, asked one by one: its parts and its classes. Of an enclosing scope, the
+  // constants alone are what a class inside it can name, and what omc can't say of it is none
+  const declared = async (of: string, scope: boolean, seen = new Set<string>()): Promise<string[]> => {
+    if (seen.has(of)) return [];
     seen.add(of);
-    const said = async (call: string) => list(parseValue((await omc.call(`${call}(${of})`)) || "{}"));
-    for (const part of await said("getComponents")) own.add(atom(list(part)[1]));
-    for (const name of await said("getClassNames")) own.add(atom(name));
-    for (const base of await said("getInheritedClasses")) await ask(atom(base));
+    const said = async (call: string) => {
+      const answer = omc.call(`${call}(${of})`);
+      return list(parseValue((await (scope ? answer.catch(() => "") : answer)) || "{}"));
+    };
+    const names = (await said("getComponents"))
+      .filter((part) => !scope || atom(list(part)[8]) === "constant")
+      .map((part) => atom(list(part)[1]));
+    names.push(...(await said("getClassNames")).map(atom));
+    for (const base of await said("getInheritedClasses")) names.push(...(await declared(atom(base), scope, seen)));
+    return names;
   };
   // omc answers nothing at all for a class it can't build on its own (two records of Modelica.Media, #504)
   const inst = await omc.call(`getModelInstance(${cls})`);
   if (inst) walk(JSON.parse(atom(parseValue(inst))));
-  else await ask(cls);
-  // the class's places, innermost first: its own classes, then each enclosing package with its imports
+  else for (const n of await declared(cls, false)) own.add(n);
+  // what a `for` counts with is its own name too
+  for (const [, n] of text.matchAll(/(?:\bfor|,)\s+([A-Za-z_]\w*)\s+in\b/g)) own.add(n);
+  // the class's places, innermost first: its own classes, then each enclosing package, with what it inherits, and its
+  // imports
   const parts = cls.split(".");
   const scopes = parts.map((_, k) => parts.slice(0, parts.length - k).join("."));
   const full = new Map<string, string>();
   const used = new Set(nameStarts(text).map(([, n]) => n));
   for (const scope of scopes) {
-    const classes = new Set(list(parseValue(await omc.call(`getClassNames(${scope})`).catch(() => "{}"))).map(atom));
+    const inside = new Set(scope === cls ? [] : await declared(scope, true));
     const imports = new Map<string, string>(),
       everything: string[] = []; // `import A.B.*`: every class of A.B
     const n = Number(await omc.call(`getImportCount(${scope})`).catch(() => "0")) || 0;
@@ -123,7 +166,7 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
     // Modelica's order: the scope's own classes, then its named and qualified imports, then its unqualified ones
     for (const u of used) {
       if (full.has(u) || own.has(u) || u === short) continue;
-      if (scope !== cls && classes.has(u)) full.set(u, `${scope}.${u}`);
+      if (inside.has(u)) full.set(u, `${scope}.${u}`);
       else if (imports.has(u)) full.set(u, imports.get(u)!);
       else
         for (const [p, names] of inEverything)
@@ -133,11 +176,13 @@ export async function duplicateText(omc: OmcCalls, cls: string, name: string): P
           }
     }
   }
-  // its own name, at its head and its end
+  return renamed(qualify(text, full), short, name);
+}
+
+/** A class's text, that of `short`, as that of `name`: its own name at its head and its end. */
+export function renamed(text: string, short: string, name: string): string {
   const head = new RegExp(
     `^(\\s*(?:(?:partial|encapsulated|final|replaceable|expandable|operator|pure|impure)\\s+)*\\w+\\s+)${short}\\b`,
   );
-  return qualify(text, full)
-    .replace(head, `$1${name}`)
-    .replace(new RegExp(`end\\s+${short}\\s*;\\s*$`), `end ${name};`);
+  return text.replace(head, `$1${name}`).replace(new RegExp(`end\\s+${short}\\s*;\\s*$`), `end ${name};`);
 }

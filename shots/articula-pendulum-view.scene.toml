@@ -60,7 +60,7 @@ eval = "const i = document.querySelector('input.viewport3d-scrub, .viewport3d-sc
 sleep = 2
 
 [[step]]
-eval = "const c = document.querySelector('.viewport3d-scene canvas'); const r = c.getBoundingClientRect(); for (let i = 0; i < 1; i++) c.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }))"
+eval = "const c = document.querySelector('.viewport3d-scene canvas'); const r = c.getBoundingClientRect(); for (let i = 0; i < 4; i++) c.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }))"
 
 [[step]]
 sleep = 2
@@ -75,6 +75,5 @@ hover = { css = ".editor-tabs-strip" }
 sleep = 2
 
 [shots.crop]
-on = [{ css = ".viewport3d-bar" }, { css = ".viewport3d-scene", pad = [0, -30] }]
+on = [{ css = ".viewport3d-bar", pad = [0, -2] }, { css = ".viewport3d-scene", pad = [0, -30] }]
 pad = 0
-ratio = "16:10"

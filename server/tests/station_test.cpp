@@ -1,4 +1,5 @@
 // Generated stations compiled and run: torn sets, events, initial equations, shapes, external C functions, MSL tables.
+#include "../src/rig.hpp"
 #include "support.hpp"
 #include "articula/guard.hpp"
 
@@ -898,6 +899,66 @@ TEST_CASE("a station's when-clause fires again after it has moved what it waits 
                         "  when time >= pre(t0) + 0.07 then\n    t0 = time;\n    n = pre(n) + 1;\n  end when;\n"
                         "  y = n;\nend Ticks;\n",
                         {"y"}, {0.5, 1.0});
+  fs::remove_all(dir);
+}
+
+TEST_CASE("a station's initial equations read its inputs at a run's start, as in OpenModelica (#1011)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-init-input-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const std::vector<double> times{0.01, 0.75, 1.25};
+  // u is 2 from the start and 3 from 0.5 s: the initial equations see the 2
+  const std::string levels = R"({"u", t < 0.5 ? 2.0 : 3.0})";
+  const std::string drive = "  m.u = if time < 0.5 then 2 else 3;\n";
+  const auto check = [&](const std::string& name, const std::string& body, const std::vector<std::string>& outputs) {
+    check_as_openmodelica(omc, dir, name, "model " + name + "\n" + body + "end " + name + ";\n", outputs, times, levels,
+                          drive);
+  };
+  // the input in an initial equation itself
+  check("Given",
+        "  input Real u;\n  Real x(fixed = false);\n  output Real y;\ninitial equation\n  x = u;\nequation\n"
+        "  der(x) = 0;\n  y = x;\n",
+        {"y"});
+  // through the equations: a start at rest, beside a state with its own start
+  check("AtRest",
+        "  input Real u;\n  Real x, z(start = 1, fixed = true);\n  output Real y, w;\ninitial equation\n  der(x) = 0;\n"
+        "equation\n  der(x) = u - x;\n  der(z) = -z;\n  y = x;\n  w = z;\n",
+        {"y", "w"});
+  // through what the discrete state holds, found again with the inputs, and beside the model's own events
+  check("Held",
+        "  input Real u;\n  Real x(fixed = false);\n  Integer n(start = 0, fixed = true);\n  Boolean high;\n"
+        "  output Real y, z;\ninitial equation\n  x = if high then 10 else 1;\nequation\n  high = u > 1;\n"
+        "  der(x) = 0;\n  when u > 2.5 then\n    n = pre(n) + 1;\n  end when;\n  y = x;\n  z = n;\n",
+        {"y", "z"});
+  // beside an assert, which has its own function
+  check("Asserted",
+        "  input Real u;\n  Real x(fixed = false);\n  output Real y;\ninitial equation\n  x = 2 * u;\nequation\n"
+        "  der(x) = 0;\n  y = x;\n  assert(x < 100, \"too high\");\n",
+        {"y"});
+  // with inputs at 0 at the start there is nothing to solve again: no event
+  const std::string code =
+      solver_code(omc, dir, "Late",
+                  "model Late\n  input Real u;\n  Real x(fixed = false);\n  output Real y;\n"
+                  "initial equation\n  x = u + 1;\nequation\n  der(x) = 0;\n  y = x;\nend Late;\n");
+  if (const auto late = run_events("init-late", code, "", {0.75}, 0.01, R"({"u", t < 0.5 ? 0.0 : 3.0})", true)) {
+    INFO(late->out);
+    CHECK(late->events.empty());
+    CHECK(late->y.at(0.75).at("y") == Catch::Approx(1.0));
+  }
+  if (const auto at_once = run_events("init-at-once", code, "", {0.75}, 0.01, R"({"u", 2.0})", true)) {
+    INFO(at_once->out);
+    CHECK(at_once->events.size() == 1);
+    CHECK(at_once->at(0, 0.0, 1e-9));
+    CHECK(at_once->y.at(0.75).at("y") == Catch::Approx(3.0));
+  }
+  // one whose initial equations read no input has no event of its own
+  CHECK(solver_code(omc, dir, "Own",
+                    "model Own\n  input Real u;\n  Real x(fixed = false);\n  output Real y;\ninitial equation\n"
+                    "  x = 4;\nequation\n  der(x) = u;\n  y = x;\nend Own;\n")
+            .find("event_count") == std::string::npos);
   fs::remove_all(dir);
 }
 
@@ -3920,6 +3981,18 @@ analog = ["A0"]
 pwm = ["D9", "D10"]
 )";
 
+// A board whose PWM pins switch 100 times a second.
+constexpr std::string_view kSwitchingBoard = R"(name = "Chopper"
+volts = 5
+bits = 10
+amps = 0.02
+pwm_hz = { D3 = 100, D9 = 100 }
+
+[pins]
+digital = ["D3", "D4", "D9"]
+pwm = ["D3", "D9"]
+)";
+
 // `Ideal` is the same motor on an ideal source: the pin's 25 Ω into the driver's 100 kΩ leave its input that much short.
 constexpr std::string_view kRigs = R"(package Rigs
   model Motor
@@ -3988,6 +4061,21 @@ constexpr std::string_view kRigs = R"(package Rigs
     connect(board.GND, ground.p);
   end Button;
 
+  model Lamp "D9 switches a load, and D4 reads it back"
+    PaperboatHardware.Chopper board;
+    Modelica.Electrical.Analog.Basic.Resistor load(R = 1000);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(board.D9, load.p);
+    connect(board.D4, load.p);
+    connect(load.n, board.GND);
+    connect(board.GND, ground.p);
+  end Lamp;
+
+  model Steady "D9 on or off, as a digital output"
+    extends Lamp(board(pinD9(kind = PaperboatHardware.Kind.digital_out)));
+  end Steady;
+
   model Ideal
     Modelica.Blocks.Interfaces.RealInput D9;
     Modelica.Blocks.Interfaces.RealOutput D2;
@@ -4045,7 +4133,7 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   if (!have_omc()) SKIP("omc not installed");
   add_msl();
   { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
-  const Toolkit rover("rig-station", {{"uno", std::string(kRigBoard)}});
+  const Toolkit rover("rig-station", {{"uno", std::string(kRigBoard)}, {"chopper", std::string(kSwitchingBoard)}});
   const SetEnv home("PAPERBOAT_HOME", rover.home.string());
   const fs::path dir = fs::temp_directory_path() / "articula-rig-station-test";
   fs::remove_all(dir);
@@ -4060,6 +4148,7 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   exported("Moved", "moved");
   exported("Ideal", "ideal");
   exported("Button", "button");
+  exported("Lamp", "lamp");
 
   const std::string bench = read_text(dir / "bench" / "descriptor.toml");
   CHECK(bench.find(R"(import = ["signal", "math", "board", "pins"])") != std::string::npos);
@@ -4120,6 +4209,15 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   CHECK(before.at("A0") == 1.0);
   CHECK(port_values(dir / "button", R"({"D10", 0.0})", 2.0).at("D9") == 0.0);
   CHECK(port_values(dir / "button", R"({"D10", 0.0})", 2.0).at("A0") == 0.0);
+  // a switching pin: 2.5 ms on in each 10 ms for a quarter
+  CHECK(port_values(dir / "lamp", R"({"D9", 0.25})", 2.002).at("D4") == 1.0);
+  CHECK(port_values(dir / "lamp", R"({"D9", 0.25})", 2.006).at("D4") == 0.0);
+  CHECK(port_values(dir / "lamp", R"({"D9", 1.0})", 2.006).at("D4") == 1.0);
+  // only a PWM output keeps a period: not a pin that nothing is wired to, nor one that is only on or off
+  CHECK_THAT(mo::rig_of(omc, "Rigs.Lamp").modifiers,
+             Catch::Matchers::ContainsSubstring("pinD3(hz = 0)") && !Catch::Matchers::ContainsSubstring("pinD9(hz"));
+  CHECK_THAT(mo::rig_of(omc, "Rigs.Steady").modifiers,
+             Catch::Matchers::ContainsSubstring("then 1.0 else 0.0), hz = 0)"));
   // with states, a pin is read from the step before, as on a board: a controller's loop through the rig is no algebraic
   // loop. Without them, a button's level follows its pin in the step
   CHECK(read_text(dir / "bench" / "domain" / "model.cpp").find("feedthrough() const override { return false; }") !=

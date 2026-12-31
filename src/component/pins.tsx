@@ -1,17 +1,25 @@
 // A board's wired pins on its card: what the board does with each, which a station's port for it goes by (rig.cpp).
-import { Select } from "@paperboatlab/ui";
+import { type IconName, Select } from "@paperboatlab/ui";
 import type { ComponentInst, Connection } from "../model/types.ts";
 
-const WORDS: Record<string, string> = {
-  analog_in: "Analog input",
-  digital_out: "Digital output",
-  digital_in: "Digital input",
-  pullup_in: "Digital input with pull-up",
-  pwm_out: "PWM output",
+/** What each kind is called, and its drawing. */
+const KINDS: Record<string, { label: string; icon: IconName }> = {
+  analog_in: { label: "Analog input", icon: "pin-analog-in" },
+  digital_out: { label: "Digital output", icon: "pin-digital-out" },
+  digital_in: { label: "Digital input", icon: "pin-digital-in" },
+  pullup_in: { label: "Digital input with pull-up", icon: "pin-pull-up" },
+  pwm_out: { label: "PWM output", icon: "pin-pwm-out" },
 };
 
 /** What a pin that can do `can` does where the model doesn't say, as the board's part has it (rig.cpp). */
 const unsaid = (can: string[]) => ["analog_in", "pwm_out"].find((kind) => can.includes(kind)) ?? "digital_in";
+
+/** What the pin `pin` of the board `part` does: as the model says, else as the board has it. Undefined for no pin. */
+export function kindOf(part: ComponentInst, pin: string) {
+  const set = part.params[`pin${pin}.kind`];
+  const can = part.kinds?.[pin];
+  return can && (set ? set.slice(set.lastIndexOf(".") + 1) : unsaid(can));
+}
 
 /** Whether the setting `name` of `part` is what one of its board's pins does: the pin's row has it, no parameter's. */
 export const isPinKind = (part: ComponentInst, name: string) =>
@@ -40,7 +48,6 @@ export function PinsInUse({
     <div className="studio-popover-section">
       <span className="studio-popover-label">Pins in use</span>
       {pins.map(({ pin, can }) => {
-        const set = part.params[`pin${pin}.kind`];
         return (
           <div key={pin} className="studio-port-row">
             <span className="studio-port-name">{pin}</span>
@@ -48,8 +55,8 @@ export function PinsInUse({
               label={`What pin ${pin} is`}
               size="sm"
               readOnly={readOnly}
-              value={set ? set.slice(set.lastIndexOf(".") + 1) : unsaid(can)}
-              options={can.map((kind) => ({ value: kind, label: WORDS[kind] ?? kind }))}
+              value={kindOf(part, pin)!}
+              options={can.map((kind) => ({ value: kind, ...(KINDS[kind] ?? { label: kind }) }))}
               // what it does anyway is not written down: changed and changed back, the model's text is as it was
               onChange={(kind) =>
                 onKind(`pin${pin}.kind`, kind === unsaid(can) ? "" : `PaperboatHardware.Kind.${kind}`)

@@ -1,7 +1,7 @@
 {
   "name": "articula",
   "private": true,
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "Paperboat Articula: acausal modelling, an OpenModelica editor",
   "license": "GPL-3.0-only",
   "repository": {
@@ -37,7 +37,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@paperboatlab/collab": "github:paperboatlab/paperboat-collab#e1836e6a4b965c1029894fe8974c8bac84315134",
-    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#28703568264086df0e4aa491db3506ecea6c1b1e",
+    "@paperboatlab/ui": "github:paperboatlab/paperboat-ui#d6e8c6befdbc85052e179a76152232e8d5ca8d02",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

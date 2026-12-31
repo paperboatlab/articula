@@ -16,6 +16,7 @@ short = "Mk2"
 volts = 3.3
 bits = 12
 amps = 0.008
+pwm_hz = { D2 = 100 }
 
 [pins]
 digital = ["D1", "D2"]
@@ -63,9 +64,10 @@ TEST_CASE("a board's file becomes its part, or says why not", "[rig]") {
   CHECK(library.find("model ArduinoUnoR3 \"Arduino Uno R3\"") != std::string::npos);
   CHECK(library.find("model Rover \"") == std::string::npos);
   CHECK(library.find("defaultComponentName = \"uno\"") != std::string::npos);
-  // what a pin does where the model doesn't say: D1 reads a level, D2 (PWM) drives, IN1 reads a voltage
+  // what a pin does where the model doesn't say: D1 reads a level, D2 (PWM) drives, IN1 reads a voltage. D2
+  // switches as often as the file says
   for (const char* pin : {"Pin pinD1(volts = volts, amps = amps, kind = Kind.digital_in);",
-                          "Pin pinD2(volts = volts, amps = amps, kind = Kind.pwm_out);",
+                          "Pin pinD2(volts = volts, amps = amps, kind = Kind.pwm_out, hz = 100);",
                           "Pin pinIN1(volts = volts, amps = amps, kind = Kind.analog_in);"})
     CHECK(library.find(pin) != std::string::npos);
   // D1 at (40, 8) of 300x200, the longer side made 200: (-73, 61)
@@ -188,6 +190,8 @@ TEST_CASE("a board's pin, and what is wired to pins", "[rig][omc]") {
 model Bench
   Pin driven(drive = 1), pulled(drive = -2), open_, one(drive = 0.6), back(drive = 0.6);
   Pin below(drive = -0.2), button(drive = -2);
+  // switching once a second: on for the first quarter of each period, and a half from 1.5 s on
+  Pin chopped(drive = 0.25, hz = 1), later(drive = if time < 1.5 then 0 else 0.5, hz = 1);
   // a button from a pin to ground, pressed from 1 s to 2 s
   Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
   Modelica.Blocks.Sources.BooleanPulse finger(width = 25, period = 4, startTime = 1);
@@ -221,6 +225,8 @@ equation
   connect(driven.n, ground.p);
   connect(pulled.n, ground.p);
   connect(open_.n, ground.p);
+  connect(chopped.n, ground.p);
+  connect(later.n, ground.p);
   connect(switched.n, ground.p);
   connect(one.n, ground.p);
   connect(back.n, ground.p);
@@ -247,6 +253,11 @@ end Bench;
   CHECK(at(omc, "switched.p.v", 0.5) == Catch::Approx(2.0));
   CHECK(at(omc, "switched.p.v", 1.5) == Catch::Approx(0.0).margin(1e-9));
   CHECK(at(omc, "switched.p.v", 2.5) == Catch::Approx(4.0));
+  // a period is volts and then none; one begins where its drive leaves 0
+  for (const auto& [time, volts] : std::vector<std::pair<double, double>>{{0.1, 5}, {0.5, 0}, {1.1, 5}, {1.5, 0}})
+    CHECK(at(omc, "chopped.p.v", time) == Catch::Approx(volts).margin(1e-9));
+  for (const auto& [time, volts] : std::vector<std::pair<double, double>>{{1.25, 0}, {1.75, 5}, {2.25, 0}, {2.75, 5}})
+    CHECK(at(omc, "later.p.v", time) == Catch::Approx(volts).margin(1e-9));
   // the driver: 12 V x the pin's share, either way round
   CHECK(at(omc, "forth.out1.v", 0.5) == Catch::Approx(7.2).epsilon(0.001));
   CHECK(at(omc, "forth.out2.v", 0.5) == Catch::Approx(0.0).margin(1e-9));

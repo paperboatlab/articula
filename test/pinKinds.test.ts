@@ -23,7 +23,12 @@ const wires = [
   { a: "uno.GND", b: "ground.p" },
 ];
 
-type Row = { label: string; value: string; options: { value: string }[]; onChange: (kind: string) => void };
+type Row = {
+  label: string;
+  value: string;
+  options: { value: string; icon?: string }[];
+  onChange: (kind: string) => void;
+};
 /** The lists of the rows, as they stand in what `node` draws. */
 const lists = (node: ReactNode): Row[] => {
   if (Array.isArray(node)) return node.flatMap(lists);
@@ -40,6 +45,10 @@ test("the wired pins, in the board's order, each with what it does and what it c
       ["What pin D4 is", "pullup_in", DIGITAL],
       ["What pin A0 is", "analog_in", ["analog_in"]],
     ],
+  );
+  assert.deepEqual(
+    rows[0]!.options.map((o) => o.icon),
+    ["pin-pwm-out", "pin-digital-out", "pin-digital-in", "pin-pull-up"],
   );
   assert.equal(PinsInUse({ part: uno, wires: [], readOnly: false, onKind: () => undefined }), null);
 });

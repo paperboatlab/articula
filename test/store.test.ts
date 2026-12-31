@@ -40,7 +40,7 @@ import {
 import type { Change } from "../src/store/journal.ts";
 import { classLook } from "../src/store/looks.ts";
 import { forgetClasses, lineOf, placedBack, placementOf, readByCalls, readModel } from "../src/store/read.ts";
-import { freshName, splicePlan, throughPorts } from "../src/store/splice.ts";
+import { freshName, splicePlan, throughPorts, wireRun } from "../src/store/splice.ts";
 import { nameIn, signalsIn } from "../src/store/bus.ts";
 import { wireError, without } from "../src/store/wires.ts";
 
@@ -375,6 +375,72 @@ test("splice: delete the wire, add the part, two wires through it, in that order
     true,
   );
   assert.equal(back.line, "Insert R2: R1.n -> p, n -> L1.p");
+});
+
+// the direction is that of the signal as the model's inside sees it: its own input gives it, its own output takes it
+test("a part goes into a signal wire the way the signal runs, whichever way the wire is written", () => {
+  const BUS = { g: [], ports: [{ id: "bus", class: "Bus", side: "left" as const, at: 50 }] };
+  const own = (name: string, cls: string, px: number) =>
+    part(name, `Lab.${cls}`, { g: [], ports: [{ id: name, class: cls, side: "left" as const, at: 50 }] }, px);
+  const block = (name: string, px: number) =>
+    part(name, "Lab.Block", { g: [], ports: [...RIN.ports, ...ROUT.ports] }, px);
+  const m: StudioModel = {
+    ...model(),
+    connectors: { ...connectors, Bus: { kind: "expandable", handle: "square", size: 8, weight: 1.2 } },
+    components: [
+      own("in", "RealInput", -100),
+      own("out", "RealOutput", 100),
+      own("bus", "Bus", 0),
+      own("bus2", "Bus", 40),
+      own("pin", "PositivePin", 100),
+      block("k", -20),
+      block("f", 20),
+      part("car", "Lab.Car", BUS, 60),
+      part("R1", "Lib.Resistor", Resistor, -60),
+    ],
+  };
+  // each wire with the end that the signal comes from first: written either way round, the part is entered there
+  const signals: [from: string, to: string][] = [
+    ["in", "f.u"], // the model's own input into a part
+    ["k.y", "out"], // a part's output to the model's own output
+    ["k.y", "f.u"], // a part's output to a part's input
+    ["in", "out"], // own input straight to own output
+    ["bus.speed", "f.u"], // out of a bus, into a part's input
+    ["bus.speed", "out"], // out of a bus, to the model's own output
+    ["k.y", "bus.speed"], // a part's output into a bus
+    ["in", "bus.speed"], // the model's own input into a bus
+    ["car.bus.speed", "f.u"], // out of a part's bus
+    ["k.y", "car.bus.speed"], // into a part's bus
+  ];
+  for (const [from, to] of signals) {
+    const written = wireRun(m, { a: from, b: to });
+    const turned = wireRun(m, { a: to, b: from });
+    assert.ok(written && "reversed" in written && turned && "reversed" in turned, `${from} - ${to}`);
+    assert.deepEqual([written.reversed, turned.reversed], [false, true], `${from} - ${to}`);
+    assert.match(written.cls, /^Real(Input|Output)$/, `${from} - ${to}: the signal's class, not the bus's`);
+  }
+  // the reported case, as the line under the search says it
+  const run = wireRun(m, { a: "f.u", b: "in" });
+  assert.ok(run && "reversed" in run);
+  const plan = splicePlan(
+    m.name,
+    { a: "f.u", b: "in" },
+    "Lab.Block",
+    "F1",
+    { into: "u", out: "y" },
+    [0, 0],
+    run.reversed,
+  );
+  assert.equal(plan.line, "Insert F1: in -> u, y -> f.u");
+  // a physical wire has no direction: left to right, also with the model's own connector at one end, or through a bus
+  assert.deepEqual(wireRun(m, { a: "pin", b: "R1.p" }), { cls: "PositivePin", reversed: true });
+  assert.deepEqual(wireRun(m, { a: "R1.n", b: "pin" }), { cls: "NegativePin", reversed: false });
+  assert.deepEqual(wireRun(m, { a: "bus.wire", b: "R1.p" }), { cls: "PositivePin", reversed: true });
+  // a bus to a bus carries no signal of its own to run through a part
+  assert.deepEqual(wireRun(m, { a: "bus", b: "bus2" }), {
+    why: "it joins one bus to another, with no signal for a part to take",
+  });
+  assert.equal(wireRun(m, { a: "gone.y", b: "f.u" }), null);
 });
 
 test("splice into a signal wire needs an input and an output on the part, and says so", () => {

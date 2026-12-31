@@ -212,6 +212,36 @@ test("a server that never answers ends the start, and says so", { skip }, async 
   );
 });
 
+test("a server whose port another program took is started again, and that program is sent nothing", {
+  skip,
+}, async (t) => {
+  // the port the share probes for is taken before the server listens on it, by a program that answers as a shared
+  // server does to who has no token
+  let reached = 0;
+  const held = http.createServer((_req, res) => {
+    reached++;
+    res.writeHead(403).end();
+  });
+  held.listen(0, "127.0.0.1");
+  await once(held, "listening");
+  t.after(() => held.close());
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "share-taken-"));
+  process.env.ARTICULA_SERVER = path.resolve("test/fixtures/share-server.mjs");
+  process.env.FAKE_TAKEN = String((held.address() as AddressInfo).port);
+  process.env.FAKE_TAKEN_ONCE = path.join(folder, "first");
+  t.after(() => {
+    delete process.env.FAKE_TAKEN;
+    delete process.env.FAKE_TAKEN_ONCE;
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  const share = await mountShared("/hubs/Furuta Lab", { execute: false }, (req: IncomingMessage) =>
+    req.headers["x-who"] === "ada" ? ada : undefined,
+  );
+  t.after(() => share.close());
+  assert.equal((await fetch(`http://127.0.0.1:${share.port}/api/file`, { headers: { "x-who": "ada" } })).status, 200);
+  assert.equal(reached, 0, "requests sent to the other program");
+});
+
 async function until(done: () => boolean) {
   for (let i = 0; i < 200; i++, await delay(10)) if (done()) return;
   assert.fail("nothing came of it");

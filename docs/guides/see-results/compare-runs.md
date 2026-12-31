@@ -22,7 +22,7 @@ Press a card and its figure opens beside the diagram. Press it again and the fig
 
 {kbd}`Ctrl` and a click on a card does what the tick does. {kbd}`Shift` and a click takes every card from the open one to the one that you click.
 
-The table (2) has a column for each run and a row for each parameter that differs. A click on the number of a run at the head of its column takes it out of the figure. Below the table stand the chips of the variables, and each variable has a plot of its own with a curve for every run (3). **+** and the **×** of a chip [[guides/see-results/plot-results#choose-the-curves|put variables in and take them out]] for all runs at once. The plots share the time, so they zoom together.
+The table (2) has a column for each run and a row for each parameter that differs. A click on the number of a run at the head of its column takes it out of the figure. Below the table stand the buttons of the variables, and each variable has a plot of its own with a curve for every run (3). **+** and the **×** of a button [[guides/see-results/plot-results#choose-the-curves|put variables in and take them out]] for all runs at once. The plots share the time, so they zoom together, and one bar under the last of them has [[guides/see-results/plot-results#read-values|the tools]] for all.
 
 A run has the same colour on its card, in the table and in every plot. There are six colours. From the seventh run on they come again, with dashed lines.
 
@@ -34,9 +34,9 @@ A pinned run is also kept for good: it stays with the folder when Articula is cl
 
 ## When the runs don't match
 
-A variable that a run doesn't have makes its chip grey, most often because the model changed between the runs. The chip says, for example, *v not in Run 6*. Click it, and the list asks what stands in the place of `v` in that run. When exactly one new variable of the run ends in the same name, the chip also has a key such as **use rotor.w**, which takes it at once.
+A variable that a run doesn't have makes its button grey, most often because the model changed between the runs. The button says, for example, *v not in Run 6*. Click it, and the list asks what stands in the place of `v` in that run. When exactly one new variable of the run ends in the same name, the button also has a key such as **use rotor.w**, which takes it at once.
 
-A chip that says *m in Run 3* means that the run has the variable in another unit. That run stays out of the variable's plot.
+A button that says *m in Run 3* means that the run has the variable in another unit. That run stays out of the variable's plot.
 
 ## Keep the runs side by side
 
@@ -48,9 +48,11 @@ The × on a card deletes the run. The × beside the name of the model deletes al
 
 ## How long runs are kept
 
-Articula keeps the newest 20 runs of each model until you open another folder or close Articula. They are there after a reload, in a second window and, in a [[guides/share/work-in-a-shared-hub|shared hub]], for everybody. They aren't part of the model's file. Runs with very large results go sooner: together they take at most 2 GiB, and never more than half of the free disk.
+Articula keeps the newest 20 runs of each model until you open another folder or close Articula. They are there after a reload and in a second window, and at the address of a [[guides/share/work-in-a-shared-hub|shared hub]] for everybody. They aren't part of the model's file. Runs with very large results go sooner: together they take at most 2 GiB, and never more than half of the free disk.
 
-A pinned run stays with the folder and doesn't count among the 20. It is two files, one ending in `.pbr` with the curves and one ending in `.toml` with the values, under `.articula/runs/` in your folder. In a hub they are under `.paperboat/articula/runs/`.
+A pinned run stays with the folder and doesn't count among the 20. It is one [results file](pb:paperboat/reference/formats), ending in `.pbr`, with the curves, the values of the run and the model's own files, under `.articula/runs/` in your folder. In a hub it is under `.paperboat/articula/runs/`. Julix, Malachite and Simplicial open the same file, so you can hand a run to somebody who works there.
+
+When you open a folder that holds a pinned run as two files, a `.pbr` and a `.toml`, Articula makes one `.pbr` of them.
 
 ## Take the curves with you
 
@@ -63,6 +65,8 @@ The key **Save the plotted curves (CSV)** at the head of the figure saves the cu
 | The figure shows the new run alone | Only pinned runs stay when a new run ends. Tick the earlier cards again, or pin the run that you compare with. |
 | A run is gone | It was older than the newest 20, or you opened another folder or closed Articula since. Pin the runs that you want to keep. |
 | A card has no pin | The model is an example, or no folder is open. Copy the example, or save the model into a folder. In a shared hub, only those who may run models can pin a run. |
+| *the run can't be pinned: …* | The file couldn't be written into the folder. The rest of the message says why, for example a full disk or a folder that is read-only. |
+| *Run 2 has no results file: …* | The run's file couldn't be written, so the run can't be pinned or exported. Free space on the disk, or keep fewer variables with the [[reference/simulation-settings#output\|variable filter]], and simulate again. |
 
 ## See also
 

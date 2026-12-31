@@ -1,0 +1,80 @@
+version = 1
+app = "articula"
+name = "articula-use-a-library-class-example"
+size = [1440, 760]
+
+[open]
+launch = "articula"
+folder = "motor"
+wait = { label = "Folder: motor \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "DCMotor", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { text = "Library", in = { css = "[aria-label=\"Files and library\"]" } }
+
+[[step]]
+wait = { css = ".lib-tree" }
+
+[[step]]
+eval = "(async () => { const s = (n) => new Promise((ok) => setTimeout(ok, n)); const find = async (n) => { for (;;) { const b = [...document.querySelectorAll('.lib-tree .tree-name')].find((e) => e.textContent === n); if (b) return b; await s(300); } }; for (const n of ['Modelica', 'Blocks']) { (await find(n)).parentElement.querySelector('.tree-caret').click(); await s(800); } (await find('Examples')).click(); })()"
+
+[[step]]
+wait = { css = ".lib-cards" }
+
+[[step]]
+sleep = 6
+
+[[step]]
+dblclick = { text = "PID_Controller", in = { css = ".lib-cards" }, nth = 1 }
+
+[[step]]
+wait = { css = ".lib-class" }
+
+[[step]]
+sleep = 6
+
+[[step]]
+click = { text = "Diagram", in = { css = ".example-banner" } }
+
+[[step]]
+sleep = 8
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[[mark]]
+kind = "number"
+n = 1
+on = { text = "Examples", in = { css = ".lib-tree" } }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { text = "PID_Controller", in = { css = ".lib-cards" }, nth = 1 }
+place = "right"
+
+[[mark]]
+kind = "number"
+n = 3
+on = { text = "Extend…", in = { css = ".example-banner" } }
+place = "top"
+dx = -43
+
+[shots.crop]
+on = [{ css = "[aria-label=\"Files and library\"]" }, { css = ".lib-class" }, { css = ".notch-peek" }]
+pad = 4

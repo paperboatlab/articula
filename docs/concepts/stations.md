@@ -19,7 +19,9 @@ Whoever opens the file needs Simplicial and nothing more.
 | `RealInput` | An input of the block |
 | `RealOutput` | An output of the block |
 | A public parameter. You untick those to keep back when you [[guides/share/export-a-station#choose-what-simplicial-may-change\|export]] | A property of the thing, to be changed in Simplicial |
+| A value that the model sets on a part, such as `motor.R` | A property too |
 | The start value of a state, such as `h(start = 0)` | A property too: `h_start` |
+| The wired pins of a board | Inputs and outputs of the block |
 | The bodies of a `MultiBody` model | The scene, drawn in 3D |
 | Everything else | Not visible |
 

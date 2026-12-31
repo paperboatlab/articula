@@ -1,0 +1,84 @@
+version = 1
+app = "articula"
+name = "articula-drive-inputs-rig"
+size = [1440, 700]
+
+[open]
+launch = "articula"
+folder = "motor-rig"
+wait = { label = "Folder: motor-rig \u00b7 switch or close" }
+
+[[step]]
+dblclick = { text = "MotorRig", in = { help = "articula.panel.files" } }
+
+[[step]]
+wait = { css = ".notch-peek" }
+
+[[step]]
+sleep = 8
+
+[[step]]
+click = { css = "input[aria-label=\"D9\"]" }
+
+[[step]]
+press = "Control+a"
+
+[[step]]
+type = "1"
+
+[[step]]
+press = "Tab"
+
+[[step]]
+press = "Control+r"
+
+[[step]]
+eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.querySelector('section.panel.figure'); if (f && /Run 1/.test(f.textContent) && f.querySelector('[title^=\"Simulated in\"]')) { clearInterval(t); ok(1); } }, 500); })"
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const add = document.querySelector('.run-plot .chip.add'); add.click(); await s(); const picker = document.querySelector('[aria-label=\"Variables of the plot\"]'); const input = picker.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const names = () => [...document.querySelectorAll('.run-plot .chip b')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...names()])]) { await set(n); const box = picker.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); add.click(); await s(); if (names().sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + names().join()); })(['load.w'])"
+
+[[step]]
+sleep = 5
+
+[[step]]
+click = { label = "Fit to view" }
+
+[[step]]
+sleep = 3
+
+[[step]]
+eval = "document.activeElement && document.activeElement.blur()"
+
+[[step]]
+hover = { css = ".editor-tabs-strip" }
+
+[[step]]
+sleep = 2
+
+[[mark]]
+kind = "number"
+n = 1
+on = { css = '.react-flow__node[data-id="uno"]' }
+place = "left"
+
+[[mark]]
+kind = "number"
+n = 2
+on = { css = '.react-flow__node[data-id="uno"]' }
+place = "top"
+dx = 48
+dy = -29
+
+[[mark]]
+kind = "number"
+n = 3
+on = { css = 'button[aria-label="Stimulus for D9"]' }
+place = "left"
+
+[shots.crop]
+on = [{ css = ".editor-tabs-strip" }, { css = "section.panel.figure" }, { css = "section.panel.simside" }]
+pad = -1

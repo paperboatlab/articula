@@ -89,7 +89,7 @@ D = [[0]]
 
 | Folder | What is in it |
 | --- | --- |
-| `.articula/runs` in a folder, `.paperboat/articula/runs` in a hub | The [[guides/see-results/compare-runs#how-long-runs-are-kept\|pinned runs]], one folder for each model: a `.pbr` file with the curves of a run and a `.toml` file with its values |
+| `.articula/runs` in a folder, `.paperboat/articula/runs` in a hub | The [[guides/see-results/compare-runs#how-long-runs-are-kept\|pinned runs]], one folder for each model: a [results file](pb:paperboat/reference/formats) (`.pbr`) for each run |
 | `.articula/boards` in a folder, `.paperboat/articula/boards` in a hub | The [[guides/see-results/build-a-board\|Boards]]: a `.toml` file for each, and a folder beside it with the curves of its cards |
 | `.articula/trash` in a folder | What you deleted in **Files**, for 30 days |
 | `.paperboat/trash` in a hub | The same, for as long as **Keep in Trash** in the hub's settings says. All apps share it |

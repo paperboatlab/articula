@@ -45,7 +45,7 @@ Beside the part, such a value shows the formula and what it comes to, for exampl
 
 A part that stores something has **start** values too, under **Initialization**. A run begins there when **fixed** is on: the load in the picture starts at the angle 0, at rest. With **fixed** off, the number is only a first guess, and OpenModelica may choose another start.
 
-**Modifiers**, at the foot, takes what has no field of its own, written as in Modelica. The classes of the capacitor and the inductor, for example, offer no start values in the dialog. Type `v(start = 0, fixed = true)` here, and the capacitor begins empty. Below it stands the line that goes into the text. **OK** writes all your changes as one step that {kbd}`Ctrl Z` takes back; **Cancel** drops them.
+**Modifiers**, at the foot, takes what has no field of its own, written as in Modelica. The classes of the capacitor and the inductor, for example, offer no start values in the dialog. Type `v(start = 0, fixed = true)` here, and the capacitor begins empty. Below it stands the line that goes into the text. **OK**, at the head of the dialog, writes all your changes as one step that {kbd}`Ctrl Z` takes back. **×** and {kbd}`Esc` drop them.
 
 ## Set the values of an array
 

@@ -132,15 +132,92 @@ json op_example_open(const json& in) {
   return said;
 }
 
-// What installing a package would add and update (`paperboat package install <name>[@<version>] --dry-run`), for the
-// offers. Both go through a shell: a package's name and a version only.
+namespace {
+
+bool unknown_reopen_flag(const json& doc, const std::string& text) {
+  if (doc.is_object() && doc.value("msg", json()) == "paperboat.msg.unknown-flag") return true;
+  if (doc.is_object() && doc.contains("error") && doc["error"].is_string()) {
+    const std::string& e = doc["error"].get_ref<const std::string&>();
+    if (e.find("--reopen") != std::string::npos && e.find("unknown") != std::string::npos) return true;
+  }
+  return text.find("--reopen") != std::string::npos && text.find("unknown") != std::string::npos;
+}
+
+std::pair<int, std::string> run_paperboat_text(const std::vector<std::string>& args,
+                                               std::chrono::milliseconds timeout) {
+  const fs::path log = private_file("reopen");
+  const int code = run_paperboat(args, log, {}, timeout);
+  std::ifstream f(log);
+  std::string text((std::istreambuf_iterator<char>(f)), {});
+  f.close();
+  std::error_code ec;
+  fs::remove(log, ec);
+  return {code, text};
+}
+
+}  // namespace
+
+// What installing a package would add and update (`paperboat package install <name>[@<version>] [--reopen] --dry-run`),
+// for the offers. With `reopen`, an older Paperboat that doesn't know `--reopen` is asked again without it (so the
+// answer has no `ends`, and the page opens the Launcher instead).
 json op_package_plan(const json& in) {
   static const std::regex kName("[a-z0-9][a-z0-9-]{0,63}"), kVersion("[0-9][0-9A-Za-z.+-]{0,63}");
   const std::string name = in.value("package", ""), version = in.value("version", "");
   if (!std::regex_match(name, kName) || (!version.empty() && !std::regex_match(version, kVersion)))
     throw say("articula.msg.bad-request", {{"why", "package_plan: no package named"}});
   const std::string what = version.empty() ? name : name + "@" + version;
-  return paperboat_json("package install " + what + " --dry-run", "package install");
+  const bool reopen = in.value("reopen", false);
+  if (!reopen) return paperboat_json("package install " + what + " --dry-run", "package install");
+  const auto run_plan = [&](bool with_reopen) {
+    std::vector<std::string> args = {"package", "install", what};
+    if (with_reopen) args.push_back("--reopen");
+    args.insert(args.end(), {"--dry-run", "--json"});
+    return run_paperboat_text(args, std::chrono::seconds(120));
+  };
+  auto [code, text] = run_plan(true);
+  json doc = json::parse(text, nullptr, /*allow_exceptions=*/false);
+  if (code != 0 && unknown_reopen_flag(doc, text)) {
+    const auto retried = run_plan(false);
+    code = retried.first;
+    text = retried.second;
+    doc = json::parse(text, nullptr, /*allow_exceptions=*/false);
+  }
+  if (!doc.is_object()) throw say("articula.msg.paperboat-missing", {{"what", "package install"}});
+  if (code != 0 || doc.contains("error")) {
+    const std::string why = doc.contains("error") && doc["error"].is_string() ? doc["error"].get<std::string>() : text;
+    throw say("articula.msg.paperboat-said", {{"why", why.empty() ? "paperboat package install failed" : why}});
+  }
+  return doc;
+}
+
+// Dry run or run of updating or installing an app while it is open (`paperboat app update|install <app> --reopen`).
+json op_app_reopen(const json& in) {
+  static const std::regex kApp("[a-z0-9][a-z0-9-]{0,63}");
+  const std::string action = in.value("action", "");
+  const std::string app = in.value("app", "");
+  const std::string example = in.value("example", "");
+  const bool dry = in.value("dry", false);
+  if ((action != "update" && action != "install") || !std::regex_match(app, kApp))
+    throw say("articula.msg.bad-request", {{"why", "app_reopen: action (update or install) and app"}});
+  if (!example.empty() &&
+      (example.front() == '-' || std::ranges::any_of(example, [](unsigned char c) { return c < 0x20 || c == 0x7f; })))
+    throw say("articula.msg.bad-request", {{"why", "app_reopen: an example id"}});
+  std::vector<std::string> args = {"app", action, app, "--reopen"};
+  if (dry) {
+    args.push_back("--dry-run");
+  } else if (!example.empty()) {
+    args.push_back("--example");
+    args.push_back(example);
+  }
+  args.push_back("--json");
+  auto [code, text] = run_paperboat_text(args, std::chrono::seconds(dry ? 60 : 120));
+  const json doc = json::parse(text, nullptr, /*allow_exceptions=*/false);
+  if (code == 0 && doc.is_object() && !doc.contains("error")) return doc;
+  std::string why =
+      doc.is_object() && doc.contains("error") && doc["error"].is_string() ? doc["error"].get<std::string>() : text;
+  while (!why.empty() && std::isspace(static_cast<unsigned char>(why.back()))) why.pop_back();
+  throw say("articula.msg.paperboat-said",
+            {{"why", why.empty() ? "paperboat app " + action + " " + app + " failed" : why}});
 }
 
 // The banner's Copy: `paperboat example copy <id> --to <folder> --open` copies it into <folder>/<its

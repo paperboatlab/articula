@@ -35,6 +35,10 @@ export function useExamples(
   fail: (e: Error, id?: MessageId) => void,
   /** Ctrl K is open: the examples are read again, as the cache may have come since the page asked (#276) */
   searching = false,
+  /** A shared hub's guest: never offered to update or reopen the host's app. */
+  guest = false,
+  /** Something is still running here (said before closing to update). */
+  working?: () => boolean,
 ) {
   const [examples, setExamples] = useState<Example[]>([]);
   const readExamples = useCallback(
@@ -69,12 +73,23 @@ export function useExamples(
       notInstalled: (o, e) => failed("articula.msg.library-not-installed", e, { package: o.pkg }),
     },
     failed: (e) => fail(e instanceof Error ? e : new Error(String(e)), "articula.msg.example-not-opened"),
-    // one that needs a newer Articula, or Paperboat first: the kit's dialog, whose key goes to the Launcher
+    // one that needs a newer Articula, or Paperboat first: the kit's dialog, whose key updates and reopens where Paperboat can
     app: {
+      guest,
       open: (needs) =>
         void omc
           .op("open_packages", { page: needs.paperboat ? "update" : "apps" })
           .catch((e: Error) => show(kitToast("kit.msg.launcher-not-opened", { error: e.message }))),
+      ...(guest
+        ? {}
+        : {
+            reopen: {
+              app: "articula",
+              plan: (needs) => omc.op("app_reopen", { action: needs.action, app: needs.app, dry: true }),
+              run: (needs, example) => omc.op("app_reopen", { action: needs.action, app: needs.app, example }),
+              ...(working && { working }),
+            },
+          }),
     },
   });
   return { examples, offer, offerExample, openExample };

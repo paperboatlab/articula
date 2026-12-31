@@ -47,6 +47,7 @@ export const UNOFFERED = [
   "allow_code", // the notice has its Allow key only for who may run code (shell/codeNotice.tsx)
   "example_open", // a guest's example is copied into the hub (example_copy), never opened on the host's computer
   "package_plan", // nor is its package offered
+  "app_reopen", // nor is an app updated and reopened from a guest's browser
   "app_open", // a guest's list of apps is Articula alone: no "Open in…" on another app's file
   "apps",
   "list", // nor are what Paperboat lists: its rows open another app or install

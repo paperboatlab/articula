@@ -330,6 +330,7 @@ json op_package_install(const json& in) {
   // replace: a library of yours in the package's way goes and the package's takes its place (paperboat#453; the first
   // run's offer of the Modelica Standard Library, paperboat's QA of P8, B4)
   if (in.value("replace", false)) args.push_back("--replace");
+  if (in.value("reopen", false)) args.push_back("--reopen");
   // with a hub of yours open the package is listed in it too (an example's is never written); `hub: false` is an install
   // for every workspace, the first run's, which no hub asked for
   const Place now = current_place();

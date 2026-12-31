@@ -77,6 +77,7 @@ void refuse_in_example(const fs::path& path);
 json op_examples();
 json op_example_open(const json& in);
 json op_package_plan(const json& in);
+json op_app_reopen(const json& in);
 json op_example_copy(const json& in);
 
 // ── workspace.cpp: The workspace (a folder, a hub, or none: the Start page), switched at runtime, and what goes with it: hubs, recent.json, settings.json, the hub's other apps.

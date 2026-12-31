@@ -434,6 +434,7 @@ const std::map<std::string, Rule>& rules() {
     for (const char* op : {"put_back", "save", "set_diagram", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",
+                           "app_reopen",
                            "apps",
                            "close_workspace",
                            "connect",

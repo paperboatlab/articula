@@ -127,12 +127,13 @@
 
 namespace articula {
 
-// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`, `-May`): whose a
-// run is, and whether they may run code.
+// Who a page of a shared hub is, as the share's front says (`X-Articula-Person`, `-Name`, `-Color`, `-May`,
+// `-Session`): whose a run is, whether they may run code, and with which sign-in their run ends.
 struct Person {
   std::string id, name;
   int color = 0;
   std::optional<bool> may_run = {};  // none: as the share's one word says (ARTICULA_SHARED_RUN)
+  std::string session = {};          // the sign-in the page is of
 };
 
 // What a handler may do besides answer: push a message to its client (progress), which .mo

@@ -1045,8 +1045,9 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
   const json job = in.value("job", json());
   Stops::Going going(server_state().stops, session.person,
                      job.is_string() ? std::optional(job.get<std::string>()) : std::nullopt, false);
-  std::atomic<bool> gone = false;  // its page
-  std::optional<bool> stopped;     // whether a Stop came while it ran; none while it isn't over
+  std::atomic<bool> gone = false;   // its page
+  std::atomic<bool> begun = false;  // a shared hub's: its turn has come
+  std::optional<bool> stopped;      // whether a Stop came while it ran; none while it isn't over
   RunLog log;
   json messages = json::array();  // what the program said, for the window's Messages
   // While omc works, say whether it compiles or simulates, up to which time, and what the program says (progress pushes
@@ -1077,6 +1078,11 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
         op_cancel(omc, going.stop());
         return;
       }
+      // A shared hub's ends, as by Stop, with the sign-in of who started it: they signed out, were taken out or may not
+      // run code any more. The front is asked about once a second.
+      if (shared && begun && turn % 7 == 0 && !going.stopped() && !may_go_on(*server_state().shared, session.person) &&
+          server_state().stops.stop(going.stop()))
+        op_cancel(omc, going.stop());
       const auto procs = run_processes(omc);
       const bool simulator = std::ranges::any_of(procs, &RunProc::simulator);
       // the time twice a second; rows in the file are a simulation also where no process shows (a podman machine)
@@ -1104,8 +1110,9 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
       // omc holds one class of a name: none of another file comes in from here to the run's end
       const auto alone = omc.alone();
       if (shared) {  // its turn: the hub's files as they are now, and whoever asked to run them has allowed them
-        // their right to run may have been taken away while it waited: then it doesn't start
-        if (!still_may_run(*server_state().shared, session.person.id)) throw say("articula.msg.needs-run");
+        // they may have signed out or lost the right to run while it waited: then it doesn't start
+        if (!still_may_run(*server_state().shared, session.person)) throw say("articula.msg.needs-run");
+        begun = true;
         omc.read_again();
         if (!from.empty() && !class_is_from(omc, model, from)) load_file(omc, from);
         load_named(omc);

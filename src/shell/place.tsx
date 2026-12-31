@@ -6,8 +6,10 @@ import {
   copyExampleTo,
   download,
   ExampleBanner,
+  exampleCopied,
   exampleFooter,
   exampleFromUrl,
+  exampleNotCopied,
   examplePackage,
   hubsWindow,
   type Log,
@@ -337,14 +339,26 @@ export function usePlace(o: PlaceOf) {
     if (!sh) return setAsk("folder");
     void sh.pickFolder("Open folder").then((p) => p && openFolder(p));
   };
-  /** The example copied into `to`; the CLI opens the copy in a new window. */
-  const copyExample = (to: string) => {
+  /** The example copied into `to`, or where the kit finds or asks for it; the CLI opens the copy in a new window, and
+   *  the kit says how it went. */
+  const copyInto = (to: string | undefined) => {
     if (!example) return;
-    void omc.op<{ path: string }>("example_copy", { example: example.id, to }).then(
-      (r) => show(toast("articula.msg.example-copied", { name: example.name, path: tilde(r.path, home) })),
-      (e) => fail(e, "articula.msg.example-not-copied"),
-    );
+    copyExampleTo({
+      name: example.name,
+      from: to,
+      copy: (to) =>
+        omc.op<{ path: string }>("example_copy", { example: example.id, to }).then(
+          (r) => tilde(r.path, home),
+          (e: Error) => {
+            say(e.message, "error");
+            throw e;
+          },
+        ),
+      ask: () => setAsk("copyTo"),
+      show,
+    });
   };
+  const copyExample = (to: string) => copyInto(to);
   // its Copy goes to the folder it was opened from (the URL's `to`), else one the user picks
   const exampleTo = opened?.id === example?.id ? opened?.to : undefined;
   // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
@@ -355,9 +369,10 @@ export function usePlace(o: PlaceOf) {
   const copyIntoHub = async (id: string) => {
     const root = place!.root;
     const name = examples.find((x) => x.id === id)?.name ?? id;
-    const copy = await omc
-      .op<{ path: string }>("example_copy", { example: id, to: root })
-      .catch((e: Error) => fail(e, "articula.msg.example-not-copied"));
+    const copy = await omc.op<{ path: string }>("example_copy", { example: id, to: root }).catch((e: Error) => {
+      say(e.message, "error");
+      show(exampleNotCopied(name, e));
+    });
     if (!copy) return;
     refreshWorkspace();
     // from here on it is in the hub: a failure is its own, never "not copied"
@@ -367,14 +382,14 @@ export function usePlace(o: PlaceOf) {
       const main = files.find((f) => f.path.startsWith(`${folder}/`) && f.path.endsWith(".mo"));
       if (main) await openDocument(`${root}/${main.path}`);
       // the Modelica Standard Library is the host's to install: an example that uses it says so where there is none
-      let message: MessageId = "articula.msg.example-in-hub";
+      let lacks = false;
       if (main) {
         const { text } = await omc.op<{ text: string }>("read_file", { file: `${root}/${main.path}` });
         const { libraries } = await omc.op<{ libraries: { name: string }[] }>("packages", { action: "status" });
-        if (/\bModelica\./.test(text) && !libraries.some((l) => l.name === "Modelica"))
-          message = "articula.msg.example-without-modelica";
+        lacks = /\bModelica\./.test(text) && !libraries.some((l) => l.name === "Modelica");
       }
-      show(toast(message, { name, path: folder }));
+      const without = () => toast("articula.msg.example-without-modelica", { name, path: folder });
+      show(lacks ? without() : exampleCopied(name, folder, "hub"));
     } catch (e) {
       fail(e as Error);
     }
@@ -388,15 +403,8 @@ export function usePlace(o: PlaceOf) {
           examples.find((x) => x.id === example.id && x.source !== "index") ?? { package: null, version: null },
         )}
         folder={exampleTo && tilde(exampleTo, home)}
-        onCopy={() =>
-          // into the folder the example was opened from, else one picked like Open folder's, else one typed
-          copyExampleTo({
-            from: exampleTo,
-            copy: copyExample,
-            ask: () => setAsk("copyTo"),
-            failed: (e) => fail(e as Error, "articula.msg.example-not-copied"),
-          })
-        }
+        // into the folder the example was opened from, else one picked like Open folder's, else one typed
+        onCopy={() => copyInto(exampleTo)}
       />
     </div>
   );

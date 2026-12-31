@@ -32,6 +32,8 @@ A hidden part leaves a slim bar at its side, which brings it back. In a narrow w
 
 {kbd}`Ctrl Shift F` is the *focus mode*: the model gets the whole window, and the same key brings the rest back.
 
+In a shared hub a guest leaves with {menu}`File > Sign out of shared hub`.
+
 ![The top bar of Articula with its menus, the folder, Check, and a row of keys with Board among them.](../shots/articula-interface-top-bar-light.webp)
 
 *The menus and the folder at the left, the keys at the right.*
@@ -94,13 +96,15 @@ The classes of the folder or hub as a tree, packages with their classes inside, 
 | **Copy path** | Copies where the file is, for a terminal |
 | **Move to trash** {kbd}`Del` | Deletes the class. It can be brought back |
 
+Files and folders dragged from your file manager onto a folder are [[guides/organise/manage-files#add-files-from-your-computer|copied there]].
+
 A click on the file of another app shows what it is, with a key that opens it there, for example **Open in Simplicial**. In an example, which can't be changed, only **Open**, **Copy path** and **Check all** are left.
 
 Task: [[guides/organise/manage-files|Manage files]]. The keys of the tree are [the same in all apps](pb:paperboat/reference/interface#files).
 
 ## Library
 
-The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages. Choose one, and its classes stand beside it as cards. Every library that is installed has a row. Articula reads a library when you open its row, in the version that the open model names, or else the newest; the row says *reading…* meanwhile. Your own packages have their names there, and single classes are under **Project**, both once you have opened them or a model that uses them.
+The parts that you can place on a diagram: the Modelica Standard Library, the other libraries in use, and your own classes. The tree shows the packages, and under those of the standard library also its **Examples**, **Interfaces** and **Types**, which open to be read. Choose one, and its classes stand beside it as cards. Every library that is installed has a row. Articula reads a library when you open its row, in the version that the open model names, or else the newest; the row says *reading…* meanwhile. Your own packages have their names there, and single classes are under **Project**, both once you have opened them or a model that uses them.
 
 ![The card of an inertia with a menu: add, open, duplicate, extend, documentation, copy name.](../shots/articula-use-a-library-class-card-light.webp)
 
@@ -109,7 +113,7 @@ The parts that you can place on a diagram: the Modelica Standard Library, the ot
 | Control | What it does |
 | --- | --- |
 | **Search components, ports, domains…** | Finds a class by its name, its description, a connector or a field, such as `rotational`. With a package chosen it searches there first. It doesn't look into a library that hasn't been read |
-| A card | Shows the icon, the name, the package, a few words and the connectors of a class. Drag it onto the diagram, or double-click it |
+| A card | Shows the icon, the name, the package, a few words and the connectors of a class. Drag it onto the diagram, or double-click it. An example, an interface or a type opens with a double click or {kbd}`Enter` |
 | **Add** | Places the part on the diagram |
 | **⋮** on the card, or a right click | **Add to** the open model, **Open (read-only)**, **Duplicate into the workspace…**, **Extend into a new model…**, **Documentation** and **Copy name** |
 
@@ -167,6 +171,7 @@ A name in italics marks a preview, whose place the next model takes, and a dot m
 | **T**, **▭**, **╱** (4) | Put a text, a rectangle or a line on the diagram: choose one, then click the place. Drag it to move it and its squares to change its size, and double-click a text to change its words |
 | The map (5) | Shows the whole diagram. Click in it to go there |
 | {kbd}`/` | Finds a part and places it. With a wire selected, the part goes into the wire |
+| **Arrange**, over the diagram | Moves apart the parts that lie on one another or on each other's names |
 
 | In 3D | What it does |
 | --- | --- |
@@ -231,7 +236,7 @@ The panel at the right has two sides, and the switch at its head goes from one t
 | In the panel | What it does |
 | --- | --- |
 | **Simulate**, **Variables** (1) | Switches between the two sides |
-| **Inputs** | One row for each input of the model: its name, the kind of its signal and its value. A step and a ramp ask for a time below, a sine for a frequency |
+| **Inputs** | One row for each input of the model: its name, the kind of its signal and its value. A step and a ramp ask for a time below, a sine for a frequency. A model with a board also has a row for [[guides/run/drive-inputs#try-a-boards-pins\|each of its wired pins]] |
 | **Parameters** (2) | One row for each number at the top of the model: its name, the part that it is given to, and the value that the next run takes. The heading counts the values that differ from those of the run you see |
 | A changed row (3) | The value of the run you see is struck through, beside the new one. When you have typed a value, a right click on the row, or the {kbd}`Menu` key in its field, offers **Keep in model** and **The model's …** |
 | The name of a model (4) | Folds its runs away. The × beside it deletes all of them that aren't pinned |
@@ -239,16 +244,16 @@ The panel at the right has two sides, and the switch at its head goes from one t
 
 | In the figure | What it does |
 | --- | --- |
-| A chip over the plot | Names a curve and shows its colour. Its × takes the variable out |
+| A button over the plot | Names a curve and shows its colour. Its × takes the variable out |
 | **+** | Opens the list of the run's variables beside the figure, with a filter and **time** or **x–y**. Tick a variable to plot it. {kbd}`Esc` or a click beside the list closes it |
-| A grey chip | A variable that a run in the figure doesn't have. Click it to choose another in its place |
+| A grey button | A variable that a run in the figure doesn't have. Click it to choose another in its place |
 | The table | With several runs: the parameters that differ, a column for each run in its colour. A click on the number of a run takes it out |
 | **Save the plotted curves (CSV)** | Saves the curves you see as a table |
 | The head of the figure | Drag it to a [Board](#board) |
-| Wheel, drag, {kbd}`Z` | Zooms, moves, zooms to a box |
-| {kbd}`C` | Sets two cursors, and reads the values and the distance between them |
-| {kbd}`G` | Shows the grid |
-| {kbd}`A`, or a double click | Shows the whole curve again |
+| **Move**, **Zoom** {kbd}`Z`, under the plot | A drag moves the plot, or draws a box to zoom into. The wheel zooms |
+| **Fit** {kbd}`A` | Shows the whole curve again, as a double click does |
+| **Measure** {kbd}`C` | Two lines, A and B, with the differences between them |
+| **More** | The grid {kbd}`G`, an axis or a lane for each unit, and saving the curves or a picture of them |
 
 Tasks: [[guides/see-results/plot-results|Plot results]], [[guides/see-results/compare-runs|Compare runs]], [[guides/run/change-parameters|Run again with other values]], [[guides/run/drive-inputs|Give an input a signal]].
 
@@ -284,7 +289,7 @@ A page of cards that keeps runs side by side. It takes the place of the model, a
 | The name, or tabs | Shows which Board it is. With several Boards each has a tab |
 | **Arrange**, **Done** | Lets you move the cards and change their size, and ends it. Until then **Reset layout** puts them back in order |
 | **⋮** of the Board | **New board**, **Rename…**, **Remove board** |
-| The chips and **+** of a card | Choose what the card plots, as in the figure |
+| The buttons and **+** of a card | Choose what the card plots, as in the figure |
 | The pin of a card | Keeps this run. Without it the card shows the newest run of its model |
 | **⋮** of a card | **Pin this run** or **Unpin**, **Remove** |
 | **×** of a card | Takes the card off, as {kbd}`Delete` does with the card chosen. {kbd}`Ctrl Z` brings it back |
@@ -293,7 +298,7 @@ Task: [[guides/see-results/build-a-board|Build a Board of results]].
 
 ## Search
 
-{kbd}`Ctrl K` opens one search for commands, parts of the Modelica Standard Library, your files, settings, examples and the pages of this guide. It also finds the other Paperboat apps, their examples, and packages that you don't have. You type what you want to do, in your own words: *abort run* finds **Cancel simulation**, and *create* finds **New model**.
+{kbd}`Ctrl K` opens one search for commands, parts of the installed libraries and your own models, your files, settings, examples and the pages of this guide. It also finds the other Paperboat apps, their examples, and packages that you don't have. You type what you want to do, in your own words: *abort run* finds **Cancel simulation**, and *create* finds **New model**.
 
 ![Search with a list of examples.](../shots/articula-open-examples-search-light.webp)
 
@@ -304,7 +309,8 @@ Task: [[guides/see-results/build-a-board|Build a Board of results]].
 | **Lately** | The commands you used last, as long as you haven't typed anything |
 | **First steps** | What most people need first: place a resistor, run the model, the libraries, the help |
 | The headings | What kind of thing the rows below are. {kbd}`Tab` shows only those under the heading of the chosen row, and all of them when you press it again |
-| **Parts**, **Files** | A part, which {kbd}`Enter` places on the diagram, or a file, which it opens |
+| **Parts**, **Files** | A part, with its icon, which {kbd}`Enter` places on the diagram, or a file, which it opens. Below the list stands the drawing of the chosen part with its connectors |
+| **Classes** | An example, an interface or a type of the Modelica Standard Library, which {kbd}`Enter` opens to be read |
 | **Apps** | Another Paperboat app, which {kbd}`Enter` opens on your folder. Its examples stand among the commands, with its name |
 | **Settings** | One setting, found by its name or by another word, such as *font size*. {kbd}`Enter` opens the Settings at its page |
 | **Guide** | A page of this guide, which opens in the window of [the guide](#help) |
@@ -328,7 +334,7 @@ All settings: [[reference/settings|Settings]].
 
 {kbd}`F1` opens this guide in a window over your work, at the section about the panel or dialog you are in. The window has its own **Search** and **Contents**, and needs no connection to the internet. {menu}`Help > Articula docs` opens it too, and so does **Learn more** on a message.
 
-{menu}`Help > Help…` finds what the authors of the libraries wrote about their classes. Type a name such as `Resistor`, and choose the class in the list. With a part selected on the diagram, a class in the Library or a name in the **Text** view, {kbd}`F1` opens the Help with that class.
+{menu}`Help > Help…` finds what the authors of the libraries wrote about their classes, and shows it with their tables, pictures and links. It runs no script that such a page brings. Type a name such as `Resistor`, and choose the class in the list. With a part selected on the diagram, a class in the Library or a name in the **Text** view, {kbd}`F1` opens the Help with that class.
 
 ## Console
 
@@ -412,7 +418,7 @@ A double click on a part opens all its parameters, in the tabs and groups that t
 | **start**, **fixed** | Under **Initialization**: where a run begins, and whether it must begin exactly there |
 | **Modifiers** | Takes anything else, as Modelica text, for example `v(start = 0, fixed = true)` |
 | The line at the foot | The declaration as it is going to stand in the text |
-| **OK**, **Cancel** | Writes all changes in one step, or drops them |
+| **OK**, **×**, at the head | Writes all changes in one step, or drops them |
 
 Task: [[guides/write/set-parameters|Set the parameters of a part]].
 
@@ -467,10 +473,10 @@ Every setting: [[reference/simulation-settings|Simulation settings]]. Task: [[gu
 
 | Control | What it does |
 | --- | --- |
-| **Settings in Simplicial**, **Block** | For a station: a tick for each parameter that becomes a setting, and the plate of the block with its pins, which you drag to their places |
+| **Settings in Simplicial**, **Block** | For a station: a tick for each parameter that becomes a setting, and the plate of the block with its pins, which you drag to their places. For a model with a board, **Block** names the board's pins |
 | **Save to** | The file that is written. In a hub, **Change…** picks another place |
 | **In a terminal** | The same export as a command, with a key that copies it |
-| The key at the foot | Starts the export or the import. It is named after the kind, for example **Export FMU** |
+| The key at the head | Starts the export or the import. It is named after the kind, for example **Export FMU** |
 | **Stop** | Ends an export that is going. A file that was there before stays |
 
 Tasks: [[guides/share/index|Export and share models]].

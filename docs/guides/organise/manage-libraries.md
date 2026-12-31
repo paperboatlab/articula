@@ -26,6 +26,8 @@ A model names the libraries it was written with. When you open one that uses a l
 
 Press the key in the line, here **Install VehicleInterfaces 2.0.2**. Articula gets the library, from a Paperboat package or from the index of OpenModelica, and loads it. The tiles become parts with their icons, the model is checked, and the line goes. When your version is too old, the key says **Update**.
 
+With a hub open, a library that comes as a Paperboat package also joins the packages of the hub.
+
 When the line says *isn't in any index you have*, neither of the two has the library. **Find in Packages…** opens the Launcher to look for it there. A library that somebody gave you as a folder can be [loaded from your own folder](#change-or-load-libraries).
 
 The line also stands above a model that was written for another main version of a library, such as 3.2.3 when you have 4.1.0. Check the model: the errors name the classes that are no longer there.

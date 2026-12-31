@@ -1,6 +1,6 @@
 # Run again with other values
 
-After a first run you can try other parameter values without building the model again. The second run starts at once. The first stays as a card, so you can put the two into one figure and see what the change did.
+After a first run you can try other parameter values. Most of them need no new build, so the second run starts at once. The first stays as a card, so you can put the two into one figure and see what the change did.
 
 ![A figure with two swinging curves for each of two variables, a table with the two values of d, the parameters and two run cards.](../../shots/articula-change-parameters-runs-light.webp)
 
@@ -25,19 +25,25 @@ A value you type here is for the runs only, and the model keeps its own. To deci
 
 The rows are the numbers at the top of the model. To change a value inside a part this way, [[guides/write/set-parameters|join it to a parameter of the model]] first.
 
+## Change a size
+
+A parameter can set the size of an array, such as the number of tanks in a row. OpenModelica fixes a size when it builds the program. Type the value as any other, and **Re-simulate** builds the model again with it, for that run only. Hold the pointer on the key first, and it says so: *Builds the model again with n=5: a change of n takes a build*.
+
+The card of the run says `n = 5`, and the model's file stays as it is. An export and a station keep the file's own value.
+
 ## Go on from an earlier run
 
 Each card says what you changed for its run. Press the card of an earlier run, then {kbd}`Ctrl R`: the new run takes the values that you had set for that one. [[guides/see-results/compare-runs|Compare runs]] shows what more the cards do.
 
 ## When the model is built again
 
-Some changes go deeper than a number, and the next run builds the program again. That is so when you change the text or the diagram, the start or stop time, the number of output intervals, the tolerance, the signal of an input, or what the result holds. **Re-simulate** notices this by itself.
+Some changes go deeper than a number, and the next run builds the program again. That is so when you change a size, the text or the diagram, the start or stop time, the number of output intervals, the tolerance, the signal of an input, or what the result holds. **Re-simulate** notices this by itself.
 
 ## Troubleshooting
 
 | Problem | Cause and fix |
 | --- | --- |
-| *Tanks ran without n = 4* | OpenModelica can't change this value in a program that is built, and the line below the message says why: it sets the size of an array, it is final, or it is worked out from other values. The curves are still those of the model's own value. Right-click the row and choose **Keep in model**, then press {kbd}`Ctrl R`: the model is built with the new value. |
+| *Tank ran without A = 2* | A run can't take this value, and the line below the message says why, for example that it is final or worked out from other values. The curves are those of the model's own value. To use yours, change it in the model: right-click the row and choose **Keep in model**, then press {kbd}`Ctrl R`. |
 | *steps takes a whole number, not 2.5* | The parameter is an Integer. Type a whole number. |
 
 ## See also

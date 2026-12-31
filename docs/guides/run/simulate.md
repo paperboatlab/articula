@@ -26,11 +26,15 @@ Nearly all of a first run goes into building a program from the model: a second 
 
 A run may take as long as it needs. **Stop** in the notch or on the card ends it at any time, and so does {kbd}`Ctrl C` when nothing is selected. A run that you stop keeps what it has calculated until then. It also ends when you close the window or load it again; in a shared hub it goes on. When a small model runs for minutes, it may [[guides/run/fix-a-stopped-run#a-run-that-never-ends|never end]].
 
+## Run it from a script
+
+`articula simulate` runs a model in a terminal, without a window: `articula simulate Coffee.mo --csv run.csv` writes the results of *Coffee* into a table. [[reference/commands#the-command-articula|The command articula]] shows how to call it, and its options.
+
 ## Choose what runs
 
 Only a model or a block can be simulated. A connector, a record, a function or a package has no behaviour of its own. When several models are open in tabs, the notch has a list, and runs the one you choose. Two models of the same name stand there with their folders, such as *Tank (one)* and *Tank (two)*. Each has its own runs, plots and setup.
 
-In a hub that you share, one model runs at a time and everyone sees the result: [[guides/share/work-in-a-shared-hub|Work in a shared hub]].
+At the address of a shared hub, one model runs at a time and everyone there sees the result: [[guides/share/work-in-a-shared-hub|Work in a shared hub]].
 
 ## Make room for the figure
 

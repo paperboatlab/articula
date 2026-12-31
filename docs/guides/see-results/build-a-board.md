@@ -9,7 +9,7 @@ The example on this page is *04 DC motor*. Work on a [[guides/organise/open-exam
 First make the three runs:
 
 1. Press {kbd}`Ctrl R`.
-2. In the figure, leave `load.w`, the speed of the load, as the only curve: take the others out with the **×** of their chips, and add it with **+**.
+2. In the figure, leave `load.w`, the speed of the load, as the only curve: take the others out with the **×** of their buttons, and add it with **+**.
 3. In the **Simulate** panel, type `0.1` into `J_load` under **Parameters** and press **Re-simulate**. Do the same with `0.2`.
 
 Then put each run on the Board:
@@ -30,7 +30,9 @@ To put several runs into one card, tick them in the panel and drag one of them. 
 
 ## What a card shows
 
-A card has the plot that you saw in the figure when you dragged it, with a chip for each variable (2). The **×** of a chip takes a variable out of this card, and **+** adds one. You zoom in the plot and read values as [[guides/see-results/plot-results#read-values|in the figure]].
+A card has the plot that you saw in the figure when you dragged it, with a button for each variable over it (2). The **×** of a button takes a variable out of this card, and **+** adds one. You zoom in the plot and read values as [[guides/see-results/plot-results#read-values|in the figure]]. The tools come up at the foot of the card while the pointer is on it.
+
+On a card of one or two cells the names stand on one line over the plot, and those without room are counted at its end, as in *and 2 more*. Point at the line to open it.
 
 Under the plot stand the number of the run and what you changed for it (3), and a pin with the time of the run (4). A card with several runs names the model there instead.
 

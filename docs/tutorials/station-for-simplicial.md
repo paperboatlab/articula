@@ -43,7 +43,7 @@ An input needs a signal before the model can run by itself.
 
 1. At the top of the **Simulate** panel, choose **step** for `q_in`. Type `0.01` into the field beside it and `50` after **at**.
 2. Point at the notch, type `600` in the **stop** field and press {kbd}`Enter`.
-3. In the figure, leave only the curve of `h`: take out the other chips with their **×**, or add `h` with **+** if it isn't there.
+3. In the figure, leave only the curve of `h`: take out the other variables with the **×** on their buttons, or add `h` with **+** if it isn't there.
 
 ![[data/tank-constant.csv]]
 

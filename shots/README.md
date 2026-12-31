@@ -2,7 +2,7 @@
 
 One scene for each picture of the guide. A scene's name is the picture's name; `<name>-light.webp` and `-dark.webp` are in `docs/shots/`.
 
-`take.sh <name> …` takes scenes with Shots, from this folder, in a test copy of Paperboat. It moves the pictures to `docs/shots/` and clears the corners of dialogs (`corners.sh`). Take them with a released Articula, not with a build of main. `articula-manage-libraries-dialog` needs VehicleInterfaces 2.0.2 installed in the copy, `articula-manage-libraries-notice` needs it not installed.
+`take.sh <name> …` takes scenes with Shots, from this folder, in a test copy of Paperboat. It moves the pictures to `docs/shots/` and clears the corners of dialogs (`corners.sh`). Take them with a released Articula, not with a build of main. `articula-manage-libraries-dialog` needs VehicleInterfaces 2.0.2 installed in the copy, `articula-manage-libraries-notice` needs it not installed. `articula-drive-inputs-rig` needs the package `arduino`; take the pictures that list examples or libraries without it.
 
 The two `.mjs` files are for pictures that Shots can't take; their head says how to run them.
 
@@ -16,11 +16,14 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-choose-the-interface-pins.scene.toml` | `tank` | guides/write/choose-the-interface.md |
 | `articula-choose-the-interface-sheet.scene.toml` | `tank` | guides/write/choose-the-interface.md, reference/interface.md |
 | `articula-compare-runs-figure.scene.toml` | `spring` | guides/see-results/compare-runs.md |
+| `articula-draw-a-diagram-arrange-after.scene.toml` | `arrange` | guides/write/draw-a-diagram.md |
+| `articula-draw-a-diagram-arrange-before.scene.toml` | `arrange` | guides/write/draw-a-diagram.md |
 | `articula-draw-a-diagram-branch.scene.toml` | `branch` | guides/write/draw-a-diagram.md |
 | `articula-draw-a-diagram-bus.scene.toml` | `drive` | guides/write/draw-a-diagram.md |
 | `articula-draw-a-diagram-canvas.scene.toml` | `circuits` | guides/write/draw-a-diagram.md, reference/interface.md |
 | `articula-draw-a-diagram-quick-add.scene.toml` | `circuits` | guides/write/draw-a-diagram.md |
 | `articula-draw-an-icon-view.scene.toml` | `water` | guides/write/draw-an-icon.md |
+| `articula-drive-inputs-rig.scene.toml` | `motor-rig` | guides/run/drive-inputs.md |
 | `articula-drive-inputs-stimuli.scene.toml` | `tank` | guides/run/drive-inputs.md |
 | `articula-edit-as-text-error.scene.toml` | `models` | guides/write/edit-as-text.md |
 | `articula-export-a-linear-model-dialog.scene.toml` | `linear/pendulum` | guides/share/export-a-linear-model.md |
@@ -67,6 +70,7 @@ The two `.mjs` files are for pictures that Shots can't take; their head says how
 | `articula-two-tanks-diagram.scene.toml` | `water` | tutorials/index.md, tutorials/two-tanks.md |
 | `articula-two-tanks-plot.scene.toml` | `water` | tutorials/two-tanks.md |
 | `articula-use-a-library-class-card.scene.toml` | `motor` | guides/write/use-a-library-class.md, reference/interface.md |
+| `articula-use-a-library-class-example.scene.toml` | `motor` | guides/write/use-a-library-class.md |
 | `articula-view-in-3d-pendulum.scene.toml` | `pendulum` | guides/see-results/view-in-3d.md |
 | `articula-work-in-a-shared-hub.mjs` | `Furuta Lab` | guides/share/work-in-a-shared-hub.md |
 | `articula-write-diagram.scene.toml` | `circuits` | guides/write/index.md |

@@ -14,7 +14,7 @@ On a diagram you build a model from finished parts. You place the parts and join
 
 A double click on the card, or **Add** on it, places the part for you, and the message that follows has **Remove**. Your own classes stand in the Library below **Modelica** once you have opened them: a package under its name, single classes under **Project**. Click the name to see their cards.
 
-Without the mouse, press {kbd}`/` on the diagram, type a word and press {kbd}`Enter`. The box finds the parts of the Modelica Standard Library, and it knows other words for the common ones: `voltmeter` finds the `VoltageSensor`, `earth` the `Ground`. Search ({kbd}`Ctrl K`) finds them as well, beside the commands and your files.
+Without the mouse, press {kbd}`/` on the diagram, type a word and press {kbd}`Enter`. The box finds your own models and the parts of the installed libraries, each with its icon. Among equal matches, your own come first, then those of other libraries, then those of the standard library. It knows other words for common parts: `voltmeter` finds the `VoltageSensor`, `earth` the `Ground`. The open model, and a model that holds it, aren't listed. Search ({kbd}`Ctrl K`) finds the parts as well, beside the commands and your files.
 
 A new part gets a letter and a number for a name: a resistor becomes `R1`, a capacitor `C1`, the next resistor `R2`. To give it a longer name, change it in the text, everywhere it is used. A part that others look for by its name, such as the `World` of a mechanism, gets that name, here `world`.
 
@@ -69,6 +69,18 @@ Drag a part (2) to move it. To work on several parts at once, hold {kbd}`Shift` 
 The wheel zooms, and dragging the empty diagram moves it. The keys at the foot of the diagram zoom too, and fit the whole model into the view. The map at the right (5) shows the whole diagram; click in it to go to another place. {kbd}`?` lists what the mouse and the keys do on a diagram.
 
 Every diagram has its own history. When you come back to a model, {kbd}`Ctrl Z` still takes back what you did there before.
+
+A diagram whose parts lie on one another, such as one written as text, is quickly pulled apart. Press **Arrange** over the diagram, or choose {menu}`Edit > Arrange parts`. Parts that lie on each other, or on each other's names, move apart, and their wires go along.
+
+![Four parts of a circuit piled on one another, their names and wires across each other.](../../shots/articula-draw-a-diagram-arrange-before-light.webp)
+
+*Before: the places in the text are too close.*
+
+![The same circuit with its parts apart: a source, a resistor, a capacitor and a ground, joined by wires.](../../shots/articula-draw-a-diagram-arrange-after-light.webp)
+
+*After one press of **Arrange**.*
+
+**Arrange** turns and flips nothing, and leaves a drawing that has room as it is. It changes only the drawing, so the model computes what it did before. A crowded diagram may come out about twice as wide. The whole press is one change: {kbd}`Ctrl Z` takes it back, and {kbd}`Ctrl S` saves it.
 
 ## Add a note or a frame
 

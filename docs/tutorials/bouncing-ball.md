@@ -23,7 +23,7 @@ end BouncingBall;
 
 3. Press {kbd}`Ctrl S`. The notch says **balanced**.
 4. Point at the notch, type `3` in its **stop** field and press {kbd}`Ctrl R`.
-5. A figure opens beside the model, with the height `h` and the speed `v`. Take `v` out with the **×** on its chip.
+5. A figure opens beside the model, with the height `h` and the speed `v`. Take `v` out with the **×** on its button over the plot.
 
 `der` is the change with time: the speed is the change of the height, and gravity changes the speed. The ball passes the height 0 after 0.45 seconds and goes on falling, to 43 m below the floor. Nothing in the model speaks of a floor yet.
 

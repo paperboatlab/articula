@@ -26,7 +26,7 @@ A model names the libraries it was written with. When you open one that uses a l
 
 Press the key in the line, here **Install VehicleInterfaces 2.0.2**. Articula gets the library, from a Paperboat package or from the index of OpenModelica, and loads it. The tiles become parts with their icons, the model is checked, and the line goes. When your version is too old, the key says **Update**.
 
-With a hub open, a library that comes as a Paperboat package also joins the packages of the hub.
+With a hub open, a library that comes as a Paperboat package also joins the packages of the hub. In a [[guides/share/work-in-a-shared-hub|shared hub]], installing is the host's: a guest reads *isn't installed. The host has to install it.* in the line, which has no key for them.
 
 When the line says *isn't in any index you have*, neither of the two has the library. **Find in Packages…** opens the Launcher to look for it there. A library that somebody gave you as a folder can be [loaded from your own folder](#change-or-load-libraries).
 

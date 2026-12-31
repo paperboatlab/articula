@@ -65,7 +65,9 @@ The new class is of the same kind as the library's: a record from a record, a ty
 
 Copy a class when you want to change what it does inside. Choose **⋮** and **Duplicate into the workspace…**, and give the copy a name. You get a file with the whole text of the class, and it is yours: change its equations, its parameters or its icon. You can copy a type, an enumeration or a signal connector in the same way.
 
-Inside a library, a class may use short names, such as `SI.Inertia` for `Modelica.Units.SI.Inertia`. Articula writes them in full, so that the copy also works in your folder. The copy no longer follows the library.
+Inside a library, a class may use short names, such as `SI.Inertia` for `Modelica.Units.SI.Inertia`, and names that its package inherits. Articula writes them in full, so that the copy also works in your folder. The copy no longer follows the library.
+
+A class that is written `extends Name`, such as `Modelica.Media.Air.MoistAir.BaseProperties`, holds only what it changes in the class of that name that its package inherits. There is no whole text to copy, and the dialog says so.
 
 An open library class has the same two choices, **Duplicate…** and **Extend…**, at its top.
 

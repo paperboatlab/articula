@@ -236,7 +236,7 @@ The panel at the right has two sides, and the switch at its head goes from one t
 | In the panel | What it does |
 | --- | --- |
 | **Simulate**, **Variables** (1) | Switches between the two sides |
-| **Inputs** | One row for each input of the model: its name, the kind of its signal and its value. A step and a ramp ask for a time below, a sine for a frequency. A model with a board also has a row for [[guides/run/drive-inputs#try-a-boards-pins\|each of its wired pins]] |
+| **Inputs** | One row for each input of the model: its name, the kind of its signal and its value. A step and a ramp ask for a time below, a sine for a frequency. A model with a board also has a row for [[guides/run/drive-inputs#try-a-boards-pins\|each of its pins that the run drives]] |
 | **Parameters** (2) | One row for each number at the top of the model: its name, the part that it is given to, and the value that the next run takes. The heading counts the values that differ from those of the run you see |
 | A changed row (3) | The value of the run you see is struck through, beside the new one. When you have typed a value, a right click on the row, or the {kbd}`Menu` key in its field, offers **Keep in model** and **The model's …** |
 | The name of a model (4) | Folds its runs away. The × beside it deletes all of them that aren't pinned |
@@ -405,7 +405,7 @@ Task: [[guides/write/use-a-library-class|Start from a library class]].
 
 ## A part's parameters
 
-A double click on a part opens all its parameters, in the tabs and groups that the authors of its class chose.
+A double click on a part opens all its parameters, in the tabs and groups that the authors of its class chose. A single click opens its card. A board's card also has **Pins in use**, where you [[guides/run/drive-inputs#try-a-boards-pins|choose what each wired pin does]].
 
 ![The dialog of an inertia with its moment of inertia and the start values of its angle and speed.](../shots/articula-set-parameters-dialog-light.webp)
 

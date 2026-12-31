@@ -72,6 +72,8 @@ if (move.length) {
   // not os.tmpdir(): a Mac's is too long for a socket, and a TMPDIR may be
   const run = fs.mkdtempSync("/tmp/pb-test-");
   process.on("exit", () => fs.rmSync(run, { recursive: true, force: true }));
+  // no container from a run outside a sandbox: its image would be pulled into this run's folder, which can't remove it
+  if (move.includes("HOME")) process.env.PAPERBOAT_BACKENDS ??= "native";
   for (const name of move) {
     const own = GIVEN[name as keyof typeof GIVEN];
     if (!own) {

@@ -30,11 +30,12 @@ test("the person's folders are told from a test's own", () => {
 
 test("a test run from a person's shell has folders of its own, and they go with it", () => {
   const module = JSON.stringify(pathToFileURL(path.join(dir, "ownFolders.ts")).href);
-  const script = `import { folders, personal } from ${module}; console.log(JSON.stringify([folders, personal(process.env)]))`;
+  const script = `import { folders, personal } from ${module}; console.log(JSON.stringify([folders, personal(process.env), process.env.PAPERBOAT_BACKENDS]))`;
   const env = { ...theirs, XDG_CONFIG_HOME: path.join(homedir, ".config") };
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8" });
-  const [given, left] = JSON.parse(out) as [Record<string, string>, string[]];
+  const [given, left, backends] = JSON.parse(out) as [Record<string, string>, string[], string];
   assert.deepEqual(left, []);
+  assert.equal(backends, "native"); // no containers in a throwaway folder
   for (const folder of Object.values(given)) {
     assert.match(folder, /^\/tmp\/pb-test-/);
     assert.ok(!fs.existsSync(folder), `${folder} is left behind`);

@@ -601,9 +601,14 @@ export function Simulate({
   const [held, setHeld] = useState<HeldInputs>({ inputs: {} });
   // a board's wired pins are inputs of a run too: the server names them
   const board = own && hasBoard(model);
+  const entryInputs = model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name);
+  const entrySet = new Set(entryInputs);
+  const pinSet = new Set(board ? (held.pins ?? []) : []);
   const inputs = own
     ? [
-        ...model.entries.filter((e) => e.kind === "input" && !off.has(e.name)).map((e) => e.name),
+        ...entryInputs,
+        // plain `input Real`, inherited inputs and custom connectors the server can drive (#567)
+        ...Object.keys(held.inputs).filter((n) => !entrySet.has(n) && !pinSet.has(n) && !off.has(n)),
         ...(board ? (held.pins ?? []) : []),
       ]
     : [];
@@ -727,7 +732,13 @@ export function Simulate({
   }, [changes.length > 0, model, runVersion, target]); // eslint-disable-line react-hooks/exhaustive-deps
   // what the run holds the inputs at, for their rows. omc does nothing else while it works that out, seconds for a large
   // model: asked while the rows are shown, once the edits pause, and once for a model as it is.
-  const rowsShown = inView && (inputs.length > 0 || board);
+  const hasInput =
+    entryInputs.length > 0 ||
+    board ||
+    (model.vars ?? []).some((v) => v.causality === "input" && v.visibility === "public") ||
+    model.components.some((c) => !off.has(c.name) && model.connectors?.[c.class]?.kind === "input") ||
+    !!model.undrawn?.inherited;
+  const rowsShown = inView && own && hasInput;
   const askedOf = useRef<StudioModel | null>(null);
   const lastAsked = useRef("");
   useEffect(() => {

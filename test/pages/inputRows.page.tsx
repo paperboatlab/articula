@@ -2,7 +2,7 @@
 // them at, window.off the inputs that are switched off, window.read() reads the model again (as after an edit),
 // window.runs are the inputs sent with each run, window.asked how often the server was asked, window.refuse has it
 // refuse, window.show(false) puts the pane out of view, window.board reads a model that is a board and nothing else,
-// whose pins the server names.
+// whose pins the server names, and window.plain reads a model with a plain `input Real u(start = 5)` and no entries.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
@@ -17,6 +17,7 @@ const w = window as unknown as {
   off: string[];
   read: () => void;
   board: () => void;
+  plain: () => void;
   pins: string[];
   show: (on: boolean) => void;
   runs: unknown[];
@@ -61,6 +62,16 @@ w.board = () => {
   w.pins = ["D2", "D9"];
   const uno = { name: "uno", class: "PaperboatHardware.RoverUno" };
   model = { name: "Motor", entries: [], params: [], components: [uno], connections: [] } as unknown as StudioModel;
+  draw();
+};
+w.plain = () => {
+  w.held = { u: [5], c: [2] };
+  w.pins = [];
+  const vars = [
+    { name: "u", type: "Real", variability: "unspecified", causality: "input", visibility: "public" },
+    { name: "x", type: "Real", variability: "unspecified", causality: "unspecified", visibility: "public" },
+  ];
+  model = { name: "Own", entries: [], vars, params: [], components: [], connections: [] } as unknown as StudioModel;
   draw();
 };
 w.read();

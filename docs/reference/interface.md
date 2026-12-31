@@ -113,7 +113,7 @@ The parts that you can place on a diagram: the Modelica Standard Library, the ot
 | Control | What it does |
 | --- | --- |
 | **Search components, ports, domains…** | Finds a class by its name, its description, a connector or a field, such as `rotational`. With a package chosen it searches there first. It doesn't look into a library that hasn't been read |
-| A card | Shows the icon, the name, the package, a few words and the connectors of a class. Drag it onto the diagram, or double-click it. An example, a partial class or a type opens with a double click or {kbd}`Enter` |
+| A card | Shows the icon, the name, the package, a few words and the connectors of a class. Drag it onto the diagram, or double-click it. An example, a partial class or a type from a **Types** package opens with a double click or {kbd}`Enter` |
 | **Add** | Places the part on the diagram |
 | **⋮** on the card, or a right click | **Add to** the open model, **Open (read-only)**, **Duplicate into the workspace…**, **Extend…**, **Documentation** and **Copy name** |
 
@@ -310,7 +310,7 @@ Task: [[guides/see-results/build-a-board|Build a Board of results]].
 | **First steps** | What most people need first: place a resistor, run the model, the libraries, the help |
 | The headings | What kind of thing the rows below are. {kbd}`Tab` shows only those under the heading of the chosen row, and all of them when you press it again |
 | **Parts**, **Files** | A part, with its icon, which {kbd}`Enter` places on the diagram, or a file, which it opens. Below the list stands the drawing of the chosen part with its connectors |
-| **Classes** | An example, an interface or a type of the Modelica Standard Library, which {kbd}`Enter` opens to be read |
+| **Classes** | An example, a partial class or a type from a **Types** package of the Modelica Standard Library, which {kbd}`Enter` opens to be read |
 | **Apps** | Another Paperboat app, which {kbd}`Enter` opens on your folder. Its examples stand among the commands, with its name |
 | **Settings** | One setting, found by its name or by another word, such as *font size*. {kbd}`Enter` opens the Settings at its page |
 | **Guide** | A page of this guide, which opens in the window of [the guide](#help) |

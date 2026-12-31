@@ -1,6 +1,8 @@
 // The station generator and export: expressions as C++, station names, .pst packages, the path choice, check.
 #include "support.hpp"
 
+#include "../src/ops.hpp"
+
 TEST_CASE("Modelica expressions become C++", "[modelica]") {
   auto name = [](std::string_view n, bool der) { return (der ? "d_" : "") + std::string(n == "load.w" ? "w" : n); };
   CHECK(mo::to_cpp("1/2", name) == "(1.0 / 2.0)");  // Modelica's / is real division
@@ -347,6 +349,58 @@ end Clamp;
   CHECK(std::none_of(names.items.begin(), names.items.end(), [](const mo::OmValue& v) {
     return v.atom.find("Clamp") != std::string::npos && v.atom != "Clamp";
   }));
+  fs::remove_all(dir);
+}
+
+// Export station shows, under its settings, what the inputs op says: the same parameters as the station it exports has.
+TEST_CASE("inputs names the settings a model gets from its parts, as the station has them", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  const fs::path dir = fs::temp_directory_path() / "articula-part-settings-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  // Parts that set values of their own: a number, arrays, an expression omc folds, and LimPID's yMax, which is final
+  // inside the limiter and so is no setting.
+  std::ofstream(dir / "Rig.mo") << R"(model Rig
+  Modelica.Electrical.Analog.Basic.Resistor motor(R = 8);
+  Modelica.Blocks.Continuous.TransferFunction lag(b = {2}, a = {0.5, 1});
+  Modelica.Blocks.Math.Gain amp(k = 2*3);
+  Modelica.Blocks.Continuous.LimPID pid(k = 4, Ti = 0.5, yMax = 10,
+    controllerType = Modelica.Blocks.Types.SimpleController.PI);
+  Modelica.Electrical.Analog.Sources.SignalVoltage source;
+  Modelica.Electrical.Analog.Basic.Ground ground;
+  Modelica.Blocks.Interfaces.RealInput u;
+  Modelica.Blocks.Interfaces.RealOutput y;
+equation
+  connect(pid.u_s, u);
+  connect(pid.u_m, lag.y);
+  connect(pid.y, amp.u);
+  connect(amp.y, source.v);
+  connect(source.p, motor.p);
+  connect(motor.n, source.n);
+  connect(source.n, ground.p);
+  lag.u = motor.v;
+  y = lag.y;
+end Rig;
+)";
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Rig.mo", .model = "Rig", .out = dir / "rig-cpp"});
+  std::map<std::string, double> station;
+  const auto written = nlohmann::json::parse(read_text(dir / "rig-cpp" / "model.json"));
+  for (const auto& [key, value] : written.at("numbers").items())
+    if (key.starts_with("prop ")) station[key.substr(5)] = value.get<double>();
+
+  mo::load_file(omc, dir / "Rig.mo");
+  const auto reply = mo::op_inputs(omc, {{"model", "Rig"}});
+  std::map<std::string, double> listed;
+  for (const auto& one : reply.at("parts")) {
+    const std::string name = one.at("name");
+    CHECK(one.at("part") == name.substr(0, name.find('.')));
+    listed[name] = one.at("value").get<double>();
+  }
+  CHECK(listed == station);
+  CHECK(station.size() == 7);
+  CHECK(reply.at("parts").at(0).at("unit") == "Ohm");
   fs::remove_all(dir);
 }
 

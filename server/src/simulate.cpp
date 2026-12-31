@@ -933,7 +933,8 @@ struct Wired {
 
 /** What a run holds each Real, Integer and Boolean input at while no stimulus is set, for its row: {"u": [5]}, an array's
     elements in order, 1 for true; with a board, the pins its station gets as inputs (`pins`) and as outputs (`outs`),
-    their `units` where they have one, or `refused`, why it gets none.
+    their `units` where they have one, or `refused`, why it gets none. `parts`: the settings its station has from what
+    the model sets on its parts (part_settings).
     Worked out once for the code as omc holds it: a large model takes omc seconds, and each window that shows the rows
     asks. */
 json op_inputs(Omc& omc, const json& in) {
@@ -964,7 +965,10 @@ json op_inputs(Omc& omc, const json& in) {
     if (!wired.rig.units.empty()) reply["units"] = wired.rig.units;
   }
   if (!wired.refused.empty()) reply["refused"] = wired.refused;
-  if (!held.empty()) {  // none may be for want of a library, which is no part of the state
+  try {
+    if (json parts = part_settings(omc, model); !parts.empty()) reply["parts"] = std::move(parts);
+  } catch (const Said&) {}  // code that may not run here: no station is exported either, and the rest is answered
+  if (!held.empty() || reply.contains("parts")) {  // none may be for want of a library, which is no part of the state
     const std::lock_guard lock(simulate.held_mutex);
     simulate.held[model] = {state, reply};
   }

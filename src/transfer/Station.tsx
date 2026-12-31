@@ -4,6 +4,7 @@
 import { SettingsSection, valueText } from "@paperboatlab/ui";
 import type { IconPort } from "@paperboatlab/ui/canvas";
 import { type KeyboardEvent, type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
+import { shownUnit } from "../component/dialog.ts";
 import { pinsOf, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
 import { hasBoard, type ModelVar, type StudioApi, type StudioModel } from "../model/types.ts";
 import { belongsTo } from "../simulate/SetupRows.tsx";
@@ -144,24 +145,26 @@ function settled<T>(of: Record<string, T>, written: Record<string, T>): Record<s
   return Object.fromEntries(Object.entries(of).filter(([k, v]) => written[k] !== v));
 }
 
-/** What the server says of a board's pins, as Export makes them ports of the station. */
-function useBoardPins(api: Pick<StudioApi, "model" | "onFile" | "omc">) {
+/** What the server says of the station of a model with parts: the settings it has from them, and with a board the pins,
+ *  as Export makes them ports of the station. */
+function useStationSays(api: Pick<StudioApi, "model" | "onFile" | "omc">) {
   const board = hasBoard(api.model);
+  const asks = board || api.model.components.length > 0 || !!api.model.undrawn?.inherited;
   const [said, setSaid] = useState<HeldInputs>();
   useEffect(() => {
-    if (!board) return;
+    if (!asks) return;
     let gone = false;
     void api
       .onFile((of) => api.omc.op<HeldInputs>("inputs", of), true)
       .then(
-        (pins) => !gone && setSaid(pins),
-        (e: Error) => !gone && setSaid({ inputs: {}, refused: e.message }),
+        (answer) => !gone && setSaid(answer),
+        (e: Error) => !gone && setSaid({ inputs: {}, ...(board ? { refused: e.message } : {}) }),
       );
     return () => {
       gone = true;
     };
-  }, [board, api.model]);
-  return { board, said };
+  }, [asks, api.model]);
+  return { board, said: asks ? said : { inputs: {} } };
 }
 
 export function StationAsks({
@@ -171,7 +174,18 @@ export function StationAsks({
 }) {
   const ro = api.readOnly; // an example: both show, neither changes
   const model = drawnIn(api);
-  const rows = settable(model);
+  const { board, said: station } = useStationSays(api);
+  // the model's own, then those its parts give it, which are changed there
+  const rows = [
+    ...settable(model),
+    ...(station?.parts ?? []).map((p) => ({
+      ...p,
+      value: String(p.value),
+      unit: shownUnit(p.unit),
+      on: true,
+      from: undefined,
+    })),
+  ];
   // what was set here and the model doesn't say yet
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [moved, setMoved] = useState<Record<string, Place>>({});
@@ -179,11 +193,10 @@ export function StationAsks({
   const ports = portsOf(model).map((p) => ({ ...p, ...moved[p.id] }));
   const own = new Set(api.model.entries.map((e) => e.name));
   const inherited = ports.filter((p) => !own.has(p.id)).map((p) => p.id);
-  const { board, said: pins } = useBoardPins(api);
   // the board's pins have no place in the model's icon: named, not drawn
   const wired = [
-    ...(pins?.pins ? [`${pins.pins.join(", ")} in`] : []),
-    ...(pins?.outs ? [`${pins.outs.join(", ")} out`] : []),
+    ...(station?.pins ? [`${station.pins.join(", ")} in`] : []),
+    ...(station?.outs ? [`${station.outs.join(", ")} out`] : []),
   ].join("; ");
   const said = (e: Error) => setError(e.message);
   const tick = (name: string, on: boolean) => {
@@ -208,20 +221,27 @@ export function StationAsks({
   return (
     <>
       <SettingsSection title="Settings in Simplicial">
-        {rows.length === 0 && <p className="settings-note">No parameters.</p>}
+        {rows.length === 0 && <p className="settings-note">{station ? "No parameters." : "…"}</p>}
         {rows.length > 0 && (
           <div className="station-sets">
             {rows.map((r) => (
               <label
                 key={r.name}
                 className="station-set"
-                title={ro ?? (r.from ? `It comes from ${r.from}: change it there` : undefined)}
+                title={
+                  ro ??
+                  (r.from
+                    ? `It comes from ${r.from}: change it there`
+                    : "part" in r
+                      ? `Set on ${r.part}: change it there`
+                      : undefined)
+                }
               >
                 <input
                   type="checkbox"
                   aria-label={r.name}
                   checked={ticked[r.name] ?? r.on}
-                  disabled={!!ro || !!r.from}
+                  disabled={!!ro || !!r.from || "part" in r}
                   onChange={(e) => tick(r.name, e.target.checked)}
                 />
                 <b>{r.name}</b>
@@ -238,8 +258,8 @@ export function StationAsks({
       <SettingsSection title="Block">
         {ports.length === 0 ? (
           !wired &&
-          !pins?.refused && (
-            <p className="settings-note">{board && !pins ? "…" : "No pins: the model has no input or output."}</p>
+          !station?.refused && (
+            <p className="settings-note">{board && !station ? "…" : "No pins: the model has no input or output."}</p>
           )
         ) : (
           <Plate
@@ -255,9 +275,9 @@ export function StationAsks({
           />
         )}
         {wired && <p className="settings-note">From the board: {wired}</p>}
-        {pins?.refused && (
+        {station?.refused && (
           <p className="settings-note" role="alert">
-            {pins.refused}
+            {station.refused}
           </p>
         )}
         {inherited.length > 0 && (

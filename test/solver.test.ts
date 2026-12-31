@@ -40,6 +40,18 @@ test("a model's solver saved under Articula's old name is still its solver, and 
   assert.deepEqual(loadSolver("Pump"), { method: "dassl" });
 });
 
+test("a full or blocked storage drops a solver's choice without an error (paperboat-ui#911)", () => {
+  const { setItem } = localStorage;
+  localStorage.setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
+  try {
+    saveSolver("Tank", { method: "ida" });
+  } finally {
+    localStorage.setItem = setItem;
+  }
+});
+
 test("the dock's summary of a solver", () => {
   assert.equal(summary({ method: "cvode", tolerance: 1e-8 }), "CVODE · 1e-8");
   assert.equal(summary({ method: "dassl" }), "DASSL · 1e-6");
@@ -148,10 +160,9 @@ test("a model's experiment sets what it names and no more, and a choice that is 
   const read = { experiment: { stop: 4, intervals: 20 } };
   assert.deepEqual(fromAnnotations(mine, read), { stop: 4, solver: { ...mine, intervals: 20 } });
   assert.deepEqual(fromAnnotations({ ...mine, browser: true }, read), { stop: 4, solver: { ...mine, browser: true } });
-  // more intervals than a run can show: from the experiment alone not all of them, from a setup that was kept all
+  // the library's examples ask for up to 720000: all of them, though a plot shows fewer (articula#647)
   const fine = { experiment: { intervals: 200_000 } };
-  assert.equal(fromAnnotations(mine, fine)?.solver.intervals, 10_000);
-  assert.equal(fromAnnotations(mine, { ...fine, flags: { s: "euler" } })?.solver.intervals, 200_000);
+  assert.equal(fromAnnotations(mine, fine)?.solver.intervals, 200_000);
 });
 
 test("a model's variable filter goes to the Variable filter field, not to the flags, which a run refuses (#815)", () => {

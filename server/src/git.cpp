@@ -319,6 +319,9 @@ json op_git(const json& in) {
   const auto commit = git.open();
   if (!commit) return nullptr;
   const auto absolute = [&](const std::string& rel) { return (root / fs::path(rel)).lexically_normal(); };
+  // the page knows a file by the folder as it was opened, not by where a link leads: that is how it is named here
+  const fs::path opened = fs::absolute(root_name).lexically_normal();
+  const auto named = [&](const std::string& rel) { return (opened / fs::path(rel)).lexically_normal().string(); };
 
   json head = json::object();
   json modified = json::array();
@@ -339,8 +342,8 @@ json op_git(const json& in) {
       // ponytail: one `git cat-file` per file; batch through `--batch` if packages grow to hundreds of classes.
       const auto text = git({"cat-file", "blob", id});
       if (!text) continue;  // not here (a partial clone): no mark
-      head[path.string()] = *text;
-      if (!unchanged(root, path, *text, mode == "120000")) modified.push_back(path.string());
+      head[named(rel)] = *text;
+      if (!unchanged(root, path, *text, mode == "120000")) modified.push_back(named(rel));
     }
   }
 
@@ -353,8 +356,7 @@ json op_git(const json& in) {
   if (!others) return nullptr;
   json untracked = json::array();
   for (const std::string& rel : nul_split(*others))
-    if (const std::string path = absolute(rel).string(); rel.ends_with(".mo") && !committed.contains(path))
-      untracked.push_back(path);
+    if (rel.ends_with(".mo") && !committed.contains(absolute(rel).string())) untracked.push_back(named(rel));
   return {{"head", head}, {"untracked", untracked}, {"modified", modified}};
 }
 

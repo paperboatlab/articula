@@ -3,8 +3,8 @@
 // says which solvers and options there are; the dialog knows none. With `tabs`, it is the General tab of
 // Simulation setup (articula#111), the caller's tabs beside it and its `foot` under them.
 
-import { useRef, useEffect, useState, type ReactNode } from "react";
-import { Dialog, Key, NumberField, Tabs } from "@paperboatlab/ui";
+import { useState, type ReactNode } from "react";
+import { Dialog, Key, NumberField, Select, SettingRow, SettingsSection, Tabs } from "@paperboatlab/ui";
 import { HELP } from "../shell/docs.ts";
 
 export type SolverFamily = "explicit" | "adaptive" | "implicit" | "discrete";
@@ -71,7 +71,7 @@ export function SolverSettings({
   tabs?: { value: string; label: string; content: ReactNode }[];
   /** Under the tabs, above the keys: Keep in the model. */
   foot?: ReactNode;
-  /** A key before Defaults and Done (Simulate). */
+  /** The key that goes on (Simulate), in the window's bar. */
   more?: ReactNode;
   title?: string;
   intro?: string;
@@ -85,30 +85,69 @@ export function SolverSettings({
   onReset: () => void;
   onClose: () => void;
 }) {
-  const root = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState("general");
-  useEffect(() => root.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus(), []);
   const chosen = solvers.find((s) => s.id === solver) ?? solvers[0];
   const shown = (chosen?.options ?? [])
     .map((k) => options.find((o) => o.key === k))
     .filter((o): o is SolverOptionInfo => !!o);
   const groups = [...new Set(shown.map((o) => o.group))];
+  const lone = groups.every((g) => shown.filter((o) => o.group === g).length === 1);
+  const solverRow = (
+    <SettingRow label="Solver" hint={chosen && FAMILIES[chosen.family].blurb}>
+      <Select
+        label="Solver"
+        value={chosen?.id ?? ""}
+        onChange={onSolver}
+        options={ORDER.flatMap((f) => solvers.filter((s) => s.family === f)).map((s) => ({
+          value: s.id,
+          label: s.label,
+          group: FAMILIES[s.family].title,
+          about: s.blurb,
+          tag: s.recommended ? "recommended" : undefined,
+        }))}
+      />
+      <small className="unit" />
+    </SettingRow>
+  );
+  const optionRow = (o: SolverOptionInfo) => {
+    const own = values[o.key];
+    return (
+      <SettingRow
+        key={o.key}
+        label={o.label}
+        hint={`${o.hint}${o.zero ? ` 0: ${o.zero}.` : ""}`}
+        changed={own === undefined ? undefined : `The default: ${defaults[o.key]}`}
+      >
+        {own !== undefined && (
+          <Key size="sm" kind="quiet" onClick={() => onOption(o.key, undefined)}>
+            Reset
+          </Key>
+        )}
+        <NumberField
+          className="well"
+          aria-label={o.label}
+          value={own ?? defaults[o.key] ?? 0}
+          valid={o.valid}
+          onChange={(v) => onOption(o.key, v)}
+        />
+        <small className="unit">{o.unit}</small>
+      </SettingRow>
+    );
+  };
 
   return (
     <Dialog
       help={HELP["simulation-setup"]}
       title={title}
-      wide
+      type="sheet"
       className={`solver-settings${tabs.length ? " setup" : ""}`}
       onClose={onClose}
-      actions={
-        <>
-          {more}
-          <Key onClick={onReset}>Defaults</Key>
-          <Key kind="primary" onClick={onClose}>
-            Done
-          </Key>
-        </>
+      focus='button[aria-label="Solver"]' // not the key that goes on: Enter at once would run a simulation
+      mainKey={more}
+      quietKey={
+        <Key size="sm" kind="quiet" onClick={onReset}>
+          Defaults
+        </Key>
       }
     >
       {tabs.length > 0 && (
@@ -128,96 +167,25 @@ export function SolverSettings({
           ),
       )}
       {tab === "general" && (
-        <div className="solver-body" ref={root}>
-          <div className="solver-list" role="radiogroup" aria-label="Solver">
-            {intro && <p className="solver-intro">{intro}</p>}
-            {ORDER.filter((f) => solvers.some((s) => s.family === f)).map((f) => (
-              <div key={f} className="solver-family">
-                <h3 title={FAMILIES[f].blurb}>{FAMILIES[f].title}</h3>
-                {solvers
-                  .filter((s) => s.family === f)
-                  .map((s) => (
-                    <button
-                      type="button"
-                      key={s.id}
-                      role="radio"
-                      aria-checked={s.id === chosen?.id}
-                      className={`solver-pick${s.id === chosen?.id ? " on" : ""}`}
-                      onClick={() => onSolver(s.id)}
-                      onKeyDown={(e) => {
-                        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-                        e.preventDefault();
-                        const flat = ORDER.flatMap((g) => solvers.filter((x) => x.family === g));
-                        const next =
-                          flat[(flat.indexOf(s) + (e.key === "ArrowDown" ? 1 : flat.length - 1)) % flat.length];
-                        onSolver(next.id);
-                        requestAnimationFrame(() =>
-                          root.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus(),
-                        );
-                      }}
-                    >
-                      <span className="solver-name">
-                        {s.label}
-                        {s.recommended && <span className="solver-badge">recommended</span>}
-                      </span>
-                      <span className="solver-blurb">{s.blurb}</span>
-                    </button>
-                  ))}
-              </div>
-            ))}
-          </div>
-          <div className="solver-options">
-            {chosen && (
-              <p className="solver-about">
-                <b>{chosen.label}</b>: {FAMILIES[chosen.family].blurb}
-              </p>
-            )}
-            {!shown.length && <p className="solver-about">No options.</p>}
-            {groups.map((g) => (
-              <fieldset key={g} className="solver-group">
-                <legend>{g}</legend>
-                {shown
-                  .filter((o) => o.group === g)
-                  .map((o) => {
-                    const own = values[o.key];
-                    const value = own ?? defaults[o.key] ?? 0;
-                    return (
-                      <div key={o.key} className={`solver-field${own !== undefined ? " changed" : ""}`}>
-                        <label className="solver-row">
-                          <span className="solver-label">
-                            <span>
-                              {o.label}
-                              {o.unit && <span className="solver-unit">, {o.unit}</span>}
-                            </span>
-                            <span className="solver-hint">
-                              {o.hint}
-                              {o.zero ? ` 0: ${o.zero}.` : ""}
-                            </span>
-                          </span>
-                          <NumberField
-                            className="well"
-                            aria-label={o.label}
-                            value={value}
-                            valid={(v) => o.valid(v) && (!o.whole || Number.isInteger(v))}
-                            onChange={(v) => onOption(o.key, v)}
-                          />
-                        </label>
-                        <Key
-                          size="sm"
-                          kind="quiet"
-                          className="solver-undo"
-                          title={`Back to the default (${defaults[o.key] ?? 0})`}
-                          disabled={own === undefined}
-                          onClick={() => onOption(o.key, undefined)}
-                        >
-                          Reset
-                        </Key>
-                      </div>
-                    );
-                  })}
-              </fieldset>
-            ))}
-          </div>
+        <div>
+          {intro && <p className="settings-note">{intro}</p>}
+          {/* with one row a group, a name would say what its row says: one group, and the explanations get the room */}
+          {lone ? (
+            <SettingsSection>
+              {solverRow}
+              {shown.map(optionRow)}
+            </SettingsSection>
+          ) : (
+            <>
+              <SettingsSection>{solverRow}</SettingsSection>
+              {groups.map((g) => (
+                <SettingsSection key={g} title={g}>
+                  {shown.filter((o) => o.group === g).map(optionRow)}
+                </SettingsSection>
+              ))}
+            </>
+          )}
+          {!shown.length && <p className="settings-note">No options.</p>}
         </div>
       )}
       {foot}

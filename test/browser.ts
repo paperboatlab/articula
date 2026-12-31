@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach } from "node:test";
 import { pathToFileURL } from "node:url";
-import type { Browser, BrowserContextOptions, LaunchOptions, Page } from "playwright-core";
+import type { Browser, BrowserContextOptions, LaunchOptions, Locator, Page } from "playwright-core";
 import { freePort } from "./port.ts";
 
 /** The checkout: scripts/test.ts runs the bundles from it. */
@@ -231,6 +231,15 @@ export const opFrom =
 
 /** One omc expression sent from `page` to the server on `port`: its answer. */
 export const omcFrom = (page: Page, port: number) => (expr: string) => opFrom(page, port)<string>("omc", { expr });
+
+/** The whole text of the editor whose `.cm-content` `at` finds. CodeMirror draws only the lines near what is in view,
+ *  and more of them once it has measured, so the lines the page shows are not the text: for comparing it, or saying what
+ *  isn't in it. Read from the view CodeMirror keeps on its element, as its `EditorView.findFromDOM` does. */
+export const editorText = (at: Locator) =>
+  at.evaluate((content) => {
+    type Held = { cmTile: { root: { view: { state: { doc: { toString(): string } } } } } };
+    return (content as unknown as Held).cmTile.root.view.state.doc.toString();
+  });
 
 /** A place across the grid of an icon, 0 to 100, as a part of the Icon view's width, on a plate of one cell: the drawing
  *  has 40 of the 48 pixels there, in the middle. Down the plate it has all of them. */

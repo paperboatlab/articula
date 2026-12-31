@@ -472,17 +472,18 @@ TEST_CASE("an ODE station draws its MultiBody shapes from its own variables (#18
   CHECK(code.find("p_.shape_bar_vis_22 = of(\"shape bar.vis 22\");") != std::string::npos);
   CHECK(code.find("//# 0x1p-3 shape bar.vis 22\n") != std::string::npos);  // width, 0.125
   CHECK(code.find("  double k = 0.0;\n") != std::string::npos);
-  CHECK(code.find("std::array<std::array<double, 24>, 4> shape_values(double t, const State& x, const Values& in, "
-                  "const Params& p_)") != std::string::npos);
-  // drawn at the latest time derivatives() or outputs() was given, with that call's inputs (#240)
-  CHECK(code.find("auto shape_rows() const { return shape_values(t_, x(), in_, p_); }") != std::string::npos);
+  CHECK(code.find("std::array<std::array<double, 24>, 4> shape_values(double t, Span x, Span u, const Params& p_)") !=
+        std::string::npos);
+  // drawn at the latest time derivatives_into() or outputs_into() was given, with that call's inputs (#240)
+  CHECK(code.find("auto shape_rows() const { return shape_values(t_, x(), u_, p_); }") != std::string::npos);
   // the camera the page opens with is worked out by the station, so a length or a mass moves it without a build
   CHECK(code.find("nlohmann::json start_view(const paperboat::Registry& registry") != std::string::npos);
-  CHECK(code.find("    keep(t, in);  // for the shapes\n    const Vars v = eval(t, x, in, p_);\n") !=
+  CHECK(code.find("    keep(t, u);  // for the shapes\n    [[maybe_unused]] const Vars v = eval(t, x, u, p_);\n") !=
         std::string::npos);
-  CHECK(code.find("    if (t > t_) keep(t, in);") != std::string::npos);
-  CHECK(code.find("    if (t < t_) return;\n    t_ = t;\n    in_ = in;\n") != std::string::npos);
-  CHECK(code.find("  mutable double t_ = 0.0;\n  mutable Values in_;\n") != std::string::npos);
+  CHECK(code.find("    if (t > t_) keep(t, u);") != std::string::npos);
+  CHECK(code.find("    if (t < t_) return;\n    t_ = t;\n    std::ranges::copy(u, u_.begin());\n") !=
+        std::string::npos);
+  CHECK(code.find("  mutable double t_ = 0.0;\n  mutable std::array<double, 0> u_{};\n") != std::string::npos);
   CHECK(code.find("paperboat::Entity shape_entity(") != std::string::npos);
   CHECK(code.find("entities(const std::string&, double) const override { return {}; }") == std::string::npos);
   // no shapes: no scene
@@ -501,6 +502,7 @@ static const char* kDiscreteSdk = R"(#pragma once
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -572,17 +574,72 @@ class Model : public StationObject {
   }
   solve::State x_, d_;
 };
+// The SDK's: x, u and y as arrays, and Model's Values forms as its adapters, by the linked block's port ids.
+class NumericModel : public Model {
+ public:
+  using Model::Model;
+  virtual void derivatives_into(double t, std::span<const double> x, std::span<const double> u,
+                                std::span<double> dx) const = 0;
+  virtual void outputs_into(double, std::span<const double>, std::span<const double>, std::span<double>) const {}
+  virtual std::size_t event_count() const { return 0; }
+  virtual void events_into(double, std::span<const double>, std::span<const double>, std::span<double>) const {}
+  virtual void take_event(std::size_t, double, std::span<double>, std::span<const double>) {}
+  solve::State derivatives(double t, const solve::State& x, const Values& in) const final {
+    solve::State dx(x.size(), 0.0);
+    derivatives_into(t, x, numbers(in), dx);
+    return dx;
+  }
+  Values outputs(double t, const solve::State& x, const Values& in) const final { return named_outputs(t, x, numbers(in)); }
+  solve::State events(double t, const solve::State& x, const Values& in) const final {
+    solve::State g(event_count(), 0.0);
+    events_into(t, x, numbers(in), g);
+    return g;
+  }
+  void on_event(std::size_t which, double t, solve::State& x, const Values& in) final { take_event(which, t, x, numbers(in)); }
+  Values read() const final { return named_outputs(0.0, x(), numbers({})); }
+  void set_ports(std::vector<std::string> inputs, std::vector<std::string> outputs) {
+    inputs_ = std::move(inputs);
+    outputs_ = std::move(outputs);
+  }
+ private:
+  std::vector<double> numbers(const Values& in) const {
+    std::vector<double> u;
+    for (const auto& id : inputs_) u.push_back(get_or(in, id));
+    return u;
+  }
+  Values named_outputs(double t, const solve::State& x, const std::vector<double>& u) const {
+    std::vector<double> y(outputs_.size(), 0.0);
+    outputs_into(t, x, u, y);
+    Values out;
+    for (std::size_t j = 0; j < y.size(); ++j) out[outputs_[j]] = y[j];
+    return out;
+  }
+  std::vector<std::string> inputs_, outputs_;
+};
 }  // namespace toolkit
 namespace solve = toolkit::solve;
 using toolkit::Model;
+using toolkit::NumericModel;
 enum class Kind { Source };
 struct Port { std::string id = {}, kind = {}, unit = {}; };
 struct BlockDef { std::string type = {}, label = {}; Kind kind = Kind::Source; std::vector<Port> inputs = {}, outputs = {}; std::vector<int> params = {}; bool feedthrough = false; };
 struct PropDef { std::string id = {}; double default_value = 0; std::string unit = {}; };
 struct ObjectDef { std::string type = {}, label = {}, role = {}; std::vector<PropDef> props = {}; std::vector<int> links = {}; BlockDef block = {}; std::string description = {}; };
 using Make = std::function<std::unique_ptr<Model>(const Values&)>;
+// As Simplicial makes a station object (ObjectEntry::make): each prop of its def, the value given or else its default.
 template <class T>
-Make define_object(std::string, ObjectDef) { return [](const Values& p) { return std::make_unique<T>(p); }; }
+Make define_object(std::string, ObjectDef def) {
+  return [def](const Values& given) {
+    Values p;
+    for (const auto& prop : def.props) p[prop.id] = get_or(given, prop.id, prop.default_value);
+    auto model = std::make_unique<T>(p);
+    std::vector<std::string> inputs, outputs;
+    for (const auto& port : def.block.inputs) inputs.push_back(port.id);
+    for (const auto& port : def.block.outputs) outputs.push_back(port.id);
+    model->set_ports(inputs, outputs);
+    return model;
+  };
+}
 struct Registry {
   Make make;
   void add(Make m) { make = std::move(m); }
@@ -618,6 +675,7 @@ struct EventRun {
   std::vector<std::pair<int, double>> events;         // (which, t)
   std::map<double, std::vector<double>> x, d;         // at each target, and at 0
   std::map<double, std::map<std::string, double>> y;  // the outputs there
+  std::map<std::string, double> read;                 // what read() gives after the run
   std::string ended;                                  // what it ended with before the last target
   bool at(int which, double when, double margin = 1e-9) const {
     return std::any_of(events.begin(), events.end(),
@@ -707,6 +765,7 @@ static std::optional<EventRun> run_events(const std::string& id, const std::stri
     of = -1.0;
     show(target);
   }
+  for (const auto& [key, v] : m->read()) std::printf("r 0 %s %.17g\n", key.c_str(), v);  // as a finished run does
 }
 int main() {
   try {
@@ -738,6 +797,11 @@ int main() {
       double when = 0;
       words >> when;
       r.events.emplace_back(static_cast<int>(a), when);
+      continue;
+    }
+    if (kind == "r") {
+      std::string key;
+      words >> key >> r.read[key];
       continue;
     }
     if (kind == "o") {
@@ -876,6 +940,33 @@ TEST_CASE("a closed chain goes on the same way round when a relation switches wh
     for (const auto& [t, to] : {std::pair{0.5, 0.45}, std::pair{1.5, 2.4}})
       CHECK((run->y.contains(t) &&
              std::abs(std::remainder(run->y.at(t).at("y") - (to - lag), 2 * std::acos(-1.0))) < 1e-9));
+  }
+  fs::remove_all(dir);
+}
+
+// read() is NumericModel's, asked after a finished run at t = 0 with no inputs. Two cranks of 0.3 on a ground of 0.5 and
+// links of 0.4, one turned by the time and one by a state, in step: their tips stay 0.5 apart through the run. At t = 0
+// with the state half a turn on they would be 1.1 apart, further than the links reach.
+TEST_CASE("a closed chain reads out after its run also where it can't be followed back to t = 0 (simplicial#811)",
+          "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-chain-read-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  mo::Omc omc(in_tmp());
+  const std::string code = solver_code(
+      omc, dir, "Apart",
+      "model Apart\n  parameter Real a = 0.3, b = 0.4, g = 0.5;\n"
+      "  Real th2(unit = \"rad\", start = 0.9), th3(unit = \"rad\", start = 2.25);\n"
+      "  Real s(start = 3.141592653589793, fixed = true);\n  output Real y = th2;\nequation\n  der(s) = 1;\n"
+      "  a*cos(3.141592653589793 + time) + b*cos(th2) - g - a*cos(s) - b*cos(th3) = 0;\n"
+      "  a*sin(3.141592653589793 + time) + b*sin(th2) - a*sin(s) - b*sin(th3) = 0;\nend Apart;\n");
+  if (const auto run =
+          run_events("apart", code, R"({"a", 0.3}, {"b", 0.4}, {"g", 0.5}, {"s_start", 3.141592653589793})",
+                     {3.141592653589793}, 1e-3, R"({"none", 0.0})")) {
+    INFO(run->out);
+    CHECK(run->ended.empty());
+    CHECK((run->read.contains("y") && std::abs(run->read.at("y") - std::acos(0.25 / 0.4)) < 1e-9));
   }
   fs::remove_all(dir);
 }
@@ -1192,7 +1283,7 @@ TEST_CASE("a CombiTimeTable's next time event is a held relation, found again in
   CHECK(code.find("void Articula_CombiTimeTable_restoreState(void*, const double*);\n") != std::string::npos);
   CHECK(code.find("    const TableStates tables = save_tables(p_);\n    try {\n      State& d = discrete();\n") !=
         std::string::npos);
-  CHECK(code.find("      settle(t, x, in, p_, d, which);\n    } catch (...) {\n      restore_tables(p_, tables);\n"
+  CHECK(code.find("      settle(t, x, u, p_, d, which);\n    } catch (...) {\n      restore_tables(p_, tables);\n"
                   "      throw;\n    }\n  }\n") != std::string::npos);
   // a station with no time table has none of it
   CHECK(ode_of(read_text(fs::path(PAPERBOAT_TEST_DATA) / "dae" / "relay.xml"), "Relay").find("TableStates") ==
@@ -1822,6 +1913,40 @@ static std::map<double, double> signal_of(const fs::path& out, const std::string
   }
   return v;
 }
+
+// A station's project asks for no version of the SDK (simplicial#811). A stand-in for the SDK of each major, which says
+// its version by Simplicial's rule (SameMajorVersion) and has only the two targets a station links, answers a configure:
+// of a station written now, and of the example's.
+TEST_CASE("a station's project configures against a 0.x SDK and a 1.x one", "[modelica][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  if (std::system("command -v cmake >/dev/null 2>&1") != 0) SKIP("cmake not on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-sdk-version-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Lag.mo") << "model Lag\n  input Real u;\n  output Real y(start = 0, fixed = true);\n"
+                                << "equation\n  der(y) = u - y;\nend Lag;\n";
+  mo::Omc omc(in_tmp());
+  mo::generate(omc, {.source = dir / "Lag.mo", .model = "Lag", .out = dir / "lag"});
+  for (const std::string version : {"0.16.0", "1.0.0"}) {
+    const fs::path sdk = dir / ("sdk-" + version), log = sdk / "cmake.log";
+    fs::create_directories(sdk);
+    std::ofstream(sdk / "PaperboatConfig.cmake") << "add_library(paperboat::core INTERFACE IMPORTED)\n"
+                                                    "add_library(paperboat::warnings INTERFACE IMPORTED)\n";
+    std::ofstream(sdk / "version.cmake") << "include(CMakePackageConfigHelpers)\nwrite_basic_package_version_file(\""
+                                         << (sdk / "PaperboatConfigVersion.cmake").string() << "\" VERSION " << version
+                                         << " COMPATIBILITY SameMajorVersion)\n";
+    REQUIRE(std::system(("cmake -P '" + (sdk / "version.cmake").string() + "'").c_str()) == 0);
+    for (const fs::path& project : {dir / "lag", fs::path(PAPERBOAT_TEST_DATA) / "../../../examples/dc-drive-cpp"}) {
+      const int configured =
+          std::system(("cmake -S '" + project.string() + "' -B '" + (sdk / project.filename()).string() +
+                       "' -DPaperboat_DIR='" + sdk.string() + "' >'" + log.string() + "' 2>&1")
+                          .c_str());
+      INFO(version << " " << project.string() << "\n" << read_text(log));
+      CHECK(configured == 0);
+    }
+  }
+}
+
 // A station generated into `out`, built against Simplicial's SDK ($Paperboat_DIR, which CMake's find_package reads)
 // and run headless on `flow`: each sample of `node`'s signal, by time.
 static std::map<double, double> run_station(const fs::path& out, const std::string& name, const fs::path& flow,
@@ -1835,6 +1960,103 @@ static std::map<double, double> run_station(const fs::path& out, const std::stri
                        q + "/run.log")
                           .c_str()) == 0);
   return signal_of(out, node);
+}
+
+// The parameters of a model's parts that the model itself sets are props, named `first.k` (#513); one left at its
+// class's default, a computed one, a `final` one and one that omc puts into the equations are none, nor is a number of
+// a part's matrix: each such matrix is said once. The model's own matrix is a prop for each number. The station then
+// runs with what a page gives for the props, and with the parts' matrices as the model writes them.
+TEST_CASE("what a model sets on its parts is a prop, as first.k", "[articula][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / "articula-part-values-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Parts.mo") << R"(package P
+  model Base
+    Modelica.Blocks.Continuous.FirstOrder first(k = 3, T = 0.1);
+  end Base;
+  model Parts
+    extends Base(first(k = 4));
+    parameter Real load = 50;
+    parameter Real gains[1, 2] = [2, 3];
+    Modelica.Blocks.Math.MatrixGain mix(K = gains);
+    Modelica.Blocks.Continuous.StateSpace space(A = [-10, 0; 0, -20], B = [10; 20], C = [1, 1], D = [0]);
+    Modelica.Blocks.Sources.Constant source(k = 1);
+    Modelica.Blocks.Math.Sum sum(k = {1, 2}, nin = 2);
+    Modelica.Blocks.Math.Gain twice(k = 2 * load);
+    Modelica.Electrical.Analog.Sources.ConstantVoltage supply(V = 10);
+    Modelica.Electrical.Analog.Basic.Resistor r(R = 100, final T_ref = 300, useHeatPort = false);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+    Modelica.Blocks.Interfaces.RealOutput y, z, w, v, s;
+  equation
+    connect(source.y, mix.u[1]);
+    connect(source.y, mix.u[2]);
+    connect(mix.y[1], v);
+    connect(source.y, space.u[1]);
+    connect(space.y[1], s);
+    connect(source.y, first.u);
+    connect(source.y, sum.u[1]);
+    connect(source.y, sum.u[2]);
+    connect(source.y, twice.u);
+    connect(first.y, y);
+    connect(sum.y, z);
+    connect(twice.y, w);
+    connect(supply.p, r.p);
+    connect(r.n, supply.n);
+    connect(supply.n, ground.p);
+  end Parts;
+end P;
+)";
+  mo::Omc omc(in_tmp());
+  const auto r = mo::generate(omc, {.source = dir / "Parts.mo", .model = "P.Parts", .out = dir / "ode"});
+  REQUIRE(r.path == "ode");
+  std::string code;
+  for (const auto& file : r.written) code += read_text(dir / "ode" / file);
+  const auto prop = [&](const std::string& id) { return code.find(".id = \"" + id + "\"") != std::string::npos; };
+  for (const char* id : {"load", "gains[1,1]", "gains[1,2]", "first.k", "first.T", "source.k", "sum.k[1]", "sum.k[2]",
+                         "supply.V", "r.R"}) {
+    INFO(id);
+    CHECK(prop(id));
+  }
+  for (const char* id : {"first.y_start", "twice.k", "r.T_ref", "r.alpha", "r.useHeatPort", "sum.nin", "mix.K[1,1]",
+                         "space.A[1,1]", "space.B[2,1]", "space.D[1,1]"}) {
+    INFO(id);
+    CHECK_FALSE(prop(id));
+  }
+  // one line for the parts' matrices; `mix.K` follows `gains`, and has no word of its own
+  const auto said = std::ranges::find_if(
+      r.left_out, [](const std::string& line) { return line.find("they are matrices") != std::string::npos; });
+  REQUIRE(said != r.left_out.end());
+  INFO(*said);
+  for (const char* name : {"space.A", "space.B", "space.C", "space.D"}) CHECK(said->find(name) != std::string::npos);
+  CHECK(said->find('[') == std::string::npos);
+  CHECK(said->find("gains") == std::string::npos);
+  CHECK(said->find("mix.K") == std::string::npos);
+  CHECK_THAT(Catch::Detail::stringify(r.notices),
+             Catch::Matchers::ContainsSubstring("parameter r.useHeatPort = false is fixed in the station"));
+
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    // as the Station page keeps what was changed: on the Station's object
+    std::ofstream(dir / "set.psf") << R"({"paperboat": 1,
+  "overrides": {"objects": {"parts-1": {"props": {"first.k": 5, "sum.k[2]": 3, "gains[1,2]": 7}}}},
+  "flow": {"flow": "signal", "nodes": [
+    {"id": "parts-1", "type": "parts", "pos": [0, 0], "params": {}},
+    {"id": "graph-y", "type": "graph", "pos": [260, 0], "params": {}},
+    {"id": "graph-z", "type": "graph", "pos": [260, 200], "params": {}},
+    {"id": "graph-v", "type": "graph", "pos": [260, 400], "params": {}},
+    {"id": "graph-s", "type": "graph", "pos": [260, 600], "params": {}}],
+  "edges": [{"from": ["parts-1", "y"], "to": ["graph-y", "in"]}, {"from": ["parts-1", "z"], "to": ["graph-z", "in"]},
+    {"from": ["parts-1", "v"], "to": ["graph-v", "in"]}, {"from": ["parts-1", "s"], "to": ["graph-s", "in"]}]},
+  "run": {"duration": 2.0, "dt": 0.01, "solver": "rk4"}})";
+    const auto y = run_station(dir / "ode", "parts", dir / "set.psf", "graph-y");
+    REQUIRE_FALSE(y.empty());
+    CHECK(y.rbegin()->second == Catch::Approx(5));  // first.k, 20 of its time constants in
+    CHECK(signal_of(dir / "ode", "graph-z").rbegin()->second == Catch::Approx(4));  // 1 + sum.k[2]
+    CHECK(signal_of(dir / "ode", "graph-v").rbegin()->second == Catch::Approx(9));  // gains, 2 + the changed 7
+    CHECK(signal_of(dir / "ode", "graph-s").rbegin()->second == Catch::Approx(2));  // both states of space at 1
+  }
+  fs::remove_all(dir);
 }
 
 // MotorMSD built and run on the ODE path matches QA's hand-derived ODE (reference.py: the rotor lumped into the mass,
@@ -2303,6 +2525,41 @@ TEST_CASE("a slider-crank and a four-bar turn as in OpenModelica, and one that c
       read_text(dir / "dead" / "run.txt"),
       Catch::Matchers::ContainsSubstring("the closed chain with the joint pin can't go on: it is at a dead point, "
                                          "or it stands still where it lies flat, or it is pulled apart (at "));
+  fs::remove_all(dir);
+}
+
+// A four-bar whose crank joint the time turns. The SDK's read() is asked after the run; from the Simplicial that has
+// NumericModel::read_at() (simplicial#973) it is of the run's end. An older one asks at t = 0, and the line isn't
+// checked then.
+TEST_CASE("a closed chain that the time moves logs its outputs as they are when the run ends (simplicial#973)",
+          "[modelica][omc][station]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const char* sdk = std::getenv("Paperboat_DIR");
+  if (!sdk || std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") != 0)
+    SKIP("set Paperboat_DIR to Simplicial's SDK (<simplicial>/lib/cmake/Paperboat), with cmake and ninja on PATH");
+  const fs::path dir = fs::temp_directory_path() / "articula-turned-run-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Turned.mo")
+      << "model Turned\n  parameter Real a = 0.3, b = 0.6, c = 0.45, g = 0.5;\n  Real phi(unit = \"rad\");\n"
+         "  Real th2(unit = \"rad\", start = 0.9), th3(unit = \"rad\", start = 1.9);\n"
+         "  Real s(start = 0, fixed = true);\n  output Real y = th3;\nequation\n  phi = 1.2 + 4*time;\n"
+         "  a*cos(phi) + b*cos(th2) - g - c*cos(th3) = 0;\n  a*sin(phi) + b*sin(th2) - c*sin(th3) = 0;\n"
+         "  der(s) = 1;\nend Turned;\n";
+  mo::Omc omc(in_tmp());
+  REQUIRE(mo::generate(omc, {.source = dir / "Turned.mo", .model = "Turned", .out = dir / "turned"}).path == "ode");
+  const auto y = run_station(dir / "turned", "turned", chain_flow(dir, "turned", "y"), "graph");
+  REQUIRE(y.size() > 1490);
+  const double first = y.begin()->second, last = y.rbegin()->second;
+  CHECK(std::abs(last - omc_run(omc, "Turned", "1e-10")("y", 1.5)) < 1e-5);
+  CHECK(std::abs(last - first) > 0.1);  // so that a line of t = 0 can't pass for the end's
+  if (read_text(fs::path(sdk) / "../../../include/paperboat/toolkit/model.hpp").find("read_at(") == std::string::npos) {
+    WARN("this SDK has no NumericModel::read_at(): the run's last line is not checked");
+  } else {
+    char line[64];
+    std::snprintf(line, sizeof line, "\"turned-1: y = %.4g\"", last);
+    CHECK_THAT(read_text(dir / "turned" / "run.jsonl"), Catch::Matchers::ContainsSubstring(line));
+  }
   fs::remove_all(dir);
 }
 
@@ -3088,14 +3345,17 @@ end Profile;
   REQUIRE(at != std::string::npos);
   const std::size_t from = code.rfind("double ", at) + 7;
   const std::string next = code.substr(from, at - from);
-  // its registration as the stub SDK takes it: the Model alone (no connectors, no view)
+  // its registration as the stub SDK takes it, without the connectors and the icon: its props with their defaults stay,
+  // and the stub makes the station with them, as Simplicial does
   std::string model = code;
-  const std::size_t reg = model.find("void register_model(paperboat::Registry& registry, const About& about) {");
-  REQUIRE(reg != std::string::npos);
-  model = model.substr(0, reg) +
-          "void register_model(paperboat::Registry& registry, const About& about) {\n  model_numbers = about.numbers;\n"
-          "  registry.add([](const paperboat::Values& p) { return std::make_unique<Station>(p); });\n}\n\n"
-          "}  // namespace model\n";
+  for (const std::string part :
+       {"  for (const auto& [connector, definition] : about.connectors)\n"
+        "    registry.add_connector(about.name, connector, nlohmann::json::parse(definition));\n",
+        ",\n                                    .view = {.icon = nlohmann::json::parse(about.icon)}"}) {
+    const std::size_t here = model.find(part);
+    REQUIRE(here != std::string::npos);
+    model.erase(here, part.size());
+  }
   std::ofstream(dir / "model.cpp") << model;
   const std::string numbers = numbers_of(with_numbers(
       "",
@@ -3380,7 +3640,8 @@ end TwoLinear;
   CHECK_FALSE(fs::exists(dir / "leak-cpp" / "build-wasm"));  // pack would take it as this station's module
   const std::string leak = read_text(dir / "leak-cpp" / "domain" / "model.cpp");
   INFO(leak);
-  CHECK(leak.find("Values outputs(double t, const State& x, const Values& in) const override") != std::string::npos);
+  CHECK(leak.find("void outputs_into(double t, Span x, Span u, std::span<double> y) const override") !=
+        std::string::npos);
   CHECK(leak.find("bool feedthrough() const override { return true; }") != std::string::npos);  // z reads u
   // the states in x()'s order (omc's), each with its name and unit
   CHECK(leak.find(R"({.id = "h", .unit = "m"})") != std::string::npos);
@@ -3493,3 +3754,223 @@ end Light;
   CHECK(said.find("\"view\":") == std::string::npos);
   fs::remove_all(dir);
 }
+
+#ifndef _WIN32
+// A board with 5 V, 10-bit pins, and a rig on it: D9 through the driver to a motor with an encoder on D2 and D3, and A0
+// between two equal resistors from the board's supply.
+constexpr std::string_view kRigBoard = R"(name = "Uno"
+volts = 5
+bits = 10
+amps = 0.02
+
+[pins]
+digital = ["D2", "D3", "D9", "D10"]
+analog = ["A0"]
+)";
+
+// `Ideal` is the same motor on an ideal source: the pin's 25 Ω into the driver's 100 kΩ leave its input that much short.
+constexpr std::string_view kRigs = R"(package Rigs
+  model Motor
+    Modelica.Electrical.Analog.Interfaces.PositivePin p;
+    Modelica.Electrical.Analog.Interfaces.NegativePin n;
+    Modelica.Mechanics.Rotational.Interfaces.Flange_b flange;
+    Modelica.Electrical.Analog.Basic.Resistor winding(R = 13.33);
+    Modelica.Electrical.Analog.Basic.RotationalEMF emf(k = 0.629);
+    Modelica.Mechanics.Rotational.Components.Inertia rotor(J = 0.0011, phi(start = 0, fixed = true),
+                                                          w(start = 0, fixed = true));
+    Modelica.Mechanics.Rotational.Components.Damper friction(d = 0.0021);
+    Modelica.Mechanics.Rotational.Components.Fixed housing;
+  equation
+    connect(p, winding.p);
+    connect(winding.n, emf.p);
+    connect(emf.n, n);
+    connect(emf.flange, rotor.flange_a);
+    connect(rotor.flange_b, flange);
+    connect(friction.flange_a, rotor.flange_b);
+    connect(friction.flange_b, housing.flange);
+  end Motor;
+
+  model Wiring
+    PaperboatHardware.Uno board;
+    PaperboatHardware.Parts.Driver driver;
+    Motor motor;
+    PaperboatHardware.Parts.Encoder encoder;
+    Modelica.Electrical.Analog.Basic.Resistor upper(R = 1000), lower(R = 1000);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(driver.out1, motor.p);
+    connect(motor.n, ground.p);
+    connect(driver.GND, ground.p);
+    connect(board.GND, ground.p);
+    connect(motor.flange, encoder.flange);
+    connect(board.V5, upper.p);
+    connect(upper.n, board.A0);
+    connect(board.A0, lower.p);
+    connect(lower.n, board.GND);
+  end Wiring;
+
+  model Bench
+    extends Wiring;
+  equation
+    connect(board.D9, driver.in1);
+  end Bench;
+
+  model Moved "the wire on another pin"
+    extends Wiring;
+  equation
+    connect(board.D10, driver.in1);
+  end Moved;
+
+  model Button "from D9 to ground, pressed from 1 s on"
+    PaperboatHardware.Uno board;
+    Modelica.Electrical.Analog.Ideal.IdealClosingSwitch press(Goff = 1e-9);
+    Modelica.Blocks.Sources.BooleanStep finger(startTime = 1);
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    connect(board.D9, press.p);
+    connect(press.n, board.GND);
+    connect(finger.y, press.control);
+    connect(board.GND, ground.p);
+  end Button;
+
+  model Ideal
+    Modelica.Blocks.Interfaces.RealInput D9;
+    Modelica.Blocks.Interfaces.RealOutput D2;
+    Modelica.Electrical.Analog.Sources.SignalVoltage source;
+    Motor motor;
+    PaperboatHardware.Parts.Encoder encoder;
+    Modelica.Electrical.Analog.Basic.Ground ground;
+  equation
+    source.v = 12*noEvent(max(0.0, min(1.0, D9)))*1e5/(1e5 + 25);
+    connect(source.p, motor.p);
+    connect(motor.n, source.n);
+    connect(source.n, ground.p);
+    connect(motor.flange, encoder.flange);
+    D2 = encoder.speed;
+  end Ideal;
+
+  model Two
+    extends Bench;
+    PaperboatHardware.Uno second;
+  end Two;
+
+  model Both "D2 is the encoder's, and wired"
+    extends Bench;
+  equation
+    connect(board.D2, lower.p);
+  end Both;
+
+  model Twice
+    extends Bench(encoder(b = "D2"));
+  end Twice;
+
+  model Missing
+    extends Bench(encoder(a = "D7"));
+  end Missing;
+end Rigs;
+)";
+
+// What a station's own code gives at `at` seconds with these inputs, by port, run with the tests' stand-in for the SDK.
+static std::map<std::string, double> port_values(const fs::path& out, const std::string& inputs, double at = 2.0) {
+  std::string code = read_text(out / "domain" / "model.cpp");
+  for (const char* line :
+       {"  for (const auto& [connector, definition] : about.connectors)", "  registry.add_connector("})
+    for (std::size_t at; (at = code.find(line)) != std::string::npos;) code.erase(at, code.find('\n', at) + 1 - at);
+  if (const auto at = code.find(",\n                                    .view = "); at != std::string::npos)
+    code.erase(at, code.find("},\n       .description", at) - at);
+  const auto numbers = nlohmann::json::parse(read_text(out / "model.json")).at("numbers");
+  const auto run = run_events(out.filename().string(), with_numbers(code, numbers.get<std::map<std::string, double>>()),
+                              "", {at}, 1e-3, inputs);
+  if (!run) SKIP("no c++ on PATH");
+  return run->y.at(at);
+}
+
+TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as an ideal source does",
+          "[modelica][omc][station][rig]") {
+  if (!have_omc()) SKIP("omc not installed");
+  add_msl();
+  { mo::Omc(in_tmp()).call("getVersion()"); }  // paperboatd runs, with its own folder
+  const Toolkit rover("rig-station", {{"uno", std::string(kRigBoard)}});
+  const SetEnv home("PAPERBOAT_HOME", rover.home.string());
+  const fs::path dir = fs::temp_directory_path() / "articula-rig-station-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  std::ofstream(dir / "Rigs.mo") << kRigs;
+  std::ofstream(dir / "Lost.mo") << "model Lost\n  PaperboatHardware.MegaBig board;\nend Lost;\n";
+  mo::Omc omc(in_tmp());
+  const auto exported = [&](const std::string& model, const std::string& out) {
+    return mo::generate(omc, {.source = dir / "Rigs.mo", .model = "Rigs." + model, .out = dir / out});
+  };
+  exported("Bench", "bench");
+  exported("Moved", "moved");
+  exported("Ideal", "ideal");
+  exported("Button", "button");
+
+  const std::string bench = read_text(dir / "bench" / "descriptor.toml");
+  CHECK(bench.find(R"(import = ["signal", "math", "board", "pins"])") != std::string::npos);
+  // each wired pin is an input, held at -1, and an output; the encoder's speed is named after its pin a
+  CHECK(bench.find(R"({ id = "constant-D9", type = "constant", params = { value = -1 })") != std::string::npos);
+  CHECK(bench.find(R"({ id = "constant-A0", type = "constant")") != std::string::npos);
+  CHECK(bench.find("type = \"step\"") == std::string::npos);
+  for (const char* edge : {R"(to = ["bench-1", "D9"])", R"(from = ["bench-1", "D9"])", R"(from = ["bench-1", "D2"])",
+                           R"(from = ["bench-1", "A0"])"})
+    CHECK(bench.find(edge) != std::string::npos);
+  for (const char* none : {R"("D3")", R"("D10")", R"("V5")"}) CHECK(bench.find(none) == std::string::npos);
+  const std::string moved = read_text(dir / "moved" / "descriptor.toml");
+  CHECK(moved.find(R"(to = ["moved-1", "D10"])") != std::string::npos);
+  CHECK(moved.find(R"("D9")") == std::string::npos);
+  const std::string ideal = read_text(dir / "ideal" / "descriptor.toml");
+  CHECK(ideal.find("\"pins\"") == std::string::npos);
+  CHECK(ideal.find("constant") == std::string::npos);
+
+  CHECK_THROWS_WITH(exported("Two", "two"), Catch::Matchers::ContainsSubstring("two boards, board and second"));
+  CHECK_THROWS_WITH(exported("Both", "both"),
+                    Catch::Matchers::ContainsSubstring("pin D2 is wired and also set in encoder"));
+  CHECK_THROWS_WITH(exported("Twice", "twice"), Catch::Matchers::ContainsSubstring("pin D2 is set in encoder twice"));
+  CHECK_THROWS_WITH(exported("Missing", "missing"),
+                    Catch::Matchers::ContainsSubstring("encoder names the pin \"D7\", which board doesn't have"));
+  CHECK_THROWS_WITH(mo::generate(omc, {.source = dir / "Lost.mo", .model = "Lost", .out = dir / "lost"}),
+                    Catch::Matchers::ContainsSubstring("A board comes with its toolkit"));
+
+  const auto on = port_values(dir / "bench", R"({"D9", 0.6}, {"A0", -1.0})");
+  const auto source = port_values(dir / "ideal", R"({"D9", 0.6})");
+  CHECK(on.at("D2") == Catch::Approx(source.at("D2")).epsilon(1e-12));
+  CHECK(on.at("D2") > 10);
+  CHECK(on.at("D9") == 1.0);  // what the board reads at the pin it drives
+  CHECK(on.at("A0") == Catch::Approx(511.0 / 1023));
+  const auto open = port_values(dir / "bench", R"({"D9", -1.0}, {"A0", -1.0})");
+  CHECK(open.at("D2") == 0.0);
+  CHECK(open.at("D9") == 0.0);
+  // -2 is the pull-up: the reading is the level on the pin, high until the button is pressed
+  CHECK(port_values(dir / "button", R"({"D9", -2.0})", 0.5).at("D9") == 1.0);
+  CHECK(port_values(dir / "button", R"({"D9", -2.0})", 2.0).at("D9") == 0.0);
+  CHECK(port_values(dir / "button", R"({"D9", -1.0})", 0.5).at("D9") == 0.0);
+  // with states, a pin is read from the step before, as on a board: a controller's loop through the rig is no algebraic
+  // loop. Without them, a button's level follows its pin in the step
+  CHECK(read_text(dir / "bench" / "domain" / "model.cpp").find("feedthrough() const override { return false; }") !=
+        std::string::npos);
+  CHECK(read_text(dir / "button" / "domain" / "model.cpp").find("feedthrough() const override { return true; }") !=
+        std::string::npos);
+  if (std::getenv("Paperboat_DIR") &&
+      std::system("command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1") == 0) {
+    std::ofstream(dir / "loop.psf") << R"({"paperboat": 1, "flow": {"flow": "signal", "nodes": [
+    {"id": "bench-1", "type": "bench", "pos": [0, 0], "params": {}},
+    {"id": "want", "type": "constant", "pos": [0, 100], "params": {"value": 5}},
+    {"id": "error", "type": "sum", "pos": [100, 100], "params": {"signs": "+-"}},
+    {"id": "pid", "type": "pid", "pos": [200, 100], "params": {"kp": 0.03, "ki": 0.5, "u_min": 0, "u_max": 1}},
+    {"id": "drive", "type": "pwm_out", "pos": [300, 100], "params": {"pin": "D9"}},
+    {"id": "shaft", "type": "encoder", "pos": [300, 200], "params": {"a": "D2", "b": "D3"}},
+    {"id": "open", "type": "constant", "pos": [0, 300], "params": {"value": -1}},
+    {"id": "graph-speed", "type": "graph", "pos": [400, 200], "params": {}}],
+  "edges": [{"from": ["want", "y"], "to": ["error", "a"]}, {"from": ["shaft", "speed"], "to": ["error", "b"]},
+    {"from": ["error", "y"], "to": ["pid", "e"]}, {"from": ["pid", "u"], "to": ["drive", "u"]},
+    {"from": ["drive", "sim"], "to": ["bench-1", "D9"]}, {"from": ["bench-1", "D2"], "to": ["shaft", "sim"]},
+    {"from": ["open", "y"], "to": ["bench-1", "A0"]}, {"from": ["shaft", "speed"], "to": ["graph-speed", "in"]}]},
+  "run": {"duration": 3.0, "dt": 0.01, "solver": "rk4"}})";
+    const auto y = run_station(dir / "bench", "bench", dir / "loop.psf", "graph-speed");
+    REQUIRE_FALSE(y.empty());
+    CHECK(y.rbegin()->second == Catch::Approx(5).margin(0.1));
+  }
+  fs::remove_all(dir);
+}
+#endif

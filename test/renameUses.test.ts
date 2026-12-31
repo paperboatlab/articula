@@ -95,6 +95,10 @@ test("a class renamed in Files is renamed in the models that use it, and Ctrl Z 
     await dialog.getByText("Not changed, because the file is read-only:").waitFor();
     await dialog.getByLabel("New class name").fill("Impeller");
     await shots(page, "rename-uses");
+    // the Enter that takes an input method's spelling is the word's: nothing is renamed by it
+    await dialog.getByLabel("New class name").dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await page.waitForTimeout(500);
+    assert.equal(await dialog.count(), 1);
     await dialog.getByRole("button", { name: "Rename", exact: true }).click();
     await page
       .locator(".toast", { hasText: "Renamed Pump to Impeller, also in CoolingLoop, Plant and Tests" })
@@ -110,6 +114,8 @@ test("a class renamed in Files is renamed in the models that use it, and Ctrl Z 
     await row("Impeller.mo").focus();
     await page.keyboard.press("ControlOrMeta+z");
     await is(page, before);
+    // the files are back before the window has followed them; till it says so, there is no step to redo
+    await page.locator(".toast", { hasText: "Undone: rename of Pump" }).waitFor({ timeout: 60_000 });
     await row("Pump.mo").focus();
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await is(page, after);

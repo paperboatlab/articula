@@ -89,6 +89,34 @@ export const MESSAGES = msg([
     fix: "Nothing to do.",
   },
   {
+    id: "articula.msg.library-reading",
+    level: "info",
+    from: "page",
+    title: "Reading {library}…",
+    params: { library: "the library" },
+    meaning: "A part picked in the search is of a library omc has not read yet; it is read now.",
+    fix: "Nothing to do; the part is placed when it is read.",
+  },
+  {
+    id: "articula.msg.part-not-read",
+    level: "error",
+    from: "page",
+    title: "{cls} couldn't be read: the Console says why",
+    params: { cls: "the part" },
+    meaning: "omc couldn't read the library or the file the part is in, so it wasn't placed.",
+    fix: "Read the reason in the Console and put it right.",
+  },
+  {
+    id: "articula.msg.not-a-part",
+    level: "error",
+    from: "page",
+    title: "{cls} isn't a part to place: double-click it in the Library to open it",
+    params: { cls: "the class" },
+    meaning:
+      "The Modelica Standard Library's examples, partial models and types are there to open, read and extend. Its connectors are placed as parts are.",
+    fix: "Double-click it in the Library; its menu there has Extend into a new model…, which starts one from it.",
+  },
+  {
     id: "articula.msg.library-loaded",
     level: "done",
     from: "page",
@@ -662,6 +690,16 @@ export const MESSAGES = msg([
     fix: "Save again: the window reads its own file again first.",
   },
   {
+    id: "articula.msg.run-unreadable",
+    level: "error",
+    from: "server",
+    title: "Nothing ran: {file} can't be read as it is now: {why}",
+    params: { file: "the file", why: "what omc says of it, with the line" },
+    meaning:
+      "The file changed, and OpenModelica can't read what it holds now: somebody is half way through a line, or another program wrote it. A run would be of the text read before, which nobody sees any more.",
+    fix: "Correct the file, or wait until whoever is typing in it is done, and run again.",
+  },
+  {
     id: "articula.msg.read-in-workspace",
     level: "error",
     from: "server",
@@ -704,6 +742,42 @@ export const MESSAGES = msg([
     params: { path: "the file or folder" },
     meaning: "A file or folder of that name is in the way; nothing was overwritten.",
     fix: "Choose another name, or move the one in the way.",
+  },
+  {
+    id: "articula.msg.drop-exists",
+    level: "error",
+    from: "server",
+    title: "{name} already exists",
+    params: { name: "the file or folder" },
+    meaning: "A file dropped on Files never takes the place of one that is there.",
+    fix: "Drop it again: it then gets the next free name.",
+  },
+  {
+    id: "articula.msg.drop-name",
+    level: "error",
+    from: "server",
+    title: "{name}: a name Articula doesn't take",
+    params: { name: "the file or folder" },
+    meaning:
+      "A file or folder dropped on Files can't be Git's own folder (.git) or what Paperboat keeps (.paperboat, .articula), nor have a line break or another control character in its name. A shared hub's guest adds none whose name starts with a dot.",
+    fix: "Rename it, then drop it again.",
+  },
+  {
+    id: "articula.msg.drop-too-large",
+    level: "error",
+    from: "server",
+    title: "too large: 2 GiB at most",
+    meaning: "Articula takes dropped files of up to 2 GiB.",
+    fix: "Copy a larger file into the folder yourself.",
+  },
+  {
+    id: "articula.msg.drop-broken",
+    level: "error",
+    from: "server",
+    title: "{name} didn't come whole",
+    params: { name: "the file" },
+    meaning: "A part of a dropped file was missing when the next came, so nothing of it was kept.",
+    fix: "Drop it again.",
   },
   {
     id: "articula.msg.already-in",
@@ -1433,6 +1507,15 @@ export const MESSAGES = msg([
     fix: "Choose a place inside the hub.",
   },
   {
+    id: "articula.msg.export-linked",
+    level: "error",
+    from: "server",
+    title: "{path} is a link, and an export is written through no link",
+    params: { path: "the folder or file that is a link, from the open folder or hub" },
+    meaning: "An export into the open folder or hub is written the way Boards and pins are.",
+    fix: "Export to another place, or put a real folder where the link is.",
+  },
+  {
     id: "articula.msg.linearize-failed",
     level: "error",
     from: "server",
@@ -1674,6 +1757,26 @@ export const MESSAGES = msg([
     fix: "Simulate the model again.",
   },
   {
+    id: "articula.msg.run-writing",
+    level: "error",
+    from: "server",
+    title: "Run {run} is still being read",
+    params: { run: "the run's number" },
+    meaning:
+      "A run's results file is written after the run has ended. Until it is there, only the window that ran it has its curves.",
+    fix: "Wait a moment: the run's card fills by itself.",
+  },
+  {
+    id: "articula.msg.run-unwritten",
+    level: "error",
+    from: "server",
+    title: "Run {run} has no results file: {why}",
+    params: { run: "the run's number", why: "the reason, in plain words" },
+    meaning:
+      "The results file of this run could not be written, so it can't be pinned, exported or opened in another window.",
+    fix: "Free space on the disk, or keep fewer variables with the variable filter, then simulate again.",
+  },
+  {
     id: "articula.msg.run-not-kept",
     level: "error",
     from: "server",
@@ -1690,7 +1793,7 @@ export const MESSAGES = msg([
     params: { why: "the reason, in plain words" },
     meaning:
       "A pinned run is written into the folder as a results file. That failed: the run is as it was, and none of it is in the folder.",
-    fix: "Check the free space and the permissions of the folder. Paperboat has to be 0.17.0 or newer.",
+    fix: "Check the free space and the permissions of the folder.",
   },
   {
     id: "articula.msg.pin-unread",

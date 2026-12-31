@@ -27,6 +27,9 @@ export interface Front {
   /** The host says what `name` may do, while they are in: what they have open ends at once, as paperboat's gateway ends
    *  it, and for `away` ms nothing of theirs gets through. */
   say(name: string, may: May, away?: number): void;
+  /** `by` takes `name` out of the hub: what they have open ends, and what they ask from then on is answered with who
+   *  did it, as paperboat's gateway answers (0.18). */
+  takeOut(name: string, by: string): void;
   /** Articula's own port behind the front, and the headers the gateway gives a request of `name`'s: for a test that
    *  speaks to it directly. */
   behind(name: string): { port: number; headers: Record<string, string> };
@@ -66,10 +69,11 @@ async function omcAnswers(port: number, headers: Record<string, string>) {
 }
 
 /** The hub `root` shared as "Furuta Lab". Only in a sandbox: the app reads this computer's Paperboat data. `execute` is
- *  the share's one word for everybody; `may` what each person may, as a newer Paperboat says it (else it says nothing). */
+ *  the share's one word for everybody; `may` what each person may, as a newer Paperboat says it (else it says nothing);
+ *  `sharer` the name of who the share takes for the one who shares. */
 export async function startFront(
   root: string,
-  { execute = false, port = 0, may = (_name: string): May | undefined => undefined } = {},
+  { execute = false, port = 0, may = (_name: string): May | undefined => undefined, sharer = "" } = {},
 ): Promise<Front> {
   if (spawnSync(path.join(process.cwd(), "scripts/sandbox.sh"), ["--check"], { stdio: "inherit" }).status !== 0)
     throw new Error("not in a sandbox: run scripts/test-shared.sh");
@@ -77,13 +81,14 @@ export async function startFront(
   const code = [...randomBytes(25)].map((b) => (b % 36).toString(36)).join("");
   // by the cookie each holds
   const sessions = new Map<string, Signed>();
+  const takenOut = new Map<string, string>(); // by the cookie they held: who did it
   let colors = 0;
 
   const share = await mountArticula(root, { execute }, (req) => {
     const id = req.headers["x-paperboat-session-id"];
     if (req.headers["x-paperboat-gateway"] !== token || req.headers["x-paperboat-hub-id"] !== hub) return;
     for (const { session, actor, name, color, may } of sessions.values())
-      if (session === id) return { session, actor, name, color, may };
+      if (session === id) return { session, actor, name, color, may, role: name === sharer ? "host" : "guest" };
   });
   const open = await fetch(`http://${host}:${share.port}/access`, { redirect: "manual" });
   await open.body?.cancel();
@@ -172,6 +177,9 @@ export async function startFront(
       return void res.writeHead(303, { location: `${base}/auth/sign-in` }).end();
     }
     if (!person) {
+      const by = takenOut.get(key);
+      if (by !== undefined)
+        return void res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ gone: { by } }));
       if (!read || !req.headers.accept?.includes("text/html")) return void res.writeHead(401).end();
       return signInPage(res, toApp(url.pathname + url.search));
     }
@@ -267,7 +275,11 @@ export async function startFront(
     socket.on("error", () => socket.destroy());
     const { person } = sessionOf(req);
     const inApp = req.url?.startsWith(`${app}/`) ? req.url.slice(app.length) : "";
-    const forwarded = inApp === "/" || /^\/live\/socket\?window=[a-f0-9-]{36}$/.test(inApp);
+    // the server's ops, the live socket, and the event streams, which are read over sockets
+    const forwarded =
+      inApp === "/" ||
+      /^\/live\/socket\?window=[a-f0-9-]{36}$/.test(inApp) ||
+      /^\/(live\/events|__paperboat\/pbr\/events)\?/.test(inApp);
     if (!person || !forwarded || req.headers.host !== at || req.headers.origin !== origin) return void socket.destroy();
     if ((person.back ?? 0) > Date.now()) return void socket.destroy();
     const upstream = http.request({
@@ -318,6 +330,13 @@ export async function startFront(
         person.back = Date.now() + away;
         for (const end of [...person.ends]) end();
       }
+    },
+    takeOut(name, by) {
+      for (const [key, person] of sessions)
+        if (person.name === name) {
+          takenOut.set(key, by);
+          signOut(key);
+        }
     },
     behind(name) {
       const [person] = named(name);

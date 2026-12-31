@@ -1071,6 +1071,68 @@ TEST_CASE("a save of the icon and of a graphic changes them and no other byte (#
   }
 }
 
+TEST_CASE("an arrangement is written in one go: places, wires and drawings, and no other byte", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Store store;
+  const fs::path ws = store.base / "ws";
+  fs::create_directories(ws);
+  const std::string by_hand =
+      "within ;\n// by hand\npackage Lab\n  connector In = input Real;\n  connector Out = output Real;\n"
+      "  block A\n    Out y = 1;\n  end A;\n  block B\n    In u;\n  end B;\n  model Rig\n"
+      "    Lab.A a annotation(Placement(transformation(extent={{-60,-10},{-40,10}}))); // the source\n"
+      "    Lab.B b annotation(Placement(transformation(extent={{40,-10},{60,10}})), Dialog(group=\"x\"));\n"
+      "  equation\n    // the signal\n"
+      "    connect(a.y, b.u) annotation(Line(points={{-39,0},{39,0}}, color={0,0,127}, thickness=0.5),\n"
+      "      Text(string=\"signal\"));\n"
+      "    annotation(Diagram(graphics={\n"
+      "      Text(extent={{-10,2},{10,12}}, textString=\"u\"), // beside it\n"
+      "      Line(points={{-30,0},{30,0}}, color={28,108,200})}));\n"
+      "  end Rig;\nend Lab;\n";
+  mo::Omc omc(in_tmp());
+  const auto run = [&](const json& request) {
+    const json r = op(omc, request);
+    INFO(request.dump() << " -> " << r.dump());
+    REQUIRE(r["ok"] == true);
+    return r["result"];
+  };
+  const auto but = [](std::string from, const std::string& old, const std::string& now) {
+    REQUIRE(from.find(old) != std::string::npos);
+    return from.replace(from.find(old), old.size(), now);
+  };
+  const json diagram = {
+      {"exprs",
+       {"updateComponent(a, Lab.A, Lab.Rig, annotate=Placement(transformation(extent={{-60, 10}, {-40, 30}})))",
+        "updateConnection(Lab.Rig, \"a.y\", \"b.u\", annotate=Line(points={{-39, 20}, {0, 20}, {0, 0}, {39, 0}}))"}},
+      {"graphics",
+       {{{"at", 0}, {"was", "Text(extent={{-10,2},{10,12}}, textString=\"u\")"}, {"points", {{-10, 22}, {10, 32}}}},
+        {{"at", 1}, {"was", "Line(points={{-30,0},{30,0}}, color={28,108,200})"}, {"points", {{-30, 20}, {30, 20}}}}}}};
+  for (const bool windows : {false, true}) {  // with a BOM and CRLF
+    INFO(windows);
+    const auto as_file = [&](const std::string& text) {
+      return windows ? "\xEF\xBB\xBF" + std::regex_replace(text, std::regex("\n"), "\r\n") : text;
+    };
+    const fs::path file = ws / "Lab.mo";
+    put(file, as_file(by_hand));
+    run({{"op", "open"}, {"file", file.string()}});
+    const std::string was = mo::parse_value(omc.call("list(Lab.Rig)")).atom;
+    run({{"op", "set_diagram"}, {"model", "Lab.Rig"}, {"diagram", diagram}, {"calls", json::array()}});
+    CHECK(read_text(file) == as_file(by_hand));  // nothing is written before a save
+    const json calls = json::array({{{"diagram", diagram}}});
+    run({{"op", "save"}, {"model", "Lab.Rig"}, {"calls", calls}});
+    std::string want = but(by_hand, "{{-60,-10},{-40,10}}", "{{-60,10},{-40,30}}");
+    want = but(want, "{{-39,0},{39,0}}", "{{-39, 20}, {0, 20}, {0, 0}, {39, 0}}");
+    want = but(want, "{{-10,2},{10,12}}", "{{-10,22},{10,32}}");
+    want = but(want, "{{-30,0},{30,0}}", "{{-30,20},{30,20}}");
+    CHECK(read_text(file) == as_file(want));
+    // one undo of it puts the class's text back, all at once
+    const std::string now = mo::parse_value(omc.call("list(Lab.Rig)")).atom;
+    json back = {{"op", "put_back"}, {"model", "Lab.Rig"}, {"was", was}, {"after", now}};
+    back["parts"] = back["wires"] = json::array();
+    run(back);
+    CHECK(mo::parse_value(omc.call("list(Lab.Rig)")).atom == was);
+  }
+}
+
 TEST_CASE("a text save over a file that changed since it was read is refused (#418)", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Store store;
@@ -1226,6 +1288,41 @@ TEST_CASE("a class that is made, renamed, moved or deleted takes nothing back th
   CHECK(no_leftovers(ws));
 }
 
+TEST_CASE("what comes back from the trash isn't written over by a class that is being made (#661)", "[articula]") {
+  const Store store;
+  fs::create_directories(store.base / "ws");
+  const fs::path ws = fs::canonical(store.base / "ws"), tank = ws / "Tank.mo";
+  const std::string old = "model Tank\n  Real kept;\nend Tank;\n";
+  put(tank, old);
+  mo::Omc omc, other;  // never started: these ops only touch the disk
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", ws.string()}})["ok"] == true);
+  const json gone = op(omc, {{"op", "delete_class"}, {"file", tank.string()}, {"name", "Tank"}});
+  REQUIRE(gone["ok"] == true);
+  // the first such request looks the libraries up, which takes a while: not between the two below
+  REQUIRE(op(other, {{"op", "trash_restore"}, {"entry", "none"}})["ok"] == false);
+
+  // New model has seen that there is no Tank.mo, and is about to write it when another person takes the old one back
+  std::future<json> back;
+  json made;
+  {
+    const Meanwhile then(tank, [&] {
+      back = std::async(std::launch::async,
+                        [&] { return op(other, {{"op", "trash_restore"}, {"entry", gone["result"]["id"]}}); });
+      back.wait_for(std::chrono::seconds(2));  // done by then, unless it has to wait (a hold is left after 5 s)
+    });
+    made = op(omc, {{"op", "create_class"}, {"file", tank.string()}, {"name", "Tank"}});
+  }
+  REQUIRE(made["ok"] == true);
+  const json restored = back.get();
+  INFO(restored.dump());
+  REQUIRE(restored["ok"] == true);
+  CHECK(restored["result"]["path"] == "Tank (restored).mo");
+  CHECK(read_text(ws / "Tank (restored).mo") == old);
+  CHECK(read_text(tank) != old);
+  CHECK(no_leftovers(ws));
+  op(omc, {{"op", "close_workspace"}});
+}
+
 TEST_CASE("a file is held by one at a time, and a hold that stays behind is taken away", "[articula]") {
   const Store store;
   const fs::path file = store.base / "Tank.mo", mark = store.base / ".Tank.mo.writing";
@@ -1269,13 +1366,33 @@ TEST_CASE("a file is held by one at a time, and a hold that stays behind is take
   CHECK_FALSE(fs::exists(stuck));
 }
 
+TEST_CASE("a hold is let go though its folder was away for a moment", "[articula]") {
+  // a folder of this case's own: no_links_in is for the whole program
+  const fs::path base = fs::canonical(fs::temp_directory_path()) / ("articula-hold-away-" + std::to_string(getpid()));
+  const fs::path folder = base / "parts", file = folder / "Tank.mo", mark = folder / ".Tank.mo.writing";
+  fs::remove_all(base);
+  fs::create_directories(folder);
+  put(file, "model Tank\nend Tank;\n");
+  paperboat::files::no_links_in(base);  // as a shared server has its hub: the mark is reached from there
+  std::optional<mo::FileHold> held(std::in_place, file);
+  REQUIRE(fs::exists(mark));
+  fs::rename(folder, base / "away");
+  std::thread back([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    fs::rename(base / "away", folder);
+  });
+  held.reset();
+  back.join();
+  CHECK_FALSE(fs::exists(mark));
+  fs::remove_all(base);
+}
 TEST_CASE("a results file goes to the trash and back while its writer's folder stays", "[articula]") {
   const Store store;
   fs::create_directories(store.base / "ws" / ".run.pbr.writing");
   const fs::path ws = fs::canonical(store.base / "ws"), folder = ws / ".run.pbr.writing";
   put(ws / "run.pbr", "a run");
   put(folder / "manifest.toml", "the next one");
-  mo::trash::Folder bin(ws, ws / ".trash", "Articula");
+  trash::Folder bin(ws, ws / ".trash", "Articula");
   const auto start = std::chrono::steady_clock::now();
   const json gone = bin.put("run.pbr");
   CHECK_FALSE(fs::exists(ws / "run.pbr"));
@@ -1289,7 +1406,8 @@ TEST_CASE("a save that lost its hold in the middle changes nothing", "[articula]
   const Store store;
   const fs::path ws = store.base / "ws";
   fs::create_directories(ws);
-  const fs::path tank = fs::canonical(ws) / "Tank.mo", mark = tank.parent_path() / ".Tank.mo.writing";
+  // spelled as the folder is opened below, through a link or not: the rename writes it by that path
+  const fs::path tank = ws / "Tank.mo", mark = tank.parent_path() / ".Tank.mo.writing";
   const std::string was = "model Tank\nend Tank;\n", typed = "model Tank\n  Real typed;\nend Tank;\n";
   put(tank, was);
   // it was so slow that a guest's line took its hold for a crashed one's

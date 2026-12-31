@@ -1,9 +1,9 @@
 // The left card (REBRAND card panels): Files (the workspace's classes and packages, then its other folders and files)
 // and Library (the component browser), as tabs in one panel that hides to a slim bar (Ctrl B). The tree is the kit's
 // FileTree; a class row shows its kind as a letter.
-import { Icon, readStored, Spinner, Tabs, writeStored, type MenuEntry } from "@paperboatlab/ui";
+import { Icon, keyWords, readStored, Spinner, Tabs, writeStored, type MenuEntry } from "@paperboatlab/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FilesPanel, FileTree, type FileEntry, type FileTreeHandle } from "@paperboatlab/ui/files";
+import { FilesPanel, FileTree, type FileEntry, type FileTreeHandle, type TreeDrops } from "@paperboatlab/ui/files";
 import { makeItem } from "@paperboatlab/ui/packages";
 import type { SharedHub } from "@paperboatlab/ui/workspace";
 import { MAKE_WHY, makeFiles } from "../library/make.ts";
@@ -19,7 +19,7 @@ import {
   type Workspace,
   type WorkspaceEntry,
 } from "./workspace.ts";
-import { HELP, keyWords } from "./docs.ts";
+import { HELP } from "./docs.ts";
 import { useGuestWhy } from "./guest.ts";
 
 /** Files' width, as it opens. */
@@ -93,6 +93,7 @@ export function Rail({
   onCheckAll,
   onUndo,
   onRedo,
+  drops,
   filesMenu,
   onChoose,
   onMake,
@@ -148,6 +149,8 @@ export function Rail({
   /** Undo in Files (paperboat-ui#205): Ctrl Z and Ctrl Shift Z in the tree. */
   onUndo?: () => void;
   onRedo?: () => void;
+  /** Files and folders dropped on the tree from outside; none where nothing may be written. */
+  drops?: TreeDrops;
   /** Files › ⋯, after Collapse all: the steps' Undo and Redo, and Trash (n)…. */
   filesMenu?: MenuEntry[];
   /** The models chosen in the tree (Shift and Ctrl or Cmd click; paperboat-ui#216), as files: the command palette's
@@ -183,6 +186,8 @@ export function Rail({
       name: entry.name,
       depth: entry.depth,
       kind: entry.kind === "package" || inner?.length ? "folder" : "file",
+      // a package kept in one file unfolds like a folder, and is none: a drop goes to the folder it is in
+      inFile: entry.kind !== "package" && !!inner?.length,
       glyph: entry.path === opening ? <Spinner size={14} label={`Opening ${entry.name}`} /> : <Glyph entry={entry} />,
       people: peopleIn(entry.path),
       badge:
@@ -202,6 +207,7 @@ export function Rail({
           name: c.name.slice(c.name.lastIndexOf(".") + 1),
           depth: entry.depth + 1 + c.name.split(".").length - top,
           kind: c.kind === "package" ? "folder" : "file",
+          inFile: true,
           glyph: (
             <Glyph
               entry={{
@@ -369,6 +375,7 @@ export function Rail({
           keep={workspace?.root}
           rootName={workspaceName(workspace)}
           reveal={reveal}
+          drops={drops}
           ariaLabel="Workspace"
           labels={{
             newFile: "New class…",

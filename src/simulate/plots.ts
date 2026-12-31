@@ -1,8 +1,9 @@
 // Simulate's plots (articula#119): tabs of plots, each a time plot of the variables checked or an x–y plot of two of them
-// (OMEdit's parametric plot), of the open run; or of several runs compared (articula#653), each in its colour. Pure: the
-// curves a figure draws, the table of what the runs differ in and the CSV, for FigurePanel.tsx and the tests.
+// (OMEdit's parametric plot), of the open run; or of several runs compared (articula#653), each in its colour. Pure:
+// which plots of the kit a figure has and the table of what the runs differ in, for FigurePanel.tsx and the tests.
 
-import type { PlotSeries } from "@paperboatlab/ui/plot";
+import type { ResultsInput, ResultsPlotFile, ResultsShown } from "@paperboatlab/ui/plot";
+import type { KeptRun } from "../omc/omc.ts";
 
 export type Plot = {
   name: string;
@@ -31,8 +32,10 @@ export type About = {
 /** What was read of a run. */
 export type Read = Curves & About;
 
-/** A run in the plots: its number, the parameters it had otherwise than the model, and what was read of it so far. */
+/** A run in the plots: its number, the parameters it had otherwise than the model, what was read of it so far, and its
+ *  results file, once it has one; a Board card's copy has none. */
 export type Kept = Read & {
+  results?: KeptRun["results"];
   id: number;
   over: Record<string, number | boolean>;
   /** Who ran it, in a shared hub, when not this person. */
@@ -40,6 +43,8 @@ export type Kept = Read & {
   /** Which version of the model it ran. */
   version?: string;
   pinned?: boolean;
+  /** How many times the run has; the curves here may have fewer (articula#647). Unknown of a Board's older copy. */
+  rows?: number;
 };
 
 /** A variable of a plot in a run: under its own name, or under one that takes its place there; none that it has. */
@@ -145,9 +150,12 @@ export function lacking(
     .filter((r) => isIn(figure, r) && r.id !== whole)
     .map((r) => ({
       run: r.id,
-      names: allNames(plot).filter(
-        (n) => n && !r.series[n] && (!r.names || plot.picks.some((x) => nameIn(r, plot, x) === n)),
-      ),
+      // one with a results file is drawn from it: what it is about alone is asked for
+      names: r.results
+        ? []
+        : allNames(plot).filter(
+            (n) => n && !r.series[n] && (!r.names || plot.picks.some((x) => nameIn(r, plot, x) === n)),
+          ),
       about: !r.names,
     }))
     .filter((x) => x.names.length || x.about);
@@ -214,12 +222,6 @@ function withOne(plot: Plot, name: string): string[] {
   return x ? [x, name] : [name, ...plot.picks.slice(1)].filter(Boolean);
 }
 
-const values = (v: (number | null)[]) => v.map((x) => x ?? Number.NaN);
-const DASHED = { lineStyle: "dashed", lineWidth: 1 } as const;
-
-/** One plot of a figure; when each variable has its own, which it is, and the runs that have it under another name. */
-export type Drawn = { name?: string; series: PlotSeries[]; also?: { name: string; runs: number[] }[] };
-
 /** The unit that a run has a variable of a plot in: "" for none, undefined where it lacks it or isn't read. */
 const unitIn = (r: Kept, plot: Plot, name: string): string | undefined => {
   const own = nameIn(r, plot, name);
@@ -255,57 +257,109 @@ export function otherUnits(plot: Plot, runs: Kept[], figure: InFigure) {
   });
 }
 
-/** What a figure draws. One run: a colour for each variable. Several: a colour for each run, and over time a plot for
- *  each variable. `color(k)`: the k-th colour. */
-export function drawn(plot: Plot, runs: Kept[], figure: InFigure, color: (k: number) => string | undefined): Drawn[] {
-  const visible = runs.filter((r) => isIn(figure, r));
-  const curve = (r: Kept, name: string | undefined) =>
-    name && !apart(plot, runs, figure, r, name) ? r.series[nameIn(r, plot, name) ?? ""] : undefined;
+/** A run's results as the kit's plot takes them, or why they can't be had. */
+export type RunFile = { results: ResultsInput } | { why: string };
+
+/** One plot of a figure, as `ResultsPlot` and `shownCsv` take it; when each variable has its own, which it is, and the
+ *  runs that have it under another name. */
+export type FigurePlot = {
+  name?: string;
+  also?: { name: string; runs: number[] }[];
+  results: ResultsPlotFile[];
+  shown: ResultsShown;
+};
+
+const signals = new WeakMap<ResultsInput, Map<string, string>>();
+/** The signal of a variable in a run's results: the file says its own name where the id can't, as of an array's
+ *  element. */
+export function signalOf(results: ResultsInput, variable: string): string | undefined {
+  let of = signals.get(results);
+  if (!of) signals.set(results, (of = new Map(results.signals.map((s) => [s.name ?? s.id, s.id]))));
+  return of.get(variable);
+}
+
+/** What a figure draws of the runs whose results are here. One run: one plot, a colour for each variable. Several: a
+ *  colour for each run, and over time a plot for each variable. `label`: what a run's curves are called. */
+export function figurePlots(
+  plot: Plot,
+  runs: Kept[],
+  figure: InFigure,
+  files: ReadonlyMap<number, RunFile>,
+  label: (run: Kept) => string = (r) => `Run ${r.id}`,
+): FigurePlot[] {
+  const fileOf = (r: Kept) => {
+    const file = files.get(r.id);
+    return file && "results" in file ? file.results : undefined;
+  };
+  const visible = runs.filter((r) => isIn(figure, r) && fileOf(r));
+  const idIn = (r: Kept, name: string | undefined) => {
+    if (!name || apart(plot, runs, figure, r, name)) return undefined;
+    const own = nameIn(r, plot, name);
+    return own ? signalOf(fileOf(r)!, own) : undefined;
+  };
   const several = figure.picked.length > 1;
-  const dashed = (r: Kept) => (several && figure.places[r.id] >= COLOURS ? DASHED : {});
+  /** A run's colour: its place among the series colours, dashed from the seventh on. */
+  const look = (r: Kept) => {
+    const place = figure.places[r.id] ?? 0;
+    return { colour: place % COLOURS, dashed: place >= COLOURS };
+  };
+  const file = (r: Kept, names: string[]): ResultsPlotFile => ({
+    results: fileOf(r)!,
+    label: label(r),
+    names: Object.fromEntries(names.map((n) => [n, idIn(r, n) ?? ""])),
+  });
   if (plot.kind === "xy") {
-    const [x, y] = plot.picks;
+    const [x = "", y = ""] = plot.picks;
+    const of = visible.filter((r) => idIn(r, x) && idIn(r, y));
+    if (!of.length) return [];
     return [
       {
-        series: visible.flatMap((r) => {
-          const [xs, ys] = [curve(r, x), curve(r, y)];
-          if (!xs || !ys) return [];
-          const label = several ? `Run ${r.id}` : runLabel(r);
-          return [
-            { x: values(xs), y: values(ys), label, color: color(several ? figure.places[r.id] : 0), ...dashed(r) },
-          ];
-        }),
+        results: of.map((r) => file(r, [x, y])),
+        shown: { mode: "xy", signals: [x, y], line: (_, i) => (several ? look(of[i]!) : { colour: 0 }) },
       },
     ];
   }
   if (several)
-    return plot.picks.map((name) => ({
-      name,
-      also: (plot.also?.[name] ?? [])
-        .map((n) => ({ name: n, runs: visible.filter((r) => nameIn(r, plot, name) === n).map((r) => r.id) }))
-        .filter((a) => a.runs.length),
-      series: visible.flatMap((r) => {
-        const v = curve(r, name);
-        if (!v) return [];
-        return [{ x: r.t, y: values(v), label: `Run ${r.id}`, color: color(figure.places[r.id]), ...dashed(r) }];
-      }),
-    }));
+    return plot.picks.flatMap((name) => {
+      const of = visible.filter((r) => idIn(r, name));
+      if (!of.length) return [];
+      return [
+        {
+          name,
+          also: (plot.also?.[name] ?? [])
+            .map((n) => ({ name: n, runs: of.filter((r) => nameIn(r, plot, name) === n).map((r) => r.id) }))
+            .filter((a) => a.runs.length),
+          results: of.map((r) => file(r, [name])),
+          shown: { mode: "time", signals: [name], line: (_, i) => look(of[i]!) },
+        },
+      ];
+    });
+  const one = visible[0];
+  const picks = one ? plot.picks.filter((n) => idIn(one, n)) : [];
+  if (!picks.length) return [];
   return [
     {
-      series: visible.flatMap((r) =>
-        plot.picks.flatMap((name, i) => {
-          const v = curve(r, name);
-          return v ? [{ x: r.t, y: values(v), color: color(i), label: nameIn(r, plot, name) }] : [];
-        }),
-      ),
+      results: [file(one!, picks)],
+      // the colour its chip has
+      shown: { mode: "time", signals: picks, line: (name) => ({ colour: plot.picks.indexOf(name) % COLOURS }) },
     },
   ];
 }
 
-/** The time that plots one under the other all show: from the first moment a run has to the last one. */
-export function timeOf(plots: Drawn[]): [number, number] | undefined {
-  const times = plots.flatMap((d) => d.series.flatMap((s) => (s.x?.length ? [s.x[0], s.x[s.x.length - 1]] : [])));
-  return times.length ? [Math.min(...times), Math.max(...times)] : undefined;
+/** What a plot says when a curve it draws from memory, as of a Board card's copy, has fewer times than its run:
+ *  "1,600 of 200,001 times shown", and of several runs which. "" when each has all of them. */
+export function fewerTimes(plot: Plot, runs: Kept[], figure: InFigure): string {
+  const by = new Map<string, number[]>();
+  const shown = runs.filter((r) => isIn(figure, r));
+  for (const r of shown) {
+    const drawn = plot.picks.some((n) => !apart(plot, runs, figure, r, n) && r.series[nameIn(r, plot, n) ?? ""]);
+    if (r.results || !r.rows || r.t.length >= r.rows || !drawn) continue;
+    const words = `${r.t.length.toLocaleString("en-US")} of ${r.rows.toLocaleString("en-US")} times shown`;
+    by.set(words, [...(by.get(words) ?? []), r.id]);
+  }
+  return [...by]
+    .map(([words, ids]) => (shown.length > 1 ? `${words} in ${ids.map((n) => `Run ${n}`).join(", ")}` : words))
+    .join(" · ");
 }
 
 /** A row of the table over the runs compared: a parameter, and its value in each run, `other` than the model had; where
@@ -338,29 +392,4 @@ export function differing(runs: Kept[]): Difference[] {
         })),
       };
     });
-}
-
-/** A name as a CSV cell: quoted when it holds a comma (`x[1,2]`) or a quote. */
-export const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
-
-/** The figure's curves as CSV: per run its time (or x) column and its variables', side by side. */
-export function plotCsv(plot: Plot, runs: Kept[], figure: InFigure): string {
-  const cols: { head: string; v: (number | null)[] }[] = [];
-  for (const r of runs.filter((x) => isIn(figure, x))) {
-    const tag = runLabel(r);
-    const names = plot.picks.flatMap((n) => {
-      const own = n && !apart(plot, runs, figure, r, n) && nameIn(r, plot, n);
-      return own && r.series[own] ? [own] : [];
-    });
-    const all = names.map((n) => ({ head: `${n} (${tag})`, v: r.series[n] }));
-    if (plot.kind === "xy" ? names.length === 2 : names.length)
-      cols.push(...(plot.kind === "xy" ? [] : [{ head: `time (${tag})`, v: r.t }]), ...all);
-  }
-  const rows = Math.max(0, ...cols.map((c) => c.v.length));
-  return (
-    [
-      cols.map((c) => csvField(c.head)).join(","),
-      ...Array.from({ length: rows }, (_, i) => cols.map((c) => c.v[i] ?? "").join(",")),
-    ].join("\n") + "\n"
-  );
 }

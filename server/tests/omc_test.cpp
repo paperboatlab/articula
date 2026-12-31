@@ -3,6 +3,8 @@
 
 #include "articula/guard.hpp"
 
+#include "../src/state.hpp"
+
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
@@ -12,6 +14,12 @@
 #endif
 
 namespace {
+// A frame's length as the socket says it: four bytes, the lowest first
+std::uint32_t frame_size(const unsigned char (&len)[4]) {
+  const auto byte = [&len](int i) { return static_cast<std::uint32_t>(len[i]); };
+  return byte(0) | byte(1) << 8 | byte(2) << 16 | byte(3) << 24;
+}
+
 // The tests that load the Modelica Standard Library find it in the sandbox's user scope: added before they start. Not
 // in a test's isolated re-run, which has the sandbox of its parent.
 struct WithMsl : Catch::EventListenerBase {
@@ -21,6 +29,19 @@ struct WithMsl : Catch::EventListenerBase {
   }
 };
 CATCH_REGISTER_LISTENER(WithMsl)
+
+// Every case starts with nothing open, as the server does. The folder one case opens is the process's, and stays open for
+// the next: an "open" of a file inside it then switches nothing, so omc keeps that case's own project. Where that is a
+// package's folder omc refuses it, as it sees the folder under another name.
+struct NothingOpen : Catch::EventListenerBase {
+  using EventListenerBase::EventListenerBase;
+  void testCaseStarting(const Catch::TestCaseInfo&) override {
+    std::lock_guard lock(mo::server_state().workspace.mutex);
+    mo::server_state().workspace.place = {};
+    mo::server_state().kept.clear();
+  }
+};
+CATCH_REGISTER_LISTENER(NothingOpen)
 }  // namespace
 
 TEST_CASE("omc answers parse into lists, strings and atoms", "[modelica]") {
@@ -163,7 +184,7 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       int drains = 0;
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string code = m["args"].value("code", "");
@@ -183,11 +204,11 @@ TEST_CASE("an omc answer that can't be read restarts the session (#237)", "[omc-
     mo::Omc omc(mo::Omc::Options{.project = dir});
     const auto op = [&](const json& in) { return json::parse(mo::handle(omc, in.dump())); };
     REQUIRE(op({{"id", 1}, {"op", "omc"}, {"expr", "loadModel(Modelica)"}})["ok"] == true);
-    const json broken = op({{"id", 2}, {"op", "get_messages"}});
+    const json broken = op({{"id", 2}, {"op", "parse_text"}, {"text", "model A end A;"}});
     CHECK(broken["ok"] == false);
     CHECK_THAT(broken["error"].get<std::string>(), Catch::Matchers::ContainsSubstring("omc answer ended early"));
     CHECK(acquires == 1);
-    const json next = op({{"id", 3}, {"op", "get_messages"}});
+    const json next = op({{"id", 3}, {"op", "parse_text"}, {"text", "model A end A;"}});
     CHECK(next["ok"] == true);
     CHECK(acquires == 2);
     omc.shutdown();
@@ -260,7 +281,7 @@ TEST_CASE("a run takes as long as it takes and is never started again by itself"
     for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string code = m["args"].value("code", "");
@@ -378,7 +399,7 @@ TEST_CASE("omc's version, backend, folder and paths are read whole while a sessi
     for (int c, session = 0; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", text_of(session++)}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         if (!frame(c,
                    {{"id", json::parse(body)["id"]}, {"ok", true}, {"result", {{"data", {{"text/plain", "true"}}}}}}))
@@ -494,7 +515,7 @@ TEST_CASE("Cancel asks paperboatd's runtime.cancel for omc in a container, and k
       ++sessions;
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string text = m["args"].value("code", "") == "getErrorString()" ? "\"\"" : "true";
@@ -626,7 +647,7 @@ TEST_CASE("Cancel ends its own run's processes and no other container's (#425)",
     for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string text = m["args"].value("code", "") == "getErrorString()" ? "\"\"" : "true";
@@ -749,7 +770,7 @@ TEST_CASE("Cancel gives up on a paperboatd that doesn't answer runtime.cancel, a
     for (int c; (c = ::accept(runtime, nullptr, nullptr)) >= 0;) {
       frame(c, {{"type", "hello"}, {"runtime", {{"name", "omc"}, {"version", "OpenModelica 1.27.1"}}}});
       for (unsigned char len[4]; ::read(c, len, 4) == 4;) {
-        std::string body(len[0] | len[1] << 8 | len[2] << 16 | static_cast<std::uint32_t>(len[3]) << 24, '\0');
+        std::string body(frame_size(len), '\0');
         if (::read(c, body.data(), body.size()) != static_cast<ssize_t>(body.size())) break;
         const json m = json::parse(body);
         const std::string text = m["args"].value("code", "") == "getErrorString()" ? "\"\"" : "true";

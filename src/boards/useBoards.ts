@@ -25,8 +25,15 @@ import {
 } from "./cards.ts";
 import { boardTexts } from "./store.ts";
 
-/** The curves (and optionally full variable metadata) that a card shows of a run, of the runs kept under `of`. */
-export type ReadCurves = (card: BoardCard, of: string, run: number, about?: boolean) => Promise<Curves & About>;
+/** The curves (and optionally full variable metadata) that a card shows of a run, of the runs kept under `of`. `wait`:
+ *  for a run whose results file is still being written, else that is refused. */
+export type ReadCurves = (
+  card: BoardCard,
+  of: string,
+  run: number,
+  about?: boolean,
+  wait?: boolean,
+) => Promise<Curves & About>;
 
 /** A curve has the least and the greatest value of each of so many stretches: more than a card is pixels wide. */
 const POINTS = 800;
@@ -87,16 +94,19 @@ export function useBoards({
 >) {
   const runs = useRunLists(omc, root);
   const read = useCallback<ReadCurves>(
-    (card, of, run, about = false) =>
-      omc.read("run_result", { file: of, run, vars: needs(card), points: POINTS, ...(about ? { about: true } : {}) }),
+    (card, of, run, about = false, wait = false) =>
+      omc.read("run_result", {
+        file: of,
+        run,
+        vars: needs(card),
+        points: POINTS,
+        ...(about ? { about: true } : {}),
+        ...(wait ? { wait: true } : {}),
+      }),
     [omc],
   );
   const texts = useMemo(() => boardTexts(omc), [omc]);
   const store = useMemo(() => textBoards(texts, BOARDS, readPinned), [texts]);
-  // Bumped whenever the server pushes a Board change (including op_board_keep_pin finishing a peer's pin copy), so a
-  // card that raced ahead of op_board_keep_pin and received null re-reads instead of staying permanently "gone".
-  const [pinTick, setPinTick] = useState(0);
-  useEffect(() => texts.listen({ changed: () => setPinTick((n) => n + 1), write: () => undefined }), [texts]);
   const boards = useFolderBoards<BoardCard, Dragged, PinnedRuns>({
     app: "Articula",
     root,
@@ -111,7 +121,8 @@ export function useBoards({
       const rows = ids.flatMap(({ run, at }) => list?.find((r) => r.run === run && r.at === at) ?? []);
       if (rows.length < ids.length)
         throw new Error(`${named(ids)} of ${c.model} can't be kept: Articula has no results of it any more`);
-      const kept = await Promise.all(rows.map(async (row) => copyOf(row, await read(c, of, row.run))));
+      // a card that is kept waits for a run that is still being written
+      const kept = await Promise.all(rows.map(async (row) => copyOf(row, await read(c, of, row.run, false, true))));
       return { run: pinnedTo(rows), pin: { runs: kept } };
     },
     show,
@@ -141,26 +152,11 @@ export function useBoards({
       const ids = runsOf(card.pinned);
       const rows = ids.flatMap(({ run, at }) => list?.find((r) => r.run === run && r.at === at) ?? []);
       if (rows.length < ids.length) return;
-      void Promise.all(rows.map(async (row) => copyOf(row, await read(updatedCard, of, row.run))))
+      void Promise.all(rows.map(async (row) => copyOf(row, await read(updatedCard, of, row.run, false, true))))
         .then((kept) => boards.pins.keep(file, card.id, card.pinned!, { runs: kept }))
         .catch(() => undefined);
     },
     [boards, read, root, runs],
-  );
-
-  /** Re-reads a pinned card's copy after a Board push (recovers from racing ahead of op_board_keep_pin). */
-  const retryPin = useCallback(
-    async (file: string, card: BoardCard) => {
-      if (!card.pinned) return;
-      try {
-        const raw = await texts.pin(file, card.id);
-        if (raw == null) return;
-        boards.pins.took(file, card.id, card.pinned, readPinned(raw));
-      } catch {
-        // still missing or unreadable: keep showing the gone message
-      }
-    },
-    [boards.pins, texts],
   );
 
   // a card names the model's file from the folder's top, so the Board's file says nothing of where the folder is
@@ -170,6 +166,6 @@ export function useBoards({
       drag({ ...what, file: root && file?.startsWith(`${root}/`) ? file.slice(root.length + 1) : undefined }, e),
     [drag, root],
   );
-  return { boards, runs, read, startDrag, changePlot, pinTick, retryPin };
+  return { boards, runs, read, startDrag, changePlot };
 }
 export type Boards = ReturnType<typeof useBoards>["boards"];

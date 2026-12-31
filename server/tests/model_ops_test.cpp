@@ -1,4 +1,5 @@
 // A model's ops over handle: icon, generate, simulate, check, the flat model, shapes, graphics.
+#include "results_files.hpp"
 #include "support.hpp"
 
 #include <regex>
@@ -1075,13 +1076,19 @@ end Opposite;
   CHECK(values(kept["result"], "on") == std::set<json>{1.0});
   CHECK(values(kept["result"], "late") == std::set<json>{0.0, 1.0});
   // what a guest's window reads of a run it watched
+  const ServerKeeps keeps;
   mo::server_state().shared = mo::Shared{"token", true, "", fs::canonical(fs::temp_directory_path())};
   const json own = op(omc, {{"op", "simulate"}, {"model", "Opposite.Negated"}, {"stop", 1.0}, {"intervals", 10}});
-  const json watched =
-      op(omc, {{"op", "run_result"}, {"file", "Opposite.Negated"}, {"run", own["result"]["kept"]["run"]}});
+  const json watched = op(omc, {{"op", "run_result"},
+                                {"file", "Opposite.Negated"},
+                                {"run", own["result"]["kept"]["run"]},
+                                {"wait", true},
+                                {"about", true},
+                                {"vars", own["result"]["names"]}});
   mo::server_state().shared.reset();
   CHECK(own["ok"] == true);
-  CHECK(watched["result"] == own["result"]);
+  CHECK(watched["result"]["t"] == own["result"]["t"]);
+  CHECK(watched["result"]["series"] == own["result"]["series"]);
   runs(watched["result"], 1);
 }
 
@@ -1685,19 +1692,18 @@ end Driven;
   };
   const auto end = [](const json& result, const char* name) { return result["series"][name].back().get<double>(); };
 
-  const std::string is_final = "it is final", missing = "the model has no parameter of this name",
-                    built = "it is fixed when the model is built, as what sets a size is";
+  const std::string is_final = "it is final", missing = "the model has no parameter of this name";
   const json given = {{"mass", 0.4}, {"n", 3},    {"masss", 0.4}, {"k", 2.0},   {"twice", 9},   {"p", 5},
                       {"p[1]", 5},   {"y[1]", 7}, {"arm.g", 5},   {"arm.h", 5}, {"stopTime", 9}};
   const json left = {{"mass", is_final},
                      {"arm.g", is_final},
-                     {"n", built},
                      {"masss", missing},
                      {"stopTime", missing},
                      {"twice", "it is worked out from other values"},
                      {"y[1]", "it is a variable, not a parameter"},
                      {"p", "it is an array: set its values one by one, as p[1]"}};
-  // a build and the built model again: the same is left out, and the run has the model's values there, k's and p[1]'s its own
+  // a build and the built model again: the same is left out, and the run has the model's values there, k's and p[1]'s its
+  // own; n sets a size, so that the build is of a class that extends the model with it (#636)
   for (const bool rerun : {false, true}) {
     const json r = run("Fall", given, rerun);
     INFO("rerun " << rerun);
@@ -1705,11 +1711,13 @@ end Driven;
     CHECK(why(r) == left);
     CHECK(end(r, "x") == Catch::Approx(std::exp(-0.1 * 2)).epsilon(1e-4));
     CHECK(end(r, "y[2]") == Catch::Approx(std::exp(-0.1 * 2) * 4 * 5 * 3 * 5 * 2).epsilon(1e-4));
-    CHECK_FALSE(r["series"].contains("y[3]"));
+    CHECK(r["series"].contains("y[3]"));
+    CHECK(r["builds"] == json{"n"});
     // the parameters it had, those that can be set, and which of them the model has otherwise
-    CHECK(r["over"] == json{{"arm.h", 5}, {"k", 2.0}, {"p[1]", 5}});
+    CHECK(r["over"] == json{{"arm.h", 5}, {"k", 2.0}, {"n", 3}, {"p[1]", 5}});
     CHECK(r["parameters"] == json{{"arm.h", {{"value", 5}}},
                                   {"k", {{"value", 2.0}}},
+                                  {"n", {{"value", 3}}},
                                   {"on", {{"value", true}}},
                                   {"p[1]", {{"value", 5}}},
                                   {"p[2]", {{"value", 2.0}}},
@@ -1759,6 +1767,145 @@ end Driven;
   CHECK(lin["result"]["notes"] == json{"mass=0.4 was not used: it is final"});
   const std::string text = read_text(dir / "Fall-lin.jl");
   CHECK(std::stod(text.substr(text.find("A = [") + 5)) == Catch::Approx(-0.2).epsilon(1e-4));
+}
+
+// A value that sets a size is given to another build, of a class that extends the model with it (#636): the built model
+// takes no -override of one.
+TEST_CASE("a run with another size builds again, and the built one is run again", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-sizes-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Plant.mo";
+  const std::string text = R"(package Plant
+  model Sizes
+    parameter Integer n = 2;
+    parameter Real k = 1;
+    Real x[n](each start = 1, each fixed = true);
+  equation
+    assert(n < 4, "too many states");
+    der(x) = -k * x;
+  end Sizes;
+  model Fed
+    parameter Integer n = 2;
+    input Real u;
+    Real x[n](each start = 0, each fixed = true);
+  equation
+    der(x) = fill(u, n);
+  end Fed;
+end Plant;
+)";
+  std::ofstream(file) << text;
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto run = [&](const char* model, const json& overrides, bool rerun, const json& inputs = json::object()) {
+    json r = op(omc,
+                {{"op", "simulate"},
+                 {"model", model},
+                 {"stop", 1.0},
+                 {"inputs", inputs},
+                 {"overrides", overrides},
+                 {"hand", json::array({"n"})},
+                 {"rerun", rerun}},
+                session);
+    INFO(r.dump().substr(0, 2000));
+    REQUIRE(r["ok"] == true);
+    CHECK_FALSE(r["result"].contains("unused"));
+    return r["result"];
+  };
+  const auto states = [](const json& result) {
+    int n = 0;
+    while (result["series"].contains("x[" + std::to_string(n + 1) + "]")) ++n;
+    return n;
+  };
+
+  json r = run("Plant.Sizes", json::object(), false);
+  CHECK(states(r) == 2);
+  CHECK(r["builds"] == json{"n"});
+  CHECK_FALSE(r["parameters"].contains("n"));
+  r = run("Plant.Sizes", {{"n", 3}}, true);
+  CHECK(states(r) == 3);
+  CHECK(r["rebuilt"] == true);
+  CHECK(r["over"] == json{{"n", 3}});
+  CHECK(r["parameters"]["n"] == json{{"value", 3}});
+  CHECK(r["kept"]["over"] == json{{"n", 3}});
+  CHECK(r["kept"]["values"]["n"] == 3);
+  // that build again: with the same size and another value nothing is compiled
+  r = run("Plant.Sizes", {{"n", 3}, {"k", 2}}, true);
+  CHECK(states(r) == 3);
+  CHECK(r["rebuilt"] == false);
+  CHECK(r["over"] == json{{"k", 2}, {"n", 3}});
+  CHECK(r["series"]["x[3]"].back().get<double>() == Catch::Approx(std::exp(-2.0)).epsilon(1e-4));
+  // one that comes to nothing has written over that build: it isn't run for the size it had
+  op(omc, {{"op", "simulate"}, {"model", "Plant.Sizes"}, {"stop", 1.0}, {"overrides", {{"n", 4}}}, {"rerun", true}},
+     session);
+  r = run("Plant.Sizes", {{"n", 3}}, true);
+  CHECK(states(r) == 3);
+  CHECK(r["rebuilt"] == true);
+  // the model's own value again takes its own build
+  r = run("Plant.Sizes", json::object(), true);
+  CHECK(states(r) == 2);
+  CHECK(r["rebuilt"] == true);
+  CHECK(r["over"] == json::object());
+  // the first build of a model finds out, and builds once more
+  const json u = {{"u", {{"kind", "constant"}, {"k", 2}}}};
+  r = run("Plant.Fed", {{"n", 3}}, false, u);
+  CHECK(states(r) == 3);
+  CHECK(r["over"] == json{{"n", 3}});
+  CHECK(r["series"]["x[3]"].back().get<double>() == Catch::Approx(2).epsilon(1e-4));
+  r = run("Plant.Fed", {{"n", 3}}, true, u);
+  CHECK(states(r) == 3);
+  CHECK(r["rebuilt"] == false);
+  CHECK(read_text(file) == text);
+  fs::remove_all(dir);
+}
+
+// Two models with an input each are run as harnesses: the second one's build must not take the first one's place.
+TEST_CASE("Re-simulate runs the model's own build after another model with inputs ran", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-harness-" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path file = dir / "Two.mo";
+  std::ofstream(file) << R"(package Two
+  model Once
+    input Real u;
+    parameter Real k = 1;
+    output Real y;
+  equation
+    y = k * u;
+  end Once;
+  model Tenfold
+    input Real u;
+    parameter Real k = 1;
+    output Real y;
+  equation
+    y = 10 * k * u;
+  end Tenfold;
+end Two;
+)";
+  mo::Omc omc(in_tmp());
+  const mo::Session session{[](const std::string&) {}, file};
+  REQUIRE(op(omc, {{"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+  const auto y = [&](const char* model, const json& overrides, bool rerun) {
+    json r = op(omc,
+                {{"op", "simulate"},
+                 {"model", model},
+                 {"stop", 1.0},
+                 {"inputs", {{"u", {{"kind", "constant"}, {"k", 2}}}}},
+                 {"overrides", overrides},
+                 {"rerun", rerun}},
+                session);
+    INFO(r.dump().substr(0, 2000));
+    REQUIRE(r["ok"] == true);
+    CHECK(r["result"]["rebuilt"] == !rerun);
+    return r["result"]["series"]["y"].back().get<double>();
+  };
+  CHECK(y("Two.Once", json::object(), false) == Catch::Approx(2));
+  CHECK(y("Two.Tenfold", json::object(), false) == Catch::Approx(20));
+  CHECK(y("Two.Once", {{"k", 3}}, true) == Catch::Approx(6));
+  fs::remove_all(dir);
 }
 
 // The model's own setup, its __OpenModelica_simulationFlags (#646): omc stops at a fixed-step solver of a name it no
@@ -1824,7 +1971,7 @@ TEST_CASE("what is no Modelica name is refused before omc sees it, by every op",
   const std::set<std::string> take_a_class{"build_fresh", "catch_up", "check_model",       "components", "diagram",
                                            "draw",        "export",   "generate",          "icon",       "inputs",
                                            "parts",       "put_back", "instantiate_model", "save",       "set_graphic",
-                                           "set_icon",    "simulate", "transfer",          "uses"};
+                                           "set_icon",    "simulate", "transfer",          "uses",       "set_diagram"};
   const SetEnv none("PAPERBOAT_BIN", "/nonexistent/paperboat");  // no op starts a program
   const fs::path dir = fs::temp_directory_path() / ("articula-names-" + std::to_string(getpid()));
   fs::remove_all(dir);
@@ -1890,4 +2037,86 @@ TEST_CASE("what is no Modelica name is refused before omc sees it, by every op",
   CHECK(drawn["error"].get<std::string>().find("not a model Articula may edit") == std::string::npos);
   REQUIRE(same_session());
   fs::remove_all(dir);
+}
+
+// What a share's guest types is written into the file, as another program's work is, and the window reads it in its own
+// time: a run or an export asked before it has must not give what was read earlier.
+TEST_CASE("the window's server runs, and writes out, the files as they are by then", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir =
+      fs::temp_directory_path() /
+      ("articula-since-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Ramp.mo", gain = dir / "Gain.mo", other = dir / "Other.mo";
+  const auto write = [](const fs::path& at, const std::string& text) { std::ofstream(at) << text; };
+  const auto ramp = [&](const std::string& more) {
+    write(file, "model Ramp\n  parameter Real k = 1;\n  Gain g;\n  Real x(start = 0, fixed = true);\n" + more +
+                    "equation\n  der(x) = k * g.y;\nend Ramp;\n");
+  };
+  ramp("");
+  write(gain, "model Gain\n  Real y = 1;\nend Gain;\n");
+  write(other, "model Other\n  Real z = 1;\nend Other;\n");
+  mo::Omc omc(mo::Omc::Options{.project = dir});
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", other.string()}})["ok"] == true);
+  REQUIRE(op(omc, {{"id", 3}, {"op", "open"}, {"file", file.string()}})["ok"] == true);
+  const auto run = [&] {
+    json reply = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Ramp"}, {"from", file.string()}, {"stop", 1.0}});
+    INFO(reply.dump());
+    return reply;
+  };
+  const auto flat = [&] {
+    return op(omc, {{"id", 5},
+                    {"op", "transfer"},
+                    {"mode", "export"},
+                    {"kind", "flat"},
+                    {"model", "Ramp"},
+                    {"from", file.string()},
+                    {"out", "Ramp.flat.mo"},
+                    {"replace", true}});
+  };
+
+  // nobody asks to catch up: the file of the model, and one it names, are read all the same
+  ramp("  Real twice = 2 * x;\n");
+  json reply = run();
+  REQUIRE(reply["ok"] == true);
+  CHECK(reply["result"]["series"].contains("twice"));
+  write(gain, "model Gain\n  Real y = 3;\nend Gain;\n");
+  reply = run();
+  REQUIRE(reply["ok"] == true);
+  CHECK(reply["result"]["series"]["x"].back().get<double>() == Catch::Approx(3.0));
+  ramp("  Real thrice = 3 * x;\n");
+  reply = flat();
+  REQUIRE(reply["ok"] == true);
+  CHECK(read_text(dir / "Ramp.flat.mo").find("thrice") != std::string::npos);
+
+  // half typed: said, and nothing runs or is written with the text read before
+  ramp("  Real half = \n");
+  reply = run();
+  CHECK(reply["ok"] == false);
+  CHECK(reply.value("msg", "") == "articula.msg.run-unreadable");
+  CHECK(reply.value("error", "").find("Ramp.mo") != std::string::npos);
+  CHECK(flat().value("msg", "") == "articula.msg.run-unreadable");
+  ramp("");
+  CHECK(run()["ok"] == true);
+  write(gain, "model Gain\n  Real y = \nend Gain;\n");
+  reply = run();
+  CHECK(reply.value("msg", "") == "articula.msg.run-unreadable");
+  CHECK(reply.value("error", "").find("Gain.mo") != std::string::npos);
+  write(gain, "model Gain\n  Real y = 1;\nend Gain;\n");
+  // one that the run doesn't read holds up nothing
+  write(other, "model Other\n  Real z = \nend Other;\n");
+  CHECK(run()["ok"] == true);
+
+  // what the window holds unsaved is what runs, whatever the file says meanwhile
+  REQUIRE(op(omc, {{"id", 6}, {"op", "omc"}, {"expr", "setParameterValue(Ramp, k, 5)"}})["ok"] == true);
+  ramp("  Real later = x;\n");
+  reply = run();
+  REQUIRE(reply["ok"] == true);
+  CHECK(reply["result"]["series"]["x"].back().get<double>() == Catch::Approx(5.0));
+  CHECK_FALSE(reply["result"]["series"].contains("later"));
+
+  op(omc, {{"id", 7}, {"op", "close_workspace"}});
+  std::error_code ec;
+  fs::remove_all(dir, ec);
 }

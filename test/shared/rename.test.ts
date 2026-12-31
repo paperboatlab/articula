@@ -43,3 +43,38 @@ test("a class renamed by one is renamed in the model another is typing in, and t
     await hub.close();
   }
 });
+
+test("a class renamed by one while another types into it: they type on in the same editor, into the new file", {
+  skip: needs("share", "guestRules", "liveRoutes", "liveText"),
+  timeout: 120_000,
+}, async () => {
+  const hub = await threeInAHub();
+  try {
+    const [ada, ben] = hub.people;
+    await openText(ben.page, "Pendulum.mo");
+    await lineAfter(ben.page, "parameter Real l");
+    await type(ben.page, "// Ben's words:");
+    const editor = await ben.page.locator(".stage-text .cm-content").elementHandle();
+
+    await ada.page.locator('.file-row[data-path$="/Pendulum.mo"]').click({ button: "right" });
+    await ada.page.getByRole("menuitem", { name: /Rename/ }).click();
+    const dialog = ada.page.getByRole("dialog", { name: "Rename Pendulum" });
+    await dialog.getByLabel("New class name").fill("Rod");
+    const typing = type(ben.page, " typed as it is renamed");
+    await dialog.getByRole("button", { name: "Rename", exact: true }).click();
+    await ben.page.waitForFunction(() => document.title.includes("Rod"));
+    await typing;
+    await type(ben.page, " and after it");
+
+    const file = path.join(hub.root, "Rod.mo");
+    const read = () => fs.readFileSync(file, "utf8");
+    const words = "// Ben's words: typed as it is renamed and after it";
+    assert.ok(await until(() => read().includes(words)), read());
+    assert.ok(await until(async () => (await textSeen(ben.page)) === read()), `Ben sees: ${await textSeen(ben.page)}`);
+    assert.ok(await editor!.evaluate((e) => e.isConnected), "the editor was made anew");
+    assert.ok(!fs.existsSync(path.join(hub.root, "Pendulum.mo")), "the old file came back");
+    assert.deepEqual(ben.errors, []);
+  } finally {
+    await hub.close();
+  }
+});

@@ -1,9 +1,9 @@
 // The left card: Files (the folder's or hub's tree, its steps and its trash) and the Library.
-import type { Log, usePanelFit, useToasts } from "@paperboatlab/ui";
-import { type FileHistory, fileStepMenu, trashMenuItem } from "@paperboatlab/ui/files";
+import { copyText, type Log, type usePanelFit, type useToasts } from "@paperboatlab/ui";
+import { type FileHistory, fileStepMenu, type TreeDrops, trashMenuItem } from "@paperboatlab/ui/files";
 import type { SharedHub } from "@paperboatlab/ui/workspace";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import type { ClassIndex } from "../library/classIndex.ts";
+import type { Parts } from "../library/found.ts";
 import { Library } from "../library/Library.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -26,13 +26,15 @@ export type FilesRailProps = {
   checkAll: (pkg: string, load?: string) => Promise<void>;
   checkMarks: Record<string, boolean>;
   checkable: Record<string, number>;
+  /** Files and folders dropped on the tree from outside; none where nothing may be written. */
+  drops: TreeDrops | undefined;
   duplicate: (entry: WorkspaceEntry) => void;
   fileSteps: FileHistory;
   /** Its width, and the drag of its inner edge that changes it. */
   filesW: number;
   fit: ReturnType<typeof usePanelFit>;
   git: GitState | null;
-  classes: ClassIndex;
+  classes: Parts;
   libraries: number;
   model: StudioModel | undefined;
   moveEntry: (source: WorkspaceEntry, target?: WorkspaceEntry) => void;
@@ -79,6 +81,7 @@ export function FilesRail(o: FilesRailProps) {
     checkMarks,
     checkable,
     classes,
+    drops,
     duplicate,
     fileSteps,
     filesW,
@@ -145,6 +148,7 @@ export function FilesRail(o: FilesRailProps) {
       onDelete={(entry) => (entry.kind === "package" ? removePackage(entry) : removeClass(entry))}
       onDeleteMany={removeMany}
       onMove={moveEntry}
+      drops={drops}
       onUndo={() => void fileSteps.undo()}
       onRedo={() => void fileSteps.redo()}
       onChoose={setChosenFiles}
@@ -167,7 +171,7 @@ export function FilesRail(o: FilesRailProps) {
         void checkAll(qualified(entry), entry.kind === "package" ? `${entry.path}/package.mo` : undefined)
       }
       onCopyPath={(entry) => {
-        void navigator.clipboard?.writeText(entry.path);
+        void copyText(entry.path);
         say(`Copied ${entry.path}`);
       }}
     >

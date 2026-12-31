@@ -16,6 +16,7 @@ test("colours keep their hue, calmer: MSL blue stays blue, black becomes slate i
 
 test("text and visible read the part's parameters", () => {
   assert.equal(fillText("R=%R", { R: "10" }), "R=10");
+  assert.equal(fillText("%a, %b", { a: '"D2"', b: '"D3"' }), "D2, D3");
   assert.equal(fillText("%name", { R: "10" }), "");
   assert.equal(fillText("50%%", {}), "50%");
   assert.equal(fillText("startTime=%startTime", {}), "");

@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 
 #include <paperboat/files/files.hpp>
 
@@ -46,8 +47,9 @@ bool write_over(const std::filesystem::path& file, const std::optional<std::stri
 // a hold that was just made. So the wait after a crash is longer than it had to be, and nothing is lost. A maker that
 // was only slow finds its hold gone before it changes the file, and changes nothing (check()).
 //
-// A thread may hold a file twice. Short: no call of omc in it. Where the file beside it can't be made (a folder nobody
-// may write in, a full disk) it throws `articula.msg.cannot-write` with the reason, at once.
+// A thread may hold a file twice. Short: no call of omc in it; a step that may take longer than kLeft `keep`s its hold.
+// Where the file beside it can't be made (a folder nobody may write in, a full disk) it throws
+// `articula.msg.cannot-write` with the reason, at once.
 //
 // A results file (.pbr) has no hold: `.run.pbr.writing` is the folder its writer works in (Paperboat's
 // docs/pbr/container.md), which is neither waited for nor taken away.
@@ -62,13 +64,16 @@ class FileHold {
   [[nodiscard]] bool stands() const;
   // The same; throws `articula.msg.changed-on-disk` when somebody did.
   void check() const;
+  // Says the hold anew all the while it lasts, so that whoever waits takes it for no crashed program's.
+  void keep();
 
   static constexpr std::chrono::milliseconds kLeft{5000};
 
  private:
   std::filesystem::path file_;
   std::optional<paperboat::files::Beneath> mark_;  // none: a results file, or its folder isn't there
-  std::string said_;
+  std::string said_;                               // what the mark said when it was made
+  std::jthread kept_;                              // the last member: it ends before what it reads goes
 };
 
 // Whether `file` is what a hold has beside a file: by its name and by its words, which could be no program.
@@ -81,6 +86,10 @@ extern std::function<void(const std::filesystem::path& file)> about_to_replace;
 // made. False when `how` stopped it (paperboat::files), and nothing has changed.
 bool write_file(const paperboat::files::Beneath& file, std::string_view bytes,
                 const paperboat::files::Beneath::Put& how);
+
+// write_file of a file that is named beneath the folder or hub, as above: through no link, under its hold, never over a
+// read-only file, the folders it is in made.
+void write_file(const paperboat::files::Beneath& file, std::string_view bytes);
 
 // What paperboat::files threw, as the refusal to write `file`: called where it is caught.
 [[noreturn]] void refuse_write(const std::filesystem::path& file);

@@ -41,6 +41,20 @@ struct Tops {
 };
 Tops tops(std::string_view code);
 
+// A class that Modelica files declare, as a search lists it (search_parts.cpp).
+struct Listed {
+  std::string name;  // full: `Lib.Sub.Cls`
+  std::string kind;  // "model", "package", "function", …
+  std::string says;  // its description string
+  std::filesystem::path file;
+  bool top, packaged;  // it stands at the top; in a package
+  bool hidden;         // it is in a `protected` section, or in a class that is
+  // full names, as far as these files say: what it extends, and what its parts are of
+  std::vector<std::string> bases, types;
+};
+// Every class that `files` declare. A file that can't be read, or whose text never ends a comment, gives none.
+std::vector<Listed> listed(const std::vector<std::filesystem::path>& files);
+
 // `acts` of the Modelica file at `path`, or of every one in the folder there. Throws where they can't be read.
 bool files_act(const std::filesystem::path& path, const std::set<std::string>& acting, bool reading = false);
 

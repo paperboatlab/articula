@@ -15,10 +15,11 @@ import { fileTextHistory, followView } from "@paperboatlab/collab/client";
 import { peerLayer } from "@paperboatlab/ui/editor/peers";
 import { type Break, formatted } from "@paperboatlab/collab/text";
 import { DrawHistory } from "./drawHistory.ts";
+import { between } from "./lines.ts";
 import type { Link, LiveFile } from "./types.ts";
 
 /** `changes` without what each one writes again as it was, so that those line ends are not touched. */
-function minimal(changes: ChangeSet, doc: Text) {
+export function minimal(changes: ChangeSet, doc: Text) {
   const out: { from: number; to: number; insert: string }[] = [];
   changes.iterChanges((from, to, _a, _b, inserted) => {
     const was = doc.sliceString(from, to),
@@ -44,8 +45,14 @@ function keptEnds(changes: ChangeSet, doc: Text, endings: string[]): Break[] {
   return breaks;
 }
 
+let made = 0;
+
 export function liveText(path: string, link: Link): LiveFile & { close(): void } {
   const { session, socket, close } = link;
+  const id = `live-${++made}`; // counted: crypto.randomUUID is for https and this computer only
+  /** The file's name now, and before it was moved. */
+  let at = path,
+    before: string | undefined;
   // fileTextHistory: an undo of typing brings back the line ends the typing removed
   const typing = (doc: Text, extensions: Extension[] = []) =>
     EditorState.create({ doc, extensions: [...extensions, history(), fileTextHistory(session)] });
@@ -67,7 +74,10 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     for (const fn of heard) fn();
   };
   const joined = () => session.status().joined;
-  let late = false; // another's change came in while the last drawing was on its way
+  /** Whether the last drawing was taken back, as the host had another's change of its lines first. */
+  let lost = () => false;
+  /** Set while a drawing is taken back: the histories as they were before it. */
+  let back: (() => void) | undefined;
   /** A change that is no step of the text history: a drawing, taking one back, or another's. */
   const apply = (changes: ChangeSet) => {
     const spec = { changes, annotations: [Transaction.addToHistory.of(false), Transaction.remote.of(true)] };
@@ -79,22 +89,37 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     session.edit(formatted(changes, breaks));
     changed();
   };
-  const step = (back: ReturnType<DrawHistory["undo"]>) => {
-    if (!back) {
-      changed(); // a step whose lines somebody changed is let go
-      return false;
-    }
-    apply(back.changes);
-    send(back.changes, back.breaks);
-    return true;
+  /** A change of the diagram history's, made and sent with `change`: one change of the model (drawnSession.ts). */
+  const drawing = (change: () => void) => {
+    const steps = draws.mark();
+    lost = session.drawing(change, () => (back = steps));
+  };
+  const step = (which: "undo" | "redo") => {
+    let made = false;
+    drawing(() => {
+      const step = draws[which]();
+      if (!step) return changed(); // a step whose lines somebody changed is let go
+      made = true;
+      apply(step.changes);
+      send(step.changes, step.breaks);
+    });
+    return made;
   };
   const unwatch = session.watch(() => {
     const { editor, delta } = session.state;
+    if (back && delta) {
+      const restore = back;
+      back = undefined;
+      if (!shown) apply(delta);
+      restore();
+      draws.other(between(draws.doc, editor.doc));
+      return changed();
+    }
+    back = undefined;
     if (editor.doc.eq(draws.doc)) return;
     if (delta && delta.length === draws.doc.length && delta.apply(draws.doc).eq(editor.doc)) {
       if (!shown) apply(delta); // a view that shows gets it from followView
       draws.other(delta);
-      late ||= session.pending;
     } else {
       // read from the file again: nothing says how it got there, so neither history can be kept
       shown = null;
@@ -113,7 +138,7 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     listenPresence: (fn) =>
       socket.listenPresence((frame) => {
         // no frame: the connection is gone, and everyone with it
-        if (!frame || frame.path === path) fn(frame);
+        if (!frame || frame.path === at) fn(frame);
       }),
     publish: (data) => {
       const base = session.presenceBase;
@@ -159,7 +184,16 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     send(tr.changes, keptEnds(tr.changes, tr.startState.doc, session.state.endings));
   };
   return {
-    path,
+    id,
+    get path() {
+      return at;
+    },
+    is: (path) => path === at || path === before,
+    moved(path) {
+      [before, at] = [at, path];
+      session.moved(path);
+      changed();
+    },
     state: current,
     editing,
     dispatch: (spec) => joined() && typed(spec),
@@ -168,16 +202,27 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
       const { doc } = current();
       const changes = minimal(current().changes(spec), doc);
       if (changes.empty) return;
-      if (how === "typed") return typed({ changes, annotations: isolateHistory.of("full") });
-      const breaks = keptEnds(changes, doc, session.state.endings);
-      late = false;
-      apply(changes);
-      draws.draw(changes);
-      send(changes, breaks);
+      // typed: the text's history moves over what comes instead, as over anything
+      if (how === "typed") lost = session.drawing(() => typed({ changes, annotations: isolateHistory.of("full") }));
+      else
+        drawing(() => {
+          const breaks = keptEnds(changes, doc, session.state.endings);
+          apply(changes);
+          draws.draw(changes);
+          send(changes, breaks);
+        });
     },
-    undoDraw: () => joined() && step(draws.undo()),
-    overtaken: () => late,
-    redoDraw: () => joined() && step(draws.redo()),
+    overtaken() {
+      const was = lost();
+      lost = () => false; // told once
+      return was;
+    },
+    flush: async () => {
+      if (session.pendingChanges.length) await session.save();
+      return !session.pendingChanges.length;
+    },
+    undoDraw: () => joined() && step("undo"),
+    redoDraw: () => joined() && step("redo"),
     canUndoDraw: () => draws.has(undo),
     canRedoDraw: () => draws.has(redo),
     text: () => session.text,
@@ -193,6 +238,7 @@ export function liveText(path: string, link: Link): LiveFile & { close(): void }
     show: () => session.show(),
     part: () => session.part(),
     recovery,
+    sent: () => link.sent?.() ?? [],
     written,
     unsaved: () => recovery.size > 0 || (mine && !written()),
     subscribe(fn) {

@@ -6,9 +6,12 @@
 import {
   Background,
   ConnectionMode,
+  EdgeLabelRenderer,
   ReactFlow,
   applyNodeChanges,
   useReactFlow,
+  type EdgeMouseHandler,
+  type NodeMouseHandler,
   useStoreApi,
   type Connection as PortPair,
   type Edge,
@@ -46,24 +49,29 @@ import {
   type CSSProperties,
   type DragEvent,
 } from "react";
-import type { ClassIndex } from "../library/classIndex.ts";
+import { opensOnly } from "../library/classes.ts";
+import type { Parts } from "../library/found.ts";
 import { DRAG_TYPE } from "../library/Library.tsx";
-import type { ComponentInst, Connection, Placement, StudioApi, StudioModel, Xy } from "../model/types.ts";
+import { say } from "../messages.ts";
+import type { ArtGraphic, ComponentInst, Connection, Placement, StudioApi, StudioModel, Xy } from "../model/types.ts";
 import { snap, toUnits } from "../store/exprs.ts";
+import { short } from "../store/looks.ts";
 import { arrayEnd, type Grow, wholeVectors } from "../store/plans.ts";
 import { ActionMenu, type ActionPoint, type MenuEntry } from "@paperboatlab/ui";
 import { intoBus } from "../store/bus.ts";
 import type { Actions } from "../store/index.tsx";
 import { endOf, hasWire, isConnector, pathOf, portOf, split, wireError, without } from "../store/wires.ts";
-import { domainColor, domainOf } from "./domain.ts";
+import { arrangePlan, type Drawn } from "./arrange.ts";
+import { BoardArt, nearestPlace, portAt } from "./board.tsx";
+import { domainColor, domainOf, inked } from "./domain.ts";
 import { BusName } from "./BusName.tsx";
 import { DiagramPeers } from "./DiagramPeers.tsx";
 import { centreFor, placedIcon, topLeft } from "./geometry.ts";
 import { GESTURES } from "./gestures.ts";
 import { QuickAdd } from "./QuickAdd.tsx";
-import { canvasBox, Changing, type DrawingNode, DrawingView, STEP } from "./Drawing.tsx";
+import { canvasBox, Changing, type DrawingNode, DrawingView, Reword, STEP } from "./Drawing.tsx";
 import { IconArt, mainHue, shown } from "../icon/art.tsx";
-import { drawingAt, drawingId } from "../model/drawings.ts";
+import { drawingAt, drawingId, textNow, type TextThere } from "../model/drawings.ts";
 import { wireLook } from "./wireLook.ts";
 
 type PartData = { part: ComponentInst; icon: IconDef; connectors: Connectors };
@@ -86,7 +94,8 @@ type Wire = Edge<WireData, "wire">;
 /** The path in the model of the whole port a handle stands for. */
 const handlePath = (model: StudioModel, nodeId: string, handle: string | null | undefined) => {
   const part = model.components.find((c) => c.name === nodeId);
-  return part ? pathOf(part, handle ?? "") : `${nodeId}.${handle ?? ""}`;
+  const port = portAt(handle ?? "");
+  return part ? pathOf(part, port) : `${nodeId}.${port}`;
 };
 
 /** The connectors as the plates draw them: a bus takes a wire at either end, as an acausal port does (the kit draws no
@@ -119,7 +128,11 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
     [part.class, part.name, icon],
   );
   const params = { ...part.defaults, ...part.params };
-  const art = part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={params} />;
+  const art = part.picture ? (
+    <BoardArt part={part} picture={part.picture} connectors={connectors} />
+  ) : (
+    part.art && <IconArt art={part.art} icon={icon} place={part.placement} params={{ ...part.words, ...params }} />
+  );
   const { dims, condition } = part;
   return (
     <>
@@ -139,6 +152,17 @@ function PartView({ id, data, selected }: NodeProps<PartNode>) {
 }
 
 const nodeTypes = { part: PartView, drawing: DrawingView };
+/** What a press on a part or a wire does. */
+type Presses = {
+  onNodeClick: NodeMouseHandler<CanvasNode>;
+  onNodeDoubleClick: NodeMouseHandler<CanvasNode>;
+  onEdgeClick: EdgeMouseHandler<Wire>;
+};
+// The overview's squares: the parts, as a frame round them would cover them. Kept between renders, or every square is
+// drawn again at each move of a part.
+const overviewFill = (n: CanvasNode) =>
+  n.type === "drawing" ? "transparent" : n.selected ? "var(--text)" : "var(--line-strong)";
+const overviewStroke = (n: CanvasNode) => (n.type === "drawing" ? "transparent" : "var(--line-strong)");
 const edgeTypes = { wire: WireEdge };
 
 /** The model's own graphics, for the canvas: under the parts, and with them for Fit to view. */
@@ -169,7 +193,7 @@ function drawingNodes({ diagram = [], drawn }: StudioModel, selection: string[])
 type Props = {
   api: StudioApi;
   actions: Actions;
-  classes: ClassIndex;
+  classes: Parts;
   onOpen(name: string): void /** A double-click: the component dialog. */;
   onEdit(name: string): void;
   /** Left false while another view is in front of it: its keys are off then. */
@@ -205,6 +229,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   } | null>(null);
   const [tool, setTool] = useState<"text" | "rect" | "line" | null>(null); // the diagram's own graphics: armed, then a press places it
   const flow = useReactFlow();
+  const store = useStoreApi<CanvasNode, Wire>();
   const root = useRef<HTMLDivElement>(null);
   const [wire, setWire] = useState<Connection | null>(null);
   const [quick, setQuick] = useState(false);
@@ -292,14 +317,28 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   const plates = useMemo(() => plated(model.connectors), [model.connectors]);
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [laid, relay] = useReducer((n: number) => n + 1, 0);
-  // the view is fitted once, to a model that opens with something on it; after that it is the user's. Asked for as soon as
-  // the canvas has the model's nodes, it is done before they show: a click on a part is where the part stays
+  // the view is fitted to a model that opens with something on it, and after an Arrange that pushed a drawing out of it;
+  // else it is the user's. Asked for as soon as the canvas has the model's nodes, the first is done before they show: a
+  // click on a part is where the part stays
   const fit = useRef({ of: "", due: false });
+  // of an Arrange pressed with all of the drawing in view: "asked" once it is written, "built" with nodes made of that
+  const arrangement = useRef<"" | "asked" | "built">("");
+  const allInView = useCallback(() => {
+    const { width, height, transform } = store.getState();
+    const [left, top, zoom] = transform;
+    const box = flow.getNodesBounds(flow.getNodes());
+    const [x, y] = [left + box.x * zoom, top + box.y * zoom];
+    return x >= -1 && y >= -1 && x + box.width * zoom <= width + 1 && y + box.height * zoom <= height + 1;
+  }, [flow, store]);
   useEffect(() => {
+    if (arrangement.current === "built") {
+      arrangement.current = "";
+      if (!allInView()) void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 200 });
+    }
     if (!fit.current.due || !nodes.length) return;
     fit.current.due = false;
     void flow.fitView({ padding: 0.25, maxZoom: 1 });
-  }, [nodes, flow]);
+  }, [nodes, flow, allInView]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
   useEffect(() => {
     // a node keeps its size: one without `measured` is hidden until measured again, and a double-click's second press
@@ -327,13 +366,14 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
           data: {
             part,
             icon: placedIcon(part),
-            connectors: isConnector(part) ? inside(plates, part) : plates,
+            connectors: inked(part.class, isConnector(part) ? inside(plates, part) : plates),
           },
         };
       }),
     ]);
     if (fit.current.of !== model.name)
       fit.current = { of: model.name, due: !!(model.components.length || model.diagram?.length) };
+    if (arrangement.current === "asked") arrangement.current = "built";
   }, [model, plates, selection, laid]);
 
   const edges = useMemo<Wire[]>(() => {
@@ -355,8 +395,16 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       const off = (part: string) => model.components.find((p) => p.name === part)?.condition?.on === false;
       const { kind, color } = wireLook(model, plates, a, b);
       // u[2] of an array port (a loop's u[i]) is drawn to the port u, and a bus's signal to the bus
-      const sourceHandle = portOf(model, a)?.port.id ?? pa.port.replace(/\[[^\]]*\]$/, "");
-      const targetHandle = portOf(model, b)?.port.id ?? pb.port.replace(/\[[^\]]*\]$/, "");
+      const points = c.points && (flipped ? [...c.points].reverse() : c.points);
+      // of a pin that a board has twice, the one nearest to where the wire comes from
+      const handle = (path: string, own: string, other: string, next?: WirePoint) => {
+        const port = portOf(model, path)?.port.id ?? split(path).port.replace(/\[[^\]]*\]$/, "");
+        const part = model.components.find((p) => p.name === own);
+        const from = model.components.find((p) => p.name === other)?.placement;
+        return part ? nearestPlace(part, port, next ?? [from?.x ?? 0, from?.y ?? 0]) : port;
+      };
+      const sourceHandle = handle(a, pa.part, pb.part, points?.[0]);
+      const targetHandle = handle(b, pb.part, pa.part, points?.at(-1));
       // wires share a line out of a port only where they are of the same element, or the same signal
       const named = (path: string, part: string, handle: string) =>
         path === handlePath(model, part, handle) ? undefined : path;
@@ -370,7 +418,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
         targetHandle,
         selected: wire?.a === c.a && wire.b === c.b,
         data: {
-          ...(c.points ? { points: flipped ? [...c.points].reverse() : c.points } : {}),
+          ...(points ? { points } : {}),
           wire: c,
           flipped,
           kind,
@@ -384,7 +432,6 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     return out;
   }, [model, plates, wire]);
   // --- interaction ---
-  const store = useStoreApi<CanvasNode, Wire>();
   const onNodesChange = useCallback(
     (changes: NodeChange<CanvasNode>[]) => setNodes((n) => applyNodeChanges(changes, n)),
     [],
@@ -408,6 +455,10 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     if (!cls) return;
     if (locked) return void (e.preventDefault(), actions.say(api.readOnly!, true));
     e.preventDefault();
+    // an example, a partial model, a type (#170): in the Library to be opened; a connector of an Interfaces package is
+    // one of the parts, and placed
+    if (opensOnly(cls) && !classes.names.includes(cls))
+      return actions.say(say("articula.msg.not-a-part", { cls: short(cls) }).title, true);
     const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     place(cls, { x: snap(p.x), y: snap(p.y) }, true);
   };
@@ -432,7 +483,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   const wireOf = (id?: string) => edges.find((e) => e.id === id);
   const check = (c: NamedConnection, origin?: WireOrigin) => {
     // let go on the port it was pulled from: the pull is given up, with no words
-    if (c.source === c.target && c.sourceHandle === c.targetHandle) return "";
+    if (c.source === c.target && portAt(c.sourceHandle ?? "") === portAt(c.targetHandle ?? "")) return "";
     const moved = wireOf(origin?.moved);
     const [a, b] = moved ? movedEnds(moved, c) : ends(c);
     // the wire whose end is moved is not in the way of where it goes
@@ -453,6 +504,12 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     if (instead) void actions.wire(a, b, undefined, instead);
     else void api.connect(a, b).then((why) => actions.say(why ?? "", !!why));
   };
+  /** Where a wire ends on a port: the middle of its handle. */
+  const endAt = (part: string, handle?: string | null): [number, number] => {
+    const { positionAbsolute: at, handleBounds } = flow.getInternalNode(part)!.internals;
+    const on = [...(handleBounds?.source ?? []), ...(handleBounds?.target ?? [])].find((h) => h.id === handle)!;
+    return [Math.round(at.x + on.x + on.width / 2), Math.round(at.y + on.y + on.height / 2)];
+  };
   const wires = useCanvasWires<Wire>({
     edges,
     wire: ({ data }) => ({
@@ -467,7 +524,13 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     locked,
     make: (c, origin) => join(...ends(c), { branch: wireOf(origin?.branchOf)?.data?.wire }),
     move: (edge, c) => join(...movedEnds(edge, c), { instead: edge.data!.wire }),
-    bend: ({ data }, bends) => actions.bend(data!.wire, data!.flipped ? [...bends].reverse() : bends),
+    // The kit says the corners between the ports. The class's Line has the ports at its ends too: read without them, its
+    // first and last corner would pass for them
+    bend: ({ data, source, sourceHandle, target, targetHandle }, bends) => {
+      const corners = bends.map(([x, y]): [number, number] => [snap(x), snap(y)]);
+      const line = [endAt(source, sourceHandle), ...corners, endAt(target, targetHandle)];
+      return actions.bend(data!.wire, data!.flipped ? line.reverse() : line);
+    },
     remove: ({ data }) => {
       setWire(null);
       void actions.remove([], [data!.wire]);
@@ -487,7 +550,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     (to: (now: Placement) => Partial<Placement>) =>
       actions.move(
         model.components
-          .filter((c) => selection.includes(c.name))
+          .filter((c) => selection.includes(c.name) && !c.picture) // a board's drawing doesn't turn
           .map((part) => [part.name, { ...part.placement, ...to(part.placement) }]),
       ),
     [selection, model.components, actions],
@@ -535,23 +598,141 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     front,
   );
 
-  // the text of the diagram that is reworded, for as long as it is that one, and says that
-  const [held, setHeld] = useState<{ id: string; words?: string } | null>(null);
-  const rewording = held && model.drawn?.[drawingAt(held.id)!] === held.words ? held.id : null;
+  // the text of the diagram that is typed over. The field is the person's until Enter, Escape or a press elsewhere:
+  // it doesn't go with a reading of the class that moves the text, words it anew or doesn't have it
+  const [held, setHeld] = useState<(TextThere & { model: string; key: number }) | null>(null);
+  const opened = useRef(0);
+  const here = held?.model === model.name ? textNow(model, held) : undefined;
+  if (held && held.model !== model.name) setHeld(null);
+  else if (held && here && (here.at !== held.at || here.words !== held.words)) setHeld({ ...held, ...here });
+  const rewording = here ? drawingId(here.at) : null;
+  const reword = (mine: number, text: string | null) => {
+    // the field stays until the model says the new words, so that the old ones don't show again
+    const close = () => setHeld((now) => (now?.key === mine ? null : now));
+    if (text === null) return close();
+    if (here) return void actions.redraw(here.at, { text }).finally(close);
+    actions.say(say("articula.msg.draw-gone", { name: "that drawing" }).title, true);
+    close();
+  };
+  /** Where the field stands: the middle of the text, with its node where a drag has it by now. */
+  const fieldAt = (g: ArtGraphic): Xy => {
+    const box = canvasBox(g);
+    const { x, y } = nodes.find((n) => n.id === rewording)?.position ?? { x: box.left, y: box.top };
+    return [x + box.width / 2, y + box.height / 2];
+  };
+  // Arrange (the Edit menu, Ctrl K and the stage's key): the diagram as it is drawn, and what that changes of the class
+  const arranging = useRef(() => {});
+  arranging.current = () => {
+    if (locked || !front) return;
+    const zoom = flow.getZoom();
+    const blocks = model.components.flatMap((part): Drawn["blocks"][number][] => {
+      const node = flow.getInternalNode(part.name);
+      const shown = root.current?.querySelector(`.react-flow__node[data-id="${CSS.escape(part.name)}"]`);
+      const plate = shown?.querySelector(".plate");
+      const { width, height } = node?.measured ?? {};
+      if (!node || !shown || !plate || !width || !height) return [];
+      const { x, y } = node.internals.positionAbsolute;
+      const [box, card] = [shown.getBoundingClientRect(), plate.getBoundingClientRect()];
+      const { source, target } = node.internals.handleBounds ?? {};
+      // a port of no direction is a source and a target in one place: it is one port
+      const ports = new Map(
+        [...(source ?? []), ...(target ?? [])].map((h) => [
+          h.id!,
+          {
+            id: h.id!,
+            side: h.position,
+            x: Math.round(h.x + h.width / 2),
+            y: Math.round(h.y + h.height / 2),
+          },
+        ]),
+      );
+      return [
+        {
+          id: part.name,
+          x: Math.round(x),
+          y: Math.round(y),
+          width: Math.round(width),
+          height: Math.round(height),
+          card: {
+            x: Math.round((card.left - box.left) / zoom),
+            width: Math.round(card.width / zoom),
+            height: Math.round(card.height / zoom),
+          },
+          ports: [...ports.values()],
+        },
+      ];
+    });
+    // a part not measured yet: nothing is arranged round a part that isn't there
+    if (blocks.length < model.components.length) return;
+    const plan = arrangePlan(model, {
+      blocks,
+      wires: edges.map((e) => ({
+        id: e.id,
+        source: e.source,
+        sourceHandle: e.sourceHandle ?? "",
+        target: e.target,
+        targetHandle: e.targetHandle ?? "",
+        wire: e.data!.wire,
+        flipped: e.data!.flipped,
+      })),
+    });
+    if (!plan) return;
+    const whole = allInView();
+    void actions.arrange(plan).then(() => {
+      if (!whole) return;
+      arrangement.current = "asked";
+      relay();
+    });
+  };
+  useEffect(() => {
+    const on = () => arranging.current();
+    addEventListener("articula:arrange", on);
+    return () => removeEventListener("articula:arrange", on);
+  }, []);
   const changing = useMemo(
     () => ({
       locked,
       open: !locked && selection.length === 1 && drawingAt(selection[0]!) !== null ? selection[0]! : null,
       rewording,
       reshape: (id: string, points: Xy[]) => actions.redraw(drawingAt(id)!, { points }),
-      // the field stays until the model says the new words, so that the old ones don't show again
-      reword: (id: string, text: string | null) =>
-        void (text === null ? Promise.resolve() : actions.redraw(drawingAt(id)!, { text })).finally(() =>
-          setHeld(null),
-        ),
     }),
     [locked, selection, rewording, actions],
   );
+
+  // React Flow hands these to every part and wire: one that is new at a render draws them all again, at each move of a
+  // dragged part. So they stay the same, and read what the last render had
+  const pressed = useRef<Presses>(null!);
+  pressed.current = {
+    onNodeClick: (e, n) => {
+      // the store is the one source of what is selected; a click says what changes
+      setWire(null);
+      api.select(
+        e.ctrlKey || e.metaKey
+          ? selection.includes(n.id)
+            ? selection.filter((s) => s !== n.id)
+            : [...selection, n.id]
+          : [n.id],
+      );
+      if (n.type === "part") onOpen(n.id);
+    },
+    onNodeDoubleClick: (_, n) => {
+      if (n.type === "part") return onEdit(n.id);
+      const at = drawingAt(n.id);
+      const words = at === null ? undefined : model.drawn?.[at];
+      if (locked || words === undefined || n.data.g.t !== "Text") return;
+      setHeld({ at: at!, words, g: n.data.g, model: model.name, key: ++opened.current });
+    },
+    onEdgeClick: (_, e) => {
+      const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
+      setWire(c ?? null);
+      api.select([]);
+    },
+  };
+  const [presses] = useState<Presses>(() => ({
+    onNodeClick: (e, n) => pressed.current.onNodeClick(e, n),
+    onNodeDoubleClick: (e, n) => pressed.current.onNodeDoubleClick(e, n),
+    onEdgeClick: (e, edge) => pressed.current.onEdgeClick(e, edge),
+  }));
 
   const selectedWire = wire ? `${wire.a} - ${wire.b}` : undefined;
   const latest = useRef(actions);
@@ -564,7 +745,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   return (
     <div
       ref={root}
-      className="canvas"
+      className={tool ? "canvas placing" : "canvas"}
       tabIndex={0}
       onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()}
       onDrop={onDrop}
@@ -585,27 +766,7 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
             nodesDraggable={!locked}
             proOptions={{ hideAttribution: true }}
             {...wires.flow}
-            onNodeClick={(e, n) => {
-              // the store is the one source of what is selected; a click says what changes
-              setWire(null);
-              api.select(
-                e.ctrlKey || e.metaKey
-                  ? selection.includes(n.id)
-                    ? selection.filter((s) => s !== n.id)
-                    : [...selection, n.id]
-                  : [n.id],
-              );
-              if (n.type === "part") onOpen(n.id);
-            }}
-            onNodeDoubleClick={(_, n) => {
-              if (n.type === "part") onEdit(n.id);
-              else if (!locked && n.data.g.t === "Text") setHeld({ id: n.id, words: model.drawn?.[drawingAt(n.id)!] });
-            }}
-            onEdgeClick={(_, e) => {
-              const c = model.connections.find((w) => `${w.a}|${w.b}` === e.id);
-              setWire(c ?? null);
-              api.select([]);
-            }}
+            {...presses}
             onPaneClick={(e) => {
               if (tool) {
                 // T, ▭ or ╱ armed: the press places it
@@ -640,11 +801,8 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
               pannable
               zoomable
               ariaLabel="Overview of the diagram: click or drag to move the view"
-              // the parts: a frame round them would cover them
-              nodeColor={(n) =>
-                n.type === "drawing" ? "transparent" : n.selected ? "var(--text)" : "var(--line-strong)"
-              }
-              nodeStrokeColor={(n) => (n.type === "drawing" ? "transparent" : "var(--line-strong)")}
+              nodeColor={overviewFill}
+              nodeStrokeColor={overviewStroke}
               nodeStrokeWidth={3}
               nodeBorderRadius={2}
               maskColor="var(--surface-float)"
@@ -681,6 +839,17 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
                 </Key>
               ))}
             </Panel>
+            {held && (
+              // beside the nodes: a reading that leaves out its node, or numbers it anew, leaves the field as it is
+              <EdgeLabelRenderer>
+                <Reword
+                  key={held.key}
+                  g={here?.g ?? held.g}
+                  at={fieldAt(here?.g ?? held.g)}
+                  onDone={(words) => reword(held.key, words)}
+                />
+              </EdgeLabelRenderer>
+            )}
           </ReactFlow>
         </CanvasWires>
       </Changing.Provider>
@@ -752,7 +921,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       )}
       {quick && (
         <QuickAdd
+          omc={api.omc}
           index={classes}
+          model={model?.name}
           wire={selectedWire}
           plan={plan}
           onPlace={place}

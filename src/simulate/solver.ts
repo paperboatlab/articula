@@ -2,6 +2,7 @@
 // kept per model in localStorage, or in the model itself (articula#111): `experiment(…)` and
 // `__OpenModelica_simulationFlags(…)`, as OMEdit keeps them.
 
+import { writeStored } from "@paperboatlab/ui";
 import { say } from "../messages.ts";
 import { isOtherFile } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
@@ -173,17 +174,11 @@ export async function readSetup(call: (expr: string) => Promise<string>, model: 
   return out;
 }
 
-/** The most output intervals a model gets from its experiment(…) alone. */
-const MOST = 10_000;
-
 /** A setup from the model's annotations, over `base`; null when the model has neither. */
 export function fromAnnotations(base: SolverChoice, read: ModelSetup): { solver: SolverChoice; stop?: number } | null {
   if (!read.experiment && !read.flags) return null;
   const { stop, ...given } = read.experiment ?? {};
   if (base.browser) return { solver: base, stop };
-  // Some of the library's examples ask for 200000 intervals and more: with their hundreds of variables neither the
-  // server nor the page holds such a run. An experiment alone gets as many as they hold; a setup that was kept, all.
-  if (given.intervals && !read.flags) given.intervals = Math.min(given.intervals, MOST);
   const v: SolverChoice = { ...base, ...given };
   const { s, gbm, gbctrl } = read.flags ?? {};
   // GBODE at a constant step with a method of the list (what forOmc sends): that method
@@ -325,7 +320,7 @@ export function loadSolver(model: string): SolverChoice {
 }
 
 export function saveSolver(model: string, v: SolverChoice): void {
-  localStorage.setItem(key(model), JSON.stringify(v));
+  writeStored(key(model), v);
 }
 
 /** The dock's one-line summary: "DASSL · 1e-6". */

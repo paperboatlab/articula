@@ -16,7 +16,7 @@ import {
   type useToasts,
 } from "@paperboatlab/ui";
 import type { DocStates, EditorSettings } from "@paperboatlab/ui/editor";
-import type { FileHistory } from "@paperboatlab/ui/files";
+import type { FileHistory, TreeDrops } from "@paperboatlab/ui/files";
 import type { SharedHub, SharedSettings, Workspace as Place } from "@paperboatlab/ui/workspace";
 import {
   type Dispatch,
@@ -31,7 +31,7 @@ import type { Dragged } from "../boards/cards.ts";
 import { ComponentDialog } from "../component/ComponentDialog.tsx";
 import { ComponentPopover } from "../component/index.tsx";
 import { IconEditorProvider } from "../icon/editor.tsx";
-import type { ClassIndex } from "../library/classIndex.ts";
+import type { Parts } from "../library/found.ts";
 import { ExtendDialog } from "../library/LibraryClass.tsx";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import { RunNotch } from "../notch/index.tsx";
@@ -52,7 +52,8 @@ import { FIGURE_MIN, GUTTER, SIMULATE_W, STAGE_MIN } from "./layout.ts";
 import type { NewClassSpec } from "./newClass.ts";
 import { NewClassSheet } from "./NewClassSheet.tsx";
 import type { Nested, RailTab } from "./Rail.tsx";
-import { StageView, type StageViewProps } from "./StageView.tsx";
+import { OpenTabs, StageView, type StageViewProps } from "./StageView.tsx";
+import { isLib } from "./strip.ts";
 import type { LibTab } from "./strip.ts";
 import type { TrashList } from "./trash.ts";
 import type { Doc, GitState, Workspace, WorkspaceEntry } from "./workspace.ts";
@@ -61,6 +62,7 @@ export type WorkbenchProps = {
   actions: Actions;
   added: RefObject<AddedPart[]>;
   api: StudioApi | null;
+  arrange: StageViewProps["arrange"];
   banner: JSX.Element | null;
   canExport: boolean;
   changed: number;
@@ -68,7 +70,7 @@ export type WorkbenchProps = {
   checkMarks: Record<string, boolean>;
   checkable: Record<string, number>;
   checking: boolean;
-  classes: ClassIndex;
+  classes: Parts;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
   coming: StageViewProps["coming"];
@@ -85,6 +87,7 @@ export type WorkbenchProps = {
   exportWhy: string;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
   extending: { cls: string; as: "copy" | "extend" } | null;
+  drops: TreeDrops | undefined;
   fileSteps: FileHistory;
   /** The figure of the open run is there; its width, dragged on the gutter to the stage, and the one it has at first. */
   figure: boolean;
@@ -170,6 +173,7 @@ export type WorkbenchProps = {
   panelSide: PanelSide;
   onPanelSide: (side: PanelSide) => void;
   show: ReturnType<typeof useToasts>["show"];
+  dismiss: ReturnType<typeof useToasts>["dismiss"];
   shown: "light" | "dark";
   shownDocs: Doc[];
   simSlot: HTMLElement | null;
@@ -196,6 +200,7 @@ export function Workbench(o: WorkbenchProps) {
     actions,
     added,
     api,
+    arrange,
     banner,
     canExport,
     changed,
@@ -223,6 +228,7 @@ export function Workbench(o: WorkbenchProps) {
     figure,
     figureW,
     figureWidth,
+    drops,
     fileSteps,
     fileWords,
     filesW,
@@ -298,6 +304,7 @@ export function Workbench(o: WorkbenchProps) {
     panelSide,
     onPanelSide,
     show,
+    dismiss,
     shown,
     shownDocs,
     simSlot,
@@ -328,6 +335,7 @@ export function Workbench(o: WorkbenchProps) {
           checkAll,
           checkMarks,
           checkable,
+          drops,
           duplicate,
           fileSteps,
           filesW,
@@ -373,17 +381,46 @@ export function Workbench(o: WorkbenchProps) {
         <div className="mid bay empty-bay">
           {banner}
           <main className="panel stage" aria-label="No model open" data-focus data-help={HELP.stage}>
-            <p className="stage-empty" role="status">
-              {fileWords ? (
-                <span className="stage-opening">
-                  <Spinner size={16} />
-                  {fileWords.say}
-                  <span className="mono">{fileWords.detail}</span>
-                </span>
-              ) : (
-                <span>No model open: pick one in Files, or New model ({describe("Ctrl N")}).</span>
-              )}
-            </p>
+            {strip.some(isLib) && (
+              <OpenTabs
+                {...{
+                  actions,
+                  closeDocuments,
+                  current,
+                  docMenu,
+                  docs,
+                  editor,
+                  keep,
+                  libClass,
+                  markOf,
+                  model,
+                  omc,
+                  openDocument,
+                  openFile,
+                  pinned,
+                  preview,
+                  setExtending,
+                  setShownLib,
+                  shown,
+                  shownDocs,
+                  strip,
+                  textDirty,
+                }}
+              />
+            )}
+            {!libClass && (
+              <p className="stage-empty" role="status">
+                {fileWords ? (
+                  <span className="stage-opening">
+                    <Spinner size={16} />
+                    {fileWords.say}
+                    <span className="mono">{fileWords.detail}</span>
+                  </span>
+                ) : (
+                  <span>No model open: pick one in Files, or New model ({describe("Ctrl N")}).</span>
+                )}
+              </p>
+            )}
           </main>
         </div>
       ) : (
@@ -420,6 +457,7 @@ export function Workbench(o: WorkbenchProps) {
                   <StageView
                     {...{
                       actions,
+                      arrange,
                       fail,
                       api,
                       classes,
@@ -521,6 +559,7 @@ export function Workbench(o: WorkbenchProps) {
                   setLastRun,
                   setShapeRun,
                   show,
+                  dismiss,
                   shownDocs,
                   simSlot,
                   simWidth,

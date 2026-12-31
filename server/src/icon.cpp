@@ -1041,6 +1041,14 @@ std::optional<bool> shown_by_default(Omc& omc, const std::string& cls, const jso
 
 }  // namespace
 
+std::vector<OmValue> icon_layers(Omc& omc, const std::string& cls) {
+  ensure_msl_if_needed(omc, cls);
+  std::set<std::string> visited;
+  std::vector<OmValue> layers;
+  collect_icon_hierarchy(omc, cls, visited, layers);
+  return layers;
+}
+
 std::string class_graphics(Omc& omc, const std::string& cls, const std::string& layer) {
   const std::string said = omc.call("getModelInstanceAnnotation(" + cls + ", {" + quote(layer) + "})");
   if (trim(said).empty()) return "{}";  // omc has nothing to say of this class

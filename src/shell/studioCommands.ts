@@ -6,6 +6,7 @@ import {
   type Command,
   type Example,
   isEnabled,
+  keyWords,
   type MenuEntry,
   type Message,
   type NotchHandle,
@@ -23,10 +24,12 @@ import type { FileHistory } from "@paperboatlab/ui/files";
 import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
 import type { Boards } from "../boards/useBoards.ts";
-import type { ClassIndex } from "../library/classIndex.ts";
+import { partDrawn } from "../library/ClassArt.tsx";
+import { allParts, type Parts } from "../library/found.ts";
 import type { Offer } from "../library/examples.ts";
+import { sharedPage } from "../live/hub.ts";
 import { MAKE_WHY } from "../library/make.ts";
-import { partItems } from "../library/partItems.ts";
+import { classItems, partItems } from "../library/partItems.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioApi, StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
@@ -36,7 +39,7 @@ import { type PageState, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import { exportKinds, importKinds, type Run as TransferRun } from "../transfer/Transfer.tsx";
 import { articulaCommands, type Stage, type TextView } from "./commands.ts";
-import { f1Key, HELP, keyWords, openDocs } from "./docs.ts";
+import { f1Key, HELP, openDocs } from "./docs.ts";
 import { classAt } from "./f1.ts";
 import { type Guest, guestCommands, guestWhy } from "./guest.ts";
 import { omHelp } from "./help.ts";
@@ -49,7 +52,7 @@ export type StudioCommandsOf = {
   boards: Boards;
   chosenFiles: string[];
   /** The library's parts, by their full names (quick add's list). */
-  classes: ClassIndex;
+  classes: Parts;
   closeDocuments: (asked: string[], autosave?: boolean) => Promise<void>;
   closePlace: () => void;
   current: string | null;
@@ -79,6 +82,8 @@ export type StudioCommandsOf = {
   openExample: (id: string) => Promise<void>;
   openFile: () => void;
   openHelp: (query: string) => void;
+  /** A library class read-only, in a tab of its own. */
+  openLib: (lib: { cls: string }) => void;
   openNewClass: (entry?: WorkspaceEntry) => void;
   openSettings: (page: string) => void;
   openSwitcher: () => void;
@@ -151,6 +156,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
     openExample,
     openFile,
     openHelp,
+    openLib,
     openNewClass,
     openSettings,
     openSwitcher,
@@ -268,6 +274,19 @@ export function useStudioCommands(o: StudioCommandsOf) {
     consoleShown: state.console.shown,
     messagesShown: state.console.shown && state.console.tab === "messages",
     running,
+    // only what a person sees is moved, so the Diagram has to be what is shown
+    arrangeWhy: !model
+      ? "open a model first"
+      : (api?.readOnly ??
+        (running
+          ? "a simulation is running"
+          : boards.on
+            ? "go back to the model to arrange it"
+            : stageView !== "diagram"
+              ? "open the Diagram first"
+              : !model.components.length
+                ? "the model has no parts"
+                : "")),
     stages: stageOptions,
     stage: stageView,
     text: textView,
@@ -318,6 +337,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
       },
       undo: actions.undo,
       redo: actions.redo,
+      arrange: () => window.dispatchEvent(new Event("articula:arrange")),
       check: () => void runCheck(),
       flat: () => work(() => showText("flat")),
       messages: () => openConsole("messages"),
@@ -342,20 +362,16 @@ export function useStudioCommands(o: StudioCommandsOf) {
       about: () => openDialog("about"),
       keep,
       openExample: (id) => void openExample(id),
-      offerExample: (e) =>
-        offerExample({
-          id: e.id,
-          name: e.name,
-          pkg: e.package!,
-          version: e.version ?? undefined,
-          index: e.index ?? undefined,
-        }),
+      offerExample,
       files: () => work(showFiles),
       switchApp: openSwitcher,
       make: () => setMaking(chosenFiles),
     },
   });
-  const commands: Command[] = [...guestCommands(own, guest), ...shot.commands].map((c) => {
+  // a shared hub's page: File › Sign out of shared hub
+  const signOut = sharedPage(globalThis.location?.pathname ?? "")?.signOutCommand;
+  const listed = [...guestCommands(own, guest), ...(signOut ? [signOut] : []), ...shot.commands];
+  const commands: Command[] = listed.map((c) => {
     // on the Board, Undo brings back the card that was removed last, and the model under it stays as it is
     if (boards.on && c.id === "undo")
       return {
@@ -400,22 +416,36 @@ export function useStudioCommands(o: StudioCommandsOf) {
     if (!model || !api) return;
     boards.close();
     setStageView("diagram");
-    void actions.place(cls).then((name) => name && api.select([name]));
+    void classes.read(cls).then(
+      () => actions.place(cls).then((name) => name && api.select([name])),
+      (e: Error) => actions.say(e.message, true),
+    );
   };
   const off = !model ? "open a model first" : api?.readOnly;
   const parts = useMemo<SearchItem[]>(
     () =>
       partItems(
-        classes.names,
+        allParts(classes.names, classes.found, model?.name),
         (cls) => add.current(cls),
         off === undefined ? undefined : { why: off, first: model ? undefined : "file.new" },
+        partDrawn(omc),
       ),
-    [classes.names, off, !model],
+    [classes.names, classes.found, model?.name, off, !model, omc],
+  );
+  const look = useRef<(cls: string) => void>(() => {});
+  look.current = (cls) => {
+    boards.close();
+    openLib({ cls });
+  };
+  const opened = useMemo<SearchItem[]>(
+    () => classItems(classes.open, (cls) => look.current(cls), partDrawn(omc)),
+    [classes.open, omc],
   );
   const searchItems = useMemo<SearchItem[]>(
     () => [
       ...commandRows(commands),
       ...parts,
+      ...opened,
       ...(workspace?.entries ?? [])
         .filter((e) => e.kind === "class")
         .map(
@@ -445,7 +475,7 @@ export function useStudioCommands(o: StudioCommandsOf) {
           }),
         ),
     ],
-    [boards.close, commands, parts, workspace],
+    [boards.close, commands, parts, opened, workspace],
   );
-  return { commands, helpProvider, searchItems, shot, textKeys };
+  return { commands, helpProvider, parts, searchItems, shot, textKeys };
 }

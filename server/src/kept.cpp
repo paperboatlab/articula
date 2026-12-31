@@ -4,14 +4,12 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
-#include <cstring>
 #include <exception>
 #include <fstream>
 #include <iostream>
-#include <limits>
+#include <memory>
 #include <optional>
 #include <set>
-#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -27,6 +25,7 @@
 
 #include "articula/said.hpp"
 #include "ops.hpp"
+#include "state.hpp"
 
 namespace articula {
 
@@ -48,10 +47,32 @@ std::string computer() {
 }
 #endif
 
-// What servers of this computer left that were killed: their folders are named after them. A home that several computers
-// share has other computers' too, and whether those run can't be told here.
-void clear_left(const fs::path& runs) {
-  const std::string own = computer() + "-";
+// A spool's name holds a-z, 0-9, - and _ alone.
+std::string plain(std::string name) {
+  for (char& c : name) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '-';
+  }
+  return name;
+}
+
+// What this computer's spools are named by, but for the server's number.
+std::string spool_of_computer() { return "articula-" + plain(computer()).substr(0, 40) + "-"; }
+
+// Where every app's kept runs are.
+fs::path spools() { return paperboat_home() / "cache" / "pbr" / "spool"; }
+
+std::uintmax_t folder_bytes(const fs::path& folder) {
+  std::error_code ec;
+  std::uintmax_t out = 0;
+  for (fs::recursive_directory_iterator at(folder, ec), end; !ec && at != end; at.increment(ec))
+    if (at->is_regular_file(ec)) out += at->file_size(ec);
+  return out;
+}
+
+// What servers of this computer left that were killed: their folders are named after them, `own` and their number. A
+// home that several computers share has other computers' too, and whether those run can't be told here.
+void clear_left(const fs::path& runs, const std::string& own) {
   std::error_code ec;
   std::vector<fs::path> left;
   for (const auto& entry : fs::directory_iterator(runs, ec)) {
@@ -81,100 +102,15 @@ Values values_in(const json& result) {
           }};
 }
 
-// A run's file: a line of JSON, then its columns one after the other, 8 bytes for each row as this computer has them.
-// The line is what `simulate` answered but for the curves, with `at`: for each of `names` the column it is in, or [value]
-// when it never changes. Two names of the same curve, which models have many of, share a column; column 0 is the time.
-// The columns start at the next multiple of 8 after the line.
-struct Written {
-  std::uintmax_t bytes = 0;
-  std::size_t rows = 0;
-};
-
-std::uintmax_t columns_at(std::size_t line) { return (line + 1 + 7) / 8 * 8; }
-
-bool same_bytes(const Column& a, const Column& b) {
-  return a.size() == b.size() && (a.empty() || !std::memcmp(a.data(), b.data(), a.size() * sizeof(double)));
-}
-
-// `full`: hears the file's size when the disk doesn't take it, and then it is written once more.
-Written write_run(const fs::path& file, const json& result, const Values& values,
-                  const std::function<void(std::uintmax_t)>& full = {}) {
-  const json names = result.value("names", json::array());
-  json head = json::object();
-  for (const auto& [key, value] : result.items())
-    if (key != "t" && key != "series") head[key] = value;
-  std::vector<std::size_t> columns{0};                             // of `values`, those that are written
-  std::unordered_map<std::size_t, std::vector<std::size_t>> seen;  // of `columns`, by their bytes' hash
-  json at = json::array();
-  for (std::size_t i = 0; i < names.size(); ++i) {
-    const Column v = values.column(i + 1);
-    const std::string_view bytes(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(double));
-    if (!v.empty() &&
-        std::ranges::all_of(v, [&](double x) { return x == v[0] || (std::isnan(x) && std::isnan(v[0])); })) {
-      at.push_back(json::array({number(v[0])}));
-      continue;
-    }
-    auto& same = seen[std::hash<std::string_view>{}(bytes)];
-    const auto it = std::ranges::find_if(same, [&](std::size_t c) { return same_bytes(values.column(columns[c]), v); });
-    if (it != same.end()) {
-      at.push_back(*it);
-      continue;
-    }
-    same.push_back(columns.size());
-    at.push_back(columns.size());
-    columns.push_back(i + 1);
-  }
-  head["at"] = std::move(at);
-  head["rows"] = values.rows;
-  const std::string line = head.dump(-1, ' ', false, json::error_handler_t::replace);
-  const std::uintmax_t bytes = columns_at(line.size()) + columns.size() * values.rows * sizeof(double);
-  const auto write = [&] {
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out << line << '\n' << std::string(columns_at(line.size()) - line.size() - 1, ' ');
-    for (const std::size_t column : columns) {
-      const Column v = values.column(column);
-      out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(double)));
-    }
-    out.close();
-    if (out) return true;
-    std::error_code ec;
-    fs::remove(file, ec);
-    return false;
-  };
-  bool written = write();
-  if (!written && full) full(bytes), written = write();
-  if (!written) throw say("articula.msg.run-not-kept", {{"folder", file.parent_path().string()}});
-  return {bytes, values.rows};
-}
-
-// The curves of a run's file, which is open, after its first line of `length` bytes.
-Values values_in(const std::shared_ptr<std::ifstream>& in, const json& head, std::size_t length) {
-  const std::size_t rows = head.at("rows").get<std::size_t>();
-  return {rows, [in, rows, at = head.at("at"), start = columns_at(length)](std::size_t column, std::size_t from,
-                                                                           std::size_t count, double* to) {
-            std::size_t kept = 0;  // the column in the file
-            if (column) {
-              const json& one = at.at(column - 1);
-              if (one.is_array()) {
-                std::fill_n(to, count, number(one[0]));
-                return;
-              }
-              kept = one.get<std::size_t>();
-            }
-            in->seekg(static_cast<std::streamoff>(start + (kept * rows + from) * sizeof(double)));
-            in->read(reinterpret_cast<char*>(to), static_cast<std::streamsize>(count * sizeof(double)));
-            if (!*in) throw say("articula.msg.run-gone");
+// The same, copied out of `result`, which is gone by the time they are written.
+Values copied_from(const json& result) {
+  const Values in = values_in(result);
+  const auto all = std::make_shared<std::vector<Column>>();
+  const std::size_t width = result.value("names", json::array()).size() + 1;
+  for (std::size_t c = 0; c < width; ++c) all->push_back(in.column(c));
+  return {in.rows, [all](std::size_t column, std::size_t from, std::size_t count, double* to) {
+            std::copy_n(all->at(column).begin() + static_cast<std::ptrdiff_t>(from), count, to);
           }};
-}
-
-// The first line of a run's file, which is open, and its curves.
-std::pair<json, Values> open_run(const std::shared_ptr<std::ifstream>& in) {
-  std::string line;
-  std::getline(*in, line);
-  json head = json::parse(line, nullptr, false);
-  if (!*in || !head.is_object()) throw say("articula.msg.run-gone");
-  Values values = values_in(in, head, line.size());
-  return {std::move(head), std::move(values)};
 }
 
 // What the list says of a run's failure.
@@ -196,9 +132,7 @@ json values_of(const json& parameters, const std::vector<std::string>& hand) {
   return out;
 }
 
-// What a pinned run's .toml holds of the run's result, and what its file here has of that beside the curves.
-constexpr const char* kBeside[] = {"over", "parameters", "failure", "messages", "said", "shapes"};
-
+// What a pinned run says of the run's result, and what its file here has of that beside the curves (kBeside).
 json more_of(json& about) {
   json more = json::object();
   for (const char* key : kBeside)
@@ -263,8 +197,10 @@ void give_names(json& result, const json& names) {
   if (!units.empty()) result["units"] = std::move(units);
 }
 
-// The rows that a picture `points` across shows of `v`: in each stretch the least and the greatest.
+// The rows that a picture `points` across shows of `v`: in each stretch the least and the greatest; none of one that
+// never changes, which has no turns.
 void add_turns(std::set<std::size_t>& rows, const Column& v, std::size_t points) {
+  if (std::ranges::all_of(v, [&](double x) { return x == v[0] || (std::isnan(x) && std::isnan(v[0])); })) return;
   const auto less = [](double a, double b) { return std::isnan(b) ? !std::isnan(a) : a < b; };  // no number: last
   const auto more = [](double a, double b) { return std::isnan(b) ? !std::isnan(a) : a > b; };
   for (std::size_t p = 0; p < points; ++p) {
@@ -276,33 +212,50 @@ void add_turns(std::set<std::size_t>& rows, const Column& v, std::size_t points)
   }
 }
 
-// `vars`: null for all of the run. `points`: 0 for the page's rows, or `all` of them. `about`: with `vars`, what the
-// run is about too.
-json read_run(const std::shared_ptr<std::ifstream>& in, const json& vars, std::size_t points, bool about, bool all) {
-  auto [head, values] = open_run(in);
-  const std::size_t rows = values.rows;
-  std::optional<std::set<std::string>> wanted;
-  if (vars.is_array()) {
-    wanted.emplace();
-    for (const json& name : vars)
-      if (name.is_string()) wanted->insert(name.get<std::string>());
+// The variables of `names` that a run's 3D view draws from: its shapes say each value as a number or a variable's name.
+void named_in(const json& value, const std::set<std::string>& names, std::set<std::string>& out) {
+  if (value.is_string()) {
+    if (const auto it = names.find(value.get_ref<const std::string&>()); it != names.end()) out.insert(*it);
+  } else if (value.is_structured()) {
+    for (const json& one : value) named_in(one, names, out);
   }
-  const auto asked = [&](std::size_t i) { return !wanted || wanted->contains(head["names"][i].get<std::string>()); };
+}
+
+// What a run's results file holds beside the curves. `more`: of a pinned one, what its .pbr, or its .toml of the form
+// before, says of the run; the file of a kept one has it as a part (run_file.hpp).
+Stored stored_in(const fs::path& file, std::size_t rows, json more) {
+  if (std::error_code ec; fs::is_directory(file, ec)) {
+    std::ifstream in(file / kRunPart, std::ios::binary);
+    json head = json::parse(in, nullptr, false);
+    if (!head.is_object()) throw say("articula.msg.run-gone");
+    std::vector<std::string> ids = column_ids(head.value("names", json::array()));
+    return {std::move(head), std::move(ids), rows};
+  }
+  Stored out = Pins::read_copy(file);
+  if (const auto names = more.find("names"); names != more.end()) give_names(out.head, *names), more.erase(names);
+  if (more.is_object()) out.head.update(more);  // nothing, of one that was pinned since the folder opened
+  return out;
+}
+
+// `rows`: those of the run; `whole`: its head too. `wanted`: the curves to answer, which `values` has.
+json answer_of(const json& head, const Values& values, const std::set<std::string>& wanted, bool whole,
+               std::size_t points, bool about) {
+  const std::size_t rows = values.rows;
+  const json names = head.value("names", json::array());
+  const auto asked = [&](std::size_t i) { return wanted.contains(names[i].get<std::string>()); };
   std::vector<std::size_t> some;  // the rows to answer, when not all
   if (points && rows > 2 * points) {
     std::set<std::size_t> turns{0, rows - 1};
-    for (std::size_t i = 0; i < head["names"].size(); ++i)
-      if (asked(i) && !head["at"][i].is_array()) add_turns(turns, values.column(i + 1), points);
+    for (std::size_t i = 0; i < names.size(); ++i)
+      if (asked(i)) add_turns(turns, values.column(i + 1), points);
     some.assign(turns.begin(), turns.end());
-  } else if (!points && !all) some = page_rows(rows);
+  } else if (!points) some = page_rows(rows);
   json series = json::object();
-  for (std::size_t i = 0; i < head["names"].size(); ++i)
-    if (asked(i)) series[head["names"][i].get<std::string>()] = picked(values, i + 1, some);
+  for (std::size_t i = 0; i < names.size(); ++i)
+    if (asked(i)) series[names[i].get<std::string>()] = picked(values, i + 1, some);
   json out = json::object();
-  if (!wanted) {
+  if (whole) {
     out = head;
-    out.erase("at");
-    out.erase("rows");
   } else if (about) {
     for (const char* key : {"names", "parameters", "units"})
       if (head.contains(key)) out[key] = head[key];
@@ -325,10 +278,60 @@ void for_the_folder(json& shape) {
   shape["box"] = "it was a file of the computer that pinned the run";
 }
 
+// Takes out of a run's `names` and `units` what OpenModelica made for itself (omc_own), and answers its values without
+// those: a results file holds no more than a page is told of.
+Values without_own(json& head, Values values) {
+  const json all = head.value("names", json::array());
+  json names = json::array();
+  std::vector<std::size_t> which{0};
+  for (std::size_t i = 0; i < all.size(); ++i)
+    if (const std::string name = all[i].get<std::string>(); !omc_own(name))
+      names.push_back(name), which.push_back(i + 1);
+    else if (head.contains("units")) head["units"].erase(name);
+  head["names"] = std::move(names);
+  return only_columns(std::move(values), std::move(which));
+}
+
 // Whose run it is.
 const std::string& of(const Kept::About& about) { return about.file.empty() ? about.model : about.file; }
 
+// A pinned run that is in the folder again says where its model is now. It stays pinned when that can't be written.
+void follow_now(const Pins& pins, const fs::path& pin, const std::string& file, const std::string& model,
+                const fs::path& scratch, std::mutex& reading) {
+  if (file.empty()) return;
+  try {
+    pins.follow(pin, file, model, scratch, &reading);
+  } catch (const std::exception& e) {
+    std::cerr << "articula: a pinned run still has its old file's name: " << e.what() << '\n';
+  }
+}
+
+// The ids to ask a run's results file for, of its names that `wanted` says, and where among the columns answered each of
+// its names then is, after the time's own: the time's for one that isn't asked for, and for one whose id is the time's.
+std::pair<std::vector<std::string>, std::vector<std::size_t>> to_ask(
+    const Stored& stored, const std::function<bool(const std::string&)>& wanted) {
+  const json names = stored.head.value("names", json::array());
+  std::vector<std::string> ids;
+  std::vector<std::size_t> which{0};
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    const std::string& id = stored.ids.at(i);
+    if (id == "t" || !wanted(names[i].get<std::string>())) which.push_back(0);
+    else ids.push_back(id), which.push_back(ids.size());
+  }
+  return {std::move(ids), std::move(which)};
+}
+
 }  // namespace
+
+std::string run_spool() {
+  std::string share;
+  if (const char* home = std::getenv("PAPERBOAT_SHARE_HOME"); server_state().shared && home) {
+    fs::path at = fs::path(home).lexically_normal();
+    if (at.filename().empty()) at = at.parent_path();
+    share = plain(at.filename().string()).substr(0, 55);
+  }
+  return share.empty() ? spool_of_computer() + std::to_string(own_pid()) : "articula-" + share;
+}
 
 // The folder of this server's runs, made for the user alone; what a killed one left goes first. Made again when it is
 // gone: somebody emptied Paperboat's cache while Articula was open.
@@ -340,7 +343,8 @@ fs::path Kept::place() {
     // any more. None is taken out here, as the caller may hold one.
     for (auto& [_, own] : runs_)
       for (Run& run : own) {
-        run.file.clear();
+        forget_results(run.results);
+        run.results.clear(), run.writing = false;
         bytes_ -= std::exchange(run.bytes, 0);
         run.held = false;  // its two files waited there
         if (run.pin.empty()) run.gone = true;
@@ -349,7 +353,9 @@ fs::path Kept::place() {
   }
   const fs::path runs = paperboat_home() / "cache" / "articula" / "runs";
   fs::create_directories(runs, ec);
-  clear_left(runs);
+  clear_left(runs, computer() + "-");
+  clear_left(spools(), spool_of_computer());
+  if (server_state().shared) fs::remove_all(spools() / run_spool(), ec);  // a killed server of this share's
   // a number too: a test has several
   static std::atomic<int> made{0};
   const int n = made++;
@@ -368,9 +374,6 @@ Kept::Began Kept::began() const {
 void Kept::moved(const std::string& from, const std::string& to, const std::string& model) {
   if (from == to) return;
   const std::lock_guard one(pinning_);
-  std::optional<Pins> pins;
-  std::vector<fs::path> pinned;  // the folder says of them where the model is
-  std::string there;
   {
     std::lock_guard lock(mutex_);
     moves_.push_back({from, to, model});
@@ -385,7 +388,9 @@ void Kept::moved(const std::string& from, const std::string& to, const std::stri
     if (runs) own = std::move(runs.mapped()), last = last_.extract(from).mapped();
     for (Run& run : own) {
       run.about.file = to, run.about.model = model;
-      if (!run.pin.empty()) pinned.push_back(run.pin);
+      // the folder says so from behind this: a long run's file takes a while to write again
+      if (!run.pin.empty())
+        waiting_.push_back({.folder = folder_, .order = run.order, .pinned = Waiting::Pinned::follow});
     }
     if (stay)
       for (Run& run : stay.mapped()) {
@@ -394,14 +399,25 @@ void Kept::moved(const std::string& from, const std::string& to, const std::stri
         own.push_back(std::move(run));
       }
     std::ranges::sort(own, {}, &Run::order);
-    pins = pins_, there = in_folder(to);
+    if (!waiting_.empty()) start_writer();
   }
-  for (const fs::path& file : pinned) try {
-      pins->follow(file, there, model);
-    } catch (const std::exception& e) {
-      std::cerr << "articula: a pinned run still says " << from << ": " << e.what() << '\n';
-    }
   if (changed) changed(to);
+}
+
+Kept::Run* Kept::numbered(std::uint64_t order) {
+  for (auto& [_, all] : runs_)
+    for (Run& run : all)
+      if (run.order == order) return &run;
+  return nullptr;
+}
+
+// A results file goes, and the folders that held it while they are empty.
+void Kept::forget_results(const fs::path& folder) {
+  if (folder.empty()) return;
+  std::error_code ec;
+  fs::remove_all(folder, ec);
+  fs::remove(folder.parent_path(), ec);                // its model's
+  fs::remove(folder.parent_path().parent_path(), ec);  // the server's
 }
 
 Kept::Run* Kept::find(const std::string& of, int n) {
@@ -411,14 +427,13 @@ Kept::Run* Kept::find(const std::string& of, int n) {
   return run == it->second.end() ? nullptr : &*run;
 }
 
-// Takes a run's file, and the run with it unless the folder has it.
+// Takes a run's results file, and the run with it unless the folder has it.
 void Kept::drop(std::vector<Run>& runs, std::size_t at) {
   Run& run = runs[at];
-  std::error_code ec;
-  fs::remove(run.file, ec);
+  forget_results(run.results);
   bytes_ -= run.bytes;
-  run.file.clear();
-  run.bytes = 0;
+  run.results.clear();
+  run.bytes = 0, run.writing = false;
   if (!run.pin.empty()) return;
   forget_copies(run);
   runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(at));
@@ -475,6 +490,9 @@ std::set<std::string> Kept::make_room(std::uint64_t order, bool copies) {
   std::set<std::string> told;
   // on a disk that is nearly full they take no more than half of what is left
   const std::optional<std::uintmax_t> left = room();
+  // none goes for a file that all of them together don't make room for
+  if (const Run* run = numbered(order); run && run->writing && left && *left + (bytes_ - run->bytes) < run->bytes)
+    return told;
   const std::uintmax_t most = left ? std::min(most_, (*left + bytes_) / 2) : most_;
   while (bytes_ > most) {
     const Run* first = first_to_go(order, copies);
@@ -484,7 +502,91 @@ std::set<std::string> Kept::make_room(std::uint64_t order, bool copies) {
   return told;
 }
 
-json Kept::add(const Began& began, About about, const json& result, const Values* values) {
+// Writes the results files, one at a time, from the curves that wait with each.
+void Kept::write_behind(const std::stop_token& stop) {
+  while (true) {
+    Waiting job;
+    Write how;
+    {
+      std::unique_lock lock(mutex_);
+      if (!work_.wait(lock, stop, [&] { return !waiting_.empty(); })) return;
+      job = std::move(waiting_.front());
+      waiting_.pop_front();
+      writing_ = true;
+      how = write;
+    }
+    if (job.pinned != Waiting::Pinned::no) {
+      try {
+        tend(job);
+      } catch (const std::exception& e) {  // it stays as it was, and is read as such
+        std::cerr << "articula: a pinned run keeps its "
+                  << (job.pinned == Waiting::Pinned::convert ? ".toml: " : "old file's name: ") << e.what() << '\n';
+      }
+      {
+        std::lock_guard lock(mutex_);
+        writing_ = false;
+      }
+      work_.notify_all();
+      continue;
+    }
+    const auto wanted = [&] {
+      const Run* run = job.folder == folder_ ? numbered(job.order) : nullptr;
+      return run && run->writing;
+    };
+    std::optional<fs::path> made;
+    std::string why;
+    try {
+      const bool still = [&] {
+        std::lock_guard lock(mutex_);
+        return wanted();
+      }();
+      if (still && how) {
+        RunFile run = job.run;
+        const Values values = without_own(run.head, std::move(job.values));
+        made = how(job.group, run, values, [&] {
+          std::lock_guard lock(mutex_);
+          return stop.stop_requested() || !wanted();
+        });
+      }
+    } catch (const std::exception& e) {
+      why = e.what();
+      // once for a model and a reason: one that is too large would be said at every run of it
+      if (logged_.insert(job.run.model + ": " + why).second)
+        std::cerr << "articula: no results file for a run of " << job.run.model << ": " << why << '\n';
+    }
+    job.values = {};  // what they are read from goes
+    std::set<std::string> told;
+    {
+      std::lock_guard lock(mutex_);
+      if (wanted()) {
+        Run& run = *numbered(job.order);
+        run.writing = false, run.unwritten = why;
+        if (made) run.results = *made;
+        bytes_ -= run.bytes;
+        run.bytes = made ? folder_bytes(*made) : 0;
+        bytes_ += run.bytes;
+        if (made) told = make_room(run.order);                 // none goes for one that wasn't written
+        if (made || !why.empty()) told.insert(of(run.about));  // its row says where the file is, or why there is none
+      } else if (made) {
+        forget_results(*made);
+      }
+    }
+    if (changed)
+      for (const auto& whose : told) changed(whose);
+    {
+      std::lock_guard lock(mutex_);
+      writing_ = false;
+    }
+    work_.notify_all();
+  }
+}
+
+void Kept::written() {
+  std::unique_lock lock(mutex_);
+  work_.wait(lock, [&] { return waiting_.empty() && !writing_; });
+}
+
+json Kept::add(const Began& began, About about, const json& result, const Values* values, RunFacts facts) {
   // what it went without was never its own, whoever set it
   const json unused = result.value("unused", json::array());
   std::erase_if(about.hand, [&](const std::string& name) {
@@ -493,10 +595,15 @@ json Kept::add(const Began& began, About about, const json& result, const Values
   Run run{.over = result.value("over", json::object()),
           .values = values_of(result.value("parameters", json::object()), about.hand),
           .version = result.value("version", "")};
+  if (const auto f = result.find("failure"); f != result.end()) run.failure = failure_row(*f);
+  Values curves = values ? *values : copied_from(result);  // written behind: with no lock held
+  run.rows = curves.rows;
+  std::set<std::string> told;
+  json made;
   {
     std::lock_guard lock(mutex_);
     if (began.folder != folder_) return nullptr;
-    const fs::path here = place();  // first: a run whose curves went with a lost folder stands for none
+    place();  // first: a run whose file went with a lost folder stands for none
     if (const auto own = runs_.find(of(about)); about.unchanged && own != runs_.end() && !own->second.empty())
       // one that was stopped or failed stands for none, and none stands for it
       if (const Run& last = own->second.back(); !last.gone && last.failure.is_null() && !result.contains("failure") &&
@@ -505,65 +612,41 @@ json Kept::add(const Began& began, About about, const json& result, const Values
         return row(last, about.who);
     sweep();
     run.order = ++made_;
-    run.file = here / (std::to_string(run.order) + ".run");
-  }
-  // written with no lock held: a large run takes a while, and the lists are asked meanwhile. A disk that doesn't take
-  // it may, once older ones are gone.
-  std::set<std::string> told;
-  const auto tell = [&] {
-    if (changed)
-      for (const auto& whose : told) changed(whose);  // with no lock of ours held: it asks for the list
-  };
-  const auto make_way = [&](std::uintmax_t bytes) {
-    std::lock_guard lock(mutex_);
-    if (began.folder != folder_) return;
-    // none goes for a file that all of them together don't make room for
-    if (std::optional<std::uintmax_t> left = room()) {
-      for (const auto& [_, all] : runs_)
-        for (const Run& other : all)
-          if (!other.busy) *left += other.bytes;
-      if (*left < bytes) return;
-    }
-    for (std::uintmax_t freed = 0; freed < bytes;) {
-      const Run* first = first_to_go(run.order);
-      if (!first) break;
-      freed += first->bytes;
-      let_go(*first, told);
-    }
-  };
-  Written written;
-  try {
-    written = write_run(run.file, result, values ? *values : values_in(result), make_way);
-  } catch (const std::exception&) {
-    tell();  // runs went for it all the same
-    throw;
-  }
-  run.rows = written.rows;
-  run.bytes = written.bytes;
-  if (const auto f = result.find("failure"); f != result.end()) run.failure = failure_row(*f);
-  {
-    std::lock_guard lock(mutex_);
-    if (began.folder != folder_) {
-      std::error_code ec;
-      fs::remove(run.file, ec);
-      return nullptr;
-    }
     for (std::size_t i = began.moves; i < moves_.size(); ++i)
       if (about.file == moves_[i].from) about.file = moves_[i].to, about.model = moves_[i].model;
     run.about = about;
     told.insert(of(about));
     run.n = ++last_[of(about)];
-    bytes_ += run.bytes;
     auto& own = runs_[of(about)];
-    own.push_back(run);
+    own.push_back(std::move(run));
     // the pinned ones don't count, nor the deleted ones
     const auto counts = [](const Run& r) { return r.pin.empty() && !r.busy && !r.gone; };
     while (static_cast<std::size_t>(std::ranges::count_if(own, counts)) > kRuns)
       drop(own, static_cast<std::size_t>(std::ranges::find_if(own, counts) - own.begin()));  // the oldest
-    told.merge(make_room(run.order));
+    Run& kept = own.back();
+    if (write) {
+      // about what its results file will take counts from now on, so the disk doesn't fill past the limit meanwhile
+      const json names = result.value("names", json::array());
+      kept.writing = true;
+      kept.bytes = run_file_estimate(kept.rows, names.size());
+      bytes_ += kept.bytes;
+      Waiting job{.folder = folder_, .order = kept.order, .group = of(about), .values = std::move(curves)};
+      for (const auto& [key, value] : result.items())
+        if (key != "t" && key != "series" && key != "builds") job.run.head[key] = value;
+      keep_last(job.run.head);  // as much of what was said as a pinned one keeps: one request takes no more than 64 MiB
+      job.run.model = about.model, job.run.at = about.at, job.run.ms = about.ms;
+      job.run.start = about.start, job.run.stop = about.stop;
+      if (const json setup = json::parse(about.setup, nullptr, false); setup.is_object()) job.run.setup = setup;
+      job.run.facts = std::move(facts);
+      waiting_.push_back(std::move(job));
+      start_writer();
+    }
+    made = row(kept, about.who);
+    told.merge(make_room(kept.order));
   }
-  tell();
-  return row(run, about.who);
+  if (changed)
+    for (const auto& whose : told) changed(whose);  // with no lock of ours held: it asks for the list
+  return made;
 }
 
 json Kept::row(const Run& run, const Person& person) {
@@ -575,6 +658,12 @@ json Kept::row(const Run& run, const Person& person) {
   if (!run.pin.empty()) out["pinned"] = true;
   if (!run.version.empty()) out["version"] = run.version;
   if (!run.failure.is_null()) out["failure"] = run.failure;
+  // where the page's results service has it (results.cpp): the app's kept runs, and in them
+  if (const fs::path in = run.results.lexically_relative(spools()); !in.empty() && *in.begin() != "..")
+    out["results"] = {{"root", "spool:" + in.begin()->generic_string()},
+                      {"path", in.lexically_relative(*in.begin()).generic_string()}};
+  if (run.writing) out["writing"] = true;
+  if (!run.unwritten.empty()) out["unwritten"] = run.unwritten;
   if (!a.who.name.empty()) {  // a pinned one of another day has the name alone
     out["who"] = {{"name", a.who.name}, {"color", a.who.color}};
     out["mine"] = !a.who.id.empty() && a.who.id == person.id;
@@ -589,9 +678,11 @@ json Kept::listed(const std::string& of, const Person& person) const {
   if (const auto it = runs_.find(of); it != runs_.end()) {
     std::error_code ec;
     const bool lost = !place_.empty() && !fs::is_directory(place_, ec);  // of its runs, the pinned ones can be opened
-    for (const Run& run : it->second)
-      if (!run.gone && !(run.pin.empty() && (lost || (run.file.empty() && !run.held))))
-        rows.push_back(row(run, person));
+    for (const Run& run : it->second) {
+      // of one that isn't pinned, what it could be read from is gone with its file
+      const bool nothing = run.results.empty() && !run.held && !run.writing && run.unwritten.empty();
+      if (!run.gone && !(run.pin.empty() && (lost || nothing))) rows.push_back(row(run, person));
+    }
     if (!it->second.empty()) out["model"] = it->second.back().about.model;
   }
   out["runs"] = std::move(rows);
@@ -645,7 +736,7 @@ void Kept::take_out(const std::string& of, const std::vector<int>& runs, std::ve
   std::lock_guard lock(mutex_);
   for (const One& one : bare)
     if (Run* run = find(of, one.n)) {
-      if (run->file.empty()) lost.push_back(one.n);
+      if (run->results.empty()) lost.push_back(one.n);
       run->pin.clear();
     }
 }
@@ -654,7 +745,7 @@ void Kept::take_out(const std::string& of, const std::vector<int>& runs, std::ve
 // numbers are those held here. Either way it is in the list: what stood in the way, or nothing.
 std::exception_ptr Kept::give_back(const std::string& of, int n) {
   std::optional<Pins> pins;
-  fs::path pin, from;
+  fs::path pin, from, scratch;
   std::string file, model;
   int folder = 0;
   {
@@ -662,6 +753,7 @@ std::exception_ptr Kept::give_back(const std::string& of, int n) {
     Run* run = find(of, n);
     if (!run) return nullptr;
     pins = pins_, pin = run->pin, from = taken(*run), run->busy = true, folder = folder_;
+    scratch = place() / ("back-" + std::to_string(run->order));
     file = in_folder(run->about.file), model = run->about.model;
   }
   fs::path now;
@@ -672,16 +764,13 @@ std::exception_ptr Kept::give_back(const std::string& of, int n) {
   } catch (const std::exception& e) {
     wrong = std::make_exception_ptr(say("articula.msg.not-pinned", {{"why", e.what()}}));
   }
-  if (!wrong && !file.empty()) try {
-      pins->follow(now, file, model);  // its file was renamed or moved meanwhile
-    } catch (const std::exception& e) {
-      std::cerr << "articula: a pinned run still has its old file's name: " << e.what() << '\n';
-    }
+  if (!wrong) follow_now(*pins, now, file, model, scratch, bringing_);  // its file was renamed or moved meanwhile
   std::lock_guard lock(mutex_);
   if (Run* run = folder == folder_ ? find(of, n) : nullptr) {
     run->pin = now, run->gone = run->busy = false;
-    std::error_code ec;  // held: only while the two files are still here
-    run->held = wrong && run->file.empty() && fs::exists(fs::path(from).replace_extension(".pbr"), ec);
+    run->was = wrong ? pin : fs::path{};  // where it was, should it be pinned again
+    std::error_code ec;                   // held: only while the two files are still here
+    run->held = wrong && run->results.empty() && fs::exists(fs::path(from).replace_extension(".pbr"), ec);
     if (!run->held) forget_copies(*run);
   }
   return wrong;
@@ -738,6 +827,7 @@ std::vector<int> Kept::remove(const std::string& of, const std::vector<int>& run
 }
 
 void Kept::pin(const std::string& of, int n, bool on) {
+  await(of, n);  // not while pinning_ is held: the writer, which may be at a pinned one's file, would wait for it
   const std::lock_guard one(pinning_);
   {
     std::lock_guard lock(mutex_);
@@ -749,43 +839,55 @@ void Kept::pin(const std::string& of, int n, bool on) {
   if (changed) changed(of);
 }
 
-// The slow part of it, with pinning_ held: the numbers go through a file of Paperboat's.
+// The slow part of it, with pinning_ held: a results file is written, or taken out of the folder.
 void Kept::set_pin(const std::string& of, int n, bool on) {
   std::optional<Pins> pins;
-  fs::path scratch, from;
+  fs::path own, from, was, aside;
   json about;
+  std::string file, model;
   int folder = 0;
   {
     std::lock_guard lock(mutex_);
     Run* run = find(of, n);
     if (!run) return;
     if (!pins_) throw say("articula.msg.no-folder-open");
-    pins = pins_, folder = folder_, from = run->pin, run->busy = true;
-    scratch = place() / ("pin-" + std::to_string(run->order) + ".csv");
+    pins = pins_, folder = folder_, from = run->pin, was = run->was, run->busy = true;
+    own = place() / ("pin-" + std::to_string(run->order));
+    aside = taken(*run);
+    file = in_folder(run->about.file), model = run->about.model;
     about = row(*run, run->about.who);
-    for (const char* key : {"mine", "pinned", "failure", "values"}) about.erase(key);
-    about["model"] = run->about.model;
-    if (const std::string file = in_folder(run->about.file); !file.empty()) about["file"] = file;
+    for (const char* key : {"mine", "pinned", "failure", "values", "results", "writing", "unwritten"}) about.erase(key);
+    about["model"] = model;
+    if (!file.empty()) about["file"] = file;
   }
-  fs::path pin;
+  fs::path pin, kept_aside;
   json more;
   std::exception_ptr wrong;
   try {
-    json kept;
-    const auto in = open_file_of(of, n, {}, &kept);  // one of another day is read before the folder has it no more
+    const Opened run = opened(of, n, {}, false);  // one of another day is copied before the folder has it no more
     if (on) {
-      auto [head, values] = open_run(in);
+      const json& head = run.stored.head;
       for (const char* key : kBeside)
         if (head.contains(key)) about[key] = head[key];
       keep_last(about);
       if (about.contains("shapes"))
         for (json& shape : about["shapes"]) for_the_folder(shape);
       json names = json::array();
-      for (const json& name : head["names"])
+      for (const json& name : head.value("names", json::array()))
         if (name != "time") names.push_back(name);
       about["names"] = std::move(names);
-      pin = pins->put(about, head, values, scratch).file, more = more_of(about), more["names"] = about["names"];
+      std::error_code ec;
+      // unpinned a while ago, its file goes back as it was, with all that was written into it
+      if (!was.empty() && fs::exists(fs::path(aside).replace_extension(".pbr"), ec)) {
+        pin = pins->give_back(was, aside);
+        follow_now(*pins, pin, file, model, own, bringing_);
+      } else {
+        pin = pins->put(about, run.file, own).file;
+      }
+      more = more_of(about), more["names"] = about["names"];
     } else {
+      // its file waits here: pinned again, it is the one that it was
+      if (pins->take(from, aside)) kept_aside = from;
       pins->remove(from);
     }
   } catch (...) {
@@ -795,92 +897,148 @@ void Kept::set_pin(const std::string& of, int n, bool on) {
     std::lock_guard lock(mutex_);
     Run* run = folder == folder_ ? find(of, n) : nullptr;
     if (run) run->busy = false;
-    if (run && !wrong) run->pin = pin, run->more = std::move(more);
+    if (run && !wrong) {
+      run->pin = pin, run->more = std::move(more), run->was = kept_aside;
+      if (on) forget_copies(*run);
+    }
   }
   if (wrong) std::rethrow_exception(wrong);
 }
 
-// Reads a pinned run of the folder into a file here, when it has none; false: there is no such run.
+// Copies a pinned run of the folder among the kept runs, where it is read, when it isn't there; false: there is no such
+// run.
 bool Kept::bring(const std::string& of, int n) {
   const std::lock_guard one(bringing_);
   std::optional<Pins> pins;
-  fs::path from, copy, file;
-  json more;
+  fs::path from, held;
   std::uint64_t order = 0;
   int folder = 0;
   {
     std::lock_guard lock(mutex_);
     const Run* run = find(of, n);
     if (!run || (run->pin.empty() && !run->held) || !pins_) return false;
-    const fs::path here = place();  // first: a lost folder leaves `file` empty, and what was held went with it
+    place();  // first: a lost folder leaves no results, and what was held went with it
     if (run->pin.empty() && !run->held) return false;
-    if (!run->file.empty()) return true;
-    pins = pins_, from = run->pin, more = run->more, order = run->order, folder = folder_;
-    if (run->held) copy = taken(*run).replace_extension(".pbr");
-    file = here / (std::to_string(order) + ".run");
+    if (!run->results.empty()) return true;
+    pins = pins_, from = run->pin, order = run->order, folder = folder_;
+    if (run->held) held = taken(*run).replace_extension(".pbr");
   }
-  const fs::path scratch = fs::path(file).replace_extension(".csv");
-  auto [result, values] = copy.empty() ? pins->read(from, scratch) : Pins::read_held(copy, scratch);
-  if (const auto names = more.find("names"); names != more.end()) give_names(result, *names), more.erase(names);
-  result.update(more);
-  const Written written = write_run(file, result, values);
+  const fs::path to = spools() / run_spool() / "pinned" / std::to_string(order);
+  const fs::path results = fs::path(to).replace_extension(".pbr");
+  std::error_code ec;
+  fs::create_directories(to.parent_path(), ec);
+  try {
+    if (held.empty()) {
+      pins->read(from, to);
+    } else {
+      fs::copy_file(held, results, fs::copy_options::overwrite_existing, ec);
+      Pins::read_copy(results);
+    }
+  } catch (const std::exception&) {
+    forget_results(results);
+    throw;
+  }
   std::lock_guard lock(mutex_);
   Run* run = folder == folder_ ? find(of, n) : nullptr;
   if (!run) {
-    std::error_code ec;
-    fs::remove(file, ec);
+    forget_results(results);
     return false;
   }
   if (run->held) run->held = false, forget_copies(*run);
-  run->file = file;
-  run->bytes = written.bytes;
-  bytes_ += written.bytes;
+  run->results = results;
+  run->bytes = fs::file_size(results, ec);
+  if (ec) run->bytes = 0;
+  bytes_ += run->bytes;
   make_room(order, true);  // looking at one costs no run that isn't pinned
   return true;
 }
 
-std::shared_ptr<std::ifstream> Kept::open_file_of(const std::string& of, int n, const Person& person, json* kept) {
-  const auto in = std::make_shared<std::ifstream>();
-  for (int turn = 0; !in->is_open(); ++turn) {
-    if (turn && (turn > 2 || !bring(of, n))) throw say("articula.msg.run-gone");
-    std::lock_guard lock(mutex_);
-    if (const Run* run = find(of, n); run && !run->gone && !run->file.empty())
-      in->open(run->file, std::ios::binary), *kept = row(*run, person);
+void Kept::await(const std::string& of, int n) {
+  std::unique_lock lock(mutex_);
+  const std::stop_token ends = writer_.get_stop_token();
+  work_.wait(lock, ends, [&] {
+    const Run* run = find(of, n);
+    return !run || !run->writing;
+  });
+  if (ends.stop_requested()) throw say("articula.msg.run-gone");  // what would come after the wait isn't begun
+}
+
+Kept::Opened Kept::opened(const std::string& of, int n, const Person& person, bool wait) {
+  if (wait) await(of, n);
+  for (int turn = 0;; ++turn) {
+    Opened out;
+    std::size_t rows = 0;
+    json more;
+    {
+      std::lock_guard lock(mutex_);
+      Run* run = find(of, n);
+      if (!run || run->gone) throw say("articula.msg.run-gone");
+      if (run->writing) throw say("articula.msg.run-writing", {{"run", std::to_string(n)}});
+      if (!run->unwritten.empty())
+        throw say("articula.msg.run-unwritten", {{"run", std::to_string(n)}, {"why", run->unwritten}});
+      // somebody emptied Paperboat's cache: a pinned one is copied again
+      if (std::error_code ec; !run->results.empty() && !fs::exists(run->results, ec))
+        run->results.clear(), bytes_ -= std::exchange(run->bytes, 0);
+      out.file = run->results, rows = run->rows, more = run->more, out.row = row(*run, person);
+    }
+    if (!out.file.empty()) {
+      if (turn && changed) changed(of);  // its row says where the file is now
+      out.stored = stored_in(out.file, rows, std::move(more));
+      return out;
+    }
+    if (turn > 1 || !bring(of, n)) throw say("articula.msg.run-gone");
   }
-  return in;
+}
+
+fs::path Kept::scratch() {
+  std::lock_guard lock(mutex_);
+  return place() / ("read-" + std::to_string(++scratches_));
+}
+
+Values Kept::curves(const Opened& run, const std::function<bool(const std::string&)>& wanted) {
+  auto [ids, which] = to_ask(run.stored, wanted);
+  if (!run.stored.rows || !read) return {};  // no row: its file may have no table
+  return only_columns(values_by_blocks(run.stored.rows, ids.size() + 1, scratch(), read(run.file, ids, {})),
+                      std::move(which));
 }
 
 json Kept::result(const std::string& of, int n, const Person& person, const json& vars, int points, bool about,
-                  bool all) {
-  if (all && (!vars.is_array() || std::ranges::none_of(vars, &json::is_string)))
-    throw say("articula.msg.bad-request", {{"why", "run_result with all needs vars"}});
-  json kept;
-  const auto in = open_file_of(of, n, person, &kept);
-  json out = read_run(in, vars, static_cast<std::size_t>(std::clamp(points, 0, 10000)), about, all);
-  if (!vars.is_array()) out["kept"] = std::move(kept);
+                  bool wait) {
+  Opened run = opened(of, n, person, wait);
+  const json& head = run.stored.head;
+  const json names = head.value("names", json::array());
+  std::set<std::string> wanted;
+  if (vars.is_array()) {
+    for (const json& name : vars)
+      if (name.is_string()) wanted.insert(name.get<std::string>());
+  } else if (const auto shapes = head.find("shapes"); shapes != head.end()) {
+    named_in(*shapes, names.get<std::set<std::string>>(), wanted);
+  }
+  const Values values = curves(run, [&](const std::string& name) { return wanted.contains(name); });
+  json out =
+      answer_of(head, values, wanted, !vars.is_array(), static_cast<std::size_t>(std::clamp(points, 0, 10000)), about);
+  if (!vars.is_array()) out["kept"] = std::move(run.row);
   return out;
 }
 
-std::pair<std::vector<std::string>, Values> Kept::values(const std::string& of, int n, const json& vars) {
-  json kept;
-  auto [head, values] = open_run(open_file_of(of, n, {}, &kept));
-  std::unordered_map<std::string, std::size_t> column;  // each variable's
-  for (std::size_t i = 0; i < head["names"].size(); ++i) column.emplace(head["names"][i].get<std::string>(), i + 1);
-  std::vector<std::string> names{"time"};
-  std::vector<std::size_t> which{0};
-  if (vars.is_array()) {
-    for (const json& name : vars)
-      if (const auto it = name.is_string() && name.get_ref<const std::string&>() != "time"
-                              ? column.find(name.get<std::string>())
-                              : column.end();
-          it != column.end())
-        names.push_back(it->first), which.push_back(it->second);
-  } else {
-    for (std::size_t i = 0; i < head["names"].size(); ++i)
-      if (const auto& name = head["names"][i].get_ref<const std::string&>(); name != "time")
-        names.push_back(name), which.push_back(i + 1);
-  }
-  return {std::move(names), only_columns(std::move(values), std::move(which))};
+Kept::Table Kept::table(const std::string& of, int n, const std::function<bool(const std::string&)>& wanted,
+                        const std::stop_token& stop) {
+  const Opened run = opened(of, n, {}, true);
+  const json names = run.stored.head.value("names", json::array()),
+             units = run.stored.head.value("units", json::object());
+  const auto curve = [&](const std::string& name) { return name != "time" && wanted(name); };
+  auto [ids, which] = to_ask(run.stored, curve);
+  Table out{.names = {"time"}, .units = {"s"}, .rows = run.stored.rows, .next = {}};
+  std::vector<std::size_t> columns{0};
+  for (std::size_t i = 0; i < names.size(); ++i)
+    if (const auto& name = names[i].get_ref<const std::string&>(); curve(name)) {
+      const auto unit = units.find(name);
+      out.names.push_back(name), columns.push_back(which[i + 1]);
+      out.units.push_back(unit != units.end() && unit->is_string() ? unit->get<std::string>() : "");
+    }
+  if (!out.rows || !read) out.next = [](std::vector<std::vector<double>>&) -> std::size_t { return 0; };
+  else out.next = only_columns(read(run.file, ids, stop), ids.size() + 1, std::move(columns));
+  return out;
 }
 
 // `file` from the folder on, as every system writes it; "" for one that isn't in it.
@@ -899,13 +1057,13 @@ std::string Kept::file_there(const json& about) const {
   return fs::is_regular_file(file, ec) ? file.string() : "";
 }
 
-void Kept::open(const Pins& pins, const fs::path& root) {
+void Kept::open(const Pins& pins, const fs::path& root, bool may_write) {
   std::vector<Pins::Pin> there = pins.list();
   std::lock_guard lock(mutex_);
   forget();
   pins_ = pins;
   root_ = root;
-  for (auto& [file, about] : there) {
+  for (auto& [file, about, old] : there) {
     Run run;
     try {
       run.about.model = about["model"].get<std::string>();
@@ -929,6 +1087,9 @@ void Kept::open(const Pins& pins, const fs::path& root) {
     if (about.contains("names")) run.more["names"] = about["names"];
     run.order = ++made_;
     run.pin = file;
+    // of the form before: made one file behind this, where the folder may be written
+    if (old && may_write)
+      waiting_.push_back({.folder = folder_, .order = run.order, .pinned = Waiting::Pinned::convert});
     // a number that two computers gave is the older run's, and the other gets the next
     auto& own = runs_[of(run.about)];
     int& last = last_[of(run.about)];
@@ -936,6 +1097,28 @@ void Kept::open(const Pins& pins, const fs::path& root) {
     last = std::max(last, run.n);
     own.push_back(std::move(run));
   }
+  if (!waiting_.empty()) start_writer();
+}
+
+void Kept::tend(const Waiting& job) {
+  const std::lock_guard one(pinning_);  // the pinned ones are read meanwhile: bringing_ is held for the exchange
+  std::optional<Pins> pins;
+  fs::path pin, scratch;
+  std::string file, model;
+  {
+    std::lock_guard lock(mutex_);
+    const Run* run = job.folder == folder_ ? numbered(job.order) : nullptr;
+    if (!run || run->gone || run->busy || run->pin.empty() || !pins_) return;
+    pins = pins_, pin = run->pin, scratch = place() / ("tend-" + std::to_string(run->order));
+    file = in_folder(run->about.file), model = run->about.model;
+  }
+  if (job.pinned == Waiting::Pinned::follow) pins->follow(pin, file, model, scratch, &bringing_);
+  else pins->convert(pin, scratch, &bringing_);
+}
+
+void Kept::start_writer() {
+  if (!writer_.joinable()) writer_ = std::jthread([this](const std::stop_token& stop) { write_behind(stop); });
+  work_.notify_all();
 }
 
 void Kept::clear() {
@@ -943,8 +1126,19 @@ void Kept::clear() {
   forget();
 }
 
+void Kept::end() {
+  std::lock_guard lock(mutex_);
+  waiting_.clear();
+  writer_.request_stop();  // wakes the writer and, with its stop, those in `await`
+  work_.notify_all();      // and `written`, with nothing queued any more
+}
+
 void Kept::forget() {
   ++folder_;
+  work_.notify_all();  // nothing is waited for any more
+  waiting_.clear();
+  for (const auto& [_, all] : runs_)
+    for (const Run& run : all) forget_results(run.results);
   pins_.reset();
   moves_.clear();
   runs_.clear();

@@ -50,13 +50,13 @@ export const UNOFFERED = [
   "app_open", // a guest's list of apps is Articula alone: no "Open in…" on another app's file
   "apps",
   "list", // nor are what Paperboat lists: its rows open another app or install
-  "results_app", // asked only while there is another app
   "sessions",
   "open_packages", // behind the missing-library and Make notices, which a guest never gets
   "package_check",
   "settings_write", // a guest's settings stay in their browser (shell/settings.ts)
   "omc", // its editing calls, and the three below: a guest's edits go by the live text (live/draw.ts)
   "set_graphic",
+  "set_diagram",
   "set_icon",
   "put_back",
   "save", // the share writes the live text as it changes
@@ -117,9 +117,14 @@ export function treeFiles(workspace: Workspace): FileEntry[] {
   );
 }
 
-/** What a picker lists of the hub: the host's walk of its folders, or a guest's tree. */
+/** What a picker lists of the hub: the host's walk of its folders, or a guest's tree. The host's files bring when they
+ *  were changed and their size (the server's `at`, in seconds, and `size`), which the Open picker says. */
 export const hubList = (omc: OmcCalls, root: string, guest: boolean): Promise<FileEntry[]> =>
-  guest ? omc.op<Workspace>("tree").then(treeFiles) : omc.op<FileEntry[]>("hub_files", { root });
+  guest
+    ? omc.op<Workspace>("tree").then(treeFiles)
+    : omc
+        .op<(FileEntry & { at?: number })[]>("hub_files", { root })
+        .then((files) => files.map((f) => (f.at === undefined ? f : { ...f, modifiedAt: f.at * 1000 })));
 
 /** For a guest's Save as picker. The kit's offers Replace where a listed path is the one typed; a listed file's path
  *  here carries a mark no typed one has (its folder reads the same), so nothing is ever offered to be replaced. */

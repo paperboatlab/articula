@@ -146,16 +146,6 @@
   padding: 8px 10px;
 }
 
-/* what it says to a screen reader, as the state changes */
-.run-said {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* the last step in a narrow room (a 960 px window): closer keys, so Simulate, the errors' key and ⋯ stay whole */
 .notch-content[data-drop~="tight"] {
   gap: 4px;

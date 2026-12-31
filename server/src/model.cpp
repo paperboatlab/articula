@@ -2,62 +2,18 @@
 // the MSL icon cache.
 
 #include "ops.hpp"
+#include "rig.hpp"
 #include "state.hpp"
 
-#include <algorithm>
 #include <array>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
 #include <deque>
-#include <fstream>
-#include <future>
-#include <iostream>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
 
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
+#include "common.hpp"
 #include "articula/allow.hpp"
 #include "articula/draw.hpp"
-#include "articula/generate.hpp"
 #include "articula/guard.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
 #include "articula/splice.hpp"
 #include "articula/write.hpp"
-#include "text.hpp"
 
 namespace articula {
 
@@ -180,12 +136,6 @@ json op_parse_text(Omc& omc, const json& in) {
   return {{"messages", messages_json(omc.messages())}};
 }
 
-json op_get_messages(Omc& omc) {
-  std::vector<OmcMessage> messages = omc.last_messages();
-  if (messages.empty()) messages = omc.messages();
-  return {{"messages", messages_json(messages)}};
-}
-
 json op_icon(Omc& omc, const json& in) {
   const std::string cls = in.value("class", "");
   if (parts_of(cls).empty()) throw say("articula.msg.bad-request", {{"why", "icon needs a class name"}});
@@ -197,6 +147,8 @@ json op_icon(Omc& omc, const json& in) {
     std::lock_guard lock(cache_mutex);
     if (seen == server_state().workspace.opened)
       if (const auto it = cache.find(cls); it != cache.end()) return it->second;
+  } else if (std::optional<json> unread = unread_icon(omc, cls)) {
+    return *std::move(unread);
   }
   ensure_library(omc, cls);
   if (const fs::path dir = paperboat_home() / "cache" / "articula"; is_msl(cls)) {
@@ -216,6 +168,13 @@ json op_icon(Omc& omc, const json& in) {
   const ImportedModel imp = import_class(omc, cls);
   json out = imp.to_json();
   out["art"] = imp.art;
+  if (cls.starts_with("PaperboatHardware.")) {  // a board's part is drawn from its picture
+    if (const BoardLibrary boards = installed_boards(); boards.pictures.contains(cls))
+      out["picture"] = boards.pictures.at(cls);
+    // a new one is called after the board, "uno", not by a letter and a number
+    if (const std::string named = text_of(omc.call("getDefaultComponentName(" + cls + ")")); !named.empty())
+      out["named"] = named;
+  }
   if (!imp.bases.empty() && !is_msl(cls)) out["bases"] = imp.bases;
   // a part that others look for by a name, as those of MultiBody look for a `world`: that name (#643)
   if (text_of(omc.call("getDefaultComponentPrefixes(" + cls + ")")).find("inner") != std::string::npos)
@@ -228,9 +187,43 @@ json op_icon(Omc& omc, const json& in) {
   return out;
 }
 
+namespace {
+
+// What omc's function `fn` answers for each of `names`, all in one call; none of them where it doesn't answer for each.
+std::vector<std::string> each(Omc& omc, const std::string& fn, const std::vector<std::string>& names) {
+  std::string ask;
+  for (const auto& name : names) ask += (ask.empty() ? "{" : ", ") + fn + "(" + name + ")";
+  std::vector<std::string> out;
+  if (!names.empty())
+    if (const OmValue got = parse_value(omc.call(ask + "}")); got.items.size() == names.size())
+      for (const auto& one : got.items) out.push_back(one.atom);
+  return out;
+}
+
+// The connectors among `classes` that are in an Interfaces package, are not partial and are no example's: the page places
+// those as parts, and keeps the rest of such a package to be opened (#170).
+json interface_connectors(Omc& omc, const json& classes) {
+  std::vector<std::string> inside, connectors;
+  for (const auto& one : classes)
+    if (const std::string name = one;
+        name.find(".Interfaces.") != std::string::npos && name.find(".Examples.") == std::string::npos)
+      inside.push_back(name);
+  const std::vector<std::string> restrictions = each(omc, "getClassRestriction", inside);
+  for (std::size_t i = 0; i < restrictions.size(); ++i)
+    if (restrictions[i].ends_with("connector")) connectors.push_back(inside[i]);
+  json out = json::array();
+  const std::vector<std::string> partial = each(omc, "isPartial", connectors);
+  for (std::size_t i = 0; i < partial.size(); ++i)
+    if (partial[i] != "true") out.push_back(connectors[i]);
+  return out;
+}
+
+}  // namespace
+
 // The classes of a package at every depth, for a search of parts: no packages, and none that a part keeps inside of it. A
 // class with others inside may be a part (World has a function, #640): omc says of all of them in one call which are
-// packages. `load`: the Modelica Standard Library is read first, where it isn't yet.
+// packages. `load`: the Modelica Standard Library is read first, where it isn't yet. `connectors`: for that library, those
+// of them that are placed from its Interfaces packages.
 json op_parts(Omc& omc, const json& in) {
   const std::string pkg = in.value("package", "");
   if (parts_of(pkg).empty()) throw say("articula.msg.bad-request", {{"why", "parts needs a package's name"}});
@@ -253,17 +246,16 @@ json op_parts(Omc& omc, const json& in) {
   std::set<std::string> packages;  // those with classes inside, until omc says which are none
   for (const auto& name : names)
     if (all.contains(around(name))) packages.insert(around(name));
-  std::string ask;
-  for (const auto& name : packages) ask += (ask.empty() ? "{isPackage(" : ", isPackage(") + name + ")";
-  if (!packages.empty())
-    if (const OmValue is = parse_value(omc.call(ask + "}")); is.items.size() == packages.size())
-      for (auto name = packages.begin(); const auto& one : is.items)
-        name = one.atom == "false" ? packages.erase(name) : std::next(name);
+  const std::vector<std::string> inside(packages.begin(), packages.end());
+  const std::vector<std::string> is = each(omc, "isPackage", inside);
+  for (std::size_t i = 0; i < is.size(); ++i)
+    if (is[i] == "false") packages.erase(inside[i]);
   packages.insert(pkg);
   json parts = json::array();
   for (const auto& name : names)
     if (!packages.contains(name) && packages.contains(around(name))) parts.push_back(name);
   json out = {{"names", std::move(parts)}};
+  if (pkg == "Modelica") out["connectors"] = interface_connectors(omc, out["names"]);
   if (!of.empty() && !names.empty()) {
     std::lock_guard lock(kept_mutex);
     kept_of = of;
@@ -381,6 +373,12 @@ std::string with_call(const std::string& text, const std::string& model, const j
   }
   if (call.contains("graphic")) return graphic_in(text, model, call["graphic"]);
   if (call.contains("icon")) return icon_in(text, model, call["icon"], gone);
+  if (call.contains("diagram")) {
+    const json& edit = call["diagram"];
+    std::string out = drawn(text, model, edit.at("exprs").get<std::vector<std::string>>(), {});
+    for (const json& graphic : edit.at("graphics")) out = graphic_in(out, model, graphic);
+    return out;
+  }
   // the class as omc listed it: no text of the file's says that
   if (call.at("parts").empty() && call.at("wires").empty())
     throw say("articula.msg.draw-refused", {{"why", "an undo that the file's text doesn't know"}});
@@ -475,7 +473,7 @@ bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::
 // too (#545). So is a parameter made private or public: omc's call takes the other names of its statement along and
 // leaves them there as well, and drops `final`, `inner` and `outer` (#591). And a new name: omc's call leaves the old
 // one in modifiers, `x(start = k)`, and in the icon's texts (#592). And a wire's end moved to another port: omc's call
-// keeps its Line, which was drawn to the port left.
+// keeps its Line, which was drawn to the port left. And a wire's corners: omc's call drops its colour.
 std::string page_call(Omc& omc, const std::string& expr) {
   const std::string_view call = called(expr);
   const auto in_text = [&](const std::string& model, const std::string& text) -> std::string {
@@ -485,7 +483,8 @@ std::string page_call(Omc& omc, const std::string& expr) {
     hold(omc, model, text.substr(within(model).size()), read_with(omc, source, edits));
     return "true";
   };
-  if (call == "setComponentProperties" || call == "renameComponentInClass" || call == "updateConnectionNames") {
+  if (call == "setComponentProperties" || call == "renameComponentInClass" || call == "updateConnectionNames" ||
+      call == "updateConnection") {
     const std::string model = edited_class(expr);
     return in_text(model, drawn(within(model) + listing(omc, model), model, {expr}));
   }
@@ -515,6 +514,8 @@ std::string page_call(Omc& omc, const std::string& expr) {
     return omc.call(expr);
   const std::string answer = omc.call("getElementAnnotation(" + of + ")"), now = text_of(answer);
   if (now.empty()) return move ? omc.call(expr) : answer;  // no component of the class's own: omc says so
+  // a part with a place of its own: the class needn't be listed to say it, which Arrange asks of each part it moves
+  if (!move && now.find("Placement") != std::string::npos) return answer;
   std::string after, text;
   try {
     const std::string was = within(model) + listing(omc, model);
@@ -591,6 +592,18 @@ json op_set_graphic(Omc& omc, const json& in) {
     return json::object();
   } catch (const json::exception&) {
     throw say("articula.msg.bad-request", {{"why", "set_graphic needs a new graphic, or a change of one"}});
+  }
+}
+
+// Arrange: the parts it moved, the wires it routed and the model's own drawings, written into the class in one go. A
+// call of omc's for each would read and load the class again every time.
+json op_set_diagram(Omc& omc, const json& in) {
+  const std::string model = user_model(in);
+  try {
+    made_in_text(omc, model, {{"diagram", in.at("diagram")}}, in.value("calls", json()));
+    return json::object();
+  } catch (const json::exception&) {
+    throw say("articula.msg.bad-request", {{"why", "set_diagram needs a diagram with exprs and graphics"}});
   }
 }
 

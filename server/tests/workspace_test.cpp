@@ -1,4 +1,5 @@
 // The workspace: open a folder or hub, recent.json, settings, the hub's other apps, Simplicial and the Launcher.
+#include "results_files.hpp"
 #include "support.hpp"
 
 #include "../src/state.hpp"
@@ -44,6 +45,55 @@ TEST_CASE("an export stays in a hub, sets only name = number", "[transfer]") {
   CHECK(mo::handle(omc, R"({"id": 1, "op": "transfer", "kind": "flat", "model": "M", "out": "m.mo"})")
             .find("open a folder or a hub first") != std::string::npos);
   std::filesystem::remove_all(root);
+}
+
+// Inside the open folder or hub an export is written the way Boards and pins are: through no link.
+TEST_CASE("an export of any kind goes through no link in the folder or hub", "[transfer]") {
+#ifdef _WIN32
+  SKIP("making a link needs a right of its own on Windows");
+#endif
+  namespace fs = std::filesystem;
+  using Catch::Matchers::ContainsSubstring;
+  using nlohmann::json;
+  mo::Omc omc;  // never started: a link is refused before omc is asked
+  const fs::path base = fs::canonical(fs::temp_directory_path()) / "articula-export-link-test";
+  fs::remove_all(base);
+  const fs::path root = base / "hub", away = base / "away";
+  fs::create_directories(root / "real");
+  fs::create_directories(away);
+  std::ofstream(away / "other.csv") << "other";
+  fs::create_directory_symlink(away, root / "out");
+  fs::create_symlink(away / "other.csv", root / "real" / "named.csv");
+  fs::create_directory_symlink(away, base / "shortcut");  // one of the person's own, outside the folder
+
+  const ServerKeeps keeps;
+  auto& kept = mo::server_state().kept;
+  const int run =
+      kept.add(kept.began(), {.model = "M"}, {{"t", {0.0}}, {"series", {{"x", {1.0}}}}, {"names", {"x"}}})["run"];
+  const auto exported = [&](const std::string& kind, const std::string& out, bool confined, bool replace = true) {
+    return mo::transfer_export(omc, {{"kind", kind}, {"model", "M"}, {"out", out}, {"run", run}, {"replace", replace}},
+                               root, confined);
+  };
+  for (const std::string kind : {"station", "linear", "linear-station", "fmu", "flat", "equations", "results"})
+    for (const bool hub : {true, false}) {
+      INFO(kind << (hub ? " in a hub" : " in a folder"));
+      CHECK_THROWS_WITH(exported(kind, "out/x", hub), ContainsSubstring("out is a link"));
+      CHECK_THROWS_WITH(exported(kind, "out/new/x", hub), ContainsSubstring("out is a link"));
+      CHECK_THROWS_WITH(exported(kind, "real/named.csv", hub), ContainsSubstring("real/named.csv is a link"));
+      // the same without replace, where a file is there by that name
+      CHECK_THROWS_WITH(exported(kind, "out/other.csv", hub, false), ContainsSubstring("out is a link"));
+    }
+  CHECK(read_text(away / "other.csv") == "other");
+  CHECK(std::distance(fs::directory_iterator(away), fs::directory_iterator{}) == 1);
+
+  // a real folder, made as it is named: the file and nothing beside it
+  CHECK(exported("results", "real/deep/run.csv", true)["bytes"] == 12);
+  CHECK(read_text(root / "real" / "deep" / "run.csv") == "t (s),x\n0,1\n");
+  CHECK(std::distance(fs::directory_iterator(root / "real" / "deep"), fs::directory_iterator{}) == 1);
+  // outside the folder, a path the person typed goes as they typed it
+  exported("results", (base / "shortcut" / "run.csv").string(), false);
+  CHECK(read_text(away / "run.csv") == "t (s),x\n0,1\n");
+  fs::remove_all(base);
 }
 
 TEST_CASE("Articula's own folder is where a model goes without a workspace", "[articula]") {
@@ -313,23 +363,6 @@ TEST_CASE("list: Paperboat's list for Ctrl K, null from a Paperboat that has non
   CHECK(op(omc, {{"op", "list"}})["result"].is_null());
 }
 
-TEST_CASE("results_app: the app that wrote a results file, as Paperboat reads it", "[articula]") {
-  const Store store;
-  mo::Omc omc;
-  const auto app = [&](const std::string& path) { return op(omc, {{"op", "results_app"}, {"path", path}}); };
-  CHECK(app("swing 1.pbr")["ok"] == false);  // the Start page: no folder
-  REQUIRE(op(omc, {{"op", "connect"}, {"hub", "h1"}})["ok"] == true);
-  for (const char* name : {"swing 1.pbr", "script.pbr", "notes.pbr"}) std::ofstream(store.hub / name) << "x";
-  std::ofstream(store.hub.parent_path() / "outside.pbr") << "x";
-  CHECK(app("swing 1.pbr")["result"] == json{{"app", "simplicial"}});
-  CHECK(app("script.pbr")["result"] == json::object());  // it doesn't say
-  CHECK(app("notes.pbr")["ok"] == false);                // not a results file
-  CHECK(app("gone.pbr")["ok"] == false);
-  CHECK(app("../outside.pbr")["ok"] == false);
-  setenv("PAPERBOAT_BIN", "/nonexistent/paperboat", 1);
-  CHECK(app("swing 1.pbr")["ok"] == false);
-}
-
 TEST_CASE("manage_runtimes: the Launcher on Runtimes › omc, or why not", "[articula]") {
   const Store store;
   mo::Omc omc;
@@ -492,24 +525,24 @@ TEST_CASE("an edit or a save names the file its class was read from", "[articula
   CHECK(read_text(a) == was);
 }
 
-// OpenModelica makes variables of its own, as $cse9 or $STATESET1.x: no page is told of one, and the run keeps them. A
-// name in quotes is a person's, whatever is in it.
+// OpenModelica makes variables of its own, as $cse9 or $STATESET1.x: no page is told of one, and no results file holds
+// one. A name in quotes is a person's, whatever is in it.
 TEST_CASE("a page is told of no variable that OpenModelica made for itself", "[articula]") {
   const Store store;
   mo::Omc omc;  // never started
+  const ServerKeeps keeps;
   auto& kept = mo::server_state().kept;
-  kept.clear();
   json run{{"t", {0.0, 1.0}}, {"series", json::object()}, {"names", json::array()}, {"units", json::object()}};
   for (const char* name : {"x", "'a$b'", "$cse9", "$DER.x", "$whenCondition1", "$STATESET1.x", "der($STATESET1.x)"})
     run["names"].push_back(name), run["series"][name] = {1.0, 2.0}, run["units"][name] = "m";
   kept.add(kept.began(), {.model = "Rig"}, run);
-  const json read = op(omc, {{"op", "run_result"}, {"file", "Rig"}, {"run", 1}, {"about", true}});
+  const json read =
+      op(omc,
+         {{"op", "run_result"}, {"file", "Rig"}, {"run", 1}, {"about", true}, {"vars", run["names"]}, {"wait", true}});
   REQUIRE(read["ok"] == true);
   CHECK(read["result"]["names"] == json{"x", "'a$b'"});
   CHECK(read["result"]["series"].size() == 2);
   CHECK(read["result"]["units"].size() == 2);
-  CHECK(kept.result("Rig", 1, {})["names"].size() == 7);
-  kept.clear();
 }
 
 // A pendulum on its rod: OpenModelica chooses its states as it runs, with variables of its own for that.
@@ -522,22 +555,20 @@ TEST_CASE("a run of a real build names none of OpenModelica's own variables", "[
   std::ofstream(file) << "model Rod\n  Real x(start = 0.5), y(start = -0.8), vx, vy, F;\nequation\n  der(x) = vx;\n"
                          "  der(y) = vy;\n  der(vx) = -F * x;\n  der(vy) = -F * y - 9.81;\n  x ^ 2 + y ^ 2 = 1;\n"
                          "end Rod;\n";
-  mo::server_state().kept.clear();
+  const ServerKeeps keeps;
   mo::Omc omc(in_tmp());
   REQUIRE(op(omc, {{"op", "open_folder"}, {"path", w.string()}})["ok"] == true);
   REQUIRE(op(omc, {{"op", "open"}, {"file", file}})["ok"] == true);
   const json ran = op(omc, {{"op", "simulate"}, {"model", "Rod"}, {"from", file}});
   INFO(ran.dump().substr(0, 2000));
   REQUIRE(ran["ok"] == true);
-  const json read = op(omc, {{"op", "run_result"}, {"file", file}, {"run", 1}, {"about", true}});
+  const json read = op(omc, {{"op", "run_result"}, {"file", file}, {"run", 1}, {"about", true}, {"wait", true}});
   REQUIRE(read["ok"] == true);
   for (const json& answer : {ran["result"], read["result"]}) {
     CHECK(std::ranges::find(answer["names"], "x") != answer["names"].end());
     for (const json& name : answer["names"]) CHECK(name.get<std::string>().find('$') == std::string::npos);
     for (const auto& [name, _] : answer["series"].items()) CHECK(name.find('$') == std::string::npos);
   }
-  const json had = mo::server_state().kept.result(file, 1, {})["names"];
-  CHECK(std::ranges::any_of(had, [](const json& n) { return n.get<std::string>().find('$') != std::string::npos; }));
 }
 
 // Two files that say the same: what was built from the one is no build of the other, and a run is of the file it names.

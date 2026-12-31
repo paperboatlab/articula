@@ -1,14 +1,16 @@
 // One plot with its variables as chips over it and the variable picker opened beside it (+).
 // Reusable by the figure pane (FigurePanel.tsx) and Board cards: takes `runs`, `plot`, and `onChange`.
-import { Icon, Key, Segmented, Spinner } from "@paperboatlab/ui";
-import { Plot2D, type PlotAxes, type PlotSeries } from "@paperboatlab/ui/plot";
-import { type CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Icon, Key, pageZoom, Segmented, Spinner, useDismiss } from "@paperboatlab/ui";
+import { NamesLine, PlotLink, ResultsPlot } from "@paperboatlab/ui/plot";
+import type { RemoteResults } from "@paperboatlab/ui/results";
+import { type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   choose,
   COLOURS,
-  type Drawn,
-  drawn,
+  fewerTimes,
+  type FigurePlot,
+  figurePlots,
   groupOf,
   type InFigure,
   type Kept,
@@ -21,17 +23,13 @@ import {
   type Plot,
   pick,
   putFor,
+  type RunFile,
   setKind,
-  timeOf,
+  signalOf,
   unitOf,
 } from "./plots.ts";
-import { fmt } from "./runWords.ts";
-
-const TIME = { text: "time (s)" };
-// a variable's name is plain text: the kit reads TeX otherwise, and a_rel gets a small r
-const BASE_AXES: PlotAxes = { xlabel: TIME, grid: true, legend: { show: false }, interpreter: "none" };
-const ONE_AXES: PlotAxes = { grid: true, legend: { show: false }, interpreter: "none" };
-const LAST_AXES: PlotAxes = { ...ONE_AXES, xlabel: TIME };
+import { useOverDrawing } from "./overDrawing.ts";
+import { fmt, runColour } from "./runWords.ts";
 
 const PICKER_W = 288;
 const PICKER_MAX_H = 470;
@@ -40,35 +38,6 @@ const OVERSCAN = 6;
 const AUTO_FOLD_AT = 200;
 
 const runsOf = (runs: number[]) => runs.map((n) => `Run ${n}`).join(", ");
-
-/** A plot series' colour from the page's --series-N (the kit's palette). */
-export const seriesColor = (k: number) =>
-  typeof document === "undefined"
-    ? undefined
-    : getComputedStyle(document.documentElement)
-        .getPropertyValue(`--series-${(k % COLOURS) + 1}`)
-        .trim() || undefined;
-
-// an x–y curve goes where its points lead (x falls as well as rises): a line layer, not a series on a shared x
-const asLine = (
-  s: PlotSeries,
-): {
-  kind: "lines";
-  x: number[];
-  y: number[];
-  label?: string;
-  color?: string;
-  linewidth: number;
-  linestyle: "dashed" | "solid";
-} => ({
-  kind: "lines",
-  x: s.x ?? [],
-  y: s.y ?? [],
-  label: s.label,
-  color: s.color,
-  linewidth: s.lineWidth ?? 1.5,
-  linestyle: s.lineStyle === "dashed" ? "dashed" : "solid",
-});
 
 type PickerRow =
   | { kind: "group"; g: string; count: number; checked: number; expanded: boolean }
@@ -82,11 +51,39 @@ type PickerRow =
       unit?: string;
     };
 
+/** Where each variable of a run ended, as the picker lists it: of the curves that are here, else what the run's results
+ *  file has at its last time, asked once. */
+function useLast(run: Kept, file: RunFile | undefined): (name: string) => number | null | undefined {
+  const results = file && "results" in file && "at" in file.results ? file.results : undefined;
+  const [read, setRead] = useState<{ of: RemoteResults; values: Record<string, unknown> }>();
+  useEffect(() => {
+    const end = results?.span("main")?.[1];
+    if (!results || end === undefined) return;
+    let live = true;
+    results.at(end).then(
+      (values) => live && setRead({ of: results, values }),
+      () => undefined, // the plot says why the file can't be read
+    );
+    return () => void (live = false);
+  }, [results]);
+  return useCallback(
+    (name: string) => {
+      const curve = run.series[name];
+      if (curve) return curve[curve.length - 1];
+      if (!results || read?.of !== results) return undefined;
+      const value = read.values[signalOf(results, name) ?? ""];
+      return typeof value === "number" ? value : undefined;
+    },
+    [run, results, read],
+  );
+}
+
 /** The run's variables, beside the plot they go into: stays open while ticking. Virtualised for 10,000+ variables. */
 function VariablePicker({
   anchor,
   plot,
   lead,
+  file,
   several,
   swapFor,
   onCancelSwap,
@@ -96,11 +93,12 @@ function VariablePicker({
   anchor: HTMLElement;
   plot: Plot;
   lead: Kept;
+  file: RunFile | undefined;
   several: boolean;
   swapFor: string | null;
   onCancelSwap: () => void;
   onChange: (next: Plot) => void;
-  onClose: (reason?: "key" | "pointer") => void;
+  onClose: (reason?: "outside" | "escape") => void;
 }) {
   const [filter, setFilter] = useState(swapFor ? lastName(swapFor) : "");
   const deferred = useDeferredValue(filter);
@@ -155,26 +153,10 @@ function VariablePicker({
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (!t || boxRef.current?.contains(t) || t.closest("[data-add], .chip")) return;
-      onClose("pointer");
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      onClose("key");
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [onClose]);
+  // a press on a chip or a + changes the list, so it doesn't close it
+  useDismiss(boxRef, onClose, { counts: (t) => !(t as Element | null)?.closest?.("[data-add], .chip") });
 
+  const last = useLast(lead, file);
   const allNames = useMemo(() => (lead.names ?? []).filter((n) => n !== "time"), [lead.names]);
   const pickIndexByName = useMemo(() => {
     const map = new Map<string, number>();
@@ -218,14 +200,13 @@ function VariablePicker({
     for (const [g, names] of groups) {
       if (!g || (names.length === 1 && names[0] === g)) {
         for (const name of names) {
-          const v = lead.series[name];
           out.push({
             kind: "var",
             name,
             label: name,
             nested: false,
             pickIdx: swapFor ? -1 : (pickIndexByName.get(name) ?? -1),
-            value: v ? v[v.length - 1] : undefined,
+            value: last(name),
             unit: lead.units?.[name],
           });
         }
@@ -238,14 +219,13 @@ function VariablePicker({
         out.push({ kind: "group", g, count: names.length, checked, expanded });
         if (expanded) {
           for (const name of names) {
-            const v = lead.series[name];
             out.push({
               kind: "var",
               name,
               label: leafOf(name),
               nested: true,
               pickIdx: swapFor ? -1 : (pickIndexByName.get(name) ?? -1),
-              value: v ? v[v.length - 1] : undefined,
+              value: last(name),
               unit: lead.units?.[name],
             });
           }
@@ -253,24 +233,26 @@ function VariablePicker({
       }
     }
     return { rows: out, matchedCount: matched };
-  }, [allNames, words, lead, swapFor, pickIndexByName, toggled, autoFold]);
+  }, [allNames, words, lead, last, swapFor, pickIndexByName, toggled, autoFold]);
 
   const totalH = rows.length * ROW_H;
   const start = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
   const end = Math.min(rows.length, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN);
   const slice = rows.slice(start, end);
 
-  const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
-  const vh = typeof window === "undefined" ? 800 : window.innerHeight;
-  const rightFits = at.right + 8 + PICKER_W <= vw - 8;
-  const leftFits = at.left - 8 - PICKER_W >= 8;
+  // the plot and the window are in the window's px, the picker stands in the page's: they differ at interface scale
+  const k = pageZoom();
+  const vw = (typeof window === "undefined" ? 1280 : window.innerWidth) / k;
+  const vh = (typeof window === "undefined" ? 800 : window.innerHeight) / k;
+  const rightFits = at.right / k + 8 + PICKER_W <= vw - 8;
+  const leftFits = at.left / k - 8 - PICKER_W >= 8;
   const left = rightFits
-    ? at.right + 8
+    ? at.right / k + 8
     : leftFits
-      ? at.left - PICKER_W - 8
-      : Math.max(8, Math.min(at.left, vw - PICKER_W - 8));
+      ? at.left / k - PICKER_W - 8
+      : Math.max(8, Math.min(at.left / k, vw - PICKER_W - 8));
   const H = Math.min(PICKER_MAX_H, vh - 90);
-  const top = Math.max(52, Math.min(at.top, vh - H - 12));
+  const top = Math.max(52, Math.min(at.top / k, vh - H - 12));
 
   const xy = plot.kind === "xy";
   const handleTick = (name: string) => {
@@ -397,24 +379,22 @@ function VariablePicker({
   );
 }
 
+type Notice = (text: string, failed?: boolean) => void;
+
 /** A plot for each variable of several runs, one under the other; their time moves together. */
 function Compared({
   plots,
   unit,
-  interactive,
-  legend,
+  onNotice,
 }: {
-  plots: Drawn[];
+  plots: FigurePlot[];
   unit: (name: string) => string | undefined;
-  interactive: boolean;
-  legend?: boolean;
+  onNotice?: Notice;
 }) {
-  const [time, setTime] = useState<[number, number] | null>(null);
-  const view = useMemo(() => ({ x: time }), [time]);
-  const xlim = timeOf(plots);
+  const link = useMemo(() => new PlotLink(), []);
   return (
     <div className="fig-plots">
-      {plots.map(({ name = "", series, also = [] }, i) => (
+      {plots.map(({ name = "", also = [], results, shown }) => (
         <section key={name} className="fig-one" aria-label={name}>
           <p className="fig-name">
             <b>{name}</b>
@@ -426,19 +406,7 @@ function Compared({
             ))}
           </p>
           <div className="sim-plot">
-            {series.length ? (
-              <Plot2D
-                interactive={interactive}
-                series={series}
-                axes={{
-                  ...(i === plots.length - 1 ? LAST_AXES : ONE_AXES),
-                  ...(legend ? { legend: { show: i === 0 } } : {}),
-                  xlim,
-                }}
-                viewLimits={view}
-                onViewChange={({ atHome, limits }) => setTime(atHome ? null : [limits[0], limits[1]])}
-              />
-            ) : null}
+            <ResultsPlot results={results} shown={shown} link={link} onNotice={onNotice} />
           </div>
         </section>
       ))}
@@ -451,37 +419,44 @@ export type RunPlotProps = {
   runs: Kept[];
   /** All runs of the model, used to infer likely renamed replacements. Defaults to `runs`. */
   allRuns?: Kept[];
+  /** What each run is drawn from (`useRunFiles`). */
+  files: ReadonlyMap<number, RunFile>;
   /** Which runs are in the figure and their colour slots. Defaults to all of `runs`. */
   figure?: InFigure;
   /** The single plot definition (`kind`, `picks`, `also`, `auto`). */
   plot: Plot;
   /** Called when the user changes `kind`, `picks`, or replacements (`also`). */
   onChange: (next: Plot) => void;
-  /** Whether the plot supports interactive pan/zoom tools (default true). */
-  interactive?: boolean;
-  /** Show the run-colour legend on the first compared plot (used on Board cards, which have no differences table). */
+  /** Show which colour is which run (used on Board cards, which have no differences table). */
   legend?: boolean;
   /** Whether runs have at least one data row (false when stopped before the first row). */
   hasRows?: boolean;
-  /** Optional key scope so Plot2D resets zoom when switching models or plot kinds. */
+  /** Optional key scope so the plot starts afresh when switching models or plot kinds. */
   plotKey?: string;
+  /** What an export from the plot did, or why it failed. */
+  onNotice?: Notice;
   className?: string;
+  /** A small Board card: its names are one line over the plot (the kit's NamesLine), and it has one plot. */
+  small?: boolean;
 };
 
 /** One plot with its variable chips over it and the variable picker opened beside it (+). */
 export function RunPlot({
   runs,
+  files,
   allRuns,
   figure,
   plot,
   onChange,
-  interactive = true,
   legend = false,
   hasRows = true,
   plotKey = "",
+  onNotice,
   className,
+  small = false,
 }: RunPlotProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
   const addBtnRef = useRef<HTMLButtonElement>(null);
   const [picker, setPicker] = useState<{ open: boolean; swapFor: string | null }>({ open: false, swapFor: null });
 
@@ -500,17 +475,22 @@ export function RunPlot({
   const newest = shownRuns.at(-1);
   const searchRuns = allRuns ?? runs;
 
-  const made = drawn(plot, runs, fig, seriesColor);
-  const empty = made.every((d) => !d.series.length);
+  const made = figurePlots(plot, runs, fig, files);
+  const empty = !made.length;
+  const fewer = empty ? "" : fewerTimes(plot, runs, fig);
+  const failed = shownRuns.flatMap((r) => {
+    const file = files.get(r.id);
+    return file && "why" in file ? [`Run ${r.id}: ${file.why}`] : [];
+  });
   const lostList = missing(plot, shownRuns);
   const lostByName = new Map(lostList.map((m) => [m.name, m]));
   const unitDiffs = otherUnits(plot, runs, fig);
   const called = plot.picks.map((n) => (n && newest && nameIn(newest, plot, n)) || n);
   const visiblePicks = xy ? plot.picks.slice(0, 2) : plot.picks;
 
-  const closePicker = (reason?: "key" | "pointer") => {
+  const closePicker = (reason?: "outside" | "escape") => {
     setPicker({ open: false, swapFor: null });
-    if (reason === "pointer") setTimeout(() => addBtnRef.current?.focus(), 0);
+    if (reason === "outside") setTimeout(() => addBtnRef.current?.focus(), 0);
     else addBtnRef.current?.focus();
   };
 
@@ -528,15 +508,9 @@ export function RunPlot({
     return newest;
   }, [picker.swapFor, lostByName, runs, newest]);
 
-  const axes: PlotAxes = xy
-    ? {
-        ...BASE_AXES,
-        xlabel: { text: called[0] ?? "x" },
-        ylabel: { text: called[1] ?? "y" },
-      }
-    : BASE_AXES;
-
-  const emptyMessage = !newest?.names
+  // no variables read yet, or a results file still being opened
+  const waiting = !newest?.names || shownRuns.some((r) => r.results && !files.has(r.id));
+  const emptyMessage = waiting
     ? null
     : !hasRows
       ? "It stopped before its first row: there is nothing to plot."
@@ -548,85 +522,151 @@ export function RunPlot({
 
   const key = `${plotKey} ${plot.kind}`;
 
-  return (
-    <div className={`run-plot${className ? ` ${className}` : ""}`} ref={rootRef} data-plot="">
-      <div className="chips" role="list" aria-label="Plotted variables">
-        {visiblePicks.map((n, i) => {
-          const here = (newest && nameIn(newest, plot, n)) || n;
-          const m = lostByName.get(n);
-          const lacks = m && runs.find((r) => r.id === m.runs.at(-1));
-          const by = lacks ? likely(n, lacks, searchRuns) : undefined;
-          const apart = unitDiffs.filter((u) => u.name === n);
-          const chipStyle =
-            !several && !xy && !m ? ({ "--trace": `var(--series-${(i % COLOURS) + 1})` } as CSSProperties) : undefined;
-          return (
-            <span key={n} role="listitem" className={`chip${m ? " gone" : ""}`} style={chipStyle}>
-              {m ? (
-                <button
-                  type="button"
-                  className="chip-body"
-                  title={`Choose another variable in place of ${n}`}
-                  onClick={() => setPicker({ open: true, swapFor: n })}
-                >
-                  <Icon name="warning" />
-                  <b>{here}</b> <small>not in {runsOf(m.runs)}</small>
-                </button>
-              ) : (
-                <>
-                  {xy ? <em>{i === 0 ? "x" : "y"}</em> : !several && <i />}
-                  <b>{here}</b>
-                </>
-              )}
-              {apart.map((u) => (
-                <small key={`${u.called}:${u.unit}`} className="chip-unit">
-                  {u.unit ? `${u.unit} in ${runsOf(u.runs)}` : `no unit in ${runsOf(u.runs)}`}
-                </small>
-              ))}
-              {by && (
-                <button
-                  type="button"
-                  className="chip-use"
-                  title={`Plot ${by} there, in the same plot`}
-                  onClick={() => onChange(putFor(plot, n, by))}
-                >
-                  use {by}
-                </button>
-              )}
+  // A small card has room for one plot: of several runs' plots, one for each variable, it draws the first.
+  const only = small && several && !xy ? made[0]?.name : undefined;
+  const marks = legend && several && !empty;
+  useOverDrawing(
+    rootRef,
+    lineRef,
+    small,
+    visiblePicks.some((n) => unitOf(plot, runs, fig, n)),
+  );
+  // on a small card, where one variable is drawn, the others' names wait at the line's end
+  const aside = (n: string) => only !== undefined && n !== only;
+  // what stands in the chips row, and on a small card's line
+  const chips = (
+    <>
+      {visiblePicks.map((n, i) => {
+        const here = (newest && nameIn(newest, plot, n)) || n;
+        const m = lostByName.get(n);
+        const lacks = m && runs.find((r) => r.id === m.runs.at(-1));
+        const by = lacks ? likely(n, lacks, searchRuns) : undefined;
+        const apart = unitDiffs.filter((u) => u.name === n);
+        const chipStyle =
+          !several && !xy && !m ? ({ "--trace": `var(--series-${(i % COLOURS) + 1})` } as CSSProperties) : undefined;
+        return (
+          <span
+            key={n}
+            role="listitem"
+            className={`chip pb-name${m ? " gone" : ""}${aside(n) ? " pb-name-aside" : ""}`}
+            style={chipStyle}
+          >
+            {m ? (
               <button
                 type="button"
-                className="chip-x"
-                aria-label={`Take ${here} out`}
-                title={`Take ${here} out`}
-                onClick={() => onChange(pick(plot, n))}
+                className="chip-body"
+                title={`Choose another variable in place of ${n}`}
+                onClick={() => setPicker({ open: true, swapFor: n })}
               >
-                <Icon name="chrome-close" />
+                <Icon name="warning" />
+                <b className="pb-name-text">{here}</b> <small>not in {runsOf(m.runs)}</small>
               </button>
-            </span>
-          );
-        })}
-        <button
-          ref={addBtnRef}
-          type="button"
-          className="chip add"
-          data-add=""
-          aria-expanded={picker.open}
-          aria-haspopup="dialog"
-          aria-label={visiblePicks.length ? "Add variable" : "Variables"}
-          title="Variables"
-          onClick={() => (picker.open ? closePicker() : setPicker({ open: true, swapFor: null }))}
-        >
-          <Icon name="add" />
-          {!visiblePicks.length && <span>Variables</span>}
-        </button>
-      </div>
+            ) : (
+              <>
+                {xy ? <em>{i === 0 ? "x" : "y"}</em> : !several && <i />}
+                <b className="pb-name-text">{here}</b>
+              </>
+            )}
+            {apart.map((u) => (
+              <small key={`${u.called}:${u.unit}`} className="chip-unit">
+                {u.unit ? `${u.unit} in ${runsOf(u.runs)}` : `no unit in ${runsOf(u.runs)}`}
+              </small>
+            ))}
+            {by && (
+              <button
+                type="button"
+                className="chip-use"
+                title={`Plot ${by} there, in the same plot`}
+                onClick={() => onChange(putFor(plot, n, by))}
+              >
+                use {by}
+              </button>
+            )}
+            <button
+              type="button"
+              className="chip-x pb-names-key"
+              aria-label={`Take ${here} out`}
+              title={`Take ${here} out`}
+              onClick={() => onChange(pick(plot, n))}
+            >
+              <Icon name="chrome-close" />
+            </button>
+          </span>
+        );
+      })}
+      {small &&
+        marks &&
+        shownRuns.map((r) => (
+          <span key={r.id} className="chips-run pb-names-after">
+            <svg viewBox="0 0 14 4" aria-hidden="true">
+              <path d="M0 2h14" className="run-trace" style={runColour(fig.places[r.id])} />
+            </svg>
+            Run {r.id}
+          </span>
+        ))}
+      <button
+        ref={addBtnRef}
+        type="button"
+        className={`chip add${small && visiblePicks.length ? " pb-names-key" : ""}`}
+        data-add=""
+        aria-expanded={picker.open}
+        aria-haspopup="dialog"
+        aria-label={visiblePicks.length ? "Add variable" : "Variables"}
+        title="Variables"
+        onClick={() => (picker.open ? closePicker() : setPicker({ open: true, swapFor: null }))}
+      >
+        <Icon name="add" />
+        {!visiblePicks.length && <span>Variables</span>}
+      </button>
+    </>
+  );
 
-      {several && !xy && made.some((d) => d.series.length > 0) ? (
+  return (
+    <div className={`run-plot${className ? ` ${className}` : ""}`} ref={rootRef} data-plot="">
+      {small ? (
+        // the line lies over the drawing's top, where the drawing is (overDrawing.ts)
+        <div className="chips chips-over" ref={lineRef}>
+          <NamesLine
+            className="chip-line"
+            role="list"
+            aria-label="Plotted variables"
+            names={called.slice(0, visiblePicks.length)}
+            look={JSON.stringify([[...lostByName.keys()], unitDiffs, only, marks && shownRuns.map((r) => r.id)])}
+          >
+            {chips}
+          </NamesLine>
+        </div>
+      ) : (
+        <div className="chips" role="list" aria-label="Plotted variables">
+          {chips}
+        </div>
+      )}
+
+      {fewer && <p className="fig-fewer">{fewer}</p>}
+      {failed.map((why) => (
+        <p key={why} className="fig-fewer" role="status">
+          {why}
+        </p>
+      ))}
+      {marks && !small && (
+        <p className="fig-legend">
+          {shownRuns.map((r) => (
+            <span key={r.id}>
+              <svg viewBox="0 0 14 4" aria-hidden="true">
+                <path d="M0 2h14" className="run-trace" style={runColour(fig.places[r.id])} />
+              </svg>
+              Run {r.id}
+            </span>
+          ))}
+        </p>
+      )}
+
+      {several && !xy && !empty ? (
         <Compared
           key={key}
-          plots={made.filter((d) => d.series.length > 0)}
+          plots={small ? made.slice(0, 1) : made}
           unit={(name) => unitOf(plot, runs, fig, name) || undefined}
-          interactive={interactive}
-          legend={legend}
+          onNotice={onNotice}
         />
       ) : (
         <div className="fig-plots">
@@ -637,16 +677,10 @@ export function RunPlot({
                   <Spinner size={16} />
                 </p>
               ) : (
-                emptyMessage !== "" && <p className="vars-none pick-first">{emptyMessage}</p>
+                !failed.length && emptyMessage !== "" && <p className="vars-none pick-first">{emptyMessage}</p>
               )
             ) : (
-              <Plot2D
-                key={key}
-                interactive={interactive}
-                series={xy ? [] : made[0]!.series}
-                layers={xy ? made[0]!.series.map(asLine) : []}
-                axes={axes}
-              />
+              <ResultsPlot key={key} results={made[0]!.results} shown={made[0]!.shown} onNotice={onNotice} />
             )}
           </div>
         </div>
@@ -657,6 +691,7 @@ export function RunPlot({
           anchor={rootRef.current}
           plot={plot}
           lead={lead}
+          file={files.get(lead.id)}
           several={several}
           swapFor={picker.swapFor}
           onCancelSwap={() => setPicker({ open: true, swapFor: null })}

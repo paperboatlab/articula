@@ -7,6 +7,7 @@ import "@paperboatlab/ui/ui.css";
 import "../../src/styles.css";
 import { createRoot } from "react-dom/client";
 import { Library } from "../../src/library/Library.tsx";
+import { NO_PARTS } from "../../src/library/found.ts";
 import type { OmcClient } from "../../src/omc/omc.ts";
 
 document.documentElement.dataset.app = "articula";
@@ -54,6 +55,6 @@ const omc = {
 const root = createRoot(document.getElementById("root")!);
 window.libraryOf = ({ model = "Rig", loaded = 0 }) =>
   root.render(
-    <Library omc={omc} index={{ names: [], state: "here" }} model={model} loaded={loaded} onPlace={() => {}} />,
+    <Library omc={omc} index={{ ...NO_PARTS, state: "here" }} model={model} loaded={loaded} onPlace={() => {}} />,
   );
 window.libraryOf({});

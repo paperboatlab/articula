@@ -1,7 +1,9 @@
 #include "articula/write.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -91,6 +93,11 @@ std::string said_in(const files::Beneath& mark) {
   }
 }
 
+// Whether `words` are those of the hold that was made saying `said`: as it was made, or said anew since (keep).
+bool is_of(const std::string& words, const std::string& said) {
+  return words == said || words.starts_with(said + "-f");
+}
+
 // The mark beside `target`; of a name too long to be put between a dot and its ending, the end.
 std::string mark_name(const fs::path& target) {
   std::string name = target.filename().string();
@@ -116,7 +123,7 @@ std::map<std::string, Mark> marks;
 std::string held_again(const fs::path& at, const std::string& is) {
   const std::lock_guard lock(marks_mutex);
   for (auto& [said, mark] : marks)
-    if (mark.by == std::this_thread::get_id() && (mark.at == at || said == is)) return ++mark.holds, said;
+    if (mark.by == std::this_thread::get_id() && (mark.at == at || is_of(is, said))) return ++mark.holds, said;
   return {};
 }
 
@@ -134,7 +141,14 @@ FileHold::FileHold(const fs::path& file) : file_(lands(file)) {
     mark_ = mark;
     if (said_ = held_again(mark.at(), {}); !said_.empty()) return;
     std::string theirs;
-    for (auto since = std::chrono::steady_clock::now();; std::this_thread::sleep_for(std::chrono::milliseconds(1))) {
+    const auto began = std::chrono::steady_clock::now();
+    // the longer the wait, the less often it looks: a hold that is kept may last minutes
+    const auto pause = [&] {
+      using std::chrono::milliseconds;
+      const auto waited = std::chrono::duration_cast<milliseconds>(std::chrono::steady_clock::now() - began);
+      std::this_thread::sleep_for(std::clamp(waited / 100, milliseconds(1), milliseconds(50)));
+    };
+    for (auto since = began;; pause()) {
       try {
         if (mark.put(mine, {.only_new = true})) break;
       } catch (const fs::filesystem_error& e) {
@@ -158,6 +172,7 @@ FileHold::FileHold(const fs::path& file) : file_(lands(file)) {
 }
 
 FileHold::~FileHold() {
+  kept_ = {};  // ended before the mark goes, or it would be there again
   if (!mark_) return;
   {
     const std::lock_guard lock(marks_mutex);
@@ -165,21 +180,38 @@ FileHold::~FileHold() {
     if (it == marks.end() || --it->second.holds > 0) return;
     marks.erase(it);
   }
-  // Where the folder changes places with a link right now, its file isn't to be reached: then again, for a moment. One
-  // that stayed behind would keep whoever comes next waiting as long as a crashed one's.
+  // Where the folder changes places with a link right now, or is away for a moment, its file isn't to be reached, and
+  // nothing tells that from a mark somebody took away: then again, for a moment. One that stayed behind would keep
+  // whoever comes next waiting as long as a crashed one's.
   const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
-  for (int gone = 0; gone < 3 && std::chrono::steady_clock::now() < until;) {
+  while (std::chrono::steady_clock::now() < until) {
     const std::string is = said_in(*mark_);
-    if (!is.empty() && is != said_) return;  // one that somebody else made since
+    if (!is.empty() && !is_of(is, said_)) return;  // one that somebody else made since
     try {
-      if (is == said_ && mark_->remove()) return;
-      if (is.empty() && mark_->what() == files::Beneath::What::nothing) ++gone;  // somebody took it away
-    } catch (const std::runtime_error&) {}                                       // a link is on the way
+      if (!is.empty() && mark_->remove()) return;
+    } catch (const std::runtime_error&) {}  // a link is on the way
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 }
 
-bool FileHold::stands() const { return !mark_ || said_in(*mark_) == said_; }
+bool FileHold::stands() const { return !mark_ || is_of(said_in(*mark_), said_); }
+
+void FileHold::keep() {
+  if (!mark_ || kept_.joinable()) return;
+  kept_ = std::jthread([this](const std::stop_token& stop) {
+    std::mutex idle;
+    std::condition_variable_any over;
+    std::unique_lock lock(idle);
+    for (unsigned n = 0;; ++n) {
+      over.wait_for(lock, stop, kLeft / 5, [] { return false; });
+      // taken away since (this program stood still past kLeft): check() says so to the step
+      if (stop.stop_requested() || !stands()) return;
+      try {
+        mark_->put(said_ + "-f" + std::to_string(n));
+      } catch (const std::runtime_error&) {}  // the next time
+    }
+  });
+}
 
 void FileHold::check() const {
   if (!stands()) throw say("articula.msg.changed-on-disk", {{"path", file_.string()}});
@@ -252,6 +284,22 @@ bool write_over(const fs::path& file, const std::optional<std::string>& was, std
       return false;
     }
   });
+}
+
+void write_file(const files::Beneath& file, std::string_view bytes) {
+  try {
+    std::error_code ec;
+    if (file.what() == files::Beneath::What::file && no_write_bit(fs::symlink_status(file.at(), ec)))
+      refuse(file.at(), "the file is read-only");
+    file.make_parents();
+    const files::Hold held(file);
+    if (!write_file(file, bytes, {.hold = true}))
+      throw say("articula.msg.changed-on-disk", {{"path", file.at().string()}});
+  } catch (const files::Refused&) {
+    refuse_write(file.at());
+  } catch (const fs::filesystem_error&) {
+    refuse_write(file.at());
+  }
 }
 
 bool write_file(const files::Beneath& file, std::string_view bytes, const files::Beneath::Put& how) {

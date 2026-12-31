@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { CTRL, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, editorText, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("textWhileBusy.test.ts", { omc: true });
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
@@ -111,8 +111,10 @@ test("after an edit of a model that omc reads slowly, Text takes typing before o
   fs.writeFileSync(path.join(tmp, "work", "Pipe.mo"), "model Pipe\nend Pipe;\n");
   const { page, url, close } = await startApp(file, tmp, { go: false });
   try {
-    // a slow omc: every reading of a model takes a while, and one after an edit goes on until the test lets it end. The
-    // connection that asked answers nothing else before that; another one does
+    // a slow omc: every reading of a model takes a while, and the edited model's reading after an edit goes on until the
+    // test lets it end. The connection that asked answers nothing else before that; another one does. A part's class is
+    // read at times of its own (the status bar asks a moment after a model shows): held, that reading would be ahead of
+    // the edit itself, which nothing could then save (#860)
     let gate: Promise<void> | null = null;
     let release = () => {};
     const hold = () => {
@@ -132,8 +134,9 @@ test("after an edit of a model that omc reads slowly, Text takes typing before o
         if (request.op === "packages" && request.action === "msl-offer")
           return socket.send(JSON.stringify({ id: request.id, ok: true, result: { offer: "" } }));
         if (request.op === "omc" && request.expr.startsWith("getModelInstance(")) {
-          if (gate) held++;
-          slow.set(request.id, gate ?? new Promise((done) => setTimeout(done, 800)));
+          const until = request.expr === "getModelInstance(Tank)" ? gate : null;
+          if (until) held++;
+          slow.set(request.id, until ?? new Promise((done) => setTimeout(done, 800)));
         }
         server.send(raw);
       });
@@ -147,8 +150,8 @@ test("after an edit of a model that omc reads slowly, Text takes typing before o
     await page.getByRole("radio", { name: "Diagram" }).click({ timeout: 60_000 });
     await page.locator('.react-flow__node[data-id="p"]').click();
     const q = page.getByRole("dialog", { name: "p parameters" }).getByLabel("p.q", { exact: true });
-    await q.fill("3");
     hold();
+    await q.fill("3");
     const open = await page.evaluate(async () => {
       const text = [...document.querySelectorAll<HTMLElement>("[role=radio]")].find((r) => r.textContent === "Text")!;
       const enter = { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true };
@@ -184,8 +187,8 @@ test("after an edit of a model that omc reads slowly, Text takes typing before o
     // leaving the model while omc still reads what an edit made of it: written, and the page goes on
     await page.getByRole("radio", { name: "Diagram" }).click();
     await page.locator('.react-flow__node[data-id="p"]').click();
-    await q.fill("4");
     hold();
+    await q.fill("4");
     await q.press("Enter");
     await page.getByRole("tab", { name: "Files" }).click();
     await page.locator(".side-files").getByText("Pipe", { exact: true }).click();
@@ -253,7 +256,7 @@ test("on the way to a model opened before, the text takes no letters that would 
     await page.mouse.click(line.x + line.width - 2, line.y + line.height / 2);
     await page.keyboard.press("End");
     await page.keyboard.type(" two");
-    assert.doesNotMatch(await editor.innerText(), /two/, "no letters are taken into the text that is leaving");
+    assert.doesNotMatch(await editorText(editor), /two/, "no letters are taken into the text that is leaving");
     release();
     await page.getByRole("main", { name: "Tank" }).waitFor({ timeout: 60_000 });
     await tab("Pipe").click();

@@ -1,6 +1,7 @@
 // End to end in a browser (articula#633): OpenModelica runs a built model on without an override that it doesn't take (a
-// final parameter, one that sets a size, a name the model doesn't have). The run isn't named after such a value, Messages
-// says which and why, and a Re-simulate with nothing else changed adds no run. Needs the built page (npm run build), the
+// final parameter, a name the model doesn't have). The run isn't named after such a value, Messages says which and why,
+// and a Re-simulate with nothing else changed adds no run. One that sets a size takes a build of its own, and
+// Re-simulate says so beforehand (articula#636). Needs the built page (npm run build), the
 // built server (npm run build:server), omc (paperboat's omc runtime) and a Chrome or Chromium: set CHROME, or have one
 // where Linux keeps it. Skipped without any of them.
 import assert from "node:assert/strict";
@@ -9,8 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { shot, skipServer, startApp, tempDir } from "./browser.ts";
 import { openNotch } from "./notch-open.ts";
-import { openPlotVars } from "./run-cards.ts";
-import { cards } from "./run-cards.ts";
+import { cards, ended, openPlotVars } from "./run-cards.ts";
 
 const skip = skipServer("untaken.test.ts", { omc: true });
 
@@ -79,14 +79,30 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       await shot(page, "untaken-again");
     });
 
-    await t.test("one that sets a size", async () => {
-      await set("n", "3");
+    await t.test("one that sets a size takes a build", async () => {
+      const key = full.getByRole("button", { name: "Re-simulate", exact: true });
+      /** What Re-simulate says it will do, once it has `change`. */
+      const says = async (change: string) => {
+        await openNotch(page);
+        await full.locator(`[aria-label="Re-simulate"][title*="${change}"]`).waitFor();
+        return (await key.getAttribute("title"))!;
+      };
       await set("k", "2");
-      await run("Re-simulate", "Fall ran without mass = 0.4, n = 3");
-      const two = ["Run 2 · k = 2", "Run 1"];
-      assert.deepEqual(await cards(page), two, "k is taken, and it alone is on the card");
-      assert.match(await messages(), /n = 3 was not used: it is fixed when the model is built/);
+      assert.match(await says("k=2"), /-override k=2,mass=0\.4, no rebuild$/);
+      await set("n", "3");
+      assert.equal(await says("n=3"), "Builds the model again with k=2,mass=0.4,n=3: a change of n takes a build");
+      await shot(page, "untaken-builds");
+      await key.click();
+      await ended(page, 2);
+      assert.deepEqual(await cards(page), ["Run 2 · n = 3 · k = 2", "Run 1"], "both are taken, and on the card");
+      assert.doesNotMatch(await messages(), /n = 3 was not used/);
+      const picker = await openPlotVars(page);
+      await picker
+        .locator(".var", { hasText: /^y\[3\]/ })
+        .first()
+        .waitFor();
       assert.ok(Math.abs((await x()) - Math.exp(-0.2)) < 1e-3, `x(1) = ${await x()}: mass is 0.1 and k 2`);
+      assert.equal(fs.readFileSync(file, "utf8"), MODEL, "the model's file is as it was");
     });
 
     await t.test("a name the model doesn't have", async () => {
@@ -95,10 +111,10 @@ test("a value OpenModelica left out isn't in the run's name, and Messages says w
       await dlg.getByRole("switch", { name: "Keep in the model" }).click();
       await dlg.getByRole("tab", { name: "Simulation flags" }).click();
       await dlg.getByRole("textbox", { name: "Override" }).fill("masss=0.4");
-      await dlg.getByRole("button", { name: "Done" }).click();
+      await dlg.getByRole("button", { name: "Close" }).click();
       await dlg.waitFor({ state: "detached" });
       await run("Simulate", "masss = 0.4");
-      assert.deepEqual(await cards(page), ["Run 3 · k = 2", "Run 2 · k = 2", "Run 1"]);
+      assert.deepEqual(await cards(page), ["Run 3 · n = 3 · k = 2", "Run 2 · n = 3 · k = 2", "Run 1"]);
       assert.match(await messages(), /masss = 0\.4 was not used: the model has no parameter of this name/);
     });
   } finally {

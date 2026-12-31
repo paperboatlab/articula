@@ -1,12 +1,12 @@
 // OM's side of the shared Help window: the pages of the guides (Articula's open in the docs window; the other apps'
 // come from paperboatlab.org when somebody types), the canvas gestures, and every Modelica class omc has loaded, with
 // its documentation annotation (Documentation(info=…)).
-import { combineHelp, matches, type HelpItem, type HelpPage, type HelpProvider } from "@paperboatlab/ui";
+import { combineHelp, keyWords, matches, type HelpItem, type HelpPage, type HelpProvider } from "@paperboatlab/ui";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import type { OmcCalls } from "../omc/omc.ts";
 import { flat, search } from "../library/classes.ts";
 import { GESTURES } from "../canvas/gestures.ts";
-import { guideHelp, keyWords } from "./docs.ts";
+import { guideHelp } from "./docs.ts";
 
 const GUIDES: (HelpItem & { text: string })[] = [
   {
@@ -26,6 +26,18 @@ const GUIDES: (HelpItem & { text: string })[] = [
 Type a class name (\`Resistor\`) or a full path (\`Modelica.Blocks.Continuous.PID\`) to look one up. The pages are the library's own Documentation annotations.`,
   },
 ];
+
+/** A library's documentation names its pictures by modelica://, which no browser loads: each is asked of the server
+ *  (GET /api/library-picture, articula#866), by a whole address, as the kit's sanitizer lets a picture through. */
+function withPictures(html: string): string {
+  const page = new DOMParser().parseFromString(html, "text/html");
+  const named = page.querySelectorAll('img[src^="modelica:" i]');
+  for (const img of named) {
+    const name = encodeURIComponent(img.getAttribute("src")!);
+    img.setAttribute("src", new URL(`api/library-picture?name=${name}`, document.baseURI).href);
+  }
+  return named.length ? page.body.innerHTML : html;
+}
 
 const CLASS = "class:";
 const NAME = /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*$/;
@@ -96,7 +108,7 @@ function classHelp(omc: OmcCalls): HelpProvider {
       return {
         title: cls,
         kind: restriction || "class",
-        ...(html ? { html } : { text: "No documentation in this class." }),
+        ...(html ? { html: withPictures(html) } : { text: "No documentation in this class." }),
       };
     },
   };

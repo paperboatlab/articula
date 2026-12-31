@@ -52,8 +52,15 @@ export const runColour = (place: number | undefined) =>
 /** How far a run is: "1.2 of 2 s". */
 export const howFar = (time: number, stop: number) => `${fmt(time)} of ${fmt(stop)} s`;
 
-/** How a run ended that didn't reach its end: stopped by a person, or failed. */
-export const runState = ({ failure }: Pick<KeptRun, "failure">): PictureCardState | undefined => {
+/** What a run's card says after its words: that its results file is still being written, in the word of a run that is
+ *  going, or why there is none; else how a run ended that didn't reach its end, stopped by a person or failed. */
+export const runState = ({
+  failure,
+  writing,
+  unwritten,
+}: Pick<KeptRun, "failure" | "writing" | "unwritten">): PictureCardState | undefined => {
+  if (writing) return { is: "running", says: "reading…" };
+  if (unwritten) return { is: "failed", says: `no results file: ${unwritten}` };
   if (!failure) return undefined;
   const is = failure.kind === "stopped" ? "stopped" : "failed";
   return { is, says: failure.time === undefined ? is : `${is} at ${fmt(failure.time)} s` };

@@ -2,6 +2,7 @@
 // and one in a package inside that folder.
 import "@paperboatlab/ui/tokens.css";
 import "@paperboatlab/ui/ui.css";
+import "@paperboatlab/ui/window.css";
 import "../../src/styles.css";
 import { createRoot } from "react-dom/client";
 import { Rail } from "../../src/shell/Rail.tsx";

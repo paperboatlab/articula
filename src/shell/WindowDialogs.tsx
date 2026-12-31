@@ -2,8 +2,6 @@
 // help, the screenshot, the toasts, Switch app, Ctrl K's search, an example's offer and MSL's.
 import {
   type Command,
-  ExampleOffer,
-  type ExampleOfferAdapter,
   type HelpProvider,
   HelpScope,
   HelpWindow,
@@ -27,8 +25,8 @@ import {
   type Workspace as Place,
 } from "@paperboatlab/ui/workspace";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { type ClassIndex, indexRow } from "../library/classIndex.ts";
-import type { Offer } from "../library/examples.ts";
+import { indexRow } from "../library/classIndex.ts";
+import type { Parts } from "../library/found.ts";
 import { MslOffer } from "../library/MslOffer.tsx";
 import { Packages } from "../library/Packages.tsx";
 import { PartSays } from "../library/PartSays.tsx";
@@ -53,7 +51,6 @@ export type WindowDialogsProps = {
   apps: AppEntry[];
   checking: boolean;
   closeDialog: (dialog: Dialog | "settings" | "help" | "newClass") => void;
-  closeOffer: () => void;
   closePlace: () => void;
   commands: Command[];
   conKey: RefObject<HTMLButtonElement | null>;
@@ -65,11 +62,10 @@ export type WindowDialogsProps = {
   fromPaperboat: ReturnType<typeof usePaperboatRows>;
   helpProvider: HelpProvider;
   hub: AppHub | undefined;
-  offerAdapter: (o: Offer) => ExampleOfferAdapter;
   messages: Message[];
   model: StudioModel | undefined;
   notes: ReturnType<typeof useToasts>;
-  offer: Offer | null;
+  offer: ReactNode;
   omc: OmcClient;
   openMessage: (message: Message) => void;
   openStop: (f: RunFailure) => void;
@@ -78,7 +74,7 @@ export type WindowDialogsProps = {
   runCheck: (quiet?: boolean) => Promise<unknown>;
   say: (text: string, level?: Log["level"]) => void;
   searchItems: SearchItem[];
-  classes: ClassIndex;
+  classes: Parts;
   selectedMessage: Message | null;
   set: ReturnType<typeof useSettings>[1];
   setEditor: (next: EditorSettings) => void;
@@ -101,7 +97,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
     apps,
     checking,
     closeDialog,
-    closeOffer,
     closePlace,
     commands,
     conKey,
@@ -113,7 +108,6 @@ export function WindowDialogs(o: WindowDialogsProps) {
     fromPaperboat,
     helpProvider,
     hub,
-    offerAdapter,
     messages,
     model,
     notes,
@@ -247,7 +241,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
             items={searchItems}
             app="articula"
             footer={(sel) =>
-              sel?.group === "Parts" && !sel.disabled && !sel.description ? (
+              (sel?.group === "Parts" || sel?.group === "Classes") && !sel.disabled && !sel.description ? (
                 <PartSays key={sel.id} omc={omc} cls={sel.id} />
               ) : (
                 exampleSays(sel)
@@ -260,20 +254,7 @@ export function WindowDialogs(o: WindowDialogsProps) {
           />
         </HelpScope>
       )}
-      {offer && (
-        <HelpScope id={HELP["example-offer"]}>
-          <ExampleOffer
-            key={`${offer.id}:${offer.pkg}:${offer.version ?? ""}`}
-            name={offer.name}
-            pkg={offer.pkg}
-            version={offer.version}
-            index={offer.index}
-            adds={offer.adds}
-            adapter={offerAdapter(offer)}
-            onClose={closeOffer}
-          />
-        </HelpScope>
-      )}
+      {offer && <HelpScope id={HELP["example-offer"]}>{offer}</HelpScope>}
       {fromPaperboat.offer && <HelpScope id={HELP["example-offer"]}>{fromPaperboat.offer}</HelpScope>}
       {/* the first run's offer of the index's Modelica Standard Library (paperboat's QA of P8, B4), once omc is up */}
       <MslOffer omc={omc} ready={status.state === "ready"} show={show} />

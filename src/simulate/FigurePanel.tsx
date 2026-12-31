@@ -2,12 +2,14 @@
 // over time or one variable against another, and what stopped it when it didn't reach its end. Of several runs: the
 // table of what they differ in, which has their colours and is the legend.
 import { download, Icon, Key, Panel, shortWhen, type usePanelFit } from "@paperboatlab/ui";
+import { shownCsv } from "@paperboatlab/ui/plot";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
 import { HELP } from "../shell/docs.ts";
 import type { RunFailure } from "../store/index.tsx";
-import { type Curves, differing, type InFigure, type Kept, nameIn, type Plot, plotCsv } from "./plots.ts";
-import { RunPlot, seriesColor } from "./RunPlot.tsx";
+import { differing, figurePlots, type InFigure, type Kept, type Plot, runLabel } from "./plots.ts";
+import { type OpenRun, useRunFiles } from "./runFiles.ts";
+import { RunPlot } from "./RunPlot.tsx";
 import { fmt, type Now, runColour, runState, runWords } from "./runWords.ts";
 import { StopCard } from "./StopCard.tsx";
 
@@ -68,7 +70,8 @@ export function FigurePanel({
   onPick,
   onOpenLine,
   onDrag,
-  readAll,
+  open,
+  onNotice,
   onClose,
   ...panel
 }: ReturnType<ReturnType<typeof usePanelFit>["panel"]> & {
@@ -94,7 +97,10 @@ export function FigurePanel({
   onOpenLine?: (failure: RunFailure) => void;
   /** The figure's head dragged out of the panel, to a Board. */
   onDrag?: (e: DragEvent) => void;
-  readAll?: (of: string, run: number, vars: string[]) => Promise<Curves>;
+  /** A run's results file, for the plot. */
+  open: OpenRun;
+  /** What an export of the plot did, or why it failed. */
+  onNotice?: (text: string, failed?: boolean) => void;
   onClose: () => void;
 }) {
   const head = useRef<HTMLSpanElement>(null);
@@ -120,35 +126,16 @@ export function FigurePanel({
   const row = rows.at(-1);
   const several = rows.length > 1;
   const shownRuns = runs.filter((r) => figure.picked.includes(r.id));
-  const empty =
-    !shownRuns.length ||
-    !plot.picks.length ||
-    !shownRuns.some((r) => plot.picks.some((n) => r.series[n] || (plot.also?.[n] ?? []).some((a) => r.series[a])));
+  const files = useRunFiles(shownRuns, open);
+  const curves = figurePlots(plot, runs, figure, files, runLabel);
   const [savingCsv, setSavingCsv] = useState(false);
   const exportCsv = async () => {
-    const file = `${model}-run${figure.picked.join("-")}.csv`;
-    const needed = readAll
-      ? shownRuns.flatMap((r) => {
-          const total = rows.find((x) => x.run === r.id)?.rows ?? r.t.length;
-          if (total <= r.t.length) return [];
-          const vars = plot.picks.flatMap((n) => {
-            const own = n && nameIn(r, plot, n);
-            return own && r.series[own] ? [own] : [];
-          });
-          return vars.length ? [{ id: r.id, vars }] : [];
-        })
-      : [];
-    if (!needed.length || !readAll)
-      return download(file, new Blob([plotCsv(plot, runs, figure)], { type: "text/csv" }));
     setSavingCsv(true);
     try {
-      const got = await Promise.all(needed.map(async ({ id, vars }) => [id, await readAll(of, id, vars)] as const));
-      const byId = new Map(got);
-      const full = runs.map((r) => {
-        const one = byId.get(r.id);
-        return one ? { ...r, t: one.t, series: { ...r.series, ...one.series } } : r;
-      });
-      download(file, new Blob([plotCsv(plot, full, figure)], { type: "text/csv" }));
+      const csv = await shownCsv(curves);
+      download(`${model}-run${figure.picked.join("-")}.csv`, new Blob([csv], { type: "text/csv" }));
+    } catch (e) {
+      onNotice?.((e as Error).message, true);
     } finally {
       setSavingCsv(false);
     }
@@ -173,7 +160,7 @@ export function FigurePanel({
           kind="quiet"
           icon="desktop-download"
           label="Save the plotted curves (CSV)"
-          disabled={empty || savingCsv}
+          disabled={!curves.length || savingCsv}
           onClick={() => void exportCsv()}
         />
       }
@@ -214,6 +201,8 @@ export function FigurePanel({
           )}
           <RunPlot
             runs={shownRuns}
+            files={files}
+            onNotice={onNotice}
             allRuns={runs}
             figure={figure}
             plot={plot}
@@ -226,5 +215,3 @@ export function FigurePanel({
     </Panel>
   );
 }
-
-export { seriesColor };

@@ -8,13 +8,13 @@ import { serverBin, skipServer, tempDir } from "./browser.ts";
 import {
   relPath,
   defaultOut,
+  csvColumns,
   resultsSay,
   exportKinds,
   importKinds,
   linearBlock,
   moMatrix,
   parseSet,
-  runCsv,
   tableMods,
 } from "../src/transfer/Transfer.tsx";
 
@@ -36,19 +36,19 @@ test("exports land where they belong: stations/, the model's out/, runs/", () =>
   assert.match(defaultOut("results", "DCMotor", "models"), /^runs\/\d{4}-\d\d-\d\d_dc-motor\/run\.csv$/);
 });
 
-test("a run as CSV: time, then each series; a missing value is empty", () => {
-  assert.equal(
-    runCsv({ t: [0, 0.5], series: { theta: [0, 0.1], alpha: [3, null] } }),
-    "time,theta,alpha\n0,0,3\n0.5,0.1,\n",
-  );
-});
-
-test("a run as CSV has one time column, quotes a name with a comma, and reads back into a data table", () => {
-  const csv = runCsv({ t: [0, 1], series: { time: [0, 1], "x[1,2]": [3, 4], 'a"b': [5, 6] } });
-  assert.equal(csv, 'time,"x[1,2]","a""b"\n0,3,5\n1,4,6\n');
-  const mods = tableMods(csv, [2], "linear");
-  assert.ok(!("why" in mods), JSON.stringify(mods));
-  assert.equal(mods.table, "[0, 3, 5; 1, 4, 6]");
+test("a data table from a CSV as programs write it: a heading on two lines, spaces round a quoted cell (#820)", () => {
+  const table = (csv: string) => {
+    const mods = tableMods(csv, [2], "hold");
+    return "why" in mods ? mods.why : mods.table;
+  };
+  // Excel's: the mark first, a heading with a line break, CRLF
+  assert.equal(table('\uFEFF"time\r\n(s)","speed\r\n(rad/s)"\r\n0,1\r\n1,2\r\n'), "[0, 1; 1, 2]");
+  assert.equal(table('time,"x[1,2]","a""b"\n0,3,5\n1,4,6\n'), "[0, 3, 5; 1, 4, 6]");
+  assert.equal(table(' "t" , "a, ""b"""\n 0 , "1" \n"2" ,3'), "[0, 1; 2, 3]");
+  // a line is the file's, however many the headings take
+  assert.equal(table('"t\n(s)","a\n(m)"\n\n0,1\n1,x\n'), 'line 6 has "x", not a number');
+  assert.equal(table('t,a\n0,"1\n'), "a quoted cell not closed, line 3");
+  assert.equal(table('t,a\n0,1"\n'), "a quote inside an unquoted cell, line 2");
 });
 
 test("a linear import: K alone is u = −K x, A, B, C, D a StateSpace", () => {
@@ -233,6 +233,13 @@ test("an FMU gets the file name that a person gives it, whatever is in it (#655)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Export shows the headings the results CSV has: `name (unit)`, and `t (s)` first", () => {
+  const run = { t: [0], series: { x: [1], "R.T[1,1]": [290], u: [0] } };
+  assert.deepEqual(csvColumns({ ...run, units: { x: "m", "R.T[1,1]": "K" } }), ["t (s)", "x (m)", "R.T[1,1] (K)", "u"]);
+  // of a kept run, every variable it has, not only those read
+  assert.deepEqual(csvColumns({ ...run, names: ["time", "x", "y"], units: { y: "m/s" } }), ["t (s)", "x", "y (m/s)"]);
 });
 
 test("Export names the run whose results it writes", () => {

@@ -67,6 +67,10 @@ export function reply(m: { op: string; expr?: string }): unknown {
       return { files: [], bad: [], failing: [], dir: ".articula/boards", scratch: false };
     case "parts": // of the library
       return { names: ["Modelica.Electrical.Analog.Basic.Resistor"] };
+    case "library_parts": // none installed
+      return { libraries: [] };
+    case "folder_parts": // Tank is the folder's only class
+      return { parts: [["Tank", ""]], holds: {} };
     case "git":
     case "hubs":
       return null;

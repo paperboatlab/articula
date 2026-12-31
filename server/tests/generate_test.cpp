@@ -30,7 +30,9 @@ TEST_CASE("the example stations announce their own names", "[modelica]") {
     const auto name = station["station"]["name"].value<std::string>();
     REQUIRE(name);
     const std::string main = read_text(entry.path() / "main.cpp");
-    CHECK(main.find(".engine = \"" + *name + "\"") != std::string::npos);
+    // a generated station's main reads its name from model.json
+    CHECK(main.find(".engine = about.name") != std::string::npos);
+    CHECK(nlohmann::json::parse(read_text(entry.path() / "model.json"))["name"] == *name);
     CHECK(main.find(".engine = \"cpp-") == std::string::npos);
     const auto desc = toml::parse_file((entry.path() / "descriptor.toml").string());
     if (const auto* imports = desc["import"].as_array())
@@ -209,7 +211,7 @@ end Bounce;
     std::ifstream in(dir / "decay-cpp" / "domain" / "model.cpp");
     return std::string(std::istreambuf_iterator<char>(in), {});
   }();
-  CHECK(domain.find("class Station final : public paperboat::Model") != std::string::npos);
+  CHECK(domain.find("class Station final : public paperboat::NumericModel") != std::string::npos);
   // the values are model.json's, the code reads them by name
   const auto about = nlohmann::json::parse(read_text(dir / "decay-cpp" / "model.json"));
   CHECK(about["name"] == "decay");

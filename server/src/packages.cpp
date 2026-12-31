@@ -4,55 +4,10 @@
 #include "ops.hpp"
 #include "state.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <future>
-#include <iostream>
 #include <iterator>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
 
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
-#include "articula/generate.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
+#include "common.hpp"
 #include "articula/splice.hpp"
-#include "text.hpp"
 
 namespace articula {
 
@@ -373,11 +328,16 @@ json op_package_install(const json& in) {
   };
   if (!word(package, "-_") || !word(version, ".-+"))
     throw say("articula.msg.bad-request", {{"why", "package_install: which package, at which version?"}});
+  std::vector<std::string> args = {"package", "install", package + "@" + version};
   // replace: a library of yours in the package's way goes and the package's takes its place (paperboat#453; the first
   // run's offer of the Modelica Standard Library, paperboat's QA of P8, B4)
-  if (in.value("replace", false))
-    return start_install({"package", "install", package + "@" + version, "--replace"}, package, version);
-  return start_install({"package", "install", package + "@" + version}, package, version);
+  if (in.value("replace", false)) args.push_back("--replace");
+  // with a hub of yours open the package is listed in it too (an example's is never written); `hub: false` is an install
+  // for every workspace, the first run's, which no hub asked for
+  const Place now = current_place();
+  if (in.value("hub", true) && now.kind == "hub" && !now.example && paperboat_lists_in_hubs())
+    args.insert(args.end(), {"--hub", now.root.string()});
+  return start_install(args, package, version);
 }
 
 json op_package_install_state(const json& in) {
@@ -499,8 +459,10 @@ json op_package_make(const json& in) {
         f.is_string() ? real_path(fs::path(given).is_absolute() ? fs::path(given) : now.root / given) : fs::path();
     if (at.empty() || !inside(at, root) || !fs::is_regular_file(at, ec))
       throw say("articula.msg.not-in-folder", {{"path", given}});
-    args.push_back(at.string());
-    models.push_back(at);
+    // as the page names it (a folder reached through a link): so Paperboat says it back, and `needs` does
+    const fs::path named = now.root / at.lexically_relative(root);
+    args.push_back(named.string());
+    models.push_back(named);
   }
   if (dry) args.push_back("--dry-run");
   if (!to.empty()) {
@@ -530,7 +492,7 @@ json op_package_make(const json& in) {
     out = json_at_end(lines);
     return code;
   };
-  json needs = needs_of(models, root);
+  json needs = needs_of(models, now.root);
   std::vector<std::string> told = args;
   if (!needs.empty()) {
     json asked = needs;

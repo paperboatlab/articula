@@ -1,6 +1,7 @@
 // In a browser: Export station's ticks, one for every parameter the station can have as a property, those of a class the
 // model extends too, which are changed there; and its block's plate, whose pins the keyboard and the pointer move along
-// the edges. Each is written into the model as it is set. Needs a Chrome or Chromium (set CHROME); skipped without.
+// the edges. Each is written into the model as it is set. A rig's pins, which its board's wiring makes, are named. Needs
+// a Chrome or Chromium (set CHROME); skipped without.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
@@ -94,6 +95,19 @@ test("Export station: a tick for each parameter that can be one, and the pins mo
       await page.getByRole("alert").getByText("Rig.mo changed outside Articula").waitFor();
       assert.ok(await tick("mass").isChecked());
     }
+    // a rig: the server says which pins the station gets; or why it gets none, and then nothing says it has none
+    const board = async (said: object) => {
+      await page.goto("about:blank");
+      await page.goto(`${url}#board=${encodeURIComponent(JSON.stringify(said))}`);
+    };
+    await board({ inputs: {}, pins: ["D9"], outs: ["D2", "D9"] });
+    await page.getByText("From the board: D9 in; D2, D9 out").waitFor();
+    assert.equal(await page.getByText("No pins").count(), 0);
+    await board({ inputs: {}, refused: "the model has two boards" });
+    await page.getByRole("alert").getByText("the model has two boards").waitFor();
+    assert.equal(await page.getByText("No pins").count(), 0);
+    await board({ inputs: {} }); // a board with nothing wired to it
+    await page.getByText("No pins: the model has no input or output.").waitFor();
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

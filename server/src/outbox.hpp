@@ -7,6 +7,7 @@
 
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -44,6 +45,11 @@ class Outbox {
   void wait() {
     std::unique_lock lock(mutex_);
     changed_.wait(lock, [this, last = said_] { return over_ || sent_ >= last; });
+  }
+  // After all said before now is sent, the connection is closed with `code`.
+  void close(std::uint16_t code) {
+    wait();
+    socket_->close(code);
   }
   // The page is gone: nothing more is sent.
   void end() {

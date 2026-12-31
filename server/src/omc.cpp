@@ -6,6 +6,7 @@
 #include "articula/splice.hpp"
 #include "articula/posix.hpp"
 #include "articula/write.hpp"
+#include "rig.hpp"
 #include "shared.hpp"
 #include "text.hpp"
 
@@ -40,6 +41,15 @@
 #include <nlohmann/json.hpp>
 
 namespace articula {
+
+std::filesystem::path paperboat_runtime_dir() {
+  const char* run = std::getenv("PAPERBOAT_RUNTIME_DIR");
+  if (run && *run) return run;
+  const char* xdg = std::getenv("XDG_RUNTIME_DIR");
+  if (xdg && *xdg) return std::filesystem::path(xdg) / "paperboat";
+  return std::filesystem::temp_directory_path() / ("paperboat-" + std::to_string(getuid()));
+}
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -53,13 +63,7 @@ std::string env(const char* name) {
 }
 
 // paperboatd's socket (paperboat/docs/control.md).
-fs::path control_socket() {
-  fs::path dir = !env("PAPERBOAT_RUNTIME_DIR").empty() ? fs::path(env("PAPERBOAT_RUNTIME_DIR"))
-                 : !env("XDG_RUNTIME_DIR").empty()
-                     ? fs::path(env("XDG_RUNTIME_DIR")) / "paperboat"
-                     : fs::temp_directory_path() / ("paperboat-" + std::to_string(getuid()));
-  return dir / "control.sock";
-}
+fs::path control_socket() { return paperboat_runtime_dir() / "control.sock"; }
 
 // paperboatd: $PAPERBOATD, else beside `paperboat` on PATH.
 std::string daemon_path() {
@@ -92,6 +96,25 @@ int connect_unix(const fs::path& path) {
   if (ok) return fd;
   if (fd >= 0) ::close(fd);
   return -1;
+}
+
+// A connection to paperboatd, started as the CLI starts it when it isn't running. `waiting` is asked between two tries:
+// what it throws ends the wait.
+int daemon_connection(const std::function<void()>& waiting = {}) {
+  const fs::path sock = control_socket();
+  if (const int fd = connect_unix(sock); fd >= 0) return fd;
+  const std::string d = daemon_path();
+  if (d.empty())
+    throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
+  fs::create_directories(sock.parent_path());
+  posix::spawn_daemon(fs::absolute(d).string(), {"--socket", fs::absolute(sock).string()},
+                      (sock.parent_path() / "paperboatd.log").string());
+  for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
+    if (waiting) waiting();
+    std::this_thread::sleep_for(100ms);
+    if (const int fd = connect_unix(sock); fd >= 0) return fd;
+  }
+  throw OmcError("paperboatd did not start; see " + (sock.parent_path() / "paperboatd.log").string());
 }
 
 bool write_all(int fd, std::string_view data) {
@@ -127,6 +150,8 @@ std::string replace_all(std::string s, const std::string& from, const std::strin
 }
 
 }  // namespace
+
+void start_paperboatd() { ::close(daemon_connection()); }
 
 // ── Modelica libraries are yours, in every workspace (the owner, 2026-12-06): paperboat's packages, its user scope ──
 
@@ -525,27 +550,9 @@ struct Omc::Impl {
 
   // A connection to paperboatd, what listens to its events subscribed first (Omc::on_daemon).
   int open_control() {
-    const int fd = connect_daemon();
+    const int fd = daemon_connection([this] { not_stopped(); });
     if (daemon_fn) daemon_fn();
     return fd;
-  }
-
-  // paperboatd, started as the CLI starts it when it isn't running.
-  int connect_daemon() {
-    const fs::path sock = control_socket();
-    if (const int fd = connect_unix(sock); fd >= 0) return fd;
-    const std::string d = daemon_path();
-    if (d.empty())
-      throw OmcError("paperboatd not found: install Paperboat (the paperboat-cli package) or set PAPERBOATD");
-    fs::create_directories(sock.parent_path());
-    posix::spawn_daemon(fs::absolute(d).string(), {"--socket", fs::absolute(sock).string()},
-                        (sock.parent_path() / "paperboatd.log").string());
-    for (int i = 0; i < 200; ++i) {  // up to 20 s: a first start probes podman and docker
-      not_stopped();
-      std::this_thread::sleep_for(100ms);
-      if (const int fd = connect_unix(sock); fd >= 0) return fd;
-    }
-    throw OmcError("paperboatd did not start; see " + (sock.parent_path() / "paperboatd.log").string());
   }
 
   void not_stopped() const {
@@ -603,9 +610,53 @@ struct Omc::Impl {
     started_once = true;
     exchange("cd(" + quote(workdir.string()) + ")",
              options.timeout);  // builds and results land in the lease's work folder
+    const BoardLibrary installed = installed_boards();
+    if (!known) known = installed;
+    load_boards(installed);
     std::lock_guard lock(cancel_mutex);
     cancel_lease = backend != "native" ? lease.value("id", "") : "";
     cancel_unsure = false;
+  }
+
+  // The installed boards as they were last seen: at the first session's start, or by renew_boards
+  std::optional<BoardLibrary> known;
+
+  // The boards of the installed toolkits as a Modelica library (rig.cpp), read as the session starts, so that a model
+  // that names one loads, and again when a toolkit changes. It goes into the session's own folder, on omc's Modelica
+  // path: it is a library like the others there, read-only and not the folder's code.
+  void load_boards(const BoardLibrary& now) {
+    if (now.files.empty()) return;
+    const fs::path path = workdir / "modelica", library = path / "PaperboatHardware";
+    std::error_code ec;
+    fs::remove_all(library, ec);
+    fs::create_directories(library, ec);
+    for (const auto& [name, text] : now.files) std::ofstream(library / name, std::ios::binary) << text;
+    const auto said = exchange("getModelicaPath()", options.timeout);
+    if (!said) return;
+    char separator = ':';
+#ifdef _WIN32
+    if (backend == "native") separator = ';';
+#endif
+    const std::string there = parse_value(*said).atom;
+    if (there.find(path.string()) == std::string::npos)
+      exchange("setModelicaPath(" + quote(there + separator + path.string()) + ")", options.timeout);
+    // the standard library first, the newest as the window reads it: the boards' own uses() names the oldest they take
+    if (exchange("loadModel(Modelica)", options.timeout) == "true")
+      exchange("loadModel(PaperboatHardware)", options.timeout);
+    exchange("getErrorString()", options.timeout);  // what omc said of it is nobody's to read
+  }
+
+  bool renew_boards() {
+    const BoardLibrary now = installed_boards();
+    if (now == known.value_or(BoardLibrary{})) return false;
+    known = now;
+    if (runtime >= 0) {  // else the next session reads them as it starts
+      exchange("deleteClass(PaperboatHardware)", options.timeout);
+      load_boards(now);
+      forget_acts();
+      names = {};
+    }
+    return true;
   }
 
   // Why the lease's runtime ended before it served its socket (paperboatd's error and the runtime's last
@@ -626,9 +677,8 @@ struct Omc::Impl {
   bool read_frame(json& out, Clock::time_point deadline) {
     char len[4];
     if (!read_all(runtime, len, 4, deadline)) return false;
-    const std::uint32_t n = static_cast<unsigned char>(len[0]) | static_cast<unsigned char>(len[1]) << 8 |
-                            static_cast<unsigned char>(len[2]) << 16 |
-                            static_cast<std::uint32_t>(static_cast<unsigned char>(len[3])) << 24;
+    const auto byte = [&len](int i) { return static_cast<std::uint32_t>(static_cast<unsigned char>(len[i])); };
+    const std::uint32_t n = byte(0) | byte(1) << 8 | byte(2) << 16 | byte(3) << 24;
     std::string body(n, '\0');
     if (!read_all(runtime, body.data(), n, deadline)) return false;
     out = json::parse(body, nullptr, false);
@@ -1245,6 +1295,15 @@ void Omc::read_package_again(const fs::path& package) {
   call("getErrorString()");
 }
 
+std::vector<fs::path> Omc::stale_files() {
+  const std::lock_guard lock(impl_->mutex);
+  std::vector<fs::path> out;
+  for (const auto& [file, read] : impl_->read_as)
+    if (std::error_code ec; fs::exists(file, ec) && !Impl::current(file, read) && !impl_->holds_unsaved(file))
+      out.push_back(file);
+  return out;
+}
+
 std::vector<fs::path> Omc::read_files() {
   const std::lock_guard lock(impl_->mutex);
   std::vector<fs::path> out;
@@ -1378,6 +1437,11 @@ int Omc::cancel_run() {
     if (std::string_view(e.what()).find("in time") != std::string_view::npos) impl_->cancel_unsure = true;
     return -1;
   }
+}
+
+bool Omc::renew_boards() {
+  const auto lock = impl_->turn();
+  return impl_->renew_boards();
 }
 
 void Omc::restart() {
@@ -1528,7 +1592,7 @@ const std::vector<std::string>& allowed_calls() {
       "setComponentProperties",
       "renameComponentInClass",  // made in the class's text (page_call): omc's own leaves the old name in modifiers
       "updateComponent",
-      "updateConnection",
+      "updateConnection",         // a wire's corners, made in the class's text too: omc's own drops what else it says
       "updateConnectionNames",    // a wire's end moved, made in the class's text (page_call): omc's own keeps its Line
       "setElementModifierValue",  // the component dialog: an array's `each fixed`, merged into its modifier
       "getAnnotationNamedModifiers",
@@ -1866,10 +1930,10 @@ struct PackageWatch::Link {
 };
 
 PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::function<void(const json&)> on_engine,
-                           std::function<void()> on_gone)
+                           std::function<void()> on_gone, std::function<void()> on_packages)
     : link_(std::make_shared<Link>()),
       thread_([link = link_, on_change = std::move(on_change), on_engine = std::move(on_engine),
-               on_gone = std::move(on_gone)](std::stop_token stop) {
+               on_gone = std::move(on_gone), on_packages = std::move(on_packages)](std::stop_token stop) {
         const std::stop_callback ended(stop, [&] { link->set(&Link::stopped, true); });
         const auto kinds = used_kinds();
         const auto rest = [&] {  // a few seconds, ended early by the stop or by one that waits for the subscription
@@ -1908,6 +1972,8 @@ PackageWatch::PackageWatch(std::function<void(const json&)> on_change, std::func
                   missed = false;
                   e = json::object({{"event", "list.changed"}});
                 }
+                const std::string name = e.is_object() ? e.value("event", "") : "";
+                if (on_packages && (name == "packages.changed" || name == "list.changed")) on_packages();
                 if (auto change = package_change(e, kinds)) try {
                     on_change(*change);
                   } catch (const std::exception& ex) {

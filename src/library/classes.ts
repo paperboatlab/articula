@@ -4,6 +4,7 @@
 import { indexRows, searchRows, type SearchIndex, type SearchRow } from "@paperboatlab/ui";
 import type { OmcCalls } from "../omc/omc.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
+import { forgetIcons } from "./classIcon.ts";
 
 export type Kind = "package" | "part";
 export type Entry = { name: string; full: string; kind: Kind; comment: string };
@@ -316,10 +317,34 @@ export function packageCounts(names: string[]): Map<string, number> {
   return out;
 }
 
-/** Packages that hold documentation and demos, not parts. */
-const SKIP = new Set(["UsersGuide", "Examples", "Icons", "Internal", "Types", "Interfaces", "Utilities"]);
+/** The Standard Library's packages that are there to be opened, read and extended, not to be placed from (#170): all
+ *  but the connectors of its Interfaces (`flat`). */
+const TO_READ = new Set(["Examples", "Interfaces", "Types"]);
+/** Its documentation and its own workings. */
+const HIDDEN = new Set(["UsersGuide", "Icons", "Internal", "Utilities"]);
 
-export const isPartPath = (full: string) => !full.split(".").some((s, i) => i > 0 && SKIP.has(s));
+export const isPartPath = (full: string) => !full.split(".").some((s, i) => i > 0 && (TO_READ.has(s) || HIDDEN.has(s)));
+
+/** Whether a class that is no package is one of the Standard Library's to open and not to place: an example, an
+ *  interface, a type. Another library's and the folder's are not listed. */
+export function opensOnly(full: string): boolean {
+  const [library, ...inside] = full.split(".");
+  const packages = inside.slice(0, -1);
+  return library === "Modelica" && packages.some((s) => TO_READ.has(s)) && !packages.some((s) => HIDDEN.has(s));
+}
+
+/** The numbers beside the tree's packages: the parts under each. A class that is only opened is counted from its
+ *  Examples, Interfaces or Types package down, so that a library's number stays the number of its parts. */
+export function treeCounts(names: string[]): Map<string, number> {
+  const out = packageCounts(names.filter((n) => !opensOnly(n)));
+  for (const [pkg, n] of packageCounts(names.filter(opensOnly))) if (opensOnly(`${pkg}.X`)) out.set(pkg, n);
+  return out;
+}
+
+/** Whether a class that is no package is offered to be placed, by the Library and by a search alike: a file's own at the
+ *  top, always; one in a package by where it stands and its name. */
+export const isPart = (full: string) =>
+  !full.includes(".") || (isPartPath(full) && /^[A-Z]/.test(full.slice(full.lastIndexOf(".") + 1)));
 
 /** The sub-packages of `pkg`, for the tree: one omc call per child (omc answers one at a time). */
 const seen = new Map<string, Promise<Entry[]>>();
@@ -340,9 +365,11 @@ export function children(omc: OmcCalls, pkg: string): Promise<Entry[]> {
 
 async function read(omc: OmcCalls, pkg: string): Promise<Entry[]> {
   const names = list(parseValue(await omc.call(`getClassNames(${pkg})`))).map(atom);
+  const inMsl = pkg === "Modelica" || pkg.startsWith("Modelica.");
   const out = await Promise.all(
     names
-      .filter((n) => n && !(SKIP.has(n) && pkg === "Modelica") && n !== "UsersGuide" && n !== "Examples")
+      // the Standard Library's Examples are listed (#170); another library's stay out, as their parts do
+      .filter((n) => n && n !== "UsersGuide" && !(pkg === "Modelica" && HIDDEN.has(n)) && (n !== "Examples" || inMsl))
       .map(async (name): Promise<Entry | null> => {
         const full = `${pkg}.${name}`;
         const restriction = atom(parseValue(await omc.call(`getClassRestriction(${full})`).catch(() => '""')));
@@ -352,22 +379,37 @@ async function read(omc: OmcCalls, pkg: string): Promise<Entry[]> {
   return out.filter((e): e is Entry => e !== null);
 }
 
-const flats = new WeakMap<OmcCalls, Promise<string[]>>(); // the MSL's, per omc connection
+const flats = new WeakMap<OmcCalls, Promise<Classes>>(); // the MSL's classes, per omc connection
+
+/** Every part under `pkg`, qualified, for searching: the server says which of its classes a search may have at all
+ *  (no package, none inside another), and `isPart` which of those are placed. The connectors of the Standard Library's
+ *  Interfaces packages are placed too, those the server names. */
+export async function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
+  const { names, connectors } = await classesOf(omc, pkg);
+  return names.filter((n) => isPart(n) || (connectors.has(n) && opensOnly(n)));
+}
+
+/** The Standard Library's classes that are opened and not placed, from the same read as its parts. */
+export async function toOpen(omc: OmcCalls): Promise<string[]> {
+  const { names, connectors } = await classesOf(omc, "Modelica");
+  return names.filter((n) => opensOnly(n) && !connectors.has(n));
+}
+
+type Classes = { names: string[]; connectors: Set<string> };
 
 /**
- * Every part under `pkg`, qualified, for searching: the server says which of its classes are parts; demos and guides are
- * left out. The MSL's is read once for the page (#97): the first time it takes omc ~0.4 s, and a second read landed in
- * the middle of an open; a read that fails or finds nothing (the MSL not loaded yet) is asked again. A package of the
- * user's changes under them (New class), so it is read each time.
+ * The MSL's are read once for the page (#97): the first time it takes omc ~0.4 s, and a second read landed in the middle
+ * of an open; a read that fails or finds nothing (the MSL not loaded yet) is asked again. A package of the user's changes
+ * under them (New class), so it is read each time.
  */
-export function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
-  if (pkg !== "Modelica") return readFlat(omc, pkg);
+function classesOf(omc: OmcCalls, pkg: string): Promise<Classes> {
+  if (pkg !== "Modelica") return readClasses(omc, pkg);
   let got = flats.get(omc);
   if (!got) {
-    got = readFlat(omc, pkg);
+    got = readClasses(omc, pkg);
     flats.set(omc, got);
     got.then(
-      (names) => names.length || flats.delete(omc),
+      ({ names }) => names.length || flats.delete(omc),
       () => flats.delete(omc),
     );
   }
@@ -378,11 +420,14 @@ export function flat(omc: OmcCalls, pkg: string): Promise<string[]> {
 export function forgetLibrary(omc: OmcCalls) {
   flats.delete(omc);
   seen.clear();
+  forgetIcons(omc);
 }
 
-async function readFlat(omc: OmcCalls, pkg: string): Promise<string[]> {
-  const { names = [] } = await omc.op<{ names?: string[] }>("parts", { package: pkg });
-  return names.filter((n) => isPartPath(n) && /^[A-Z]/.test(n.slice(n.lastIndexOf(".") + 1)));
+async function readClasses(omc: OmcCalls, pkg: string): Promise<Classes> {
+  const { names = [], connectors } = await omc.op<{ names?: string[]; connectors?: string[] }>("parts", {
+    package: pkg,
+  });
+  return { names, connectors: new Set(connectors) };
 }
 
 /** Matches of `query` among `names` by short name first, then by path, one typo forgiven: "res" finds Resistor. */

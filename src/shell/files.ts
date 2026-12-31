@@ -2,9 +2,11 @@
 // each an undoable step (articula#213), and the trash they go to.
 import type { Log, useToasts } from "@paperboatlab/ui";
 import type { DocStates } from "@paperboatlab/ui/editor";
-import { editUndoLabels, type FileOps, type FileStep, undoFocus, useFileHistory } from "@paperboatlab/ui/files";
-import { baseName, type Workspace as Place } from "@paperboatlab/ui/workspace";
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
+import { editUndoLabels, type FileOps, type FileStep, type TreeDrops, useFileHistory } from "@paperboatlab/ui/files";
+import { baseName, under, type Workspace as Place } from "@paperboatlab/ui/workspace";
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef } from "react";
+import { inHub } from "../live/hub.ts";
+import { type Binned, moveLive, watchBinned, watchMoved } from "../live/open.ts";
 import { renamedWords } from "../rename.ts";
 import type { MessageId, Values } from "../messages.ts";
 import type { StudioModel } from "../model/types.ts";
@@ -13,9 +15,10 @@ import { type PageAction, useWorkflow } from "../state/page.tsx";
 import type { Actions } from "../store/index.tsx";
 import type { TextEditorHandle } from "../text/TextStage.tsx";
 import { HELP } from "./docs.ts";
+import { dropWrite } from "./drop.ts";
 import { packageName } from "./newClass.ts";
 import { useTrash } from "./trash.ts";
-import { classIn, type Doc, neighbour, type Workspace, type WorkspaceEntry } from "./workspace.ts";
+import { classIn, type Doc, type Workspace, type WorkspaceEntry } from "./workspace.ts";
 
 export type FilesOf = {
   actions: Actions;
@@ -24,6 +27,8 @@ export type FilesOf = {
   docs: Doc[];
   editorHandle: RefObject<TextEditorHandle | null>;
   fail: (e: Error, id?: MessageId, params?: Values) => void;
+  /** What a request over HTTP says of this window (OmcClient.headers). */
+  headers: () => Record<string, string>;
   model: StudioModel | undefined;
   modelCache: RefObject<Map<string, StudioModel>>;
   openDocument: (file: string, content?: string, autosave?: boolean, look?: boolean) => Promise<void>;
@@ -44,6 +49,7 @@ export function useFiles(o: FilesOf) {
     docs,
     editorHandle,
     fail,
+    headers,
     model,
     modelCache,
     openDocument,
@@ -171,8 +177,8 @@ export function useFiles(o: FilesOf) {
   // and an Undo or a Redo comes long after the page that made the step
   const openNow = useRef(openDocument);
   openNow.current = openDocument;
-  const abs = (p: string) => `${workspace?.root ?? ""}/${p}`;
-  const within_ = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
+  // the trash names a path from the root; a drop's step holds the tree's, a whole one
+  const abs = (p: string) => (p.startsWith("/") ? p : `${workspace?.root ?? ""}/${p}`);
   const wasOpen = useRef(new Set<string>());
   // the trash, for Files › ⋯ › Trash (n)… and its dialog
   const { trash, changed: trashChanged } = useTrash(() => actions.trashList(), workspace, !!readOnly);
@@ -185,7 +191,7 @@ export function useFiles(o: FilesOf) {
   /** What follows the trash: its documents close (remembered, to open again if it comes back), their kept states go. */
   const trashedHere = async (...rels: string[]) => {
     const paths = rels.map(abs);
-    const went = (file: string) => paths.some((p) => within_(file, p));
+    const went = (file: string) => paths.some((p) => under(file, p));
     for (const d of docsRef.current.filter((d) => went(d.file))) {
       wasOpen.current.add(d.file);
       modelCache.current.delete(d.file);
@@ -193,9 +199,12 @@ export function useFiles(o: FilesOf) {
     for (const p of paths) docStates.drop(p);
     const survivors = docsRef.current.filter((d) => !went(d.file));
     setDocs((list) => list.filter((d) => !went(d.file))); // one path at a time too (a redo), before the next render
-    // the shown model went: the next open one shows, else another class of the folder
+    // the shown model went: the next open one shows, else another class of the folder, else the empty start
     const next = survivors[0]?.file ?? workspace?.entries.find((one) => one.kind === "class" && !went(one.path))?.path;
-    if (shownFile.current && went(shownFile.current) && next) await openNow.current(next);
+    if (shownFile.current && went(shownFile.current)) {
+      if (next) await openNow.current(next);
+      else actions.close();
+    }
     trashChanged();
     refreshWorkspace();
   };
@@ -204,49 +213,150 @@ export function useFiles(o: FilesOf) {
     refreshWorkspace();
     const p = abs(rel);
     for (const f of [...wasOpen.current])
-      if (within_(f, p)) {
+      if (under(f, p)) {
         wasOpen.current.delete(f);
         void openDocument(f);
       }
   };
-  /** A class renamed: its documents, cache and kept text states follow. */
+  /** The files this window is renaming or moving itself: what the share says of them is for the others. */
+  const own = useRef(new Set<string>());
+  /** `step`, which renames or moves `file`: a live text of it goes along. */
+  const moving = async <T extends { file: string }>(file: string, step: () => Promise<T>) => {
+    own.current.add(file);
+    try {
+      const made = await step();
+      const [from, to] = [file, made.file].map((path) => inHub(workspace?.root ?? "", path));
+      if (from && to) moveLive(from, to);
+      return made;
+    } finally {
+      own.current.delete(file);
+    }
+  };
+  /** The paths whose shown model is being read at its new name: said of again meanwhile, that is under way. */
+  const onTheWay = useRef(new Set<string>());
+  /** The file or folder at `from` is at `to` now, renamed or moved elsewhere in a shared hub: its documents go along
+   *  with their kept states, and the shown model is read there, under the editor that stays. False: nothing of it is
+   *  open here, or something of the shown one is unsaved, which only the line above the diagram answers. */
+  const followMoved = (from: string, to: string) => {
+    if (onTheWay.current.has(from)) return true;
+    const went = docsRef.current.filter((d) => under(d.file, from));
+    if (!went.length || own.current.has(from)) return false;
+    const shown = shownFile.current;
+    const here = shown && under(shown, from) ? to + shown.slice(from.length) : undefined;
+    if (here && (actions.dirty || editorHandle.current?.dirty)) return false;
+    for (const { file } of went) {
+      const now = to + file.slice(from.length);
+      modelCache.current.delete(file);
+      modelCache.current.delete(now);
+      moved(place ?? null, file, now, false); // its runs, plots, setup and signals
+    }
+    docStates.rename(from, to);
+    setDocs((list) =>
+      list.map((doc) => {
+        if (!under(doc.file, from)) return doc;
+        const name = doc.file === from && to.endsWith(".mo") ? classIn(baseName(to).slice(0, -3)) : doc.name;
+        return { file: to + doc.file.slice(from.length), name };
+      }),
+    );
+    // read in place: the text on its way goes on taking what is typed, as opening it from Files would not
+    if (here) {
+      onTheWay.current.add(from);
+      void actions
+        .openFile(here)
+        .catch((e: Error) => fail(e, "articula.msg.model-not-opened"))
+        .finally(() => onTheWay.current.delete(from));
+    }
+    refreshWorkspace();
+    return true;
+  };
+  const followNow = useRef(followMoved);
+  followNow.current = followMoved;
+  const root = workspace?.root;
+  useEffect(
+    () =>
+      root === undefined ? undefined : watchMoved((from, to) => followNow.current(`${root}/${from}`, `${root}/${to}`)),
+    [root],
+  );
+  /** What a shared hub says of its trash: the shown model's file may have gone to it, or be back. */
+  const followBinned = ({ from, to, entry, by }: Binned) => {
+    trashChanged();
+    refreshWorkspace();
+    const [was, now] = [from, to].map((path) => (path === null ? undefined : `${workspace?.root}/${path}`));
+    if (was && !now) {
+      // this window's own step closes what showed it
+      if (!own.current.has(was)) actions.heard({ by: by ?? "", gone: [{ file: was }] });
+      return;
+    }
+    actions.binSaid(entry, !now);
+    if (!was || !now) return;
+    if (was !== now) followNow.current(was, now);
+    void actions.follow();
+  };
+  const binNow = useRef(followBinned);
+  binNow.current = followBinned;
+  useEffect(() => (root === undefined ? undefined : watchBinned((news) => binNow.current(news))), [root]);
+  /** `step`, which puts `paths` in the trash and closes what showed them: what the share says of them is for the others. */
+  const binning = async (paths: string[], step: () => Promise<void>) => {
+    for (const path of paths) own.current.add(path);
+    try {
+      await step();
+    } finally {
+      for (const path of paths) own.current.delete(path);
+    }
+  };
+  /** A class renamed: its documents, cache and kept text states follow. What is typed meanwhile, while the window has
+   *  the shown model as it was, waits for it and is made in the model as it is after. */
   const renameTo = async (file: string, name: string, newName: string, within: string, leave: string[]) => {
     await saveFirst();
-    const made = await actions.renameClass({ file, name, newName, within, leave });
-    modelCache.current.delete(file);
-    modelCache.current.delete(made.file);
-    for (const other of made.changed) modelCache.current.delete(other);
-    docStates.rename(file, made.file); // its text keeps its undo under the new name
-    moved(place ?? null, file, made.file); // and its runs, plots, setup and signals
-    setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    if (file === shownFile.current) await openNow.current(made.file);
-    // the shown model uses the class: it is read again from its file
-    else if (shownFile.current && made.changed.includes(shownFile.current)) await actions.follow();
-    refreshWorkspace();
-    return made;
+    // the shown model may be the one renamed, or use it
+    return actions.holding(file, async () => {
+      const made = await moving(file, () => actions.renameClass({ file, name, newName, within, leave }));
+      modelCache.current.delete(file);
+      modelCache.current.delete(made.file);
+      for (const other of made.changed) modelCache.current.delete(other);
+      docStates.rename(file, made.file); // its text keeps its undo under the new name
+      moved(place ?? null, file, made.file); // and its runs, plots, setup and signals
+      setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
+      if (file === shownFile.current) await openNow.current(made.file);
+      // the shown model uses the class: it is read again from its file
+      else if (shownFile.current && made.changed.includes(shownFile.current)) await actions.follow();
+      refreshWorkspace();
+      return made;
+    });
   };
   /** A class moved into another package: the same. */
   const moveTo = async (file: string, targetDir: string, within: string) => {
     await saveFirst();
-    const made = await actions.moveClass({ file, targetDir, within });
-    modelCache.current.delete(file);
-    modelCache.current.delete(made.file);
-    docStates.rename(file, made.file);
-    moved(place ?? null, file, made.file);
-    setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
-    await openNow.current(made.file);
-    refreshWorkspace();
-    return made;
+    const move = async () => {
+      const made = await moving(file, () => actions.moveClass({ file, targetDir, within }));
+      modelCache.current.delete(file);
+      modelCache.current.delete(made.file);
+      docStates.rename(file, made.file);
+      moved(place ?? null, file, made.file);
+      setDocs((list) => list.map((doc) => (doc.file === file ? { file: made.file, name: made.model } : doc)));
+      await openNow.current(made.file);
+      refreshWorkspace();
+      return made;
+    };
+    // of another class it is no matter: the window has the shown one till it opens the moved one, saved first
+    const dir = file.replace(/\/package\.mo$/, "");
+    return shownFile.current && under(shownFile.current, dir) ? actions.holding(file, move) : move();
   };
   const fileOps: FileOps = {
     move: () => Promise.reject(new Error("Articula moves a class as a step of its own")),
-    // a redo of Move to trash: a class file or a package folder, by its path in the folder or hub
+    // a redo of Move to trash, and the Undo of a drop: a class file, or any other file or folder
     trash: async (rel) => {
       const p = abs(rel);
-      const r = p.endsWith(".mo")
-        ? await actions.deleteClass({ file: p, name: baseName(p).replace(/\.mo$/, "") })
-        : await actions.deletePackage({ dir: p, root: workspace?.root ?? "" });
-      return { id: r.id, path: r.path };
+      own.current.add(p); // until what showed it is closed (follow.trashed)
+      try {
+        const r = p.endsWith(".mo")
+          ? await actions.deleteClass({ file: p, name: baseName(p).replace(/\.mo$/, "") })
+          : await actions.deleteFile(p);
+        return { id: r.id, path: r.path };
+      } catch (e) {
+        own.current.delete(p);
+        throw e;
+      }
     },
     restore: async (id) => {
       const r = await actions.trashRestore(id);
@@ -256,7 +366,11 @@ export function useFiles(o: FilesOf) {
   const fileSteps = useFileHistory(fileOps, {
     show,
     before: saveFirst,
-    follow: { trashed: (rel) => void trashedHere(rel), restored: restoredHere, done: refreshWorkspace },
+    follow: {
+      trashed: (rel) => void trashedHere(rel).finally(() => own.current.delete(abs(rel))),
+      restored: restoredHere,
+      done: refreshWorkspace,
+    },
   });
   const step = (st: FileStep) => {
     fileSteps.record(st);
@@ -273,14 +387,7 @@ export function useFiles(o: FilesOf) {
     fileSteps.clear();
     wasOpen.current.clear();
   }, [workspace?.root]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Edit › Undo follows the focus: Files' step while the tree had it last, else the model's
-  const [, setFocusIn] = useState(undoFocus());
-  useEffect(() => {
-    const f = () => queueMicrotask(() => setFocusIn(undoFocus()));
-    addEventListener("focusin", f);
-    return () => removeEventListener("focusin", f);
-  }, []);
-  const undoWords = editUndoLabels(fileSteps);
+  const undoWords = editUndoLabels(fileSteps); // Files' step while the tree had the focus last, else the model's
 
   const rename = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") {
@@ -326,19 +433,14 @@ export function useFiles(o: FilesOf) {
 
   const removeClass = (entry: WorkspaceEntry) => {
     if (entry.kind !== "class") return;
-    const next =
-      neighbour(docs, entry.path)?.file ??
-      workspace?.entries.find((one) => one.kind === "class" && one.path !== entry.path)?.path;
-    if (entry.path === model?.file && !next) {
-      say("create another class first; the last document stays open", "error");
-      return;
-    }
     // Move to trash: no question, it comes back (Ctrl Z in Files, the toast's Undo, Files › ⋯ › Trash)
     void (async () => {
       try {
         await saveFirst();
-        const r = await actions.deleteClass({ file: entry.path, name: entry.name });
-        await trashStep([{ path: r.path, id: r.id }]);
+        await binning([entry.path], async () => {
+          const r = await actions.deleteClass({ file: entry.path, name: entry.name });
+          await trashStep([{ path: r.path, id: r.id }]);
+        });
       } catch (err) {
         fail(err as Error);
       }
@@ -347,36 +449,22 @@ export function useFiles(o: FilesOf) {
 
   const removePackage = (entry: WorkspaceEntry) => {
     if (entry.kind !== "package" || !workspace) return;
-    const inside = (file: string) => file === entry.path || file.startsWith(`${entry.path}/`);
-    const survivors = docs.filter((doc) => !inside(doc.file));
-    const outside =
-      survivors[0]?.file ?? workspace.entries.find((one) => one.kind === "class" && !inside(one.path))?.path;
-    if (docs.length > 0 && !outside) {
-      say("create a class outside this package first; the last document stays open", "error");
-      return;
-    }
     void (async () => {
       try {
         await saveFirst();
-        const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
-        await trashStep([{ path: r.path, id: r.id }]);
+        await binning([entry.path], async () => {
+          const r = await actions.deletePackage({ dir: entry.path, root: workspace.root });
+          await trashStep([{ path: r.path, id: r.id }]);
+        });
       } catch (err) {
         fail(err as Error);
       }
     })();
   };
-  /** Delete on several chosen rows: one step, one toast, one Undo. Nothing goes when what is chosen holds the shown
-   *  model and every class that could take its place. */
+  /** Delete on several chosen rows: one step, one toast, one Undo. */
   const removeMany = (chosen: WorkspaceEntry[]) => {
     if (!workspace || !chosen.length) return;
-    const goes = (file: string) => chosen.some((e) => within_(file, e.path));
-    const stays =
-      docs.find((doc) => !goes(doc.file)) ?? workspace.entries.find((one) => one.kind === "class" && !goes(one.path));
-    if (model?.file && goes(model.file) && !stays) {
-      say("leave one class unchosen; the last document stays open", "error");
-      return;
-    }
-    void (async () => {
+    const step = async () => {
       const gone: { path: string; id: string }[] = [];
       try {
         await saveFirst();
@@ -393,11 +481,29 @@ export function useFiles(o: FilesOf) {
       // what did go is one step, when another of them wouldn't
       if (!gone.length) return;
       await trashStep(gone);
-    })();
+    };
+    void binning(
+      chosen.map((e) => e.path),
+      step,
+    );
   };
+  // files and folders dropped on Files from outside: written by the server, one step of Files' history
+  const drops: TreeDrops | undefined =
+    workspace && !readOnly
+      ? {
+          history: fileSteps,
+          write: dropWrite(workspace.root, headers),
+          added: () => {
+            refreshWorkspace();
+            void actions.added().catch(fail);
+          },
+        }
+      : undefined;
   return {
+    drops,
     duplicate,
     fileSteps,
+    followMoved,
     moveEntry,
     newPackage,
     openNewClass,

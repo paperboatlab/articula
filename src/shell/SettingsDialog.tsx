@@ -4,7 +4,6 @@ import type { ComponentProps } from "react";
 import {
   GeneralSettings,
   HelpScope,
-  Icon,
   Key,
   SettingRow,
   Settings,
@@ -13,7 +12,7 @@ import {
   type Command,
 } from "@paperboatlab/ui";
 import { EditorSettingsPane, type EditorSettings } from "@paperboatlab/ui/editor";
-import type { Hub } from "@paperboatlab/ui/hub";
+import { OpenHubSettings, type Hub } from "@paperboatlab/ui/hub";
 import type { Workspace as Place } from "@paperboatlab/ui/workspace";
 import type { OmcStatus } from "../omc/omc.ts";
 import { usePage } from "../state/page.tsx";
@@ -152,39 +151,18 @@ export function SettingsDialog({
                   label: "Hub",
                   icon: "hub" as const,
                   body: (
-                    <div className="hub-settings">
-                      <SettingsSection title="The hub">
-                        <SettingRow label="Name">
-                          <span className="well">{place.name}</span>
-                        </SettingRow>
-                        <SettingRow label="Folder">
-                          <span className="well wide" title={place.root}>
-                            <Icon name="folder" />
-                            <span>{`\u200e${hub?.path ?? place.root}`}</span>
-                          </span>
-                        </SettingRow>
-                        {onConnect && (
-                          <SettingRow label="Switch hub" hint="The open models close; unsaved changes ask first">
-                            <Key size="sm" onClick={() => (close(), onConnect())}>
-                              Switch hub…
-                            </Key>
-                          </SettingRow>
-                        )}
-                        <SettingRow label="Close hub" hint="Back to the Start page">
-                          <Key
-                            size="sm"
-                            disabled={!!closeOff}
-                            title={closeOff}
-                            onClick={() => (close(), onClosePlace())}
-                          >
-                            Close hub
-                          </Key>
-                        </SettingRow>
-                        <p className="settings-note">
-                          The hub's own settings (its author, history and what it leaves out) are set in Malachite.
-                        </p>
-                      </SettingsSection>
-                    </div>
+                    <OpenHubSettings
+                      name={place.name}
+                      path={place.root}
+                      shown={hub?.path ?? place.root}
+                      onSwitch={onConnect && (() => (close(), onConnect()))}
+                      onClose={() => (close(), onClosePlace())}
+                      closeOff={closeOff}
+                      hints={{
+                        name: onConnect && "Switching closes the open models; unsaved changes ask first",
+                        close: "Back to the Start page",
+                      }}
+                    />
                   ),
                 },
               ]

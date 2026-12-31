@@ -17,35 +17,7 @@ body {
   font: var(--size-sm) / 1.45 var(--font-sans);
 }
 
-/* ---- the window: the bar on top, then Files | (the model over the Console) | Simulate ---- */
-.win {
-  height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--bar-height) minmax(0, 1fr);
-  gap: var(--gutter);
-  padding: var(--gutter);
-}
-.ws {
-  min-height: 0;
-  display: flex;
-  gap: var(--gutter);
-}
-.mid {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gutter);
-}
-/* the frame (kit .frame, REBRAND "Frame"): the bar, Files and Simulate are one surface; the stage and the console sit in the bay */
-.win.frame {
-  gap: 0;
-  padding: 0 0 var(--gutter);
-}
-.frame .ws {
-  gap: 0;
-}
+/* ---- the window is the kit's (window.css): the bar on top, then Files | (the model over the Console) | Simulate ---- */
 /* the model with its panels and the Board, one over the other (the kit's BoardSwitch; boards/) */
 .board-switch {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -72,14 +44,21 @@ body {
   flex: 1;
   min-height: 0;
 }
+/* a small card's plot takes what the card has, not the pane's 160 px */
+.board-run .sim-plot {
+  min-height: 0;
+}
 .board-run .chips {
   padding: 6px 8px 0;
 }
 .board-run .fig-plots {
   padding-top: 4px;
 }
-.board-run .fig-name {
+.board-run :is(.fig-name, .fig-fewer) {
   margin-block: 0;
+}
+.board-run .fig-fewer {
+  padding-top: 2px;
 }
 .board-run .fig-one > .sim-plot {
   flex-basis: 72px;
@@ -88,19 +67,73 @@ body {
 .board-run .fig-one:last-child > .sim-plot {
   flex-basis: 102px;
 }
-.board-run .pb-plot2d {
+/* S and M cards: the names are one line of text in the plot's own top margin (the kit's NamesLine), so the drawing
+   keeps the card. The box round it spans the plot, over the drawing: the open line reaches that far down. */
+.board-view :is(.size-compact, .size-normal) .board-run .run-plot {
   position: relative;
 }
-.board-run .pb-plot2d-foot {
+.board-run .chips-over {
   position: absolute;
-  inset: auto 0 0;
-  z-index: 3;
-  background: var(--surface-raised);
-  opacity: 0;
-  transition: opacity var(--motion);
+  top: 1px;
+  bottom: 0;
+  left: var(--over-left, 4px);
+  right: var(--over-right, 4px);
+  z-index: 5;
+  display: block;
+  padding: 0;
+  pointer-events: none;
 }
-.board-run .pb-plot2d:is(:hover, :focus-within) .pb-plot2d-foot {
-  opacity: 1;
+.board-run .chips-over .pb-names {
+  pointer-events: auto;
+}
+.board-run .chip-line .chip:not(.add) {
+  height: 16px;
+  min-height: 16px;
+  padding-inline: 2px;
+  background: none;
+}
+.board-run .chip-line .chip.add {
+  height: 16px;
+  min-height: 16px;
+}
+.board-run :is(.chips-more, .chips-run) {
+  font: var(--size-2xs) var(--font-mono);
+  color: var(--text-muted);
+}
+.board-run .chips-run svg {
+  width: 14px;
+  height: 4px;
+}
+.board-view :is(.size-compact, .size-normal) .board-run .chips-over + .fig-fewer {
+  margin-top: 18px;
+}
+.board-view :is(.size-compact, .size-normal) .board-run .fig-plots {
+  padding-top: 0;
+}
+/* its one plot takes what there is; its name is on the line */
+.board-view :is(.size-compact, .size-normal) .board-run .fig-name {
+  display: none;
+}
+.board-view :is(.size-compact, .size-normal) .board-run .fig-one {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.board-view :is(.size-compact, .size-normal) .board-run .fig-one > .sim-plot {
+  flex: 1 1 0;
+}
+.board-view :is(.size-compact, .size-normal) .board-run .sim-plot {
+  padding-bottom: 2px;
+}
+.board-run .pb-results {
+  position: relative;
+  background: none;
+}
+.board-run .pb-results-plot {
+  min-height: 0;
+}
+/* the kit lays the bar over a card's plot and shows it under the pointer (`pb-tile`, RunFace.tsx) */
+.board-run .pb-results-bar {
+  border-bottom: 0;
 }
 /* what of the plot a run has nothing of */
 .run-lacks {
@@ -118,11 +151,6 @@ body {
 }
 .empty-bay {
   margin-right: var(--gutter);
-}
-.start-card {
-  flex: 1;
-  min-height: 0;
-  display: flex;
 }
 .panel-head .tools {
   display: flex;
@@ -222,8 +250,6 @@ body {
   flex-direction: column;
   gap: 4px;
   margin-bottom: 12px;
-  max-height: 180px;
-  overflow: auto;
 }
 .lib-quick-item {
   all: unset;
@@ -569,13 +595,16 @@ p.code-error {
 }
 
 /* ---- New class (#43) ---------------------------------------------------------------- */
-.dialog.new-class {
-  width: min(800px, calc(100vw / var(--page-zoom, 1) - 32px));
-}
 .new-class-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
+  grid-template-columns: minmax(0, 1fr) 290px;
   gap: 18px;
+}
+@media (max-width: 720px) {
+  .new-class-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 .new-class-field {
   display: flex;
@@ -684,7 +713,6 @@ body.dragging-card .library {
   min-height: 0;
   overflow: auto;
   padding: var(--space-1) 0;
-  scrollbar-width: thin;
 }
 .tree-row {
   display: flex;
@@ -780,7 +808,6 @@ body.dragging-card .library {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  scrollbar-width: thin;
 }
 
 /* Component Card */
@@ -840,9 +867,65 @@ body.dragging-card .library {
   position: absolute;
 }
 
+/* a board's picture, fitted to where a part's icon stands */
+:is(.library-card .thumb, .part-mark, .part-drawing .plate) > .pb-pinout {
+  width: 100%;
+  height: 100%;
+}
+
+/* a part's row in the search: its icon where the row's mark stands, as large as Simplicial's block marks */
+.part-mark {
+  position: relative; /* the list clips its art with the row */
+  width: 24px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+.part-mark .icon-art {
+  position: absolute; /* framed to what it draws (library/ClassArt.tsx) */
+  overflow: visible; /* the outer half of a line at the edge */
+}
+/* lines of 1 px at any scale: scaled with the icon, the thin ones would be lost */
+.part-mark .icon-art :is(path, line, polyline, polygon, rect, ellipse, circle):not(pattern *) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1px;
+}
+/* and in the line of help, the part as on the canvas, its ports by name */
+.part-drawing {
+  padding-block: 1px;
+}
+.part-drawing .plate {
+  cursor: default;
+}
+.part-port {
+  position: absolute;
+  font: 400 11px / 1 var(--font-sans);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.part-port.left {
+  right: calc(100% + 9px);
+  translate: 0 -50%;
+}
+.part-port.right {
+  left: calc(100% + 9px);
+  translate: 0 -50%;
+}
+/* above or below the plate, beside its mark */
+.part-port.top {
+  bottom: calc(100% - 1px);
+  translate: 9px 0;
+}
+.part-port.bottom {
+  top: calc(100% - 1px);
+  translate: 9px 0;
+}
+
+/* the part's name comes first and is whole, as far as the card goes; the library's takes what is left */
 .card-title-col {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
+  /* the icon, the gaps and the least that a badge is */
+  max-width: calc(100% - 36px - 2 * var(--space-2) - 14px);
   display: flex;
   flex-direction: column;
 }
@@ -856,6 +939,9 @@ body.dragging-card .library {
 }
 
 .card-sub {
+  /* cut where the name ends or the column does: a long package never widens it */
+  width: 0;
+  min-width: 100%;
   font: 400 var(--size-2xs) var(--font-mono);
   color: var(--text-muted);
   overflow: hidden;
@@ -864,7 +950,11 @@ body.dragging-card .library {
 }
 
 .card-badge {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin-left: auto;
   font: 500 var(--size-2xs) var(--font-sans);
   background: var(--surface-well);
@@ -1053,9 +1143,26 @@ body.dragging-card .library {
   top: 18px;
   color: var(--accent-text);
 }
+/* with a wire at the bottom the kit sets the name beside it and widens the block's box by that: the tags stay at the
+   plate, not at the box's edge */
+.canvas .react-flow__node-part:has(> .name-beside) {
+  anchor-scope: --plate;
+}
+.canvas .react-flow__node-part > .name-beside > .plate {
+  anchor-name: --plate;
+}
+.canvas .react-flow__node-part:has(> .name-beside) > .part-tag {
+  position-anchor: --plate;
+  left: calc(anchor(right) + 6px);
+}
+.canvas .react-flow__node-part:has(> .name-beside) > .part-tag.part-dims {
+  left: auto;
+  right: calc(anchor(right) - 14px);
+}
 /* the model's own Diagram(graphics) under the parts; T ▭ ╱ beside the zoom keys (gap 05) */
 .canvas .react-flow__node-drawing {
-  z-index: -1 !important; /* a selected one too, which React Flow would lift over the parts */
+  z-index: -2 !important; /* a selected one too, which React Flow would lift over the parts; and under a board's part,
+                           * which the kit puts under the wires at -1 */
 }
 .canvas :is(.diagram-art, .diagram-press) {
   position: absolute;
@@ -1084,42 +1191,43 @@ body.dragging-card .library {
   box-shadow: inset 0 0 0 1.5px var(--accent);
   color: var(--accent-text);
 }
-.canvas:has(.diagram-tools .key[aria-pressed="true"]) .react-flow__pane {
+/* a class, not `:has()` on the pressed key: a `:has()` asking for an attribute restyles the whole window at every change */
+.canvas.placing .react-flow__pane {
   cursor: crosshair;
 }
-.canvas:has(.diagram-tools .key[aria-pressed="true"]) .diagram-press * {
+.canvas.placing .diagram-press * {
   pointer-events: none; /* the press places a new one, on these too */
 }
 .react-flow__node {
   cursor: default;
 }
 
-.canvas .react-flow__handle.ip.k-input,
-.canvas .react-flow__handle.ip.k-output {
+:is(.canvas, .part-drawing) .react-flow__handle.ip.k-input,
+:is(.canvas, .part-drawing) .react-flow__handle.ip.k-output {
   --ink: var(--dom-signal);
 }
-.canvas .react-flow__handle.ip {
+:is(.canvas, .part-drawing) .react-flow__handle.ip {
   border-color: var(--ip-color, var(--ink, var(--line-ink)));
 }
-.canvas .react-flow__handle.ip-filled,
-.canvas .react-flow__handle.ip-triangle {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-filled,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle {
   background: var(--ip-color, var(--ink, var(--line-ink)));
 }
 /* a signal's triangle is its wire's arrow, whichever side of its block it stands on: into a part that takes the signal,
    out of the model's own input. On the left of the one and the right of the other it is the kit's */
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-right,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-left {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-right,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-left {
   clip-path: polygon(100% 0, 0 50%, 100% 100%);
 }
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-top,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-bottom {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-top,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-bottom {
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
-.canvas .react-flow__handle.ip-triangle.k-input.react-flow__handle-bottom,
-.canvas .react-flow__handle.ip-triangle.k-output.react-flow__handle-top {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-input.react-flow__handle-bottom,
+:is(.canvas, .part-drawing) .react-flow__handle.ip-triangle.k-output.react-flow__handle-top {
   clip-path: polygon(0 100%, 50% 0, 100% 100%);
 }
-.canvas .react-flow__handle.ip-ring2 {
+:is(.canvas, .part-drawing) .react-flow__handle.ip-ring2 {
   box-shadow:
     0 0 0 2px var(--surface-raised),
     0 0 0 3.5px var(--ip-color, var(--ink, var(--line-ink)));
@@ -1530,7 +1638,7 @@ body.dragging-card .library {
   display: flex;
   flex-direction: column;
 }
-/* all of one height, whatever they were before; the last one's tools and the word on time stand under them all */
+/* all of one height; the last one has the tools */
 .fig-one > .sim-plot {
   flex: 1 0 140px;
   min-height: 0;
@@ -1539,7 +1647,7 @@ body.dragging-card .library {
 .fig-one:last-child > .sim-plot {
   flex-basis: 170px;
 }
-.fig-one:not(:last-child) :is(.pb-plot2d-tools, .pb-plot2d-help-tag) {
+.fig-one:not(:last-child) .pb-results-bar {
   display: none;
 }
 .fig-name {
@@ -1556,6 +1664,30 @@ body.dragging-card .library {
 }
 .fig-name small {
   font: inherit;
+}
+/* which colour is which run, on a Board card */
+.fig-legend {
+  margin: 2px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font: var(--size-2xs) var(--font-mono);
+  color: var(--text-muted);
+}
+.fig-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.fig-legend svg {
+  width: 14px;
+  height: 4px;
+}
+/* that the plot shows fewer times than its runs have (articula#647) */
+.fig-fewer {
+  margin: 2px 12px;
+  font: var(--size-2xs) var(--font-mono);
+  color: var(--text-muted);
 }
 .fig-name > span {
   overflow: hidden;
@@ -1897,29 +2029,21 @@ body.dragging-card .library {
 }
 
 /* Simulation setup (articula#111): General is the solver's own; Output and Simulation flags the kit's settings rows; Keep in the model under them */
-.dialog.solver-settings.setup {
-  height: min(700px, 86vh);
-  overflow: hidden;
-}
 .solver-settings.setup .tabs {
   --panel-pad: 0;
   margin: 0;
   flex: none;
 }
-.solver-settings.setup .solver-body,
 .setup-pane {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
 }
-.setup-keep,
-.solver-settings.setup .dialog-actions {
-  flex: none;
-}
 .setup-pane .well {
   min-width: 200px;
 }
 .setup-keep {
+  flex: none;
   border-top: 1px solid var(--line);
   margin-top: 12px;
   padding-top: 10px;
@@ -1951,143 +2075,6 @@ body.dragging-card .library {
   font-size: var(--size-2xs);
   color: var(--text-muted);
 }
-/* Solver settings (SolverSettings.tsx): solvers by family on the left, the chosen one's options right */
-.dialog.solver-settings {
-  width: min(780px, 94vw);
-}
-.solver-body {
-  display: grid;
-  grid-template-columns: minmax(220px, 270px) 1fr;
-  gap: 18px;
-  min-height: 0;
-}
-.solver-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-right: 14px;
-  border-right: 1px solid var(--line);
-}
-.solver-intro,
-.solver-about {
-  margin: 0;
-  font-size: var(--size-2xs);
-  color: var(--text-muted);
-}
-.solver-about b {
-  color: var(--text);
-  font-weight: 600;
-}
-.solver-family {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.solver-family h3 {
-  margin: 0 0 4px;
-  font: 500 var(--size-label) var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.solver-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  padding: 6px 8px;
-  text-align: left;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.solver-pick:hover {
-  background: var(--surface-sunken);
-}
-.solver-pick.on {
-  background: color-mix(in srgb, var(--accent) var(--tint), transparent);
-}
-.solver-pick:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-.solver-name {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  font-size: var(--size-xs);
-  font-weight: 500;
-}
-.solver-pick.on .solver-name {
-  color: var(--accent-text);
-  font-weight: 600;
-}
-.solver-badge {
-  font: var(--size-3xs) var(--font-mono);
-  color: var(--text-muted);
-}
-.solver-blurb {
-  font-size: var(--size-meta);
-  color: var(--text-muted);
-}
-.solver-options {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-.solver-group {
-  margin: 0;
-  padding: 8px 0 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: 10px;
-}
-.solver-group legend {
-  padding: 0 8px 0 0;
-  font: 500 var(--size-label) var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.solver-field {
-  display: grid;
-  grid-template-columns: 1fr 110px 58px;
-  align-items: center;
-  gap: 8px;
-}
-.solver-row {
-  display: contents;
-}
-.solver-label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: var(--size-xs);
-}
-.solver-unit,
-.solver-hint {
-  color: var(--text-muted);
-}
-.solver-hint {
-  font-size: var(--size-meta);
-}
-.solver-field.changed .solver-label > span:first-child {
-  font-weight: 600;
-}
-.solver-field .well {
-  width: 100%;
-  height: 26px;
-}
-.solver-undo:disabled {
-  visibility: hidden;
-}
-
 /* the wait while omc starts and the model opens (Opening.tsx): the kit's splash, omc's messages under it */
 .opening {
   min-height: 0;
@@ -2167,34 +2154,13 @@ body.dragging-card .library {
   color: var(--text);
 }
 
-/* a guest of a shared hub: what only the host may do is greyed, with a line why (shell/guest.ts) */
-.host-only {
-  display: contents;
-}
-.host-only .seg button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.host-only-why {
-  margin: 0;
-  padding: var(--space-3) var(--space-3) 0;
-  color: var(--text-muted);
-  font-size: var(--size-2xs);
-}
-
 /* a menu is as wide as its items; a note under them wraps, however long (the notch's ⋯, what isn't drawn) */
 .menu .menu-note {
   max-width: 280px;
 }
 
 /* ---- Export station: its ticks and its block's pins ---- */
-.station-asks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 0 12px;
-  align-items: start;
-}
-.station-asks .settings-section {
+.station-sets {
   max-height: 260px;
   overflow: auto;
 }

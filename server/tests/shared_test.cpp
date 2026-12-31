@@ -127,10 +127,12 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "duplicate_class",
       "example_copy",
       "examples",
-      "get_messages",
+      "folder_parts",
       "git",
       "icon",
       "instantiate_model",
+      "library_parts",
+      "load_part",
       "move_class",
       "new_package",
       "omc",
@@ -161,9 +163,11 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "board_remove",
       "board_pin",
       "board_keep_pin",
-      "board_forget_pin"}},
+      "board_forget_pin",
+      "added",
+      "delete_file"}},
     {"needs-run", {"allow_code", "export", "generate", "run_pin", "runs_remove", "simulate", "transfer"}},
-    {"use-draw", {"put_back", "save", "set_graphic", "set_icon"}},
+    {"use-draw", {"put_back", "save", "set_diagram", "set_graphic", "set_icon"}},
     {"host-only",
      {"app_open",
       "apps",
@@ -187,7 +191,6 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "package_plan",
       "prepare_save",
       "recent_forget",
-      "results_app",
       "save_prepared",
       "saved_prepared",
       "sessions",
@@ -494,6 +497,44 @@ TEST_CASE("in a shared hub a run is of the file it names", "[shared][omc]") {
           "articula.msg.other-file");
 }
 
+// Two people of a shared hub with sizes of their own don't take each other's build (#636).
+TEST_CASE("in a shared hub each person's size gets its own build", "[shared][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Hub hub(true);
+  const std::string file = (hub.root / "Sizes.mo").string();
+  std::ofstream(file) << "model Sizes\n  parameter Integer n = 2;\n  Real x[n](each start = 1, each fixed = true);\n"
+                         "equation\n  der(x) = -x;\nend Sizes;\n";
+  mo::Omc omc(mo::Omc::Options{.project = hub.root});
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", hub.root.string()}})["ok"] == true);
+  struct Served {
+    ~Served() { mo::server_state().shared.reset(); }
+  } served;
+  mo::server_state().shared = hub.shared;
+  const mo::Session ada{{}, {}, {"a1", "Ada", 2}}, bo{{}, {}, {"b1", "Bo", 3}};
+  REQUIRE(op(omc, {{"id", 1}, {"op", "open"}, {"file", file}}, ada)["ok"] == true);
+  const auto with = [&](const mo::Session& who, int n) {
+    const json r = op(omc,
+                      {{"id", 2},
+                       {"op", "simulate"},
+                       {"model", "Sizes"},
+                       {"stop", 1},
+                       {"from", file},
+                       {"overrides", {{"n", n}}},
+                       {"rerun", true}},
+                      who);
+    INFO(who.person.name << " " << n << " " << r.dump().substr(0, 600));
+    REQUIRE(r["ok"] == true);
+    const json& series = r["result"]["series"];
+    CHECK(series.contains("x[" + std::to_string(n) + "]"));
+    CHECK_FALSE(series.contains("x[" + std::to_string(n + 1) + "]"));
+    return r["result"]["rebuilt"].get<bool>();
+  };
+  CHECK(with(ada, 3));
+  CHECK_FALSE(with(bo, 3));  // the same size: the same build
+  CHECK(with(bo, 4));
+  CHECK(with(ada, 3));
+}
+
 // OpenModelica does one thing at a time, so one person's export or run waits for the other's (#651).
 TEST_CASE("each person stops their own export or run, never the one it waits for", "[shared][omc]") {
   if (!have_omc()) SKIP("omc not installed");
@@ -666,7 +707,7 @@ TEST_CASE("a guest writes nothing in the hub's packages, nor in a hub inside it"
   CHECK(asked("create_class", "file", hub.at("packages-of-mine.mo")).empty());
 
   // the trash: what was in a package comes back by the host's hand only
-  mo::trash::Folder bin(hub.root, hub.root / ".paperboat" / "trash", "Articula");
+  trash::Folder bin(hub.root, hub.root / ".paperboat" / "trash", "Articula");
   const std::string package = bin.put("packages/rig/Gear.mo")["id"], own = bin.put("parts/Arm.mo")["id"];
   CHECK(asked("trash_restore", "entry", package) == "hub-packages");
   CHECK(asked("trash_restore", "entry", own).empty());
@@ -696,6 +737,26 @@ TEST_CASE("over HTTP a guest gets the app, a hub file's preview and the screensh
   CHECK(http("GET", "/api/file", ".paperboat/hub.toml") == "outside-workspace");
   CHECK(http("GET", "/api/file", "../outside/Secret.mo") == "outside-workspace");
   CHECK(http("GET", "/api/file") == "outside-workspace");
+  // a drop from outside writes where a new model may: no hidden place, nothing outside, nothing of the host's
+  CHECK(http("POST", "/api/add", "parts/arm.stl").empty());
+  CHECK(http("POST", "/api/add", ".paperboat/hub.toml") == "drop-name");
+  CHECK(http("POST", "/api/add", "parts/.gitignore") == "drop-name");
+  CHECK(http("POST", "/api/add", "../outside/x.stl") == "outside-workspace");
+  CHECK(http("POST", "/api/add", "packages/x.stl") == "hub-packages");
+  CHECK(http("GET", "/api/add", "parts/arm.stl") == "host-only");
+  // nor through a link into Git's, Paperboat's or Articula's: not the drop, and not its Undo
+  for (const std::string kept : {".git", ".paperboat", ".articula"}) {
+    INFO(kept);
+    const std::string via = "to-" + kept.substr(1);
+    fs::create_directories(hub.root / kept / "in");
+    std::ofstream(hub.root / kept / "in" / "theirs") << "kept";
+    fs::create_directory_symlink(fs::path(kept) / "in", hub.root / via);
+    CHECK(http("POST", "/api/add", via + "/a") == "outside-workspace");
+    CHECK(refusal(hub.shared, {{"op", "delete_file"}, {"file", hub.at(via + "/theirs")}}) == "outside-workspace");
+    CHECK(refusal(hub.shared, {{"op", "delete_file"}, {"file", hub.at(kept + "/in/theirs")}}) == "outside-workspace");
+  }
+  CHECK(http("GET", "/api/library-picture").empty());  // what of it is a guest's, library_picture says (#866)
+  CHECK(http("POST", "/api/library-picture") == "host-only");
   CHECK(http("POST", "/api/settings") == "host-only");
   CHECK(http("GET", "/api/settings") == "host-only");
   CHECK(http("POST", "/api/file", "Tank.mo") == "host-only");
@@ -885,9 +946,22 @@ TEST_CASE("the writer is told to wait before a write and to go on after it", "[s
     mo::server_state().shared = hub.shared;
     json told;
     const mo::Session ada{{}, {}, {"a1", "Ada", 2}, [&](const std::string& text) { told = json::parse(text); }};
-    REQUIRE(op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada)["ok"] == true);
+    const json binned = op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada);
+    REQUIRE(binned["ok"] == true);
     CHECK(told == json{{"op", "files"}, {"by", "Ada"}, {"gone", {{{"file", "/furuta-lab/Tank.mo"}}}}});
-    CHECK(said() == std::vector<std::string>{held, gone});
+    // what went to the trash, what came back and what left it for good is said with the release, for the windows on it
+    const std::string entry = binned["result"]["id"];
+    const auto released = [](const std::string& item) {
+      return "/_hold token-1 {\"by\":\"Ada\",\"held\":false,\"moved\":[" + item + "]}";
+    };
+    CHECK(said() == std::vector<std::string>{held, released("[\"Tank.mo\",null,\"" + entry + "\"]")});
+    REQUIRE(op(omc, {{"op", "trash_restore"}, {"entry", entry}}, ada)["ok"] == true);
+    CHECK(said() == std::vector<std::string>{held, released("[\"Tank.mo\",\"Tank.mo\",\"" + entry + "\"]")});
+    const std::string again =
+        op(omc, {{"op", "delete_class"}, {"file", "/furuta-lab/Tank.mo"}, {"name", "Tank"}}, ada)["result"]["id"];
+    said();
+    REQUIRE(op(omc, {{"op", "trash_delete"}, {"entry", again}}, ada)["ok"] == true);
+    CHECK(said() == std::vector<std::string>{held, released("[null,null,\"" + again + "\"]")});
     mo::server_state().shared.reset();
     op(omc, {{"op", "close_workspace"}});
   }
@@ -1367,6 +1441,9 @@ TEST_CASE("what a shared server moves to the trash, and back, is beneath the hub
   if (!entry.empty()) CHECK(step());
   CHECK(path.starts_with("parts/Arm"));
   CHECK(read_text(m.hub.root / path) == text);
+  std::string left;
+  for (const auto& [name, _] : Moving::files_of(m.hub.root / "parts")) left += " " + name;
+  INFO("in parts:" << left);
   CHECK(Moving::files_of(m.hub.root / "parts").size() == 1);
   CHECK(Moving::files_of(m.hub.outside) == m.outside);
 }
@@ -1377,7 +1454,8 @@ TEST_CASE("a new model that a shared server can't open goes again, and no other 
   for (int i = 0; i < Moving::kRounds; ++i) names.push_back("New" + std::to_string(i) + ".mo");
   Moving m(names);
   m.rounds([&](int i, bool still) {
-    const fs::path file = m.hub.root / "parts" / names[i];
+    const std::string& name = names[static_cast<std::size_t>(i)];
+    const fs::path file = m.hub.root / "parts" / name;
     json said;
     std::atomic<bool> answered = false;
     // the folder is still until the file is there, and changes places while it goes again
@@ -1388,7 +1466,7 @@ TEST_CASE("a new model that a shared server can't open goes again, and no other 
       --m.asked;
     }
     std::thread page([&] {
-      said = m.page->ask({{"op", "open"}, {"file", "/furuta-lab/parts/" + names[i]}, {"new", true}});
+      said = m.page->ask({{"op", "open"}, {"file", "/furuta-lab/parts/" + name}, {"new", true}});
       answered = true;
     });
     while (!answered && !fs::exists(file)) std::this_thread::yield();

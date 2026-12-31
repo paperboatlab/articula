@@ -3,6 +3,8 @@
 /** The example this window opened in place, from `paperboat example open`'s URL (paperboat#75): read once, as
  *  the page loads. Its banner tops the stage. */
 import {
+  copyExampleTo,
+  download,
   ExampleBanner,
   exampleFooter,
   exampleFromUrl,
@@ -206,6 +208,7 @@ export function usePlace(o: PlaceOf) {
     if (known) placeTab(file, look);
     if (file === model?.file) {
       coming.current = null; // it stays, whatever was on its way
+      setFileOpen(null); // and takes letters again: nothing is on its way in its place
       return;
     }
     // a double click asks twice
@@ -334,15 +337,9 @@ export function usePlace(o: PlaceOf) {
     if (!sh) return setAsk("folder");
     void sh.pickFolder("Open folder").then((p) => p && openFolder(p));
   };
-  /** The banner's Copy: into the folder the example was opened from, else one picked like Open folder's;
-   *  the CLI opens the copy in a new window. */
-  const copyExample = (to?: string) => {
+  /** The example copied into `to`; the CLI opens the copy in a new window. */
+  const copyExample = (to: string) => {
     if (!example) return;
-    if (!to) {
-      const sh = shell();
-      if (!sh) return setAsk("copyTo");
-      return void sh.pickFolder("Copy the example to").then((p) => p && copyExample(p));
-    }
     void omc.op<{ path: string }>("example_copy", { example: example.id, to }).then(
       (r) => show(toast("articula.msg.example-copied", { name: example.name, path: tilde(r.path, home) })),
       (e) => fail(e, "articula.msg.example-not-copied"),
@@ -353,13 +350,7 @@ export function usePlace(o: PlaceOf) {
   // where an example's Copy goes: the open folder; in an example's own window, the folder it came from
   const copyTo = example ? exampleTo : place?.root;
   // the examples for Ctrl K, Open example, and the offer to install the package of one you don't have
-  const { examples, offer, offerExample, closeOffer, openExample, offerAdapter } = useExamples(
-    omc,
-    copyTo,
-    show,
-    fail,
-    state.dialogs.search,
-  );
+  const { examples, offer, offerExample, openExample } = useExamples(omc, copyTo, show, fail, state.dialogs.search);
   /** A guest's example: a copy in a new folder of the hub, then its model; nothing opens on the host's computer. */
   const copyIntoHub = async (id: string) => {
     const root = place!.root;
@@ -388,7 +379,7 @@ export function usePlace(o: PlaceOf) {
       fail(e as Error);
     }
   };
-  const needsHost = (o: Offer) => show(toast("articula.msg.example-needs", { name: o.name, package: o.pkg }));
+  const needsHost = (o: Offer) => show(toast("articula.msg.example-needs", { name: o.name, package: o.package! }));
   const banner = example && (
     <div data-help={HELP["example-banner"]} style={{ display: "contents" }}>
       <ExampleBanner
@@ -397,7 +388,15 @@ export function usePlace(o: PlaceOf) {
           examples.find((x) => x.id === example.id && x.source !== "index") ?? { package: null, version: null },
         )}
         folder={exampleTo && tilde(exampleTo, home)}
-        onCopy={() => copyExample(exampleTo)}
+        onCopy={() =>
+          // into the folder the example was opened from, else one picked like Open folder's, else one typed
+          copyExampleTo({
+            from: exampleTo,
+            copy: copyExample,
+            ask: () => setAsk("copyTo"),
+            failed: (e) => fail(e as Error, "articula.msg.example-not-copied"),
+          })
+        }
       />
     </div>
   );
@@ -497,14 +496,8 @@ export function usePlace(o: PlaceOf) {
   /** What is kept of a model whose file is gone: the text as typed, else as it was last read. */
   const kept = () => (editorHandle.current?.dirty ? editorHandle.current.text() : actions.lastText());
   const fileName = () => (model?.file ? baseName(model.file) : `${model?.name}.mo`);
-  const download = (text: string) => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = fileName();
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  const downloadCopy = () => download(kept());
+  const downloadText = (text: string) => download(fileName(), new Blob([text], { type: "text/plain" }));
+  const downloadCopy = () => downloadText(kept());
   const saveAs = () => {
     if (!model) return;
     const name = fileName();
@@ -517,7 +510,7 @@ export function usePlace(o: PlaceOf) {
     if (actions.gone) return downloadCopy();
     const editor = editorHandle.current;
     void (editor?.dirty ? Promise.resolve(editor.text()) : actions.source().then((text) => `${text}\n`)).then(
-      download,
+      downloadText,
       (e: Error) => fail(e, "articula.msg.not-saved"),
     );
   };
@@ -526,7 +519,6 @@ export function usePlace(o: PlaceOf) {
     banner,
     downloadCopy,
     closeDocuments,
-    closeOffer,
     closePlace,
     copyExample,
     exampleSays: (sel: SearchItem | undefined) => {
@@ -535,7 +527,6 @@ export function usePlace(o: PlaceOf) {
     },
     examples,
     guard,
-    offerAdapter,
     leave,
     offer,
     offerExample: guest ? needsHost : offerExample,

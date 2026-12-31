@@ -9,7 +9,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas } from "../../src/canvas/Canvas.tsx";
-import { NO_INDEX } from "../../src/library/classIndex.ts";
+import { NO_PARTS } from "../../src/library/found.ts";
 import { withPoints } from "../../src/model/drawings.ts";
 import type { ArtGraphic, Placement, StudioApi, StudioModel, Xy } from "../../src/model/types.ts";
 import type { Actions } from "../../src/store/index.tsx";
@@ -28,12 +28,17 @@ declare global {
     saved: string[];
     /** How long the model takes to have new words, in ms. */
     slow: number;
+    /** The graphics as somebody else wrote them by now; null: a reading that has none. */
+    theirs(g: ArtGraphic[] | null): void;
+    /** What the canvas said to the person. */
+    said: string[];
   }
 }
 
 const opened: string[] = [];
 window.saved = [];
 window.slow = 0;
+window.said = [];
 /** What was asked last: a save waits for it, as the store's does. */
 let asked: Promise<unknown> = Promise.resolve();
 window.addEventListener("keydown", (e) => {
@@ -68,11 +73,16 @@ function Page() {
   const [g, setG] = useState([FRAME, PLATE, NOTE, LINE, FAR]);
   const [part, setPart] = useState<Placement>({ x: 0, y: 0, rotation: 0 });
   const [selection, select] = useState<string[]>([]);
+  const [unread, setUnread] = useState(false);
   window.graphics = () => ({ g, part, selection, opened });
+  window.theirs = (all) => {
+    setUnread(!all);
+    if (all) setG(all);
+  };
   const each = (at: number, to: (one: ArtGraphic) => ArtGraphic) =>
     setG((all) => all.map((one, i) => (i === at ? to(one) : one)));
   const api = {
-    model: model(g, part),
+    model: unread ? { ...model([], part), diagram: undefined, drawn: undefined } : model(g, part),
     selection,
     select,
     ...(location.hash === "#example" ? { readOnly: "An example" } : {}),
@@ -80,7 +90,7 @@ function Page() {
   const actions = {
     centre: { current: null },
     notice: { text: "", failed: false },
-    say: () => {},
+    say: (words: string) => window.said.push(words),
     move: async (moves: [string, Placement][], drawings: [number, Xy][] = []) => {
       for (const [, to] of moves) setPart(to);
       for (const [at, [dx, dy]] of drawings)
@@ -106,7 +116,7 @@ function Page() {
         <Canvas
           api={api}
           actions={actions}
-          classes={NO_INDEX}
+          classes={NO_PARTS}
           onOpen={(name) => opened.push(name)}
           onEdit={(name) => opened.push(name)}
         />

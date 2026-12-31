@@ -6,7 +6,8 @@ import { BoardGone, PinnedRun } from "@paperboatlab/ui/board";
 import { Instrument } from "@paperboatlab/ui/plot";
 import { useEffect, useMemo, useState } from "react";
 import type { KeptRun } from "../omc/omc.ts";
-import { type About, type Kept, type Plot } from "../simulate/plots.ts";
+import type { About, Kept, Plot } from "../simulate/plots.ts";
+import { type OpenRun, useRunFiles } from "../simulate/runFiles.ts";
 import { RunPlot } from "../simulate/RunPlot.tsx";
 import { runState, runWords } from "../simulate/runWords.ts";
 import { shortWhen } from "@paperboatlab/ui";
@@ -58,7 +59,10 @@ function usePinnedAbout(
   const matching = useMemo(() => {
     if (!card.pinned || !runs) return [];
     const list = runs[of]?.runs;
-    return runsOf(card.pinned).flatMap(({ run, at }) => list?.find((r) => r.run === run && r.at === at) ?? []);
+    // one whose results file isn't there is read once it is
+    return runsOf(card.pinned).flatMap(
+      ({ run, at }) => list?.find((r) => r.run === run && r.at === at && !r.writing && !r.unwritten) ?? [],
+    );
   }, [card.pinned, of, runs]);
   const key = matching.map((r) => `${r.run}@${r.at}`).join(" ");
   useEffect(() => {
@@ -89,8 +93,8 @@ export function RunFace({
   copyAt,
   person,
   onPlot,
-  pinTick = 0,
-  retryPin,
+  open,
+  onNotice,
 }: {
   card: BoardCard;
   /** Its name as the Board shows it. */
@@ -109,13 +113,16 @@ export function RunFace({
   person?: string;
   /** Called when the user edits the card's plotted variables, kind, or replacements. */
   onPlot?: (next: Plot) => void;
-  /** Bumped on server Board pushes so a card that saw null before op_board_keep_pin finished can retry. */
-  pinTick?: number;
-  retryPin?: () => void;
+  /** A run's results file, for the plot of a card that isn't pinned. */
+  open: OpenRun;
+  /** What an export of the plot did, or why it failed. */
+  onNotice?: (text: string, failed?: boolean) => void;
 }) {
   const of = keyOf(card, runs ?? {}, root);
   const row = card.pinned ? undefined : newestOf(runs?.[of]?.runs);
-  const newest = useNewest(card, of, row, read);
+  // one with no results file yet, or none at all, is not read: the card says why
+  const none = row?.writing ? "reading…" : row?.unwritten && `no results file: ${row.unwritten}`;
+  const newest = useNewest(card, of, none ? undefined : row, read);
   const pinnedAbout = usePinnedAbout(card, of, runs, read);
   const copies = card.pinned ? pin?.runs : newest?.copies;
   const plot = useMemo(
@@ -123,11 +130,6 @@ export function RunFace({
     // biome-ignore lint/correctness/useExhaustiveDependencies: a Board read again has the same cards as other objects
     [JSON.stringify([card.vars, card.xy, card.also])],
   );
-
-  // If a peer opened this Board between op_board_put and op_board_keep_pin, retry when op_board_keep_pin broadcasts.
-  useEffect(() => {
-    if (card.pinned && pin === null && pinTick > 0 && retryPin) retryPin();
-  }, [card.pinned, pin, pinTick, retryPin]);
 
   const keptRuns = useMemo<Kept[] | undefined>(() => {
     if (!copies) return undefined;
@@ -137,21 +139,27 @@ export function RunFace({
         id: r.run,
         over: r.over,
         t: r.t,
+        rows: r.rows,
         series: r.series,
         names: about?.names ?? Object.keys(r.series),
         units: about?.units,
         parameters: about?.parameters,
+        // a pinned card draws its copy
+        ...(row?.results ? { results: row.results } : {}),
         ...(r.by && r.by !== person ? { by: r.by } : {}),
         ...(card.pinned ? { pinned: true } : {}),
       };
     });
-  }, [copies, card.pinned, pinnedAbout, newest?.about, person]);
+  }, [copies, card.pinned, pinnedAbout, newest?.about, row?.results, person]);
+  const files = useRunFiles(keptRuns ?? [], open);
 
   const gone = (why: string) => <BoardGone name={name} detail={card.model} why={why} />;
   if (card.pinned && (pin === null || (pin && !isCopyOf(card, pin))))
     return gone(`Its pinned copy is gone (${copyAt}): unpin it to show the newest run of ${card.model}`);
   if (!card.pinned && runs && !row)
     return gone(`No run of ${card.model} yet: simulate it, and its newest run shows here`);
+  if (none)
+    return <Instrument name={name} detail={`${card.model} · Run ${row!.run}`} className="board-run" idle hint={none} />;
   if (newest?.why) return gone(newest.why);
   if (!keptRuns || !copies) return <Instrument name={name} detail={card.model} className="board-run" />;
 
@@ -174,14 +182,17 @@ export function RunFace({
       name={name}
       detail={detail ? <span title={detail}>{detail}</span> : undefined}
       value={card.pinned ? <PinnedRun title={`Pinned to the run of ${began}`}>{time}</PinnedRun> : time}
-      className="board-run"
+      className="board-run pb-tile"
       label={`${name} of ${card.model}${card.vars.length ? `: ${card.vars.join(card.xy ? " and " : ", ")}` : ""}`}
     >
       <RunPlot
         runs={keptRuns}
+        files={files}
+        onNotice={onNotice}
         plot={plot}
         onChange={onPlot ?? (() => undefined)}
         legend={many}
+        small={card.size === "S" || card.size === "M"}
         plotKey={`${file ?? ""}:${card.id}`}
       />
     </Instrument>

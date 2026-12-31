@@ -2,6 +2,7 @@
 // provides and the views use), the model as read back from omc, its parts and wires.
 import { createContext, useContext } from "react";
 import { type Connectors, type IconDef, type IconPort, type ParamDef } from "@paperboatlab/ui/canvas";
+import type { PinoutPicture } from "@paperboatlab/ui/pinout";
 import type { Of, OmcClient, OmcStatus } from "../omc/omc.ts";
 
 // A class's own Icon or Diagram graphics, as the server's icon importer sends them (`art`); icon/art.tsx draws them.
@@ -51,14 +52,19 @@ export type ComponentInst = {
   params: Record<string, string>; // modifiers as Modelica text: { R: "10" }
   worth?: Record<string, number>; // what the formulas among them come to, as OpenModelica says: { R: 141.421 }
   defaults?: Record<string, string>; // the class's numeric parameters when unset: { C: "1" }
+  words?: Record<string, string>; // its String ones when unset, as written, for the texts of its icon: { a: '"D2"' }
   placement: Placement;
+  unplaced?: true; // its class gives it no Placement: the canvas puts it somewhere, and Arrange writes that
   icon?: IconDef; // from the server's icon importer
   art?: ArtLayer[]; // the class's own Icon graphics, drawn by IconArt over the plate
+  picture?: PinoutPicture; // a board's own picture, drawn with a port at each pin
   ports: IconPort[];
 };
 
-/** An undirected physical connection or a directed causal one: "R1.n" to "L1.p". */
-export type Connection = { a: string; b: string; points?: [number, number][] };
+/** An undirected physical connection or a directed causal one: "R1.n" to "L1.p". `points`: its corners, on the canvas's
+ *  grid. `line`: its whole Line from the `a` end, in px, as the class has it; none without one, or with one that has an
+ *  origin or a turn of its own. */
+export type Connection = { a: string; b: string; points?: [number, number][]; line?: [number, number][] };
 
 /** A top-level parameter (a variable). Public ones are the generated object's Station props; private
  * ones are `protected` in the .mo: shared values inside the model, not exported. `written`: a number that the .mo writes
@@ -188,6 +194,10 @@ export interface StudioApi {
     offset?: number,
   ): Promise<ExportResult>;
 }
+
+/** Whether a part of the model is a board: its station then has pins by what is wired to the board. */
+export const hasBoard = (model: StudioModel) =>
+  model.components.some((c) => /^PaperboatHardware\.(?!Parts\.)/.test(c.class));
 
 export const StudioContext = createContext<StudioApi | null>(null);
 

@@ -4,13 +4,19 @@
 
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Search, pageZoom, type SearchItem } from "@paperboatlab/ui";
-import { type ClassIndex, indexRow, indexWords } from "../library/classIndex.ts";
+import { partDrawn } from "../library/ClassArt.tsx";
+import { indexRow, indexWords } from "../library/classIndex.ts";
+import { allParts, isRead, type Parts } from "../library/found.ts";
 import { partItems } from "../library/partItems.ts";
+import type { OmcClient } from "../omc/omc.ts";
 
 export type SplicePlan = { line: string; apply(): Promise<void> } | { why: string };
 
 type Props = {
-  index: ClassIndex;
+  omc: OmcClient;
+  index: Parts;
+  /** The open model: it goes into itself no more than a model that holds it. */
+  model: string | undefined;
   /** The selected wire, as "R1.n - L1.p", when there is one. */
   wire?: string;
   plan(cls: string): Promise<SplicePlan>;
@@ -46,27 +52,36 @@ export function besideWire(
   if (Math.max(top, view.height - bottom) >= LOW * z)
     return { line: { top, bottom, left: Math.max(canvas.left + GAP, (left + right - WIDTH * z) / 2) } };
   const x = view.width - right >= (WIDTH + 2 * GAP) * z ? right : left - WIDTH * z;
-  return x < 0 ? undefined : { at: { x: x / z, y: top / z } };
+  return x < 0 ? undefined : { at: { x, y: top } };
 }
 
-export function QuickAdd({ index, wire, plan, onPlace, onRefused, at, around, onClose }: Props) {
+export function QuickAdd({ omc, index, model, wire, plan, onPlace, onRefused, at, around, onClose }: Props) {
   const items = useMemo<SearchItem[]>(
     () =>
-      partItems(index.names, (cls) => {
-        if (!wire) return onPlace(cls);
-        void plan(cls).then(
-          (p) => ("apply" in p ? p.apply() : onRefused(p.why)),
-          (e: Error) => onRefused(e.message),
-        );
-      }),
-    [index.names, wire, plan, onPlace, onRefused],
+      partItems(
+        allParts(index.names, index.found, model),
+        (cls) => {
+          void index
+            .read(cls)
+            .then(async () => {
+              if (!wire) return onPlace(cls);
+              const p = await plan(cls);
+              return "apply" in p ? p.apply() : onRefused(p.why);
+            })
+            .catch((e: Error) => onRefused(e.message));
+        },
+        undefined,
+        partDrawn(omc),
+      ),
+    [index, model, wire, plan, onPlace, onRefused, omc],
   );
-  // beside the wire, or at the canvas's top, centred, in the page's own px (CSS zoom at interface scale)
+  // beside the wire, or at the canvas's top, centred. In the viewport's px, as the kit's Search takes them: at interface
+  // scale (CSS zoom) its box is z times as wide there
   const [place] = useState((): Place => {
     if (!at) return {};
     const z = pageZoom(),
       beside = around && besideWire(around, at, { width: window.innerWidth, height: window.innerHeight }, z);
-    return beside ?? { at: { x: (at.left + at.width / 2) / z - WIDTH / 2, y: (at.top + at.height * 0.18) / z } };
+    return beside ?? { at: { x: at.left + at.width / 2 - (WIDTH * z) / 2, y: at.top + at.height * 0.18 } };
   });
   return (
     <Search
@@ -78,25 +93,38 @@ export function QuickAdd({ index, wire, plan, onPlace, onRefused, at, around, on
       placeholder={wire ? `Insert into ${wire}…` : "Add a part…"}
       empty={indexWords(index)?.[0]}
       extra={() => indexRow(index)}
-      footer={wire ? (it) => it && <Splice key={it.id} cls={it.id} plan={plan} /> : undefined}
+      footer={wire ? (it) => it && <Splice key={it.id} omc={omc} cls={it.id} plan={plan} /> : undefined}
       onClose={onClose}
     />
   );
 }
 
-/** The splice the selected part makes, planned as it is selected. */
-function Splice({ cls, plan }: { cls: string; plan: (cls: string) => Promise<SplicePlan> }): ReactNode {
+/** The splice the selected part makes, planned as it is selected. None for a part omc hasn't read: highlighting a row
+ *  reads nothing. */
+function Splice({
+  omc,
+  cls,
+  plan,
+}: {
+  omc: OmcClient;
+  cls: string;
+  plan: (cls: string) => Promise<SplicePlan>;
+}): ReactNode {
   const [p, setP] = useState<SplicePlan | null>(null);
+  const [unread, setUnread] = useState(false);
   useEffect(() => {
     let live = true;
-    plan(cls).then(
-      (r) => live && setP(r),
-      (e: Error) => live && setP({ why: e.message }),
-    );
+    isRead(omc, cls)
+      .then((read) => (read ? plan(cls) : void (live && setUnread(true))))
+      .then(
+        (r) => live && r && setP(r),
+        (e: Error) => live && setP({ why: e.message }),
+      );
     return () => {
       live = false;
     };
-  }, [cls, plan]);
+  }, [omc, cls, plan]);
+  if (unread) return null;
   return (
     <span data-testid="splice-line" className={p && "why" in p ? "refused" : undefined}>
       {p ? ("line" in p ? p.line : p.why) : "…"}

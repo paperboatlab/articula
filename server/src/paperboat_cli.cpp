@@ -4,54 +4,11 @@
 #include "articula/posix.hpp"
 #include "ops.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <future>
-#include <iostream>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
-
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
+#include "common.hpp"
+#include <tuple>
+#ifndef _WIN32
 #include <poll.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #endif
-
-#include "articula/generate.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
-#include "text.hpp"
 
 namespace articula {
 
@@ -127,6 +84,15 @@ std::string paperboat_version() {
     return space == std::string::npos ? text : text.substr(space + 1);
   }();
   return version;
+}
+
+// Whether `package install <name> --hub <hub>` installs for you and lists the package in the hub: Paperboat 0.19.1 and
+// newer (before, --hub asked for one of the hub's own packages, and the install was refused). Asked each time: a
+// Paperboat updated while Articula runs counts at once.
+bool paperboat_lists_in_hubs() {
+  int major = 0, minor = 0, patch = 0;
+  return std::sscanf(paperboat_output("--version").c_str(), "%*s %d.%d.%d", &major, &minor, &patch) == 3 &&
+         std::tuple(major, minor, patch) >= std::tuple(0, 19, 1);
 }
 
 // Spawns paperboat in its own session, stdout and stderr to `log`; returns its pid.

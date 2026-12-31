@@ -7,6 +7,11 @@ import {
   makeComponentItem,
   searchComponents,
   packageCounts,
+  isPart,
+  flat,
+  toOpen,
+  opensOnly,
+  treeCounts,
   type ComponentCardItem,
 } from "../src/library/classes.ts";
 
@@ -144,4 +149,57 @@ test("library: packageCounts counts parts under every enclosing package", () => 
   assert.equal(c.get("Modelica.Electrical.Analog.Basic"), 2);
   assert.equal(c.get("Modelica.Blocks"), 1);
   assert.equal(c.has("Top"), false);
+});
+
+test("library: the Standard Library's examples, interfaces and types are opened, never placed (#170)", () => {
+  const opened = [
+    "Modelica.Electrical.Analog.Examples.ChuaCircuit",
+    "Modelica.Electrical.Analog.Examples.OpAmps.Adder",
+    "Modelica.Electrical.Analog.Interfaces.TwoPin",
+    "Modelica.Blocks.Interfaces.RealInput",
+    "Modelica.Blocks.Interfaces.partialBooleanSISO",
+    "Modelica.Blocks.Types.Init",
+  ];
+  for (const cls of opened) assert.deepEqual([isPart(cls), opensOnly(cls)], [false, true], cls);
+  const neither = [
+    "Modelica.Mechanics.MultiBody.Examples.Loops.Utilities.Cylinder",
+    "Modelica.Icons.Example",
+    "Modelica.UsersGuide.Contact",
+    "Buildings.Fluid.Examples.Test", // another library's stay out
+    "Rig.Examples.Test", // and the folder's
+  ];
+  for (const cls of neither) assert.deepEqual([isPart(cls), opensOnly(cls)], [false, false], cls);
+  assert.deepEqual(
+    [isPart("Modelica.Blocks.Math.Add"), opensOnly("Modelica.Blocks.Math.Add")],
+    [true, false],
+    "a part stays one",
+  );
+});
+
+test("library: the connectors of an Interfaces package are parts, where the server names them", async () => {
+  const names = [
+    "Modelica.Mechanics.Rotational.Interfaces.Flange_a",
+    "Modelica.Mechanics.Rotational.Interfaces.PartialTwoFlanges",
+    "Modelica.Mechanics.Rotational.Components.Spring",
+    "Modelica.Icons.SignalBus",
+  ];
+  const omc = {
+    call: async () => "",
+    op: async <T>() => ({ names, connectors: [names[0]!, names[3]!] }) as T,
+  };
+  assert.deepEqual(await flat(omc, "Modelica"), [names[0], names[2]], "a hidden one stays hidden");
+  assert.deepEqual(await toOpen(omc), [names[1]]);
+});
+
+test("library: the tree's numbers count parts, and what is opened from its own package down (#170)", () => {
+  const counts = treeCounts([
+    "Modelica.Blocks.Math.Add",
+    "Modelica.Blocks.Math.Gain",
+    "Modelica.Blocks.Examples.PID_Controller",
+    "Modelica.Blocks.Examples.Noise.Densities",
+  ]);
+  assert.equal(counts.get("Modelica"), 2);
+  assert.equal(counts.get("Modelica.Blocks"), 2);
+  assert.equal(counts.get("Modelica.Blocks.Examples"), 2);
+  assert.equal(counts.get("Modelica.Blocks.Examples.Noise"), 1);
 });

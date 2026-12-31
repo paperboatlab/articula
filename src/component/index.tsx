@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
-import { NumberField, Segmented } from "@paperboatlab/ui";
+import { NumberField, pageZoom, Segmented, useDismiss } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import { atom, list, parseValue } from "../omc/parse.ts";
 import { short } from "../store/looks.ts";
@@ -63,10 +63,16 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
     if (!el || !host || !node) return;
     const at = flow.flowToScreenPosition(node.internals.positionAbsolute);
     const r = host.getBoundingClientRect();
-    const z = viewport.zoom;
+    const z = viewport.zoom,
+      k = pageZoom(); // those are the window's px, the popover stands in the page's: they differ at interface scale
     setSpot(
       popoverSpot(
-        { x: at.x - r.left, y: at.y - r.top, w: (node.measured.width ?? 0) * z, h: (node.measured.height ?? 0) * z },
+        {
+          x: (at.x - r.left) / k,
+          y: (at.y - r.top) / k,
+          w: ((node.measured.width ?? 0) * z) / k,
+          h: ((node.measured.height ?? 0) * z) / k,
+        },
         { w: el.offsetWidth, h: el.offsetHeight },
         { w: host.clientWidth, h: host.clientHeight },
       ),
@@ -83,28 +89,14 @@ export function ComponentPopover({ component, onClose }: ComponentPopoverProps) 
     read,
   ]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (bindingParam) {
-          setBindingParam(null);
-        } else {
-          onClose();
-        }
-      }
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node | null)) {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, [bindingParam, onClose]);
+  // A press outside and Escape, as every surface of the kit; Escape closes the list to bind to first. A field with the
+  // keys is left before the popover goes: what only that writes (1k) isn't lost with it.
+  useDismiss(rootRef, (why) => {
+    if (why === "escape" && bindingParam) return setBindingParam(null);
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && rootRef.current?.contains(at)) at.blur();
+    onClose();
+  });
 
   if (!comp) return null;
 

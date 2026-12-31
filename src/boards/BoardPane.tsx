@@ -5,6 +5,7 @@ import { Panel } from "@paperboatlab/ui";
 import { FolderBoard } from "@paperboatlab/ui/board";
 import { memo } from "react";
 import type { Plot } from "../simulate/plots.ts";
+import type { OpenRun } from "../simulate/runFiles.ts";
 import { HELP } from "../shell/docs.ts";
 import { type BoardCard, keyOf, newestOf, type RunLists } from "./cards.ts";
 import { RunFace } from "./RunFace.tsx";
@@ -26,8 +27,8 @@ export const BoardPane = memo(function BoardPane({
   backTo,
   sides,
   onPlot,
-  pinTick = 0,
-  retryPin,
+  open,
+  onNotice,
 }: {
   boards: Boards;
   runs: RunLists | undefined;
@@ -43,9 +44,9 @@ export const BoardPane = memo(function BoardPane({
   sides: BoardSide[];
   /** Called when a card's plotted variables, kind, or replacements change. */
   onPlot?: (card: BoardCard, plot: Plot) => void;
+  open: OpenRun;
+  onNotice?: (text: string, failed?: boolean) => void;
   /** Bumped on server Board pushes so a card that saw null before op_board_keep_pin finished can retry. */
-  pinTick?: number;
-  retryPin?: (file: string, card: BoardCard) => Promise<void>;
 }) {
   const keptIn = hub ? ".paperboat/articula/boards" : ".articula/boards";
   const file = boards.shown?.file ?? "";
@@ -77,8 +78,8 @@ export const BoardPane = memo(function BoardPane({
               copyAt={`${keptIn}/${file}/${card.id}.json`}
               person={mine?.who?.name}
               onPlot={onPlot ? (plot) => onPlot(card, plot) : undefined}
-              pinTick={pinTick}
-              retryPin={retryPin ? () => void retryPin(file, card) : undefined}
+              open={open}
+              onNotice={onNotice}
             />
           )}
           canPin={(c) => !!runs && !!newest(c)}

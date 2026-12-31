@@ -568,6 +568,35 @@ TEST_CASE("a connection's end moves to another port where its statement stands, 
         "articula.msg.draw-refused");
 }
 
+TEST_CASE("a connection's corners are written into its Line, and all else it says stays", "[draw]") {
+  const std::string own =
+      "model E\n  R x, y, z;\nequation\n  connect(x.p, y.n) \"note\" annotation(\n    Line(points = {{0, 0}, {1, 1}}, "
+      "color = {0, 0, 127}, thickness = 0.5), Text(string = \"k\"));  // why\n  connect(y.p, z.n) /* kept */;\n"
+      "  if on then\n    connect(z.p, x.n) annotation(Line(color = {1, 2, 3}));\n  else\n    connect(x.n, z.p);\n"
+      "  end if;\nend E;\n";
+  const auto routed = [&](const std::string& ends, const std::string& points) {
+    return mo::drawn(own, "E", {"updateConnection(E, " + ends + ", annotate=Line(points=" + points + "))"});
+  };
+  // a half unit and an exponent are numbers too
+  CHECK(routed(R"("x.p", "y.n")", "{{0, 0}, {-2.5, 0}, {4e+1, 6}}") ==
+        but(own, "{{0, 0}, {1, 1}}", "{{0, 0}, {-2.5, 0}, {4e+1, 6}}"));
+  // asked the other way round than the statement has them
+  CHECK(routed(R"("y.n", "x.p")", "{{9, 9}, {7, 7}}") == but(own, "{{0, 0}, {1, 1}}", "{{7, 7}, {9, 9}}"));
+  CHECK(routed(R"("y.p", "z.n")", "{{1, 2}, {3, 4}}") ==
+        but(own, "connect(y.p, z.n) /* kept */;",
+            "connect(y.p, z.n) annotation(\n    Line(points = {{1, 2}, {3, 4}})) /* kept */;"));
+  // every branch that has it, each in its own order
+  CHECK(routed(R"("z.p", "x.n")", "{{1, 2}, {3, 4}}") ==
+        but(but(own, "Line(color = {1, 2, 3})", "Line(color = {1, 2, 3}, points = {{1, 2}, {3, 4}})"),
+            "connect(x.n, z.p);", "connect(x.n, z.p) annotation(\n      Line(points = {{3, 4}, {1, 2}}));"));
+  CHECK(refusal(own, "E", R"(updateConnection(E, "x.p", "z.n", annotate=Line(points={{0, 0}})))") ==
+        "articula.msg.draw-gone");
+  CHECK(refusal(own, "E", R"(updateConnection(E, "x.p", "y.n", annotate=Line(points={{f(1), 0}})))") ==
+        "articula.msg.draw-refused");
+  CHECK(refusal(own, "E", R"(updateConnection(E, "x.p", "y.n", annotate=Line(color={0, 0, 0})))") ==
+        "articula.msg.draw-refused");
+}
+
 TEST_CASE("a connection inside an `if` or a loop goes, and what is left empty with it (#565)", "[draw]") {
   const std::string on = "  if on then // the switch\n    connect(a.y, b.u) \"on\";\n  end if;\n";
   const std::string both =

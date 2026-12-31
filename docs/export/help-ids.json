@@ -1,7 +1,7 @@
 {
   "schema": "paperboat-help-ids/1",
   "app": "articula",
-  "version": "0.13.0",
+  "version": "0.15.0",
   "ids": [
     {
       "id": "articula.page.start",
@@ -242,6 +242,21 @@
       "id": "articula.msg.library-loading",
       "kind": "message",
       "title": "Loading {library}"
+    },
+    {
+      "id": "articula.msg.library-reading",
+      "kind": "message",
+      "title": "Reading {library}…"
+    },
+    {
+      "id": "articula.msg.part-not-read",
+      "kind": "message",
+      "title": "{cls} couldn't be read: the Console says why"
+    },
+    {
+      "id": "articula.msg.not-a-part",
+      "kind": "message",
+      "title": "{cls} isn't a part to place: double-click it in the Library to open it"
     },
     {
       "id": "articula.msg.library-loaded",
@@ -534,6 +549,11 @@
       "title": "{model} isn't the one this window read from {file} any more: nothing is written"
     },
     {
+      "id": "articula.msg.run-unreadable",
+      "kind": "message",
+      "title": "Nothing ran: {file} can't be read as it is now: {why}"
+    },
+    {
       "id": "articula.msg.read-in-workspace",
       "kind": "message",
       "title": "only a file in the workspace can be read"
@@ -557,6 +577,26 @@
       "id": "articula.msg.already-exists",
       "kind": "message",
       "title": "{path} already exists"
+    },
+    {
+      "id": "articula.msg.drop-exists",
+      "kind": "message",
+      "title": "{name} already exists"
+    },
+    {
+      "id": "articula.msg.drop-name",
+      "kind": "message",
+      "title": "{name}: a name Articula doesn't take"
+    },
+    {
+      "id": "articula.msg.drop-too-large",
+      "kind": "message",
+      "title": "too large: 2 GiB at most"
+    },
+    {
+      "id": "articula.msg.drop-broken",
+      "kind": "message",
+      "title": "{name} didn't come whole"
     },
     {
       "id": "articula.msg.already-in",
@@ -964,6 +1004,11 @@
       "title": "an export stays inside the hub: {path}"
     },
     {
+      "id": "articula.msg.export-linked",
+      "kind": "message",
+      "title": "{path} is a link, and an export is written through no link"
+    },
+    {
       "id": "articula.msg.linearize-failed",
       "kind": "message",
       "title": "linearize wrote nothing: {omc}\n{said}"
@@ -1092,6 +1137,16 @@
       "id": "articula.msg.run-gone",
       "kind": "message",
       "title": "that run's results are gone: simulate again"
+    },
+    {
+      "id": "articula.msg.run-writing",
+      "kind": "message",
+      "title": "Run {run} is still being read"
+    },
+    {
+      "id": "articula.msg.run-unwritten",
+      "kind": "message",
+      "title": "Run {run} has no results file: {why}"
     },
     {
       "id": "articula.msg.run-not-kept",
@@ -1227,6 +1282,31 @@
       "id": "kit.msg.created",
       "kind": "message",
       "title": "Created {what}"
+    },
+    {
+      "id": "kit.msg.adding",
+      "kind": "message",
+      "title": "Adding {what} to {where}"
+    },
+    {
+      "id": "kit.msg.added",
+      "kind": "message",
+      "title": "{what} added to {where}"
+    },
+    {
+      "id": "kit.msg.added-stopped",
+      "kind": "message",
+      "title": "{what} added to {where}"
+    },
+    {
+      "id": "kit.msg.add-stopped",
+      "kind": "message",
+      "title": "Stopped adding {what}"
+    },
+    {
+      "id": "kit.msg.not-added",
+      "kind": "message",
+      "title": "Couldn't add {what}"
     },
     {
       "id": "kit.msg.restored",

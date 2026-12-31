@@ -76,6 +76,10 @@ std::vector<std::string> guest_rows();
 // the meshes of a run and the screenshots. Throws the refusal for anything else.
 void guest_http(const Shared& shared, std::string_view method, std::string_view path, const std::string& name = {});
 
+// The folders of the hub that a guest writes nothing in, by their paths from its root: its packages, and a hub inside it.
+// Throws while hub.toml can't be read. A hub made inside it counts within three seconds.
+std::vector<std::string> hosts_places(const Shared& shared);
+
 // What of an op's result a guest gets: `recent` keeps the hub's own entries, without the host's home; `examples` those
 // of Paperboat and of the hub; `packages` the libraries a guest may hear of (`loaded`: the classes omc holds).
 json guest_result(const Shared& shared, const std::string& op, json result, const std::set<std::string>& loaded = {});
@@ -94,6 +98,16 @@ std::string host_path(const Shared& shared, std::string path);  // one path, ove
 // What goes to a guest, without the host's paths. `op`: whose reply it is, so that a file's own text goes as it is.
 json guest_paths(const Shared& shared, json message, std::string_view op = {});
 
+// What the writer of the live text is told of a file or folder, by full paths, empty for none. Renamed or moved: `from`
+// and `to`. Put in the trash as `entry`: `from`. Back from it: `from`, where it was, and `to`. Deleted for good: neither.
+struct Moved {
+  fs::path from, to;
+  std::string entry;
+};
+// As it is said to the writer: [from, to], or [from, to, entry] of the trash, paths from `root`, null for none. A move onto
+// itself is none.
+json moved_said(const fs::path& root, const std::vector<Moved>& moved);
+
 // The writer of the live text, held while an op writes files: {"held":true} to it before, and {"held":false} on every way
 // out of a `true` it took. It counts them, so ops side by side each hold it.
 class Held {
@@ -102,12 +116,14 @@ class Held {
   ~Held();
   Held(const Held&) = delete;
   Held& operator=(const Held&) = delete;
-  // A model file the op renamed or moved: said with the release, paths from the hub's root.
-  void moved(const fs::path& from, const fs::path& to);
+  // What the op did to files, said with the release as moved_said has it. `by`: who asked, said of what concerns the
+  // trash.
+  void moved(const std::vector<Moved>& moved, const std::string& by);
 
  private:
   const Shared& shared_;
   json moved_ = json::array();
+  std::string by_;
 };
 
 }  // namespace articula

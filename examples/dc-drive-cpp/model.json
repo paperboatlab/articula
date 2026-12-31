@@ -1,0 +1,107 @@
+{
+ "connectors": {
+  "RealInput": {
+   "handle": "triangle",
+   "kind": "input",
+   "size": 8,
+   "weight": 1.2
+  },
+  "RealOutput": {
+   "alt": "filled",
+   "handle": "circle",
+   "kind": "output",
+   "size": 8,
+   "weight": 1.2
+  }
+ },
+ "description": "Generated from the Modelica model DCDrive",
+ "icon": {
+  "g": [
+   {
+    "fill": "raised",
+    "h": 40,
+    "t": "ellipse",
+    "w": 20,
+    "x": 15,
+    "y": 30
+   },
+   {
+    "p": [
+     [
+      35,
+      50
+     ],
+     [
+      100,
+      50
+     ]
+    ],
+    "t": "line",
+    "weight": "wire"
+   },
+   {
+    "fill": "raised",
+    "h": 40,
+    "t": "ellipse",
+    "w": 20,
+    "weight": "wire",
+    "x": 70,
+    "y": 30
+   },
+   {
+    "font": "mono",
+    "s": "M",
+    "t": "text",
+    "x": 25,
+    "y": 50
+   }
+  ],
+  "ports": [
+   {
+    "at": 50,
+    "class": "RealInput",
+    "id": "v",
+    "side": "left"
+   },
+   {
+    "at": 35,
+    "class": "RealOutput",
+    "id": "w",
+    "side": "right"
+   },
+   {
+    "at": 65,
+    "class": "RealOutput",
+    "id": "phi",
+    "side": "right"
+   },
+   {
+    "at": 50,
+    "class": "RealOutput",
+    "id": "i",
+    "side": "right"
+   }
+  ],
+  "w": 2
+ },
+ "label": "DCDrive",
+ "name": "dc-drive",
+ "numbers": {
+  "R1.T_ref": 300.15,
+  "R1.alpha": 0.0,
+  "R2.fixed.phi0": 0.0,
+  "S1.phi_rel0": 0.0,
+  "prop I2_w_start": 0.0,
+  "prop J_load": 0.05,
+  "prop J_motor": 0.01,
+  "prop L": 0.05,
+  "prop L1_i_start": 0.0,
+  "prop R": 1.0,
+  "prop S1_phi_rel_start": 0.0,
+  "prop S1_w_rel_start": 0.0,
+  "prop S2_flange_phi_start": 0.0,
+  "prop c": 10.0,
+  "prop d": 1.0,
+  "prop k": 0.5
+ }
+}

@@ -99,7 +99,11 @@ async function run(how: "typed" | "drawn" | "out") {
       await page.keyboard.press(`${KEY}+o`);
     } else {
       await page.getByRole("tab", { name: "Files" }).click();
-      await page.locator(".side-files").getByText("Sa", { exact: true }).click();
+      const files = page.locator(".side-files");
+      // the title doesn't wait for Files to read the folder again: the copy's row then comes in above the original's,
+      // and a press on a row as it moves down opens nothing
+      await files.getByText("Copy", { exact: true }).waitFor({ timeout: 60_000 });
+      await files.getByText("Sa", { exact: true }).click();
     }
     await titled("Sa.mo");
     await page.getByRole("radio", { name: "Diagram" }).click();

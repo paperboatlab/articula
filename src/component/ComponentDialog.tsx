@@ -1,7 +1,7 @@
 // The component dialog: a double-click on a part opens its parameters as the class lays them out (OMEdit's), the kit's
 // Dialog with Tabs and settings sections. Nothing is written until OK: then every change is one edit, one undo step.
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
+import { composing, Dialog, Key, Select, Tabs } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
 import {
   classRows,
@@ -122,7 +122,10 @@ export function ComponentDialog({
     return (
       <div key={r.name} className={`set-row cd-start${isSet ? " isset" : ""}`}>
         <div className="sl">
-          <b>{r.name}</b>
+          <b>
+            {r.name}
+            {isSet && <i className="set-dot" role="img" aria-label="Set here" />}
+          </b>
           {r.comment && <small title={r.comment}>{r.comment}</small>}
         </div>
         <div className="sctl">
@@ -135,7 +138,7 @@ export function ComponentDialog({
               spellCheck={false}
               placeholder={r.dflt ? `${r.dflt} · ${short}'s` : "0 · Modelica's"}
               onChange={(e) => set(`${r.name}.start`, e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void ok()}
+              onKeyDown={(e) => e.key === "Enter" && !composing(e) && void ok()}
             />
           </span>
           <label
@@ -215,7 +218,7 @@ export function ComponentDialog({
               placeholder={r.dflt || "required"}
               spellCheck={false}
               onChange={(e) => set(r.name, e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void ok()}
+              onKeyDown={(e) => e.key === "Enter" && !composing(e) && void ok()}
             />
           </span>
         </>
@@ -229,7 +232,10 @@ export function ComponentDialog({
         title={r.enable ? `enable = ${r.enable.text}` : undefined}
       >
         <div className="sl">
-          <b>{r.name}</b>
+          <b>
+            {r.name}
+            {isSet && <i className="set-dot" role="img" aria-label="Set here" />}
+          </b>
           {r.comment && <small title={r.comment}>{r.comment}</small>}
         </div>
         <div className="sctl">
@@ -256,24 +262,25 @@ export function ComponentDialog({
       help={HELP.component}
       title={comp.name}
       tags={[short]}
-      className="tall cdlg"
+      type="sheet"
+      className="cdlg"
       onClose={onClose}
-      actions={
-        <>
-          <span className="cd-count">
-            {changes} change{changes === 1 ? "" : "s"} · one undo step
-          </span>
-          <Key
-            kind="primary"
-            disabled={!!ro || busy || !changes || !!mods.error}
-            title={ro}
-            busy={busy}
-            onClick={() => void ok()}
-          >
-            OK
-          </Key>
-          <Key onClick={onClose}>Cancel</Key>
-        </>
+      foot={
+        <span className="cd-count">
+          {changes} change{changes === 1 ? "" : "s"} · one undo step
+        </span>
+      }
+      mainKey={
+        <Key
+          size="sm"
+          kind="primary"
+          disabled={!!ro || busy || !changes || !!mods.error}
+          title={ro}
+          busy={busy}
+          onClick={() => void ok()}
+        >
+          OK
+        </Key>
       }
     >
       <div className="cd-sub">
@@ -346,7 +353,7 @@ export function ComponentDialog({
             onChange={(e) => setExtra(e.target.value)}
             onFocus={() => setTyping(true)}
             onBlur={() => setTyping(false)}
-            onKeyDown={(e) => e.key === "Enter" && void ok()}
+            onKeyDown={(e) => e.key === "Enter" && !composing(e) && void ok()}
           />
         </span>
         {mods.error && (

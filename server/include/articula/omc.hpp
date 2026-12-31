@@ -37,6 +37,9 @@ struct OmcAnswerError : OmcError {
   using OmcError::OmcError;
 };
 
+// Paperboat's runtime folder: paperboatd's socket is there, and those of `paperboat share`.
+std::filesystem::path paperboat_runtime_dir();
+
 enum class OmcState { Ready, Checking, Failed };
 std::string_view name(OmcState state);  // "ready", "checking", "failed"
 
@@ -115,6 +118,9 @@ class Omc {
       runtime.cancel sends them SIGTERM, and the session, with what it loaded, stays. How many; -1 when it can't (no
       session in a container, or a paperboatd without runtime.cancel). Safe from any thread. */
   int cancel_run();
+  /** The installed toolkits may have changed: where the boards' library made of them (rig.cpp) is another one now, a
+      session that is up is given it in place of its own; the next one reads it as it starts. False: it is the same. */
+  bool renew_boards();
   /** End the session: the next call starts a new one and loads again the libraries and files the old one had (as after
       a timeout). For an answer that couldn't be read (OmcAnswerError, articula#237). */
   void restart();
@@ -233,6 +239,9 @@ class Omc {
   // Reads again each file omc read that holds something else by now, and lets go of one that is gone, but for what omc
   // holds unsaved (a shared hub, before each job: the live text writes files omc knows nothing of).
   void read_again();
+  // The files omc read that hold something else by now than it has of them, but for what it holds unsaved: after
+  // read_again(), those it couldn't read.
+  std::vector<std::filesystem::path> stale_files();
   // Reads the package whose outermost package.mo is `package` again, unless omc holds something of it unsaved.
   void read_package_again(const std::filesystem::path& package);
   // Asked before the window moves or deletes files, and told after: what it took away itself isn't kept unsaved.
@@ -350,6 +359,9 @@ void load_class_file(Omc& omc, const std::filesystem::path& file);
 // `also`: a name about to be written in the file `in`, which counts as one there.
 std::vector<std::filesystem::path> load_named(Omc& omc, const std::filesystem::path& in = {},
                                               const std::string& also = {});
+// Before a run of `model`, after read_again(): throws where a file of the folder that the run reads can't be read as it
+// is now, with what omc says of it. omc still holds what the file held before, which is not what anybody sees.
+void refuse_unread(Omc& omc, const std::string& model);
 // The class `file` defines among the loaded user classes (`Pkg.Sub.B` too), or "" when none does.
 std::string class_in_file(Omc& omc, const std::filesystem::path& file);
 
@@ -369,12 +381,13 @@ std::optional<nlohmann::json> engine_event(const nlohmann::json& event);
 
 // While it lives, follows a running paperboatd's events (never starts one: the CLI tells only a running one) and passes
 // each change of the kinds Articula uses to `on_change`, each engine event to `on_engine`, and a paperboatd's connection
-// closing to `on_gone`, on its own thread. No paperboatd yet: it looks again every few seconds.
+// closing to `on_gone`, on its own thread. No paperboatd yet: it looks again every few seconds. `on_packages`: after a
+// change of what is installed, of any kind, and after changes that it may have missed.
 class PackageWatch {
  public:
   explicit PackageWatch(std::function<void(const nlohmann::json& change)> on_change,
                         std::function<void(const nlohmann::json& event)> on_engine = {},
-                        std::function<void()> on_gone = {});
+                        std::function<void()> on_gone = {}, std::function<void()> on_packages = {});
   ~PackageWatch();
   PackageWatch(const PackageWatch&) = delete;
   PackageWatch& operator=(const PackageWatch&) = delete;

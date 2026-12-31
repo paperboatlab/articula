@@ -12,6 +12,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { eventUpgrade } from "@paperboatlab/ui/app-server";
 import { liveModels, type Person } from "./live.ts";
 
 export const sharesTheHub = true;
@@ -194,9 +195,10 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
       req.setEncoding("utf8").on("data", (chunk) => (said += chunk));
       return void req.on("end", () => {
         try {
-          const { held, may } = JSON.parse(said);
+          const { held, may, moved, by } = JSON.parse(said);
           if (typeof may === "string") return send(res, stillRuns(may) ? 200 : 403, {});
           models.hold(held === true);
+          models.moved(moved, by); // after: what it writes from here on is at the new names
         } catch {
           return send(res, 400, {});
         }
@@ -239,12 +241,21 @@ export async function mountShared(root: string, grant: Grant, authenticate: Auth
     const person = signedIn(req);
     if (person && req.url?.startsWith("/live/socket?"))
       return models.upgrade(req, socket, head, new URL(req.url, "http://share"), person);
-    if (!person || req.url !== "/") return socket.destroy();
+    // an event stream of the hub's live routes: what a request for it is asked, the socket is asked
+    if (person && req.url?.startsWith("/live/events?"))
+      return eventUpgrade(
+        req,
+        socket,
+        head,
+        (asked, res) => void models.request(asked, res, new URL(asked.url ?? "/", "http://share"), person),
+      );
+    // the server's sockets: its ops at `/`, and the results service's event stream
+    if (!person || (req.url !== "/" && !req.url?.startsWith("/__paperboat/pbr/events?"))) return socket.destroy();
     const up = http.request({
       agent: false,
       host: "127.0.0.1",
       port,
-      path: "/",
+      path: req.url,
       headers: { ...forwarded(req, person), connection: "Upgrade", upgrade: "websocket" },
     });
     const held = { req, session: person.session, run: mayRun(person), close: () => socket.destroy() };

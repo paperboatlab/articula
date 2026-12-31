@@ -24,7 +24,7 @@ const none = () => {};
 const on = new Proxy({}, { get: () => none });
 // a window with nothing open: what each command is called and needs then; the model's views as a model has them
 const commands = articulaCommands({
-  place: null, model: false, hubs: true, recent: [], chosen: 0, makeWhy: "", stationWhy: "",
+  place: null, model: false, hubs: true, recent: [], chosen: 0, makeWhy: "", stationWhy: "", arrangeWhy: "open a model first",
   exportKinds: exportKinds({ run: null }), importKinds: importKinds(),
   undo: { files: false, undo: "Undo", redo: "Redo", canUndo: false, canRedo: false },
   editor: DEFAULT_EDITOR_SETTINGS, setEditor: none, messages: 0, consoleShown: false, messagesShown: false, running: false,

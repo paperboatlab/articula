@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { CTRL, omcFrom, skipServer, startApp, tempDir } from "./browser.ts";
+import { CTRL, editorText, omcFrom, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("textAfterSave.test.ts", { omc: true });
 const KEY = CTRL === "Ctrl" ? "Control" : "Meta";
@@ -48,7 +48,7 @@ async function views(page: Page, port: number, file: string) {
   const editor = page.locator(".stage-text .cm-content");
   const disk = () => fs.readFileSync(file, "utf8");
   const marked = async () => (await page.title()).startsWith("● ");
-  const text = () => editor.innerText();
+  const text = () => editorText(editor);
   const shows = (what: string, words: RegExp) => until(what, async () => words.test(await text()), text);
   const onDisk = (what: string, words: RegExp) => until(what, () => words.test(disk()), disk);
   const save = () => page.keyboard.press(`${KEY}+s`);

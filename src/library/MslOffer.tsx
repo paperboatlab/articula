@@ -44,6 +44,7 @@ export function MslOffer({
         package: offer.package,
         version: offer.version,
         ...(d.replace ? { replace: true } : {}),
+        hub: false, // for every workspace: an open hub's packages stay as they are
       })
       .then(({ job }) =>
         waitJob(

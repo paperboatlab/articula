@@ -48,6 +48,8 @@ export type CommandsOf = {
   recent: MenuEntry[];
   /** Why what would write into the workspace is off (an example), else undefined. */
   readOnly?: string;
+  /** Why Arrange is off, "" when it isn't. */
+  arrangeWhy: string;
   /** Files chosen in Files, for Make a package; why the station export is off, "" when it isn't. */
   chosen: number;
   makeWhy: string;
@@ -97,6 +99,7 @@ export type CommandsOf = {
     redoFiles: () => void;
     undo: () => void;
     redo: () => void;
+    arrange: () => void;
     check: () => void;
     flat: () => void;
     messages: () => void;
@@ -247,6 +250,17 @@ export function articulaCommands(c: CommandsOf): Command[] {
           why: "nothing to redo",
           run: c.on.redo,
         },
+    // room made where parts stand on one another; no key, as in the other apps
+    {
+      id: "arrange",
+      label: "Arrange parts",
+      menu: "edit",
+      group: "arrange",
+      enabled: !c.arrangeWhy,
+      why: c.arrangeWhy,
+      when: MODEL,
+      run: c.on.arrange,
+    },
     ...editorKeyCommands(c.editor, c.setEditor), // Editor keys: Standard, Vim, Helix (Settings › Editor › Keys)
 
     // Model (#68): Check, the flat model, Messages; Simulate and its settings

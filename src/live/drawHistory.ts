@@ -104,6 +104,14 @@ export class DrawHistory {
   get doc() {
     return this.state.doc;
   }
+  /** Comes back to the steps as they are now, for a step that turns out to be none; `other` then moves them to the
+   *  text as it is by then. */
+  mark() {
+    const { state } = this;
+    return () => {
+      this.state = state;
+    };
+  }
   /** A drawing: one step. */
   draw(changes: ChangeSet) {
     this.state = this.state.update({ changes, annotations: isolateHistory.of("full") }).state;

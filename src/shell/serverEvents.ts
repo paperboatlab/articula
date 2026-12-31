@@ -74,6 +74,20 @@ export function useServerEvents(o: ServerEventsOf) {
       }),
     [omc, show],
   );
+  // A toolkit with boards installed, updated or removed anywhere: omc has its parts by now. The model and the Library
+  // read them again; nothing is said, as whatever installed it has.
+  const renewParts = useRef(actions.renewParts);
+  renewParts.current = actions.renewParts;
+  useEffect(
+    () =>
+      omc.onParts(() => {
+        void renewParts.current().finally(() => {
+          setLibraries((n) => n + 1);
+          recheckNeeds.current();
+        });
+      }),
+    [omc],
+  );
   // The engine's news (paperboat#663): Podman starting or failed, its machine missing (made only by the key, through the
   // server), a failed pull, a runtime run natively or emulated. The kit says each once; the splash says "Starting Podman".
   const listen = useCallback(
@@ -107,20 +121,8 @@ export function useServerEvents(o: ServerEventsOf) {
     }
     if (status.state === "ready") s.up = true;
   }, [status.state, show]);
-  // a shared hub's page that lost its server: said once that lasts a moment, as Malachite says it (its
-  // client/Disconnected.tsx; a start again takes a moment)
+  // a shared hub's page that lost its server (the kit's NoConnection says it once that lasts a moment)
   const [cut, setCut] = useState(false);
-  useEffect(() => {
-    let timer: number | undefined;
-    const off = omc.onLine?.((up) => {
-      window.clearTimeout(timer);
-      if (up) setCut(false);
-      else timer = window.setTimeout(() => setCut(true), 700);
-    });
-    return () => {
-      off?.();
-      window.clearTimeout(timer);
-    };
-  }, [omc]);
+  useEffect(() => omc.onLine?.((up) => setCut(!up)), [omc]);
   return { cut, engine, fail, libraries, loadLibrary, notes, recheckNeeds, say, setLibraries, show };
 }

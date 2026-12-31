@@ -2,23 +2,10 @@
 // was made of, one or several compared, with the curves of the plot they were shown in; one without a pin shows the
 // newest run of its model instead. A model is told by its file in the folder and its name, as two files may each have one
 // of a name; a run by its number and by when it began: numbers begin again when a folder is opened again. Pure: test/boardCards.test.ts runs it without a browser. store.ts reaches the server that keeps the files.
-import { shortWhen } from "@paperboatlab/ui";
 import type { BoardCards } from "@paperboatlab/ui/board";
 import { BoardInvalid, boardFiles, fieldsOf, type KeptCard } from "@paperboatlab/ui/board/file";
 import type { KeptRun } from "../omc/omc.ts";
-import {
-  allNames,
-  type Curves,
-  choose,
-  type Drawn,
-  drawn,
-  type Kept,
-  missing,
-  NO_FIGURE,
-  type Plot,
-  COLOURS,
-} from "../simulate/plots.ts";
-import { runState, runWords } from "../simulate/runWords.ts";
+import { allNames, type Curves, type Plot } from "../simulate/plots.ts";
 
 /** One card. `pinned`: the runs it keeps (`idOf`); absent: it shows its model's newest. */
 export type BoardCard = KeptCard & {
@@ -126,7 +113,12 @@ export const CARDS: BoardCards<BoardCard, Dragged> = {
 };
 
 /** A run as a card shows it and its copy keeps it: its row in the list, and its curves. */
-export type RunCopy = Curves & Pick<KeptRun, "run" | "at" | "start" | "stop" | "over" | "failure"> & { by?: string };
+export type RunCopy = Curves &
+  Pick<KeptRun, "run" | "at" | "start" | "stop" | "over" | "failure"> & {
+    by?: string;
+    /** How many times the run has; the copy's curves may have fewer. A copy made by Articula 0.13 doesn't say. */
+    rows?: number;
+  };
 /** What a pinned card keeps beside its Board. */
 export type PinnedRuns = { runs: RunCopy[] };
 
@@ -136,6 +128,7 @@ export const isCopyOf = (c: Pick<BoardCard, "pinned">, pin: PinnedRuns) => pinne
 /** A run of the list with what was read of it. */
 export const copyOf = (row: KeptRun, { t, series }: Curves): RunCopy => ({
   run: row.run,
+  rows: row.rows,
   at: row.at,
   start: row.start,
   stop: row.stop,
@@ -166,7 +159,8 @@ export function readPinned(v: unknown): PinnedRuns {
       const [at, start, stop] = [r.at, r.start, r.stop];
       if (typeof at !== "number" || typeof start !== "number" || typeof stop !== "number")
         return f.fail("at, start and stop must be numbers");
-      const by = f.text("by");
+      const by = f.text("by"),
+        rows = f.whole("rows", 0);
       return {
         run: f.whole("run", 1) ?? f.fail("run is missing"),
         at,
@@ -175,6 +169,7 @@ export function readPinned(v: unknown): PinnedRuns {
         over: isTable(over) ? (over as KeptRun["over"]) : {},
         ...(isTable(failure) ? { failure: failure as KeptRun["failure"] } : {}),
         ...(by ? { by } : {}),
+        ...(rows === undefined ? {} : { rows }),
         t: t as number[],
         series: series as Curves["series"],
       };
@@ -187,48 +182,3 @@ export const needs = (c: Pick<BoardCard, "vars" | "xy" | "also">) => allNames(pl
 
 /** The newest of a model's runs that has something to plot; the server lists the oldest first. */
 export const newestOf = (runs: readonly KeptRun[] | undefined) => runs?.filter((r) => r.rows > 0).at(-1);
-
-/** Which variables which runs lack, in a line; "" when they have them all. */
-const lackWords = (plot: Plot, runs: Kept[]) =>
-  missing(plot, runs)
-    .map((m) => `${m.name} is not in ${named(m.runs.map((run) => ({ run })))}`)
-    .join(" · ");
-
-/** What a card draws of its runs: the plots, one under the other; its caption; and what it can't draw. A run keeps the
- *  colour of its number, but where it has several variables: then each has its own, as in the figure. */
-export function drawnOn(
-  card: Pick<BoardCard, "vars" | "xy" | "also" | "model">,
-  runs: readonly RunCopy[],
-  color: (k: number) => string | undefined,
-  person?: string,
-): { plots: Drawn[]; detail: string; lacks: string; time: string } {
-  const plot = plotOf(card);
-  const kept: Kept[] = runs.map((r) => ({
-    id: r.run,
-    over: r.over,
-    t: r.t,
-    series: r.series,
-    names: Object.keys(r.series),
-  }));
-  const several = runs.length > 1;
-  const words = (r: RunCopy) =>
-    runWords({ over: r.over, ...(r.by && r.by !== person ? { mine: false, who: { name: r.by, color: 0 } } : {}) });
-  const ended = (r: RunCopy) => [words(r), runState(r)?.says].filter(Boolean).join(" · ");
-  const label = new Map(runs.map((r) => [`Run ${r.run}`, [`Run ${r.run}`, ended(r)].filter(Boolean).join(" · ")]));
-  // one of several variables has a colour for each, as in the figure
-  const one = !several && plot.picks.length === 1 ? (runs[0].run - 1) % COLOURS : 0;
-  const figure = choose(
-    NO_FIGURE,
-    runs.map((r) => r.run),
-  );
-  const plots = drawn(plot, kept, figure, (k) => color(k + one)).map((d) => ({
-    ...d,
-    series: d.series.map((s) => ({ ...s, label: label.get(s.label ?? "") ?? s.label })),
-  }));
-  return {
-    plots: plots.filter((d) => d.series.length),
-    detail: several ? card.model : ended(runs[0]),
-    lacks: lackWords(plot, kept),
-    time: shortWhen(runs[runs.length - 1].at, { time: true }),
-  };
-}

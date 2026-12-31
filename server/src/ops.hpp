@@ -18,17 +18,19 @@
 
 #include <nlohmann/json.hpp>
 #include <paperboat/files/files.hpp>
+#include <paperboat/trash/trash.hpp>
 
 #include "articula/omc.hpp"
 #include "articula/said.hpp"
 #include "articula/server.hpp"
-#include "articula/trash.hpp"
+#include "columns.hpp"
 #include "run_flags.hpp"
 
 namespace articula {
 
 namespace fs = std::filesystem;
 namespace files = paperboat::files;  // a file opened, made, moved or removed beneath its folder
+namespace trash = paperboat::trash;  // the trash every Paperboat app shares
 using nlohmann::json;
 
 #ifdef _WIN32
@@ -41,6 +43,7 @@ int free_port();
 std::string paperboat_bin();
 std::string paperboat_output(const std::string& args);
 std::string paperboat_version();
+bool paperboat_lists_in_hubs();  // `package install <name> --hub <hub>` lists the package in the hub: 0.19.1 and newer
 pid_t spawn_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {});
 int run_paperboat(const std::vector<std::string>& args, const fs::path& log, const fs::path& input = {},
                   std::chrono::milliseconds timeout = std::chrono::milliseconds(0));
@@ -131,6 +134,10 @@ json op_board_pin(const json& in);
 json op_board_keep_pin(const json& in, const Session& session);
 json op_board_forget_pin(const json& in);
 
+// ── omc.cpp: paperboatd, starting it.
+
+void start_paperboatd();  // returns when it answers; throws an OmcError that says why it doesn't
+
 // ── git.cpp: The folder's Git state, read without the folder's own settings.
 
 json op_git(const json& in);
@@ -170,11 +177,21 @@ json op_saved_prepared(Omc& omc, const json& in);
 void clear_prepared();
 json op_catch_up(Omc& omc, const json& in);
 trash::Folder trash_here();
-json trash_keep();
 json op_screenshots();
 std::string workspace_file(const std::string& path, std::size_t most);
-json op_results_app(const json& in);
 json op_save_screenshot(const std::string& name, const std::string& bytes);
+// A drop from outside into Files (paperboat-ui's drop.ts), by POST /api/add?path=<in the folder or hub>: a new folder
+// (`folder`), a new file a part at a time (the kit's sendInParts: `id`, `at`, `size` and the part as `bytes`), or the
+// half of one taken away (`stop`). {path} once it is there, {} for a part before the last; articula.msg.drop-exists
+// where something has the name already, and the page takes the next free one.
+struct Drop {
+  std::string path = {};
+  bool folder = false, stop = false;
+  std::string id = {}, at = {}, size = {};
+};
+json op_drop(const Drop& drop, const std::string& bytes);
+json op_added();                      // a page's drop is done: the other pages' Files are told
+json op_delete_file(const json& in);  // a file or folder to the trash: the Undo of a drop
 json op_read_data(const json& in);
 
 // ── model.cpp: Ops on the open model: load it, check it, its messages, its icon and diagram, a graphic added, generate a station; the MSL icon cache.
@@ -193,14 +210,23 @@ json messages_json(const std::vector<OmcMessage>& messages);
 json op_check_model(Omc& omc, const json& in);
 json op_instantiate_model(Omc& omc, const json& in);
 json op_parse_text(Omc& omc, const json& in);
-json op_get_messages(Omc& omc);
 json op_icon(Omc& omc, const json& in);
 json op_parts(Omc& omc, const json& in);
+// ── search_parts.cpp: the parts a search finds outside the Standard Library, read from their text.
+json op_library_parts(Omc& omc, const json& in);
+json op_folder_parts();
+json op_load_part(Omc& omc, const json& in);
+// The icon of a listed class that omc hasn't read, as `op_icon` answers, with `of` for a library's; none for another.
+std::optional<json> unread_icon(Omc& omc, const std::string& cls);
+// … as a guest is answered: `told_guests` had its library in the list the guest got.
+json guest_icon(json icon);
+void told_guests(const json& libraries);
 json op_diagram(Omc& omc, const json& in);
 json op_components(Omc& omc, const json& in);
 std::string page_call(Omc& omc, const std::string& expr);
 // The text of the file `source`, which has the class `model`, with the page's edits `calls` made in it: its calls to omc,
-// what put_back was given for an undo of a Delete, `{graphic}` as set_graphic has it and `{icon}` as set_icon. And
+// what put_back was given for an undo of a Delete, `{graphic}` as set_graphic has it, `{icon}` as set_icon and
+// `{diagram}` as set_diagram. And
 // `{on, file, calls}`, an undo of what was saved: what the text `on` is with `calls`, for what `file` is; both are texts
 // a save gave the names of (kept_text). Nullopt: they can't be made there.
 std::optional<std::string> file_with(const std::string& source, const std::string& model, const json& calls);
@@ -213,6 +239,7 @@ std::string kept_text(std::string text);
 bool hold(Omc& omc, const std::string& cls, const std::string& text, const std::optional<std::string>& file);
 json op_put_back(Omc& omc, const json& in);
 json op_set_graphic(Omc& omc, const json& in);
+json op_set_diagram(Omc& omc, const json& in);
 json op_draw(const json& in);
 json op_set_icon(Omc& omc, const json& in);
 json op_generate(Omc& omc, const json& in, const Session& session);
@@ -230,11 +257,28 @@ json op_runs_remove(const json& in);                                   // some o
 json op_run_pin(const json& in);                                       // one pinned, or unpinned
 bool omc_own(std::string_view name);       // a variable that OpenModelica made for itself ($cse9, $DER.x, …)
 json run_failure(const std::string& log);  // a stopped run, from omc's log: its kind, time, words and place
+// A value that sets a size, or is fixed for another reason when the model is built: the built model doesn't take it, so a
+// run with it is of a class that extends the model with it (articula#636). `is`: as Modelica writes it; `own`: the
+// model's.
+struct Size {
+  std::string is;
+  json own;
+};
+using Sizes = std::map<std::string, Size>;  // by the parameter's name
 // Which of the values `given` to a build the run goes without: [{name, value, why}], `why` in a few words. `init`: the
-// build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused.
+// build's <model>_init.xml, where names have `prefix`. A number that omc would read as another value is refused. With
+// `sizes`, those that another build takes are put there, and aren't listed.
 json untaken(Omc& omc, const std::string& model, const std::filesystem::path& init, const std::string& prefix,
-             const json& given);
+             const json& given, Sizes* sizes = nullptr);
 json taken(json given, const json& left);  // `given` without those
+// `articula simulate` (main.cpp, articula#45): `model` run as a window that nobody has set up would run it, with what
+// the model's own setup names (experiment, __OpenModelica_simulationFlags). What the page would be answered, and every
+// row of it: the times, then the curves of answer["names"].
+struct SetRun {
+  json answer;
+  Values values;
+};
+SetRun simulate_as_set(Omc& omc, const std::string& model);
 
 // ── export.cpp: Export: a station served and stopped, Export as ▸ (transfer_export: station, linear, FMU, flat, equations, results), export --from-pst.
 

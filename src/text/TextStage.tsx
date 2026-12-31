@@ -7,11 +7,22 @@
 // Its head also picks what is made of the model, the flat model and the C++ (source/generated.tsx): the editor stays
 // mounted behind them, with what is typed.
 
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
-import { EditorSelection, type Text } from "@codemirror/state";
+import { EditorSelection, Text } from "@codemirror/state";
 import { EditorView, type KeyBinding } from "@codemirror/view";
-import { commandKey, DraftKeys, Key, Segmented } from "@paperboatlab/ui";
+import { composing, commandKey, copyText, DraftKeys, Key, LiveStatus, Segmented } from "@paperboatlab/ui";
+import { baseName } from "@paperboatlab/ui/workspace";
 import { merge3 } from "@paperboatlab/collab/merge";
 import {
   Editor as CodeEditor,
@@ -28,7 +39,10 @@ import { modelica } from "@paperboatlab/ui/editor";
 import type { StudioModel } from "../model/types.ts";
 import { goneRefused } from "../store/gone.ts";
 import { type Actions, notWritten, written } from "../store/index.tsx";
-import { ENDED } from "../live/hub.ts";
+import { endedWords } from "../live/hub.ts";
+import { between } from "../live/lines.ts";
+import { carriedOf, closedWith, inFile, textHeld, tookCarried } from "../live/host.ts";
+import { minimal } from "../live/liveText.ts";
 import type { LiveFile } from "../live/types.ts";
 import { ChangedOnDisk } from "../shell/ChangedOnDisk.tsx";
 import type { TextView } from "../shell/commands.ts";
@@ -160,8 +174,7 @@ const TEXTS: { value: TextView; label: string; hint: string }[] = [
   { value: "cpp", label: "C++", hint: "The code of the model's station" },
 ];
 
-const lastOf = (path?: string) => path?.split(/[\\/]/).pop();
-const fileOf = (model: StudioModel) => lastOf(model.file) || `${model.name}.mo`;
+const fileOf = (model: StudioModel) => (model.file && baseName(model.file)) || `${model.name}.mo`;
 
 const READING = <p className="code-reading">reading…</p>;
 
@@ -212,14 +225,113 @@ type Shown = Omit<Props, "coming"> & {
   leaving: boolean;
   /** Its name, once the view says so. */
   coming?: string;
+  handOver: RefObject<Handed | undefined>;
+  /** The file Text shows, as of this render. */
+  showing: RefObject<string | undefined>;
 };
+
+/** What the view of a file hands the next one of it, as the file's live text takes over or lets go: where the person
+ *  was, and what they typed that isn't in the file (`typed`, over `base`). */
+type Handed = {
+  file?: string;
+  anchor: number;
+  head: number;
+  focused: boolean;
+  base?: string;
+  typed?: string;
+  /** Keys typed while the view couldn't take them yet. */
+  waiting?: string;
+  /** Ends the keeping of keys (`keepKeys`). */
+  release?: () => void;
+};
+
+/** `kept` with what `e` types put in, and the key taken from the page; undefined: not a key of the text. */
+function withKey(kept: string, e: KeyboardEvent) {
+  if (e.defaultPrevented || composing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const target = e.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      (target.isContentEditable && !target.closest(".code-editor")))
+  )
+    return;
+  let next: string;
+  if (e.key === "Backspace" && kept) next = kept.slice(0, -1);
+  else if (e.key === "Enter") next = `${kept}\n`;
+  else if (e.key.length === 1) next = kept + e.key;
+  else return;
+  e.preventDefault();
+  return next;
+}
+
+/** From the moment a view of the file goes, with the caret in it, until the next one has its editor, what is typed is
+ *  kept: it would be lost on the page. A click ends it: the person has moved on. */
+function keepKeys(from: Handed) {
+  const onKey = (e: KeyboardEvent) => {
+    from.waiting = withKey(from.waiting ?? "", e) ?? from.waiting;
+  };
+  const release = () => {
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("pointerdown", onPointer, true);
+  };
+  const onPointer = () => {
+    from.focused = false;
+    release();
+  };
+  from.release = release;
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("pointerdown", onPointer, true);
+}
+
+function handed(view: EditorView, file: string | undefined): Handed {
+  const { anchor, head } = view.state.selection.main;
+  return { file, anchor, head, focused: view.hasFocus };
+}
+
+/** The lines of `typed` into the editor, over `base`, the text they were typed into, with what has come in since: typed
+ *  here, so Ctrl Z takes it back and a live text sends it. The caret stays where the person had it. */
+function typeIn(view: EditorView, base: string, typed: string, at: { anchor: number; head: number }) {
+  const { doc } = view.state;
+  const merged = Text.of(merge3(lines(base), lines(typed), doc.toString()).text.split("\n"));
+  // a read-only view (its file is in the trash) lets in only what is marked as the file read again
+  const userEvent = view.state.readOnly ? "reload" : undefined;
+  view.dispatch({ changes: minimal(between(doc, merged), doc), ...(userEvent && { userEvent }) });
+  const moved = between(Text.of(lines(typed).split("\n")), merged);
+  return { anchor: moved.mapPos(at.anchor), head: moved.mapPos(at.head) };
+}
+
+/** The person goes on where they were, in the view that takes over. */
+function goOn(view: EditorView, from: Handed) {
+  from.release?.();
+  const at = from.typed === undefined ? from : typeIn(view, from.base!, from.typed, from);
+  const end = view.state.doc.length;
+  view.dispatch({
+    selection: { anchor: Math.min(at.anchor, end), head: Math.min(at.head, end) },
+    scrollIntoView: true,
+  });
+  if (from.waiting) view.dispatch(view.state.replaceSelection(from.waiting));
+  if (from.focused) view.focus();
+}
 
 /** A shared hub's text is the file's live one; the desktop's, and a file that has none, is read and saved. */
 export function TextStage({ coming: next, ...props }: Props) {
+  const handOver = useRef<Handed>(undefined);
+  const showing = useRef(props.model.file);
+  showing.current = props.model.file;
+  useEffect(() => () => handOver.current?.release?.(), []);
   const { live } = props.actions;
   const made = useGenerated(props);
-  const coming = next?.late ? lastOf(next.file) : undefined;
-  const shown: Shown = { ...props, made: coming ? { body: READING } : made, leaving: !!next, coming };
+  const coming = next?.late && next.file ? baseName(next.file) : undefined;
+  const shown: Shown = {
+    ...props,
+    made: coming ? { body: READING } : made,
+    leaving: !!next,
+    coming,
+    handOver,
+    showing,
+  };
   if (!live) return <FileStage {...shown} />;
   if (live === "outside") return <FileStage {...shown} readOnly="Only the host can change this file" />;
   if (live === "wait")
@@ -229,17 +341,15 @@ export function TextStage({ coming: next, ...props }: Props) {
         {shown.made?.body ?? READING}
       </section>
     );
-  return <LiveStage key={live.path} {...shown} live={live} />;
+  return <LiveStage key={live.id} {...shown} live={live} />;
 }
 
-/** Where the live text stands, in Julix's words. `answered`: why the hub didn't save when asked just now. */
-function standing(live: LiveFile, answered?: string) {
+/** What Articula says of a live text in place of how it stands (the kit's LiveStatus), when it has something to. */
+function ownWords(live: LiveFile) {
   const s = live.status();
-  if (live.revoked()) return ENDED;
+  if (live.revoked()) return endedWords();
   if (s.off) return "Copy what you need, then reload Articula.";
   if (s.gone) return "This file is gone. Copy what you need.";
-  if (s.away) return "Disconnected";
-  return answered ?? s.why ?? s.head;
 }
 
 function LiveStage({
@@ -258,6 +368,9 @@ function LiveStage({
   coming,
   view: shown,
   onView,
+  handOver,
+  showing,
+  states,
 }: Shown & { live: LiveFile }) {
   const [, turn] = useReducer((n: number) => n + 1, 0);
   // Ctrl S and Retry save are answered for themselves: while the hub joins again, the status still has an earlier
@@ -283,10 +396,31 @@ function LiveStage({
     if (viewNow.current?.hasFocus) typedAt.current = viewNow.current.state.selection.main.head;
     next();
   }, []);
+  const own = useRef(model.file);
+  own.current = model.file;
+  // where the person is, for the file's own view as the live text lets go
+  useLayoutEffect(
+    () => () => {
+      if (!viewNow.current) return;
+      const from = handed(viewNow.current, own.current);
+      handOver.current = from;
+      if (from.focused && from.file === showing.current) keepKeys(from);
+    },
+    [handOver, showing],
+  );
   const onEditorView = useCallback((view: EditorView | null) => {
     viewNow.current = view;
     setView(view);
-    if (!view || typedAt.current === undefined) return;
+    if (!view) return;
+    const from = handOver.current;
+    handOver.current = undefined;
+    from?.release?.();
+    if (from && from.file === own.current) {
+      // the file's own history is of a text that others change from now on: taking it back would take theirs
+      if (from.file) states?.drop(from.file);
+      return goOn(view, from);
+    }
+    if (typedAt.current === undefined) return;
     view.dispatch({ selection: { anchor: Math.min(typedAt.current, view.state.doc.length) }, scrollIntoView: true });
     view.focus();
     typedAt.current = undefined;
@@ -302,8 +436,11 @@ function LiveStage({
   });
   const s = live.status();
   const waits = !s.joined && !view;
-  const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked();
-  const said = s.joined || live.revoked() || s.off || s.away ? standing(live, answered) : "";
+  // in the trash, what shows is read and copied, not changed. A file that only looks gone for a moment, as one that is
+  // being renamed does, keeps taking what is typed
+  const binned = s.trash !== undefined || !!actions.gone?.entry;
+  const fixed = !s.joined || s.off || s.gone || s.sealed || live.revoked() || binned;
+  const said = ownWords(live);
   const extra = useMemo(() => [FOCUSABLE, live.editing(again), lint], [live, nth]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl S and `:w` have nothing to save: they write what was just typed without waiting
   const editorKeys = useMemo<KeyBinding[]>(
@@ -320,17 +457,17 @@ function LiveStage({
         view={shown}
         onView={onView}
         status={
-          !made && (
-            <span className={said.endsWith(".") ? "lbl sentence" : "lbl"} role="status">
+          !made &&
+          said && (
+            <span className="lbl sentence" role="status">
               {said}
             </span>
           )
         }
       >
-        {s.joined && !s.off && s.head === "not saved" && (
-          <Key size="sm" disabled={s.away} onClick={save}>
-            Retry save
-          </Key>
+        {/* the kit's line, beside the keys that keep the text; nothing is written to a file in the trash: no Retry save */}
+        {!said && (s.joined || s.away) && (
+          <LiveStatus status={{ ...s, joined: s.joined && s.trash === undefined }} answered={answered} onSave={save} />
         )}
         <DraftKeys
           size="sm"
@@ -344,7 +481,7 @@ function LiveStage({
           }}
           recovery={live.recovery}
         />
-        <Key size="sm" kind="quiet" icon="copy" onClick={() => void navigator.clipboard?.writeText(live.text())}>
+        <Key size="sm" kind="quiet" icon="copy" onClick={() => void copyText(live.text())}>
           Copy
         </Key>
       </Head>
@@ -393,8 +530,14 @@ function FileStage({
   coming,
   view: shown,
   onView,
+  handOver,
+  showing,
 }: Shown) {
   const [text, setText] = useState<string | null>(null);
+  // what was typed into the file's live text and may not be in the file, to type in once the editor is there
+  const carried = useRef<string>(undefined);
+  // the focus came from the live text: taken once the editor takes keys again
+  const refocus = useRef(false);
   // the file `text` was read from: the editor mounts only for it, so the next file's editor never starts with the
   // last file's text for a render (its kept states would take that text as the file's)
   const [textOf, setTextOf] = useState<string | undefined>(undefined);
@@ -550,9 +693,16 @@ function FileStage({
     setTheirs(null);
     declined.current = false;
     setError("");
+    const over = model.file ? carriedOf(model.file) : undefined;
+    carried.current = over?.typed;
     read
       .current()
-      .catch((e: Error) => (last.current ? last.current() : Promise.reject(e)))
+      // the text it was typed over, so that what came into the file since joins it as any change from outside does
+      .then(
+        (disk) => (over ? inFile(over.sent, disk) : disk),
+        // gone or unreadable: what was typed over it, what showed as it closed as live text, or what was last read
+        (e: Error) => over?.sent[0] ?? (model.file && closedWith(model.file)) ?? last.current?.() ?? Promise.reject(e),
+      )
       .then(
         (value) => {
           if (!live) return;
@@ -565,7 +715,11 @@ function FileStage({
           setTextOf(model.file);
           setSaved(since.current === null ? value : had!.text);
         },
-        (e: Error) => live && setError(e.message),
+        (e: Error) => {
+          if (!live) return;
+          handOver.current?.release?.(); // no editor comes to take the keys
+          setError(e.message);
+        },
       );
     return () => {
       live = false;
@@ -698,6 +852,25 @@ function FileStage({
   // changes: the view stays mounted when hidden, and an edit made elsewhere (the diagram, the setup) is the app's to save
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  // for the live text that takes over (live/host.ts): what is typed here, and where the person is
+  useEffect(() => {
+    textHeld.current = () =>
+      dirtyRef.current && viewNow.current
+        ? { file: nowFile.current, base: nowSaved.current, typed: viewNow.current.state.doc.toString() }
+        : undefined;
+    return () => void (textHeld.current = undefined);
+  }, []);
+  useLayoutEffect(
+    () => () => {
+      const view = viewNow.current;
+      if (!view) return;
+      const typed = dirtyRef.current ? { base: nowSaved.current, typed: view.state.doc.toString() } : undefined;
+      const from = { ...handed(view, nowFile.current), ...typed, waiting: typedWhileWaiting.current };
+      handOver.current = from;
+      if (from.focused && from.file === showing.current) keepKeys(from);
+    },
+    [handOver, showing],
+  );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (commandKey(e) && !e.shiftKey && e.key.toLowerCase() === "s" && dirtyRef.current) {
@@ -723,27 +896,7 @@ function FileStage({
     }
     if (!behind) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          (target.isContentEditable && !target.closest(".code-editor")))
-      )
-        return;
-      if (e.key === "Backspace") {
-        if (!typedWhileWaiting.current) return;
-        typedWhileWaiting.current = typedWhileWaiting.current.slice(0, -1);
-        e.preventDefault();
-      } else if (e.key === "Enter") {
-        typedWhileWaiting.current += "\n";
-        e.preventDefault();
-      } else if (e.key.length === 1) {
-        typedWhileWaiting.current += e.key;
-        e.preventDefault();
-      }
+      typedWhileWaiting.current = withKey(typedWhileWaiting.current, e) ?? typedWhileWaiting.current;
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -765,6 +918,12 @@ function FileStage({
     });
     view.focus();
   }, [behind, leaving, readOnly, made, view, text, textOf, model.file]);
+
+  useEffect(() => {
+    if (behind || leaving || !view || !refocus.current) return;
+    refocus.current = false;
+    view.focus();
+  }, [behind, leaving, view]);
 
   useLineSelect(view, line);
 
@@ -819,10 +978,22 @@ function FileStage({
             base={base}
             onView={(shown) => {
               setView(shown);
-              if (!shown || since.current === null) return;
+              if (!shown) return;
               viewNow.current = shown;
-              take(since.current);
-              since.current = null;
+              if (since.current !== null) {
+                take(since.current);
+                since.current = null;
+              }
+              handOver.current?.release?.();
+              const from = handOver.current?.file === model.file ? handOver.current : undefined;
+              handOver.current = undefined;
+              const typed = carried.current;
+              carried.current = undefined;
+              const base = shown.state.doc.toString();
+              if (from || typed !== undefined)
+                goOn(shown, { ...(from ?? { anchor: 0, head: 0, focused: false }), base, typed });
+              if (typed !== undefined && model.file) tookCarried(model.file);
+              refocus.current = !!from?.focused;
             }}
           />
         )}

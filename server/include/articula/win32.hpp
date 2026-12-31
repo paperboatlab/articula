@@ -1,6 +1,6 @@
 #pragma once
-// What the server does with processes, libraries and the environment, on Windows. The POSIX code
-// (fork/exec/waitpid, dlopen, setsid) stays where it is; each place has a _WIN32 branch calling
+// What the server does with processes and the environment, on Windows. The POSIX code
+// (fork/exec/waitpid, setsid) stays where it is; each place has a _WIN32 branch calling
 // these. Processes are known by pid, as on POSIX: the module keeps each one's handle and job.
 #ifdef _WIN32
 
@@ -34,9 +34,6 @@ bool alive(int pid);  // a process of that number runs, anyone's
 std::filesystem::path exe_path();
 std::string which(const std::string& name);  // PATH with PATHEXT, else ""
 void set_env(const std::string& name, const std::string& value);
-
-void* load_library(const std::filesystem::path& path);  // with its folder searched for its own DLLs
-void* symbol(void* library, const char* name);
 
 }  // namespace articula::win32
 

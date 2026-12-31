@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -16,8 +17,8 @@
 
 #include <ixwebsocket/IXHttpClient.h>
 
-#include "articula/trash.hpp"
 #include "guest_list.hpp"
+#include "results.hpp"
 #include "state.hpp"
 
 namespace articula {
@@ -113,6 +114,12 @@ std::vector<std::string> own_packages(const fs::path& root) {
   return read[root] = dirs;
 }
 
+// Whether the folder `dir` is a hub, or nothing can say so: its .paperboat can't be looked into.
+bool is_hub(const fs::path& dir) {
+  std::error_code ec;
+  return fs::status(dir / ".paperboat" / "hub.toml", ec).type() != fs::file_type::not_found;
+}
+
 // Throws when `at` (a path in_hub gave) is in the hub's packages or in a hub inside the hub.
 void refuse_hosts_place(const Shared& shared, const fs::path& at) {
   const std::vector<std::string> packages = own_packages(shared.root);
@@ -122,8 +129,7 @@ void refuse_hosts_place(const Shared& shared, const fs::path& at) {
     if (part == ".") continue;
     down /= part;
     under += (under.empty() ? "" : "/") + lower(part.generic_string());
-    if (std::find(packages.begin(), packages.end(), under) != packages.end() ||
-        fs::exists(down / ".paperboat" / "hub.toml"))
+    if (std::find(packages.begin(), packages.end(), under) != packages.end() || is_hub(down))
       throw say("articula.msg.hub-packages", {{"path", at.string()}});
   }
 }
@@ -345,6 +351,13 @@ bool delete_package_rule(const Shared& shared, const json& in) {
   return true;
 }
 
+// The Undo of a drop: nothing of the host's in what goes.
+bool delete_file_rule(const Shared& shared, const json& in) {
+  const fs::path at = hub_path(shared, in.value("file", ""));
+  refuse_holding_hosts_place(shared, at, at);
+  return true;
+}
+
 // Of the examples a guest is told of; another is answered as one there isn't.
 bool example_copy_rule(const Shared& shared, const json& in) {
   written(shared, in.value("to", ""));
@@ -388,6 +401,7 @@ const std::map<std::string, Rule>& rules() {
     // the ops that name files, or are more than one thing
     std::map<std::string, Rule> rows = {{"create_class", class_rule},
                                         {"delete_class", class_rule},
+                                        {"delete_file", delete_file_rule},
                                         {"delete_package", delete_package_rule},
                                         {"draw", draw_rule},
                                         {"duplicate_class", class_rule},
@@ -406,9 +420,10 @@ const std::map<std::string, Rule>& rules() {
                                         {"trash_restore", restore_rule}};
     // trash_delete and trash_empty only take from the trash
     for (const char* op :
-         {"about",    "build_fresh",  "cancel",      "catch_up",   "code",  "components", "config",     "diagram",
-          "examples", "get_messages", "icon",        "parse_text", "parts", "recent",     "run_result", "runs",
-          "settings", "trash_delete", "trash_empty", "trash_list", "tree",  "uses",       "workspace",  "class_uses"})
+         {"about",      "added",     "build_fresh", "cancel",       "catch_up",    "code",         "components",
+          "config",     "diagram",   "examples",    "icon",         "parse_text",  "parts",        "recent",
+          "run_result", "runs",      "settings",    "trash_delete", "trash_empty", "trash_list",   "tree",
+          "uses",       "workspace", "class_uses",  "folder_parts", "load_part",   "library_parts"})
       rows.emplace(op, reads);
     // a check, which omc screens (guard.hpp)
     for (const char* op : {"check_model", "inputs", "instantiate_model"}) rows.emplace(op, reads);
@@ -416,7 +431,7 @@ const std::map<std::string, Rule>& rules() {
     for (const char* op :
          {"board_forget_pin", "board_keep_pin", "board_pin", "board_put", "board_remove", "board_rename", "boards"})
       rows.emplace(op, boards);
-    for (const char* op : {"put_back", "save", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
+    for (const char* op : {"put_back", "save", "set_diagram", "set_graphic", "set_icon"}) rows.emplace(op, use_draw);
     rows.emplace("allow_code", allows);
     for (const char* op : {"app_open",
                            "apps",
@@ -440,7 +455,6 @@ const std::map<std::string, Rule>& rules() {
                            "package_plan",
                            "prepare_save",  // no shared hub saves: its live text has every edit
                            "recent_forget",
-                           "results_app",
                            "save_prepared",
                            "saved_prepared",
                            "sessions",
@@ -655,11 +669,63 @@ std::vector<std::string> guest_rows() {
   return out;
 }
 
+namespace {
+
+// The hubs inside the hub at `root`, by their paths from it; and a folder that can't be looked into, as nothing says what
+// is in it: that one alone, the walk goes on beside it. A link is none of the hub's folders.
+std::vector<std::string> inner_hubs(const fs::path& root) {
+  std::vector<std::string> out;
+  for (std::vector<fs::path> left{root}; !left.empty();) {
+    const fs::path dir = std::move(left.back());
+    left.pop_back();
+    std::error_code ec;
+    for (fs::directory_iterator at(dir, ec), end; !ec && at != end; at.increment(ec)) {
+      std::error_code gone;
+      if (at->path().filename().string().starts_with('.') ||
+          at->symlink_status(gone).type() != fs::file_type::directory)
+        continue;
+      if (is_hub(at->path())) out.push_back(at->path().lexically_relative(root).generic_string());
+      else left.push_back(at->path());
+    }
+    if (!ec) continue;
+    if (dir == root) throw say("articula.msg.hub-unread");
+    out.push_back(dir.lexically_relative(root).generic_string());
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<std::string> hosts_places(const Shared& shared) {
+  using Clock = std::chrono::steady_clock;
+  static std::mutex mutex;
+  static std::map<fs::path, std::pair<Clock::time_point, std::vector<std::string>>> found;
+  std::vector<std::string> out = own_packages(shared.root);
+  const std::lock_guard lock(mutex);
+  // a run is saved in many requests, and only the host makes a hub inside the hub: they aren't looked for in each
+  const auto known = found.find(shared.root);
+  if (known == found.end() || Clock::now() - known->second.first > std::chrono::seconds(3))
+    found[shared.root] = {Clock::now(), inner_hubs(shared.root)};
+  const auto& inner = found[shared.root].second;
+  out.insert(out.end(), inner.begin(), inner.end());
+  return out;
+}
+
 void guest_http(const Shared& shared, std::string_view method, std::string_view path, const std::string& name) {
   if (path == "/api/screenshot" && method == "GET") return;
   if (path == "/api/screenshot" && method == "POST") return refuse_hosts_place(shared, shared.root / "screenshots");
   if (path == "/api/file" && method == "GET") return void(hub_path(shared, name, true));
-  if (path == "/api/shape-file" && method == "GET") return;  // a run's own, which shape_file gave a guest
+  // a drop from outside: a place a guest writes, as for a new model
+  if (path == "/api/add" && method == "POST") {
+    // a name with a dot at its start is never a guest's (in_hub): refused by the name, not as a place outside
+    for (const fs::path& part : fs::path(name))
+      if (const std::string s = part.string(); s.starts_with('.') && s != "." && s != "..")
+        throw say("articula.msg.drop-name", {{"name", name}});
+    return void(written(shared, name, true));
+  }
+  if (path == "/api/shape-file" && method == "GET") return;       // a run's own, which shape_file gave a guest
+  if (path == "/api/library-picture" && method == "GET") return;  // library_picture keeps the host's to the host
+  if (Results::serves(path)) return;                              // the hub's results files, with a guest's rights
   if ((method != "GET" && method != "HEAD") || path.starts_with("/api/")) throw say("articula.msg.host-only");
 }
 
@@ -714,12 +780,14 @@ json guest_examples(const Shared& shared, const json& all) {
 
 json guest_result(const Shared& shared, const std::string& op, json result, const std::set<std::string>& loaded) {
   if (op == "examples") return guest_examples(shared, result);
+  if (op == "icon") return guest_icon(std::move(result));
   if (op == "example_copy") return {{"path", result.value("path", "")}};  // the new folder, not where it came from
-  if (op == "packages") {
+  if (op == "packages" || op == "library_parts") {
     json kept = json::array();
     GuestLibraries named(shared, loaded);
     for (const json& library : result.value("libraries", json::array()))
       if (named(library.value("name", ""))) kept.push_back(library);
+    if (op == "library_parts") told_guests(kept);
     result["libraries"] = std::move(kept);
     return result;
   }
@@ -807,14 +875,27 @@ Held::Held(const Shared& shared) : shared_(shared) {
 Held::~Held() {
   json said{{"held", false}};
   if (!moved_.empty()) said["moved"] = moved_;
+  if (!by_.empty()) said["by"] = by_;
   if (!tell_writer(shared_, said)) std::cerr << "articula: the shared text stays held until the hold runs out\n";
 }
 
-void Held::moved(const fs::path& from, const fs::path& to) {
+void Held::moved(const std::vector<Moved>& moved, const std::string& by) {
+  moved_ = moved_said(shared_.root, moved);
+  if (std::ranges::any_of(moved, [](const Moved& m) { return !m.entry.empty(); })) by_ = by;
+}
+
+json moved_said(const fs::path& root, const std::vector<Moved>& moved) {
   const auto named = [&](const fs::path& file) {
-    return file.lexically_normal().lexically_relative(shared_.root).generic_string();
+    return file.empty() ? json() : json(file.lexically_normal().lexically_relative(root).generic_string());
   };
-  if (named(from) != named(to)) moved_.push_back(json::array({named(from), named(to)}));
+  json said = json::array();
+  for (const Moved& m : moved) {
+    json item = json::array({named(m.from), named(m.to)});
+    if (!m.entry.empty()) item.push_back(m.entry);
+    else if (item[0] == item[1]) continue;
+    said.push_back(std::move(item));
+  }
+  return said;
 }
 
 }  // namespace articula

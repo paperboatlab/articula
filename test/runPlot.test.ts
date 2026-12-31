@@ -16,11 +16,13 @@ test("RunPlot: chips, missing variable, unit mismatch, x–y picker, focus retur
     const url = await buildPage("runPlot", dir);
     const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
 
-    // 1. Single run: chips have colour swatch and Plot2D has no own legend
+    // 1. Single run: chips have colour swatch and the plot has no own legend
     await page.goto(`${url}?single`);
     await page.locator(".chip", { hasText: "load.w" }).waitFor();
     assert.equal(await page.locator(".chip i").count(), 2);
-    assert.equal(await page.locator(".pb-plot2d-legend").count(), 0);
+    await page.locator(".pb-results canvas").first().waitFor();
+    // the kit's plot has no signal keys or legend line of its own
+    assert.equal(await page.locator(".pb-plot-signal, .pb-plot-entry").count(), 0);
     await shot(page, "runplot-single");
 
     // + opens picker beside the plot (never over it), filter focused, stays open while ticking, Esc returns focus to +
@@ -49,9 +51,13 @@ test("RunPlot: chips, missing variable, unit mismatch, x–y picker, focus retur
     await picker.waitFor({ state: "hidden" });
     assert.ok(await addBtn.evaluate((e) => e === document.activeElement), "Esc returns focus to +");
 
-    // Outside click closes picker and returns focus to +
+    // Outside click closes picker and returns focus to +; a right click leaves it open, and so does a press on a chip,
+    // which changes it (paperboat-ui#818)
     await addBtn.click();
     await picker.waitFor();
+    await page.mouse.click(5, 5, { button: "right" });
+    await page.locator(".chip b").first().click();
+    assert.ok(await picker.isVisible(), "a right click and a press on a chip leave the picker open");
     await page.mouse.click(5, 5);
     await picker.waitFor({ state: "hidden" });
     await page.waitForTimeout(50);
@@ -65,6 +71,10 @@ test("RunPlot: chips, missing variable, unit mismatch, x–y picker, focus retur
     await page.goto(`${url}?several`);
     await page.locator(".chip", { hasText: "load.w" }).waitFor();
     assert.equal(await page.locator(".chip i").count(), 0);
+    // a plot for each variable, under its name
+    await page.locator(".fig-one canvas").nth(1).waitFor();
+    assert.deepEqual(await page.locator(".fig-name b").allInnerTexts(), ["load.w", "motor.i"]);
+    await shot(page, "runplot-several");
 
     // 3. Missing variable: grey chip "load.w not in Run 5" + "use rotor.w" + clicking chip opens picker in swap mode
     await page.goto(`${url}?missing`);

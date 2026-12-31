@@ -112,10 +112,22 @@ test("the Icon tab's tools are in the right panel, and Simulate comes back as it
     await onCanvas.waitFor({ state: "detached" });
     await page.setViewportSize({ width: 820, height: 700 }); // too narrow for the stage and the panel
     await onCanvas.waitFor();
-    const bar = (await onCanvas.boundingBox())!;
-    const canvas = (await page.locator(".icon-view").boundingBox())!;
-    assert.ok(bar.x >= canvas.x && bar.x + bar.width <= canvas.x + canvas.width, "the tool bar fits the canvas");
-    assert.ok(Math.abs(bar.x + bar.width / 2 - (canvas.x + canvas.width / 2)) < 2, "at its top centre");
+    // the window's new size moves the layout a while: the bar is measured once it stands still at its place
+    const room = async () => {
+      const bar = (await onCanvas.boundingBox())!;
+      const canvas = (await page.locator(".icon-view").boundingBox())!;
+      return { left: bar.x - canvas.x, right: canvas.x + canvas.width - (bar.x + bar.width), width: canvas.width };
+    };
+    const centred = ({ left, right }: { left: number; right: number }) => Math.abs(left - right) < 4;
+    let beside = await room();
+    for (let i = 0; i < 100; i++) {
+      await page.waitForTimeout(100);
+      const was = JSON.stringify(beside);
+      beside = await room();
+      if (JSON.stringify(beside) === was && beside.left >= 0 && beside.right >= 0 && centred(beside)) break;
+    }
+    assert.ok(beside.left >= 0 && beside.right >= 0, "the tool bar fits the canvas");
+    assert.ok(centred(beside), "at its top centre");
     await panel.locator(".panel-slim").click();
     await onCanvas.waitFor({ state: "detached" });
     await page.keyboard.press("Escape");

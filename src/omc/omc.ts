@@ -109,6 +109,12 @@ export type KeptRun = {
   /** Which version of the model it ran: another one after an edit, but not after a block was only moved. */
   version?: string;
   failure?: { kind: string; time?: number };
+  /** Its results file, where the results service has it: absent until the server has written it. */
+  results?: { root: string; path: string };
+  /** That file is still to be written: only the window that ran it has its curves meanwhile. */
+  writing?: boolean;
+  /** Why it has none, and can't be pinned, exported or opened by another window. */
+  unwritten?: string;
   /** Who ran it, in a shared hub, and whether that is this page's person. */
   who?: { name: string; color: number };
   mine?: boolean;
@@ -193,10 +199,14 @@ export class OmcClient {
   private readonly rejoins: boolean;
   /** Lost and not back yet: nothing is sent. */
   private cut = false;
+  /** A shared hub's page: the hub says nothing (hubSilent). */
+  private silent = false;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private readonly lineListeners = new Set<(up: boolean) => void>();
   private readonly url: string;
   private readonly waiting = new Map<number, Waiter>();
+  /** Who waits for the line to be quiet (`quiet`). */
+  private readonly idle = new Set<() => void>();
   /** Answers asked for before anybody wanted them (`ahead`), each for the first `op` of its name. */
   private readonly early = new Map<string, Promise<unknown>>();
   private next = 1;
@@ -219,10 +229,15 @@ export class OmcClient {
   /** What was refused while the folder's code was held. Once one of them is done, it isn't held any more. */
   private readonly held = new Set<string>();
   private readonly packageListeners = new Set<(change: LibraryChange) => void>();
+  private readonly partsListeners = new Set<() => void>();
   private readonly filesListeners = new Set<(news: FilesNews) => void>();
   private readonly runtimeListeners = new Set<(event: unknown) => void>();
   private readonly runListeners = new Set<(run: SharedRun) => void>();
   private readonly boardListeners = new Set<BoardNews>();
+  /** The id of the open hub while `paperboat share` shares it, else null. The server says it as the socket opens and
+   *  as it changes, so whoever asks late reads it here. */
+  share: string | null = null;
+  private readonly shareListeners = new Set<() => void>();
   private readonly keptListeners = new Set<(of: string, kept: KeptRuns) => void>();
   /** The run that goes, for a listener that comes after it was said. */
   private going: SharedRun | undefined;
@@ -266,6 +281,7 @@ export class OmcClient {
   private lost(): void {
     for (const w of this.waiting.values()) w.reject(new Error(GONE));
     this.waiting.clear();
+    this.settled();
     this.early.clear();
     this.moving = 0;
     if (this.closing) return;
@@ -290,7 +306,20 @@ export class OmcClient {
 
   private redial(): void {
     clearTimeout(this.retry);
-    this.retry = setTimeout(() => (globalThis.navigator?.onLine === false ? this.redial() : this.dial()), 1000);
+    this.retry = setTimeout(
+      () => (globalThis.navigator?.onLine === false || this.silent ? this.redial() : this.dial()),
+      1000,
+    );
+  }
+
+  /** A shared hub's page: the hub stopped answering (the computer that shares it sleeps or has no network), or answers
+   *  again. Nothing closes the socket meanwhile, so it is let go as for a browser that is offline, and dialled at once
+   *  when the hub is back. */
+  hubSilent(silent: boolean): void {
+    if (silent === this.silent) return;
+    this.silent = silent;
+    if (silent) this.drop();
+    else this.tryNow();
   }
 
   /** The next try at once, somebody asked (the banner's Try now). */
@@ -318,6 +347,22 @@ export class OmcClient {
   /** Whether the line to the server is lost just now (a shared hub's page, which dials again). */
   get down(): boolean {
     return this.cut;
+  }
+
+  /** Resolves once nothing that this window asked for is on its way, with what follows an answer at once. The server
+   *  answers one message at a time, so what is asked then holds up at most itself. For what can wait: a search's icons. */
+  quiet(): Promise<void> {
+    return new Promise((done) => {
+      const look = () => setTimeout(() => (this.waiting.size ? this.idle.add(look) : done()));
+      look();
+    });
+  }
+
+  private settled(): void {
+    if (this.waiting.size) return;
+    const looks = [...this.idle];
+    this.idle.clear();
+    for (const look of looks) look();
   }
 
   /** Resolves at once while the line is up, else as it comes back, at the latest after `ms`: the host's change of
@@ -360,6 +405,19 @@ export class OmcClient {
   onPackages(fn: (change: LibraryChange) => void): () => void {
     this.packageListeners.add(fn);
     return () => void this.packageListeners.delete(fn);
+  }
+
+  /** `fn` each time the parts of the installed boards are other ones: a toolkit with boards was installed, updated or
+   *  removed, and omc has them by now; returns stop. */
+  onParts(fn: () => void): () => void {
+    this.partsListeners.add(fn);
+    return () => void this.partsListeners.delete(fn);
+  }
+
+  /** `fn` hears when `share` has changed; returns stop. */
+  onShare(fn: () => void): () => void {
+    this.shareListeners.add(fn);
+    return () => void this.shareListeners.delete(fn);
   }
 
   /** `fn` with each change of which files the folder or hub has that another page made; returns stop. */
@@ -407,6 +465,18 @@ export class OmcClient {
   /** Another window has another folder or hub open. */
   get away(): boolean {
     return this.elsewhere !== null;
+  }
+
+  /** Resolves once this window's own folder or hub is open: at once while it is. */
+  home(): Promise<void> {
+    if (!this.away) return Promise.resolve();
+    return new Promise((done) => {
+      const stop = this.onElsewhere((open) => {
+        if (open) return;
+        stop();
+        done();
+      });
+    });
   }
 
   /** For work of several requests, which is of the folder or hub the window is on now: `left` once it switched or
@@ -650,6 +720,13 @@ export class OmcClient {
       if (msg.workspace && !this.moving) this.heard(msg.workspace);
       return;
     }
+    if (msg.op === "share" && msg.id === undefined) {
+      const { hub = null } = msg as unknown as { hub?: string | null };
+      if (hub === this.share) return;
+      this.share = hub;
+      for (const l of this.shareListeners) l();
+      return;
+    }
     if (msg.op === "settings" && msg.id === undefined) {
       // settings.json changed (any app, the Launcher, a hand edit)
       for (const l of this.settingsListeners) l((msg as { settings?: unknown }).settings);
@@ -658,6 +735,10 @@ export class OmcClient {
     if (msg.op === "packages" && msg.id === undefined) {
       // a library installed or removed anywhere (paperboat#258)
       for (const l of this.packageListeners) l(msg as unknown as LibraryChange);
+      return;
+    }
+    if (msg.op === "parts" && msg.id === undefined) {
+      for (const l of this.partsListeners) l();
       return;
     }
     if (msg.op === "files" && msg.id === undefined) {
@@ -715,6 +796,7 @@ export class OmcClient {
       return;
     }
     this.waiting.delete(msg.id);
+    this.settled();
     this.placed(waiter.op, msg);
     const refused = !msg.ok && SAID_ABOVE.has(msg.msg ?? "");
     if (refused) this.held.add(waiter.what);

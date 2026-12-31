@@ -1,6 +1,6 @@
 # Every archive the server's build downloads, each pinned by its SHA256: CMakeLists.txt declares them from here, and CI
 # fetches all of them into a cache before it configures (cmake/download.cmake, .github/actions/cmake-downloads).
-set(PIN_ARCHIVES JSON TOML IXWEBSOCKET MINIZ PAPERBOAT CATCH2)
+set(PIN_ARCHIVES JSON TOML IXWEBSOCKET MINIZ PAPERBOAT HTTPLIB CATCH2)
 
 set(PIN_JSON_URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz)
 set(PIN_JSON_SHA256 42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa)
@@ -8,12 +8,16 @@ set(PIN_TOML_URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.4.0
 set(PIN_TOML_SHA256 8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155)
 set(PIN_IXWEBSOCKET_URL https://github.com/machinezone/IXWebSocket/archive/refs/tags/v12.1.0.tar.gz)
 set(PIN_IXWEBSOCKET_SHA256 55f3a5d3a1a2c5f19d737c24e6aced28d1200f8f5deb45ecd8e5d46f765b5288)
-set(PIN_MINIZ_URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip)
-set(PIN_MINIZ_SHA256 ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5)
-# paperboat at the commit the server builds paperboat::files and paperboat::local from (its src/files and src/local)
-set(PAPERBOAT_COMMIT f8542cacb7594e2c4c781b0f2f515f9bb4c09b8d)
+# paperboat at the commit the server builds paperboat::files, ::local, ::trash, ::shares and ::pbr from
+set(PAPERBOAT_COMMIT 8e8c6094eee0098def3236d26f5da7008ae04c35)
 set(PIN_PAPERBOAT_URL https://github.com/paperboatlab/paperboat/archive/${PAPERBOAT_COMMIT}.tar.gz)
-set(PIN_PAPERBOAT_SHA256 43eec0c80b30a269bd11d3e8642a5e8f42d23c5854f97cf7eaa819775a7af2b4)
+set(PIN_PAPERBOAT_SHA256 1ed7376031c08f8f7f75e10c940abb1e9cc381c90c43bbc47ade5223a8911c9f)
+# cpp-httplib, as that commit's src/shares pins it
+set(PIN_HTTPLIB_URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.67.0.tar.gz)
+set(PIN_HTTPLIB_SHA256 be711ddaf7a3655d8f23aa5655709250b24d247aedd4b2629989d18b6164e5be)
+# miniz, as that commit's src/pbr pins it
+set(PIN_MINIZ_URL https://github.com/richgel999/miniz/releases/download/3.1.1/miniz-3.1.1.zip)
+set(PIN_MINIZ_SHA256 cb28402bb2af93bdc331b60d16807e89727d1712a2d0a7ba0cac79a3e406fe40)
 set(PIN_CATCH2_URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.16.1.tar.gz)
 set(PIN_CATCH2_SHA256 d16bd1b8b2364918bd472cb216394acb93bde6784890df0d91bccfb3f28d777d)
 

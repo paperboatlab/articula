@@ -251,6 +251,14 @@ TEST_CASE("The git that runs is never one from the open folder", "[server][git]"
   CHECK_FALSE(fs::exists(f.ran));
 }
 
+// The page matches a mark to its file by the path, as text
+TEST_CASE("Git marks of a folder reached through a link name its files by the path it was opened by", "[server][git]") {
+  const Fixture f;
+  const fs::path link = f.dir / "link";
+  fs::create_directory_symlink("repo", link);
+  check_marks(f, state(link), link);
+}
+
 TEST_CASE("Git marks: new, edited, gone, ignored and line endings", "[server][git]") {
   const Fixture f;
   write(f.tree / ".gitignore", "Skipped.mo\n");

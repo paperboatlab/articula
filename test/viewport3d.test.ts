@@ -4,8 +4,10 @@ import {
   bounds,
   entityMatrix,
   farLarger,
+  leastView,
   meshMatrix,
   runBounds,
+  runPoints,
   sampleAt,
   shapeMatrix,
   type Shape,
@@ -141,4 +143,50 @@ test("a mesh whose numbers count as metres and that dwarfs all else is found, by
   // alone and at rest there is nothing it is too large for, and one that isn't read has no size
   assert.deepEqual(large([mesh("arm.stl", { r: [0, 0, 0] })]), []);
   assert.deepEqual(large([box, { ...mesh("arm.stl"), file: undefined, why: "no file is there" }]), []);
+});
+
+test("the points of a run: of a long one a shake between the instants taken still counts, a still shape once", () => {
+  const x = new Array<number>(100_000).fill(0);
+  x[12_345] = 7;
+  x[54_321] = -7;
+  const [lo, hi] = runBounds(
+    [box],
+    x.map((_, i) => i),
+    { x },
+  );
+  assert.ok(lo[0] < -6.5 && hi[0] > 6.5, `x from ${lo[0]} to ${hi[0]}`);
+  const still: Shape = { ...box, r: [1, 0, 0] };
+  assert.equal(runPoints([still], [0, 1, 2], {}).length, 8);
+  assert.equal(runPoints([still, box], [0, 1, 2], { x: [0, 1, 2] }).length, 8 + 3 * 8);
+});
+
+test("the camera's points: a round shape's lie close round it, and two keep a small one from filling the view", () => {
+  const ball: Shape = { ...box, type: "sphere", r: [0, 0, 0], r_shape: [0, 0, 0], T: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+  const round: Shape = { ...ball, lengthDir: [1, 0, 0], widthDir: [0, 1, 0], length: 2, width: 2, height: 2 };
+  const out = (p: number[]) => Math.hypot(p[0]! - 1, p[1]!, p[2]!); // its middle is at x = 1, its radius 1
+  const points = runPoints([round], [0], {});
+  assert.ok(
+    points.every((p) => out(p) >= 1 && out(p) < 1.17),
+    "none inside the ball, none far out",
+  );
+  for (const type of ["cylinder", "cone", "sphere"]) {
+    const [lo, hi] = bounds([{ ...round, type }], (v) => v as number);
+    assert.deepEqual(
+      [lo, hi].flat().map((n) => Math.round(n * 1e9) / 1e9),
+      [0, -1, -1, 2, 1, 1],
+      type,
+    );
+  }
+  // above and below the middle as the camera sees it: square to the way it looks, 0.4 of the least height from it
+  const from: [number, number, number] = [0.6, 0.5, 1];
+  const [top, foot] = leastView([0, 0, 0], [0.2, 0.2, 0.2], from, 0.5);
+  for (const [p, sign] of [
+    [top, 1],
+    [foot, -1],
+  ] as const) {
+    const off = p.map((n) => n - 0.1);
+    assert.ok(Math.abs(Math.hypot(...off) - 0.2) < 1e-9, `${off}`);
+    assert.ok(Math.abs(off.reduce((sum, n, k) => sum + n * from[k]!, 0)) < 1e-9, "square to the view");
+    assert.ok(sign * off[1]! > 0, "above, below");
+  }
 });

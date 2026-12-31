@@ -30,7 +30,7 @@ const ALLOWED: [file: RegExp, line: RegExp, why: string][] = [
   [
     /^src\/messages\.ts$/,
     /\b(title|detail|meaning|fix): "/,
-    "the catalogue: src/shell/docs.ts shows its words through keyWords (describe), the docs as written",
+    "the catalogue: the kit's appDocs shows its words with a Mac's keys, the docs as written",
   ],
   [
     /^src\/library\/make\.ts$/,

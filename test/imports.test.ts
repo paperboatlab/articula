@@ -29,6 +29,8 @@ test("a matrix keeps its rows, typed or imported, and a data file comes in whole
   const long = Array.from({ length: 12_000 }, (_, i) => [`${i / 100}`, `${(i * 7919) % 1000}.25`]);
   write("long.csv", `time,u\n${long.map((r) => r.join(",")).join("\n")}\n`);
   write("huge.csv", `time,u\n${"0,1\n".repeat((16 << 20) / 4)}`);
+  // as a spreadsheet writes headings on two lines
+  write("two-lines.csv", '\uFEFF"time\r\n(s)","speed\r\n(rad/s)"\r\n0,1\r\n1,2.5\r\n');
   write("design.toml", "A = [[0, 1], [-2, -3]]\nB = [[0], [1]]\nC = [[1, 0]]\nD = [[0]]\n");
   write("cut.toml", "A = [[0, 1], [-2, -3]]\nB = [[0], [1]]\nC = [[1, 0]]\nD = []\n");
   const { page, port, close } = await startApp(file, tmp);
@@ -123,6 +125,11 @@ test("a matrix keeps its rows, typed or imported, and a data file comes in whole
     assert.ok(text.includes(`design(A = ${rows}, B = [0; 1], C = [1, 0], D = [0])`), text);
     assert.ok(text.includes("table = [0, 0; 0.5, 1; 1, -2.5]"), text);
     assert.ok(text.includes(`own(A = ${rows}, B = [1], C = [1], D = [0])`), text);
+
+    // a heading with a line break (paperboat-ui#820)
+    await bring(page, "Data table", "two-lines.csv", "Time is the first (time (s))");
+    await brought("table2");
+    assert.equal(await value("table2.table"), "[0, 1; 1, 2.5]");
   } finally {
     await close();
   }

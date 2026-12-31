@@ -3,7 +3,14 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     // Generated or compared byte for byte: docs/export (npm run docs:export), test and server fixtures, golden output.
-    "includes": ["**", "!docs/export", "!test/fixtures", "!server/tests/data", "!examples/dc-drive-cpp/expected.json"]
+    "includes": [
+      "**",
+      "!docs/export",
+      "!test/fixtures",
+      "!server/tests/data",
+      "!examples/dc-drive-cpp/expected.json",
+      "!examples/dc-drive-cpp/model.json"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -18,7 +25,7 @@
     "formatter": { "enabled": false }
   },
   "yaml": {
-    // Off: the workflows align their comments; scripts/lint-workflows.sh checks they parse.
+    // Off: the workflows align their comments; the lint-workflows action checks they parse.
     "formatter": { "enabled": false }
   },
   "linter": {
@@ -35,7 +42,8 @@
         "noArrayIndexKey": "warn"
       },
       "a11y": {
-        "noLabelWithoutControl": "warn",
+        // the kit's TextField is an input
+        "noLabelWithoutControl": { "level": "warn", "options": { "inputComponents": ["TextField"] } },
         "useSemanticElements": "warn",
         "noSvgWithoutTitle": "warn",
         "useAriaPropsSupportedByRole": "warn",

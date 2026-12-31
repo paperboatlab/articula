@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # usage: scripts/sandbox.sh -- scripts/pack-check.sh <articula-<version>.tar.gz> <dir> : shares a made-up hub with the
-# archive installed, as a user's `paperboat share` does, signs in as a guest and opens Articula: its page, its script,
-# its docs, and who it says the guest is. <dir> has a release archive of each other app: Malachite and Simplicial,
-# which every shared hub runs on, and Julix, when it is there: then the hub is shared a second time, with Julix beside.
+# archive installed, signs in as a guest and opens Articula: its page, its script, its docs, and who it says the guest
+# is. <dir> has a release archive of each other app: Malachite and Simplicial, which every shared hub runs on, and Julix,
+# when it is there: then the hub is shared a second time, with Julix beside. The share is the terminal's own with a
+# developer code (`paperboat share <hub folder> --run-code`): on this computer only, no Tailscale and no service, and it
+# takes the apps as they are unpacked. `--open` instead would install the apps it has no record of over them.
 set -euo pipefail
 pid=
 # what the check starts, it stops: the share, and the sandbox's paperboatd and podman pause process when they didn't
@@ -42,7 +44,7 @@ guest() {
   local base code app="$here/app"
   : >"$here/share.log"  # not the lines of the share before
   PAPERBOAT_SHARE_PORT=$(node -e 's=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})') \
-    paperboat share "$here/hub" >"$here/share.log" 2>&1 &
+    paperboat share "$here/hub" --run-code >"$here/share.log" 2>&1 &
   pid=$!
   for _ in $(seq 120); do grep -q '^Developer code' "$here/share.log" && break; kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
   base=$(sed -n 's/^Shared hub \(.*\)\/$/\1/p' "$here/share.log")

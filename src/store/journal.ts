@@ -12,12 +12,16 @@ export type GraphicEdit =
   | { tool: "text" | "rect" | "line"; x: number; y: number }
   | ({ at: number; was: string | null } & GraphicChange);
 export type GraphicChange = { by: Xy } | { points: Xy[] } | { text: string } | { now: string | null };
+/** Many changes of the diagram as the server's set_diagram takes them, in one write: the calls that move its parts and
+ *  draw its wires, then changes of its graphics. */
+export type DiagramEdit = { exprs: string[]; graphics: GraphicEdit[] };
 
-/** A change omc holds and the file doesn't: an edit, one of a graphic of the diagram, the icon as drawn, what an undo put back that the
- *  file's own text doesn't know. */
+/** A change omc holds and the file doesn't: an edit, one of a graphic of the diagram, an arrangement of the diagram, the
+ *  icon as drawn, what an undo put back that the file's own text doesn't know. */
 export type Step =
   | { expr: string }
   | { graphic: GraphicEdit }
+  | { diagram: DiagramEdit }
   | { icon: IconEdit }
   | { back: Omit<Back, "of" | "changes"> & Pick<Edited, "was" | "after"> };
 

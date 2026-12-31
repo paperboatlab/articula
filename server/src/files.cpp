@@ -5,59 +5,21 @@
 #include "shared.hpp"
 #include "state.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
+#include <cerrno>
+#include <charconv>
 #include <chrono>
-#include <cmath>
-#include <cstdlib>
+#include <cstdint>
 #include <deque>
 #include <fstream>
-#include <future>
-#include <iostream>
 #include <list>
-#include <map>
-#include <mutex>
 #include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
+#include <system_error>
 
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
+#include "common.hpp"
 #include "articula/draw.hpp"
-#include "articula/generate.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
 #include "articula/splice.hpp"
 #include "articula/uses.hpp"
 #include "articula/write.hpp"
-#include "text.hpp"
 
 namespace articula {
 
@@ -233,19 +195,27 @@ bool qualified_name(std::string_view text) {
 // Write a new class beside its package and keep package.order in step. Nothing is loaded here;
 // the client opens the file next, so the same path as File > Open reads it back.
 
+// `real`, a path of the workspace with its symlinks resolved, under the folder as it was opened. The tree, the tabs and
+// Git's marks name every file that way, so a folder reached through a link is never answered with where it leads.
+fs::path as_opened(const fs::path& real) {
+  const fs::path root = workspace_root(), rel = real.lexically_relative(real_path(root));
+  return rel == "." ? root : root / rel;
+}
+
 // The one check every op that writes, moves or deletes a file goes through: the path, its symlinks resolved, is in the
 // workspace (not out of it by `..`, an absolute path or a symlinked folder), it isn't a symlink itself (a write would go
-// through it), and it holds no NUL. Returns the resolved path, the one to use. `root_ok`: the workspace root itself
-// (a parent folder) passes; a file or a package never is the root.
+// through it; the folder that was opened may be one), and it holds no NUL. Returns the resolved path under the folder as
+// it was opened (as_opened), the one to use. `root_ok`: the workspace root itself (a parent folder) passes; a file or a
+// package never is the root.
 fs::path refuse_outside_workspace(const fs::path& path, bool root_ok = false) {
   const fs::path root = workspace_root();
   if (root.empty()) throw say("articula.msg.into-workspace");
   if (path.empty() || path.native().find('\0') != fs::path::string_type::npos) throw say("articula.msg.bad-path");
   std::error_code ec;
   const fs::path real = real_path(path), base = real_path(root);
-  if (fs::is_symlink(path, ec) || !at_or_inside(real, base) || (!root_ok && real == base))
+  if ((fs::is_symlink(path, ec) && real != base) || !at_or_inside(real, base) || (!root_ok && real == base))
     throw say("articula.msg.outside-workspace", {{"path", fs::absolute(path).string()}, {"root", root.string()}});
-  return real;
+  return as_opened(real);
 }
 
 // A file or a folder of the workspace, by the path refuse_outside_workspace gave, to make, move or remove: beneath its
@@ -254,10 +224,9 @@ files::Beneath at(const fs::path& path) { return files::Beneath::to_write(path);
 
 // ── The trash (paperboat-ui#205): Delete… moves a class or a package there, and it comes back (Restore, Ctrl Z in
 // Files). In a hub the hub's `.paperboat/trash/`, shared with Malachite and Julix; in a folder `.articula/trash/`.
-/** How long the trash keeps things, in ms (null: until emptied): 30 days in a folder, a hub's `keep` in a hub. */
 /** A path in the workspace as the trash names it: relative to the root, with `/`. */
 std::string in_root(const fs::path& abs) {
-  return abs.lexically_relative(real_path(workspace_root())).generic_string();
+  return real_path(abs).lexically_relative(real_path(workspace_root())).generic_string();
 }
 
 /** A package's package.order, checked as any file is. */
@@ -267,6 +236,42 @@ void write_order(const fs::path& order_file, const std::vector<std::string>& nam
   std::string text;
   for (const auto& name : names) text += name + '\n';
   write_file(order_file, text);
+}
+
+// A file or folder of the workspace to the trash, held as by any writer meanwhile: what is written into it by now goes
+// with it, and nothing puts it back.
+json to_trash(const fs::path& abs) {
+  const std::string path = in_root(abs);
+  std::optional<FileHold> held;
+  try {
+    held.emplace(abs);
+  } catch (const Unwritten& e) {  // said as the trash says what it can't move
+    const bool denied = e.code == std::errc::permission_denied || e.code == std::errc::operation_not_permitted;
+    throw say("articula.msg.not-trashed", {{"path", path}, {"why", denied ? "permission is denied" : e.why}});
+  }
+  json out = trash_here().put(path);
+  out.erase("changed");  // for an undo that says what it expects, which this page's doesn't
+  return out;
+}
+
+// The place a trash entry goes back to, held as by any writer: one that found no file there, and is about to make one,
+// would write over what came back.
+fs::path hold_return(const trash::Folder& bin, const std::string& id, std::optional<FileHold>& held) {
+  fs::path back;  // where it was
+  for (const json& entry : bin.list()) {
+    if (entry["id"] != id) continue;
+    const std::string path = entry["path"];
+    const fs::path to = bin.inside(path);
+    if (to == bin.root()) continue;  // nothing is beside the folder itself to hold it by
+    try {
+      at(to).what();  // a link on the way, where none is followed: refused as the trash does, not as a file not written
+    } catch (const files::Refused& e) {
+      throw trash::Refused(path + ": " + e.what(), "refused");
+    }
+    held.emplace(to);
+    back = to;
+  }
+  return back;
 }
 
 // The files one step writes or moves, held for all of it: in one order, so that no two steps wait for each other.
@@ -513,8 +518,7 @@ std::vector<uses::Source> model_sources() {
   std::vector<uses::Source> out;
   std::error_code ec;
   std::size_t seen = 0;
-  for (auto it = fs::recursive_directory_iterator(real_path(workspace_root()),
-                                                  fs::directory_options::skip_permission_denied, ec);
+  for (auto it = fs::recursive_directory_iterator(workspace_root(), fs::directory_options::skip_permission_denied, ec);
        !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
     const fs::path& path = it->path();
     std::error_code none;
@@ -745,7 +749,7 @@ json op_delete_class(const json& in) {
     // out of the list first: a list that can't be written leaves the class where it is
     order_without(file.parent_path(), name, undo);
   }
-  json out = trash_here().put(in_root(file));  // to the trash: it can come back
+  json out = to_trash(file);  // it can come back
   undo.keep();
   out["file"] = file.string();
   return out;
@@ -757,23 +761,25 @@ json op_delete_package(const json& in) {
   const std::string dir_name = in.value("dir", "");
   if (dir_name.empty()) throw say("articula.msg.bad-request", {{"why", "delete_package needs a folder"}});
   // the workspace the server has open, not one the page names (`root` is no longer read)
-  const fs::path root = real_path(workspace_root());
-  if (real_path(fs::absolute(dir_name)) == root) throw say("articula.msg.delete-root");
+  const fs::path root = workspace_root();
+  if (real_path(fs::absolute(dir_name)) == real_path(root)) throw say("articula.msg.delete-root");
   const fs::path dir = refuse_outside_workspace(fs::absolute(dir_name));
   refuse_in_example(dir);
   if (!fs::is_directory(dir) || !fs::is_regular_file(dir / "package.mo"))
     throw say("articula.msg.not-modelica-package", {{"path", dir.string()}});
-  auto a = dir.begin(), b = root.begin();
-  for (; b != root.end(); ++a, ++b)
-    if (a == dir.end() || *a != *b)
-      throw say("articula.msg.outside-folder", {{"path", dir.string()}, {"root", root.string()}});
-  json out = trash_here().put(in_root(dir));  // to the trash, with everything in it: it can come back
+  if (!at_or_inside(dir, root))
+    throw say("articula.msg.outside-folder", {{"path", dir.string()}, {"root", root.string()}});
+  json out = to_trash(dir);  // with everything in it: it can come back
   out["dir"] = dir.string();
   return out;
 }
 
 // What is in the trash, newest first, and how long it keeps things (ms; null: until emptied).
-json op_trash_list() { return {{"list", trash_here().list()}, {"keep", trash_keep()}}; }
+json op_trash_list() {
+  const Place p = current_place();
+  const auto keep = p.kind == "hub" ? trash::kept_in_hub(p.root) : trash::kept_in_folder;
+  return {{"list", trash_here().list()}, {"keep", keep ? json(keep->count()) : json(nullptr)}};
+}
 
 // Back where it was (beside a newcomer as "name (restored)"), and into its package's package.order again.
 // `entry`: the trash entry's id (never `id`, the message's own: articula#236).
@@ -781,8 +787,15 @@ json op_trash_restore(const json& in) {
   const std::string id = in.value("entry", "");
   refuse_in_example(workspace_root());
   trash::Folder bin = trash_here();
-  json out = bin.restore(id);
-  const fs::path abs = real_path(bin.root() / fs::path(out["path"].get<std::string>()));
+  json out;
+  fs::path from;  // where it was: it may come back beside what took that name since
+  {
+    std::optional<FileHold> held;
+    from = hold_return(bin, id, held);
+    out = bin.restore(id);
+  }
+  out.erase("expect");  // as `changed` in to_trash; and a guest learns nothing of where a link leads
+  const fs::path abs = as_opened(real_path(bin.root() / fs::path(out["path"].get<std::string>())));
   const fs::path dir = abs.parent_path();
   const bool mo_file = abs.extension() == ".mo" && abs.stem() != "package";
   const bool package = fs::is_regular_file(abs / "package.mo");
@@ -790,24 +803,34 @@ json op_trash_restore(const json& in) {
   const std::string name = mo_file ? abs.stem().string() : abs.filename().string();
   if ((mo_file || package) && identifier(name) && fs::exists(dir / "package.mo")) {
     Undo undo;
-    undo.add([&bin, abs] { bin.put(in_root(abs)); });  // back to the trash: a restore is whole
+    undo.add([abs] { to_trash(abs); });  // back to the trash: a restore is whole
     order_add(dir, name);
     undo.keep();
   }
   out["file"] = abs.string();
+  out["from"] = as_opened(from).string();
   return out;
 }
 
+namespace {
+
+// What left the trash for good, by its entries' ids.
+json went(const json& gone) {
+  json ids = json::array();
+  for (const json& entry : gone) ids.push_back(entry["id"]);
+  return {{"went", std::move(ids)}};
+}
+
+}  // namespace
+
 json op_trash_delete(const json& in) {
   refuse_in_example(workspace_root());
-  trash_here().purge(in.value("entry", ""));
-  return json::object();
+  return went(trash_here().purge(in.value("entry", "")));
 }
 
 json op_trash_empty() {
   refuse_in_example(workspace_root());
-  trash_here().purge();
-  return json::object();
+  return went(trash_here().purge());
 }
 
 namespace {
@@ -1279,21 +1302,6 @@ trash::Folder trash_here() {
                        "Articula");
 }
 
-json trash_keep() {
-  const Place p = current_place();
-  if (p.kind != "hub") return 30LL * 86400000LL;
-  std::ifstream in(p.root / ".paperboat" / "hub.toml");
-  static const std::regex keep_line(R"re(^\s*keep\s*=\s*"([^"]*)".*)re");
-  std::string k = "always";
-  std::smatch m;
-  for (std::string line; std::getline(in, line);)
-    if (std::regex_match(line, m, keep_line)) {
-      k = m.str(1);
-      break;
-    }
-  return k == "90d" ? json(90LL * 86400000LL) : k == "1y" ? json(365LL * 86400000LL) : json(nullptr);
-}
-
 namespace {
 
 // Screenshot and annotate's Save: <name>.webp, .png or .scene.toml (the kit's names: letters, digits, _ . -), bytes
@@ -1312,15 +1320,6 @@ fs::path file_in_workspace(const std::string& path) {
 }
 
 }  // namespace
-
-// The app that wrote a results file (.pbr), which opens it: Paperboat reads the file, here and in no page. {} when the
-// file doesn't say.
-json op_results_app(const json& in) {
-  const fs::path file = file_in_workspace(in.value("path", ""));
-  const json said = paperboat_json("pbr inspect " + quoted_folder(file.string()), "pbr inspect");
-  const json app = said.value("/head/origin/app"_json_pointer, json());
-  return app.is_string() ? json{{"app", app}} : json::object();
-}
 
 // A file of the workspace as it is on disk, its first `most` bytes (GET /api/file, the preview of another app's file).
 std::string workspace_file(const std::string& path, std::size_t most) {
@@ -1372,6 +1371,143 @@ json op_save_screenshot(const std::string& name, const std::string& bytes) {
   if (through_link()) throw say("articula.msg.bad-request", {{"why", "screenshots/ leads out of the folder: " + name}});
   write_file(file, bytes);
   return {{"path", "screenshots/" + name}};
+}
+
+namespace {
+
+constexpr std::uint64_t kDropMax = std::uint64_t{2} << 30;  // a video from a lab camera, not a disk image
+// a half left by a window that closed midway goes with the next drop into its folder, an hour on
+constexpr auto kHalfKept = std::chrono::hours(1);
+constexpr std::string_view kHalf = ".pb-drop-", kPart = ".part";
+
+// Whether a drop may take or leave the name `rel`: no way up or aside, no control character, and nothing of Git's (its
+// hooks and settings run on this computer) or of what Paperboat and Articula keep, in any case.
+bool drop_name(const std::string& rel) {
+  if (rel.empty()) return false;
+  for (std::size_t from = 0; from <= rel.size();) {
+    const std::size_t to = std::min(rel.find('/', from), rel.size());
+    std::string part = rel.substr(from, to - from);
+    if (part.empty() || part == "." || part == "..") return false;
+    for (char& c : part) {
+      const auto byte = static_cast<unsigned char>(c);
+      if (byte < 0x20 || byte == 0x7f || c == '\\') return false;
+      c = static_cast<char>(std::tolower(byte));
+    }
+    if (part == ".git" || part == ".paperboat" || part == ".articula") return false;
+    from = to + 1;
+  }
+  return true;
+}
+
+std::optional<std::uint64_t> number(const std::string& text) {
+  std::uint64_t value = 0;
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+  return error == std::errc() && !text.empty() && end == text.data() + text.size() ? std::optional(value)
+                                                                                   : std::nullopt;
+}
+
+bool upload_id(const std::string& id) {
+  return id.size() >= 8 && id.size() <= 64 && std::all_of(id.begin(), id.end(), [](char c) {
+           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-';
+         });
+}
+
+// The halves in `folder`, where `file` is, that nobody writes any more.
+void sweep(const files::Beneath& file, const fs::path& folder) {
+  std::error_code ec;
+  const auto old = fs::file_time_type::clock::now() - kHalfKept;
+  for (const auto& entry : fs::directory_iterator(folder, ec)) {
+    const std::string name = entry.path().filename().string();
+    if (!name.starts_with(kHalf) || !name.ends_with(kPart)) continue;
+    std::error_code gone;
+    if (const auto at = entry.last_write_time(gone); !gone && at < old) file.beside(name).remove();
+  }
+}
+
+}  // namespace
+
+json op_drop(const Drop& drop, const std::string& bytes) {
+  const Place p = current_place();
+  if (p.kind.empty()) throw say("articula.msg.no-folder-open");
+  const std::string& rel = drop.path;
+  if (!drop_name(rel)) throw say("articula.msg.drop-name", {{"name", rel}});
+  if (p.example)
+    throw say("articula.msg.example-read-only",
+              {{"name", p.example->name.empty() ? p.root.filename().string() : p.example->name}});
+  const fs::path file = refuse_outside_workspace(p.root / rel);
+  // and by the names of the place itself: a link in the folder may lead into what a drop never touches
+  const std::string place = in_root(file);
+  if (!drop_name(place)) throw say("articula.msg.drop-name", {{"name", rel}});
+  refuse_in_example(file);
+  const auto exists = [&] { return say("articula.msg.drop-exists", {{"name", rel}}); };
+  const auto unwritten = [&](const std::error_code& why) {
+    return say("articula.msg.cannot-write", {{"path", rel}, {"why", why.message()}});
+  };
+  try {
+    // beneath the folder and through no link: what is written is the place whose names were just read
+    const files::Beneath to = files::Beneath::under(real_path(workspace_root()), place);
+    if (drop.folder) {
+      if (to.what() != files::Beneath::What::nothing || !to.make_folder()) throw exists();
+      return {{"path", rel}};
+    }
+    if (!upload_id(drop.id)) throw say("articula.msg.bad-request", {{"why", "an upload's id"}});
+    // the parts go into a hidden file beside the one it becomes: this server holds a request whole in memory
+    const files::Beneath half = to.beside(std::string(kHalf) + drop.id + std::string(kPart));
+    if (drop.stop) {
+      half.remove();
+      return json::object();
+    }
+    const auto begin = number(drop.at), size = number(drop.size);
+    if (!begin || !size) throw say("articula.msg.bad-request", {{"why", "at and size"}});
+    if (*size > kDropMax) throw say("articula.msg.drop-too-large");
+    if (*begin > *size || bytes.size() > *size - *begin)
+      throw say("articula.msg.bad-request", {{"why", "more than the file's size"}});
+    if (to.what() != files::Beneath::What::nothing) {
+      if (*begin) half.remove();
+      throw exists();
+    }
+    if (*begin == 0) {
+      to.make_parents();
+      sweep(to, file.parent_path());
+    } else if (half.what() != files::Beneath::What::file || half.bytes() != *begin) {
+      half.remove();
+      throw say("articula.msg.drop-broken", {{"name", rel}});
+    }
+    errno = 0;
+    std::ofstream out = half.write(*begin > 0);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    if (!out) {
+      const std::error_code why(errno, std::generic_category());
+      half.remove();
+      throw unwritten(why);
+    }
+    if (*begin + bytes.size() < *size) return json::object();
+    // whole, and only now under its name: never over one that came meanwhile
+    if (!half.rename_new(to)) {
+      half.remove();
+      throw exists();
+    }
+    return {{"path", rel}};
+  } catch (const files::Refused&) {
+    throw say("articula.msg.outside-workspace", {{"path", rel}, {"root", p.root.string()}});
+  } catch (const fs::filesystem_error& e) {
+    throw unwritten(e.code());
+  }
+}
+
+json op_added() { return {{"made", true}}; }
+
+json op_delete_file(const json& in) {
+  const std::string given = in.value("file", "");
+  if (given.empty()) throw say("articula.msg.bad-request", {{"why", "delete_file needs a file"}});
+  const fs::path file = refuse_outside_workspace(fs::absolute(given));
+  if (const std::string rel = in_root(file); !drop_name(rel)) throw say("articula.msg.drop-name", {{"name", rel}});
+  refuse_in_example(file);
+  if (!fs::exists(file)) throw trash::Refused(file.filename().string() + " isn't there now", "missing");
+  json out = to_trash(file);  // it can come back
+  out["file"] = file.string();
+  return out;
 }
 
 // A data file in the workspace, for an import to read (a CSV's columns, a TOML's values): whole, or refused.

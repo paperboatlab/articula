@@ -109,6 +109,52 @@ test("a page that the hub lets in no more says so on the diagram, in place of a 
   assert.deepEqual(errors, []);
 });
 
+// the host removes a person whose page is open, and their stream stays: the page must not ask to join without pause
+test("a page whose joins are refused asks at one pace", { skip, timeout: 120_000 }, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  await openText(page, "Pendulum.mo");
+  let asked = 0;
+  await page.route("**/live/join", (route) => {
+    asked++;
+    return route.fulfill({ status: 401, contentType: "application/json", body: "{}" });
+  });
+  // each time the stream is back, the page joins
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+    });
+    await page.waitForTimeout(250);
+  }
+  await page.waitForTimeout(2000);
+  const before = asked;
+  await page.waitForTimeout(5000);
+  assert.ok(asked - before <= 12, `${asked - before} joins in 5 s`);
+  assert.deepEqual(errors, []);
+});
+
+test("somebody the host takes out reads who did it, in the kit's words", { skip, timeout: 120_000 }, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }, ben] = hub.people;
+  await openText(page, "Pendulum.mo");
+  await openText(ben.page, "Pendulum.mo");
+  hub.front.takeOut("Ada", "Noor");
+  const dialog = page.getByRole("dialog", { name: "Taken out of this hub" });
+  await dialog.getByText("Noor has taken you out of this hub.").waitFor({ timeout: 20_000 });
+  await dialog.getByText("To come back, ask for a new invitation.").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  // behind it the same is said, over the page and in the text, which stays to be copied
+  await page.locator(".stage-text [role=status]", { hasText: "Noor has taken you out of this hub." }).waitFor();
+  assert.equal(await page.getByText("sign in again").count(), 0, "signing in brings them back no more");
+  await page.locator(".stage-text .cm-line", { hasText: "model Pendulum" }).waitFor();
+  assert.equal(await ben.page.getByText("taken you out").count(), 0);
+  assert.deepEqual([...errors, ...ben.errors], []);
+});
+
 test("signed out and in again in another tab: back in the page, the text goes on", {
   skip,
   timeout: 120_000,
@@ -128,13 +174,46 @@ test("signed out and in again in another tab: back in the page, the text goes on
   assert.deepEqual(errors, []);
 });
 
-test("the hub is shared again: a page from before says that its access ended, then that it can't go on", {
+// a person may be back in the tab before its text has heard that the sign-in it asks as is over
+test("signed out and in again before the text heard of it: it goes on", { skip, timeout: 120_000 }, async (t) => {
+  const hub = await threeInAHub();
+  t.after(() => hub.close());
+  const [{ page, errors }] = hub.people;
+  const file = path.join(hub.root, "Pendulum.mo");
+  await openText(page, "Pendulum.mo");
+  // the text's stream tries again only once the person is signed in and back
+  let holding = false,
+    tries = 0,
+    release = () => {};
+  const back = new Promise<void>((resolve) => (release = resolve));
+  await page.routeWebSocket(/\/live\/events\?/, async (socket) => {
+    if (holding) {
+      tries++;
+      await back;
+    }
+    socket.connectToServer();
+  });
+  // the stream it has opened before it could be watched
+  await page.reload();
+  await openText(page, "Pendulum.mo");
+  holding = true;
+  await page.evaluate(() => fetch("../auth/sign-out", { method: "POST" }));
+  assert.ok(await until(() => tries > 0));
+  await signInElsewhere(page, hub.front);
+  release();
+  await typeAfter(page, "// The rod", "// typed after signing in again");
+  assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));
+  assert.deepEqual(errors, []);
+});
+
+test("the hub is shared again: a page from before says that its access ended, and goes on once signed in", {
   skip,
   timeout: 180_000,
 }, async (t) => {
   const hub = await threeInAHub();
   t.after(() => hub.close());
   const [{ page, errors }] = hub.people;
+  const file = path.join(hub.root, "Pendulum.mo");
   await openText(page, "Pendulum.mo");
   await hub.front.close();
   await banner(page).waitFor();
@@ -145,11 +224,78 @@ test("the hub is shared again: a page from before says that its access ended, th
   await banner(page).waitFor({ state: "detached" });
 
   await signInElsewhere(page, front);
-  await page.getByRole("dialog", { name: "Articula stopped" }).waitFor({ timeout: 20_000 });
-  await page.locator(".stage-text [role=status]", { hasText: /^saved$/ }).waitFor();
-  assert.equal(await banner(page).count(), 0, "nothing says that typing goes on");
-  assert.equal(await page.getByText("Access ended.").count(), 0);
+  await page.getByText("Access ended.").first().waitFor({ state: "detached" });
+  await typeAfter(page, "// The rod", "// typed after signing in again");
+  assert.ok(await until(() => fs.readFileSync(file, "utf8").includes("// typed after signing in again")));
+  assert.equal(await page.getByRole("dialog", { name: "Articula stopped" }).count(), 0, "the page gave up");
   assert.deepEqual(errors, []);
+});
+
+test("the right to run taken while her run goes: no failure is said, and the run ends as usual", {
+  skip,
+  timeout: 240_000,
+}, async (t) => {
+  const hub = await threeOnThePendulum(t);
+  const [ada, ben] = hub.people;
+  await simulate(ada.page);
+  // a run that still waits for its turn says "starting…": one whose right goes then doesn't start at all
+  await ben.page.locator(".run-list", { hasText: /compiling…/ }).waitFor({ timeout: 60_000 });
+  hub.front.say("Ada", "edit", 3000);
+  // her page's line is cut, which stops nothing at the server
+  await stopKey(ada.page).waitFor({ state: "detached" });
+  assert.equal(await ada.page.getByText(/went away|Simulating|failed/).count(), 0, "a cut line reads as a failed run");
+  await completes(ben.page, 1, "as Ben sees it");
+  await completes(ada.page, 1, "as Ada does");
+  assert.equal(await ada.page.getByText(/went away|failed/).count(), 0);
+  assert.deepEqual(ada.errors, []);
+});
+
+test("a hub that stops answering reads as no connection, until it answers again", {
+  skip,
+  timeout: 240_000,
+}, async (t) => {
+  const hub = await threeOnThePendulum(t);
+  const [ada] = hub.people;
+  // the computer that shares the hub sleeps: nothing closes the line, and no word comes
+  const who = "**/auth/workspace";
+  await ada.page.route(who, () => {});
+  await banner(ada.page).waitFor({ timeout: 30_000 });
+  await ada.page.unroute(who);
+  await banner(ada.page).waitFor({ state: "detached", timeout: 30_000 });
+  fs.writeFileSync(path.join(hub.root, "Arm.mo"), "model Arm\nend Arm;\n");
+  await ada.page.locator(`.file-row[data-path$="/Arm.mo"]`).waitFor({ timeout: 30_000 });
+  assert.deepEqual(ada.errors, []);
+});
+
+test("a connection lost while the equations are counted says nothing of the count", {
+  skip,
+  timeout: 240_000,
+}, async (t) => {
+  const hub = await threeOnThePendulum(t);
+  const [ada, ben] = hub.people;
+  const count = ada.page.getByLabel("Equation and unknown balance");
+  await count.filter({ hasText: "2 / 2" }).waitFor();
+  // the next count Ada's page asks for stays on its way, until the line goes
+  await ada.page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    const page = window as unknown as { counting?: boolean; send: typeof send };
+    page.send = send;
+    WebSocket.prototype.send = function (data) {
+      if (String(data).includes('"op":"check_model"')) page.counting = true;
+      else send.call(this, data);
+    };
+  });
+  await typeAfter(ben.page, "end Pendulum;", "// seen");
+  await ada.page.waitForFunction(() => (window as unknown as { counting?: boolean }).counting);
+  await offline(ada.page, true);
+  await banner(ada.page).waitFor();
+  assert.equal(await ada.page.getByText(/went away/).count(), 0, "the lost line reads as a failed count");
+  await ada.page.evaluate(() => {
+    WebSocket.prototype.send = (window as unknown as { send: WebSocket["send"] }).send;
+  });
+  await offline(ada.page, false);
+  await count.filter({ hasText: "2 / 2" }).waitFor();
+  assert.deepEqual(ada.errors, []);
 });
 
 test("a run that ends while a window is away", { skip, timeout: 240_000 }, async (t) => {
@@ -164,11 +310,13 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
   await offline(ada.page, false);
   await completes(ada.page, 1, "what Ada watched");
 
-  // her own: the request fails and isn't sent again; the run ends while she is away and gives its result by its number
+  // her own: the request is cut off and isn't sent again, which is no failure and said to nobody; the run ends while
+  // she is away and gives its result by its number
   await simulate(ada.page);
   await stopKey(ben.page).waitFor({ timeout: 30_000 });
   await offline(ada.page, true);
-  await ada.page.getByText("Articula's server went away").first().waitFor();
+  await stopKey(ada.page).waitFor({ state: "detached" });
+  assert.equal(await ada.page.getByText(/went away|Simulating/).count(), 0, "the cut line reads as a failed run");
   await stopKey(ben.page).waitFor({ state: "detached" });
   await offline(ada.page, false);
   await completes(ada.page, 2, "her own run");
@@ -178,7 +326,11 @@ test("a run that ends while a window is away", { skip, timeout: 240_000 }, async
     "Ada asked for one run",
   );
 
-  // one that is stopped while she is away says nothing and stops turning
+  // one that is stopped while she is away says nothing and stops turning. It takes long: a run of a second or two can
+  // end on its own before Stop is pressed
+  await ben.page.keyboard.press("Escape"); // the run notch closed, whether or not the last run left it open
+  await ben.page.keyboard.press("Control+."); // and open, with the focus in it: its stop time takes typing
+  await ben.page.getByRole("textbox", { name: "Stop time" }).fill("1000000");
   await simulate(ben.page);
   await stopKey(ada.page).waitFor({ timeout: 30_000 });
   await offline(ada.page, true);

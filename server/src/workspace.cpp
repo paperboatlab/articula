@@ -10,53 +10,7 @@
 #include "shared.hpp"
 #include "state.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <fstream>
-#include <future>
-#include <iostream>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <random>
-#include <regex>
-#include <set>
-#include <sstream>
-#include <string_view>
-#include <thread>
-#include <vector>
-
-#include <cerrno>
-#include <csignal>
-#include <cstdio>
-#include <cstring>
-
-#ifdef _WIN32
-#define NOMINMAX  // windows.h's min/max macros would break std::max
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>  // before anything pulls in windows.h
-#include <ws2tcpip.h>
-
-#include <array>
-#include <cstdio>
-
-#include "articula/win32.hpp"
-#else
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
-#include "articula/generate.hpp"
-#include "articula/import.hpp"
-#include "articula/pst.hpp"
-#include "text.hpp"
+#include "common.hpp"
 
 namespace articula {
 
@@ -209,7 +163,8 @@ json op_app_open(const json& in) {
   if (url.empty()) throw say("articula.msg.app-no-page", {{"app", app}});
   if (path.empty()) return {{"url", url}};
   std::string open;  // the path, percent-encoded but for what a path keeps
-  for (const unsigned char c : rel.generic_string()) {
+  for (const char byte : rel.generic_string()) {
+    const auto c = static_cast<unsigned char>(byte);
     if (std::isalnum(c) || std::strchr("-._~/", c)) open += static_cast<char>(c);
     else open += "%" + std::string(1, "0123456789ABCDEF"[c >> 4]) + "0123456789ABCDEF"[c & 15];
   }
@@ -496,7 +451,8 @@ json work_in(Omc& omc, const Place& given) {
     else {
       // those pinned before the folder was a hub come along
       if (next.kind == "hub") pins_of(next).take_in(real_path(next.root) / ".articula" / "runs");
-      server_state().kept.open(pins_of(next), next.root);
+      // in a share that lets nobody run code, nobody may pin: its pinned runs stay as they are
+      server_state().kept.open(pins_of(next), next.root, !server_state().shared || server_state().shared->run);
     }
   }
   server_state().boards.open(boards_of(next));
@@ -504,8 +460,8 @@ json work_in(Omc& omc, const Place& given) {
   // what the trash has kept longer than it keeps things leaves as the folder opens
   if (!next.kind.empty() && !next.example) {
     try {
-      const json keep = trash_keep();
-      if (keep.is_number()) trash_here().clear(std::chrono::milliseconds(keep.get<long long>()));
+      const auto keep = next.kind == "hub" ? trash::kept_in_hub(next.root) : trash::kept_in_folder;
+      if (keep) trash_here().clear(*keep);
     } catch (const std::exception& e) {
       std::cerr << "articula: trash: " << e.what() << "\n";
     }

@@ -78,7 +78,7 @@ test("a run on a Board is kept in the folder: its file follows both ways, and it
     const name = page.locator("[data-board] .board-head");
     await page.keyboard.press("Alt+b");
     await name.getByText("Board 1", { exact: true }).waitFor();
-    await card.locator(".pb-plot2d canvas").waitFor();
+    await card.locator(".pb-results canvas").waitFor();
     fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replace('name = "Board 1"', 'name = "Slower decay"'));
     await name.getByText("Slower decay", { exact: true }).waitFor();
     await shot(page, "board-folder");
@@ -93,7 +93,7 @@ test("a run on a Board is kept in the folder: its file follows both ways, and it
     assert.equal(await page.locator(".run-list .pb-picture-card").count(), 0);
     await page.keyboard.press("Alt+b");
     await name.getByText("Slower decay", { exact: true }).waitFor();
-    await card.locator(".pb-plot2d canvas").waitFor();
+    await card.locator(".pb-results canvas").waitFor();
   } finally {
     second?.process.kill();
     await close();

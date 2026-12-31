@@ -9,10 +9,12 @@
 
 import {
   Banner,
+  Dialog as KitDialog,
   DocsScope,
   HelpScope,
   hubsWindow,
   Key,
+  NoConnection,
   type NotchHandle,
   type NotchOwner,
   settingItems,
@@ -23,11 +25,14 @@ import {
 } from "@paperboatlab/ui";
 import { DocsWindow } from "@paperboatlab/ui/reader";
 import { DocStates, orderTabs, type TabClose, tabMenu, tabsToClose } from "@paperboatlab/ui/editor";
+import { GoneBanner } from "@paperboatlab/ui/files";
+import { HubGone } from "@paperboatlab/ui/hub";
 import {
   type LoadedSettings,
   loadSettings,
   Morph,
   onServerReplaced,
+  OtherPlace,
   parseRecent,
   type RecentEntry,
   ServerGone,
@@ -44,17 +49,18 @@ import { BoardPane, type BoardSide } from "./boards/BoardPane.tsx";
 import { useBoards } from "./boards/useBoards.ts";
 import { useCheck } from "./check/useCheck.ts";
 import { useClassIndex } from "./library/classIndex.ts";
+import { useParts } from "./library/found.ts";
 import { omcMake } from "./library/make.ts";
 import { omcNeeds, useModelNeeds } from "./library/Needs.tsx";
 import { StudioContext, type StudioModel } from "./model/types.ts";
-import { ENDED, inHub, inSharedHub, useAccessEnded } from "./live/hub.ts";
+import { endedWords, inHub, inSharedHub, useAccessEnded, useTakenOutBy } from "./live/hub.ts";
 import { socketOf } from "./omc/address.ts";
 import { type FilesNews, OmcClient, type OmcStatus, type OpenPlace } from "./omc/omc.ts";
 import { useFollowTree } from "./shell/followTree.ts";
 import { useClassViews } from "./shell/classViews.ts";
 import { type HeldCode, useCodeNotice } from "./shell/codeNotice.tsx";
 import type { Stage, TextView } from "./shell/commands.ts";
-import { docsAt, docsWindow, GUIDE_ITEMS, HELP } from "./shell/docs.ts";
+import { docsAt, docsWindow, GUIDE_ITEMS, HELP, toast } from "./shell/docs.ts";
 import { useFiles } from "./shell/files.ts";
 import type { AddedPart } from "./shell/FilesRail.tsx";
 import { useGit } from "./shell/git.ts";
@@ -62,13 +68,13 @@ import { GuestContext, guestRecent, useGuest } from "./shell/guest.ts";
 import { useHubs } from "./shell/hubs.ts";
 import { useLayout } from "./shell/layout.ts";
 import type { NewClassSpec } from "./shell/newClass.ts";
-import { Elsewhere } from "./shell/Elsewhere.tsx";
 import { OpenDialogs } from "./shell/OpenDialogs.tsx";
 import { Opening } from "./shell/Opening.tsx";
 import { opened, type PlaceExample, usePlace } from "./shell/place.tsx";
 import type { RailTab } from "./shell/Rail.tsx";
 import { usePaperboatRows } from "./shell/paperboatRows.ts";
 import { useServerEvents } from "./shell/serverEvents.ts";
+import { isLong, useIndexAhead } from "./shell/searchAhead.ts";
 import { SETTING_PAGES } from "./shell/SettingsDialog.tsx";
 import { settingsIO, useStudioSettings } from "./shell/settings.ts";
 import { isLib, lastModel, type LibTab } from "./shell/strip.ts";
@@ -86,7 +92,6 @@ import type { ConsoleTab } from "./state/console.ts";
 import type { Dialog } from "./state/dialogs.ts";
 import { listed, parseWaits } from "./state/messages.ts";
 import { PageProvider, usePage, useWorkflow } from "./state/page.tsx";
-import { goneTitle } from "./store/gone.ts";
 import { exampleWords, UNREAD, useStudioStore } from "./store/index.tsx";
 import type { TextEditorHandle } from "./text/TextStage.tsx";
 import { useTransfer } from "./transfer/useTransfer.ts";
@@ -243,6 +248,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     status,
   });
   const ended = useAccessEnded(actions.live, cut);
+  const takenBy = useTakenOutBy(ended);
+  const [readTakenOut, setReadTakenOut] = useState(false);
   // another server answers there: ServerGone says so, and nothing typed here goes on
   const [replaced, setReplaced] = useState(false);
   useEffect(() => onServerReplaced(() => setReplaced(true), SERVER), []);
@@ -306,7 +313,17 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // the listing shows only while its folder or hub is the window's: a file of the one just left would open there, and
   // take every window back to it
   const workspace = listing && listing.root === place?.root ? listing : null;
-  const classes = useClassIndex(omc, !!place && status.state !== "failed", model?.name, libraries);
+  const index = useClassIndex(omc, !!place && status.state !== "failed", model?.name, libraries);
+  const classes = useParts(omc, index, {
+    loaded: libraries,
+    tree: workspace,
+    model: model?.name,
+    reading: (library) => {
+      const id = show({ ...toast("articula.msg.library-reading", { library }), state: "working" });
+      return () => notes.dismiss(id);
+    },
+    changed: () => setLibraries((n) => n + 1),
+  });
   const { lastRun, setLastRun, lastKind, openTransfer: openDialogFor, pickExport } = useTransfer(place);
   const makeCalls = useMemo(() => omcMake(omc, place?.root), [omc, place?.root]); // Add files…: the folder's .mo files
   const [booted, setBooted] = useState(false); // the splash finished its unfold and handed over
@@ -333,8 +350,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     read: readCurves,
     startDrag,
     changePlot,
-    pinTick,
-    retryPin,
   } = useBoards({
     omc,
     root: place?.root ?? null,
@@ -440,14 +455,12 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     banner,
     downloadCopy,
     closeDocuments,
-    closeOffer,
     closePlace,
     copyExample,
     exampleSays,
     examples,
     guard,
     leave,
-    offerAdapter,
     offer,
     asked,
     offerExample,
@@ -514,7 +527,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const held = useCodeNotice(omc, place?.root, showCode, reread, fail, actions.openFile);
   const {
     apps,
-    describeFile,
     onDrop,
     openRecent,
     openSwitcher,
@@ -548,10 +560,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     inSharedHub(location.pathname) ? "articula" : undefined,
     (place?.root && model?.file && inHub(place.root, model.file)) || null,
   );
+  // a hub that has gone silent closes nothing: the line is let go, and the page says that it has no connection
+  const silent = sharedHub?.answers === false;
+  useEffect(() => omc.hubSilent(silent), [omc, silent]);
   const openInHub = (path: string) =>
     /\.mo$/i.test(path) ? void openDocument(`${place!.root}/${path}`) : switchFile(path);
   // another window switched the server's folder or hub: with nothing unsaved this one is loaded again for what is open
-  // now; with something, it keeps it and says so (Elsewhere), and once its own is open again its changes are made anew
+  // now; with something, it keeps it and says so (the kit's OtherPlace), and once its own is open again its changes are made anew
   const [elsewhere, setElsewhere] = useState<OpenPlace | null>(null);
   useEffect(() => omc.onElsewhere(setElsewhere), [omc]);
   const loadOpen = () => {
@@ -584,10 +599,13 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   useEffect(() => omc.onLine((up) => up && rejoined.current()), [omc]);
   // another page made, renamed, moved or removed a class: Files shows it here too, and the shown model hears of its own
   const others = useRef((_: FilesNews) => {});
+  const follows = useRef<(from: string, to: string) => boolean>(() => false);
   others.current = (news) => {
     for (const { file, to } of news.gone) if (to) moved(place ?? null, file, to, false);
     refreshWorkspace();
-    actions.heard(news);
+    // in a shared hub the documents go along with a rename; the rest is said
+    const sharing = inSharedHub(location.pathname) || !!omc.share;
+    actions.heard({ ...news, gone: news.gone.filter((g) => !(g.to && sharing && follows.current(g.file, g.to))) });
   };
   useEffect(() => omc.onFiles((news) => others.current(news)), [omc]);
   const shownDocs = orderTabs(
@@ -644,8 +662,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   const {
     duplicate,
     fileSteps,
+    followMoved,
     moveEntry,
     newPackage,
+    drops,
     openNewClass,
     removeClass,
     removePackage,
@@ -663,6 +683,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     docs,
     editorHandle,
     fail,
+    headers: () => omc.headers,
     model,
     modelCache,
     openDocument,
@@ -674,6 +695,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     show,
     workspace,
   });
+  follows.current = followMoved;
 
   const openConsole = (tab: ConsoleTab) => dispatch({ type: "console/open", tab });
   const toggleConsole = () => dispatch({ type: "console/toggle" });
@@ -701,7 +723,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     workspace,
   });
 
-  const { commands, helpProvider, searchItems, shot, textKeys } = useStudioCommands({
+  const { commands, helpProvider, parts, searchItems, shot, textKeys } = useStudioCommands({
     actions,
     api,
     boards,
@@ -736,6 +758,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     openExample,
     openFile,
     openHelp,
+    openLib,
     openNewClass,
     openSettings,
     openSwitcher,
@@ -779,6 +802,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
     omc,
     guest: !!guest,
     searching: dialogs.search,
+    ahead: isLong(searchItems),
     root: place?.root,
     labels: Object.fromEntries(apps.map((a) => [a.name, a.label])),
     openExample,
@@ -803,6 +827,10 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
   // in a window too narrow for the bar's keys: icons only (the kit's useBarFit; Check's word its .bar-label)
   const bar = useBarFit();
 
+  // every row of Ctrl K
+  const found = [...searchItems, ...fromPaperboat.items, ...settingItems(SETTING_PAGES, openSettings), ...GUIDE_ITEMS];
+  useIndexAhead(found, parts);
+
   const page = (
     <StudioContext.Provider value={api}>
       <DocsScope docs={docsAt()}>
@@ -811,35 +839,37 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
           {/* its server stopped and another took the port (another session's, another Paperboat home's): it says so */}
           <HelpScope id={HELP["server-gone"]}>
             <ServerGone app="Articula" url={PAGE_SERVER === SERVER ? SERVER : [SERVER, PAGE_SERVER]} />
-            {/* a shared hub's server is out of reach: Malachite's banner; or it lets this page in no more */}
-            {(cut || ended) && !replaced && (
-              <Banner
-                float
-                keys={
-                  !ended && (
-                    <Key size="sm" onClick={() => omc.tryNow()}>
-                      Try now
-                    </Key>
-                  )
+            {/* a shared hub's server is out of reach, or it lets this page in no more */}
+            <NoConnection up={!cut || ended || replaced} onTry={() => omc.tryNow()} />
+            {ended && !replaced && <Banner float>{endedWords()}</Banner>}
+            {takenBy !== undefined && !readTakenOut && (
+              <KitDialog
+                type="question"
+                title="Taken out of this hub"
+                onClose={() => setReadTakenOut(true)}
+                actions={
+                  <Key kind="primary" onClick={() => setReadTakenOut(true)}>
+                    Close
+                  </Key>
                 }
               >
-                {ended ? ENDED : "No connection · You can keep typing"}
-              </Banner>
+                <HubGone by={takenBy} />
+              </KitDialog>
             )}
             {elsewhere && unsaved && (
-              <Elsewhere
+              <OtherPlace
+                app="Articula"
+                own={{ kind: place?.kind, name: place?.name ?? "this window's folder" }}
                 open={elsewhere}
-                own={place}
-                file={fileDirty ? (workingFile ?? "the model") : (boards.shown?.board.name ?? "a Board")}
-                back={() => omc.op("open_folder", { path: place?.root })}
-                discard={() => {
+                files={[fileDirty ? (workingFile ?? "the model") : (boards.shown?.board.name ?? "a Board")]}
+                onBack={() => omc.op("open_folder", { path: place?.root })}
+                onDiscard={() => {
                   flushSync(() => setLeaving(true)); // given up: the page doesn't ask about it
                   loadOpen();
                 }}
                 text={() =>
                   (!fileDirty ? null : textDirty ? editorHandle.current?.text() : actions.changedText()) ?? null
                 }
-                copy={(text) => void notes.copy(text, "Text")}
               />
             )}
           </HelpScope>
@@ -923,8 +953,8 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                     backTo={model?.name ?? "the model"}
                     sides={boardSides}
                     onPlot={changePlot}
-                    pinTick={pinTick}
-                    retryPin={retryPin}
+                    open={actions.openRun}
+                    onNotice={(title, failed) => void show({ title, state: failed ? "failed" : "done" })}
                   />
                 )
               }
@@ -932,33 +962,21 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               <Workbench
                 {...{
                   actions,
+                  arrange: commands.find((c) => c.id === "arrange"),
                   added,
                   api,
                   banner: (
                     <>
                       {actions.gone && (
-                        <Banner
-                          keys={
-                            <>
-                              {actions.gone.entry && (
-                                <Key
-                                  size="sm"
-                                  onClick={() => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))}
-                                >
-                                  Restore
-                                </Key>
-                              )}
-                              <Key size="sm" onClick={saveAs}>
-                                Save as…
-                              </Key>
-                              <Key size="sm" onClick={downloadCopy}>
-                                Download copy
-                              </Key>
-                            </>
+                        <GoneBanner
+                          onRestore={
+                            actions.gone.entry
+                              ? () => void actions.bringBack().then(refreshWorkspace, (e: Error) => fail(e))
+                              : undefined
                           }
-                        >
-                          {goneTitle(actions.gone)}
-                        </Banner>
+                          onSaveAs={saveAs}
+                          onDownload={downloadCopy}
+                        />
                       )}
                       {banner}
                       {held}
@@ -990,6 +1008,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   figure,
                   figureW,
                   figureWidth,
+                  drops,
                   fileSteps,
                   fileWords,
                   fit,
@@ -1062,6 +1081,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
                   shapeRun,
                   shared,
                   show,
+                  dismiss: notes.dismiss,
                   shown,
                   shownDocs,
                   panelSide,
@@ -1092,7 +1112,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               api,
               closeDialog,
               copyExample,
-              describeFile,
               dialogs,
               example,
               canExport,
@@ -1133,7 +1152,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               apps,
               checking,
               closeDialog,
-              closeOffer,
               closePlace,
               commands,
               conKey,
@@ -1145,7 +1163,6 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               fromPaperboat,
               helpProvider,
               hub,
-              offerAdapter,
               messages,
               model,
               notes,
@@ -1157,12 +1174,7 @@ function Studio({ omc, status, loaded }: { omc: OmcClient; status: OmcStatus; lo
               place,
               runCheck,
               say,
-              searchItems: [
-                ...searchItems,
-                ...fromPaperboat.items,
-                ...settingItems(SETTING_PAGES, openSettings),
-                ...GUIDE_ITEMS,
-              ],
+              searchItems: found,
               classes,
               selectedMessage,
               set,

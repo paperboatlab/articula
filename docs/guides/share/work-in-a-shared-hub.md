@@ -44,9 +44,7 @@ The discs of who is in show in a browser only.
 
 Everyone can check a model and read its flat model. A run is different: a Modelica model can bring code of its own, and it would run on the computer that shares the hub. Running code is a right of its own. With a developer code, every guest has it. With invitation links, the host says [for each person what they may do](pb:paperboat/guides/hubs/invite#what-a-guest-may-do), **Edit** or **Edit and run code**, also while they are in.
 
-At the shared address one model runs at a time, and everyone who has it open there takes part. The notch says whose run it is. A card for it appears in everybody's **Simulate** panel with the person's name, and nothing opens over what you are doing: press the card to see the curves. If you may run code, you can also stop the run of somebody else, but Articula asks you first: *Mei is simulating Tank. Stop it?* What was calculated until then stays.
-
-A run that has started goes on without the person who started it. It does not stop when they sign out, when the host removes them, or when the host changes them to **Edit**, and the others get its result. To end it sooner, somebody who may run code stops it.
+At the shared address one model runs at a time, and everyone who has it open there takes part. The notch says whose run it is. A card for it appears in everybody's **Simulate** panel with the person's name, and nothing opens over what you are doing: press the card to see the curves. If you may run code, you can also stop the run of somebody else, but Articula asks you first: *Mei is simulating Tank. Stop it?* What was calculated until then stays. A run also stops when the person who started it signs out, when the host takes them out, or when they may no longer run code.
 
 ## Who can do what
 

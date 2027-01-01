@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { duplicateText } from "../src/library/duplicate.ts";
-import { omcFrom, skipServer, startApp, tempDir } from "./browser.ts";
+import { omcFrom, opFrom, skipServer, startApp, tempDir } from "./browser.ts";
 
 const skip = skipServer("duplicateNames.test.ts", { omc: true });
 
@@ -31,6 +31,7 @@ test("The copy of a class that names its package's members by short names passes
   try {
     page.setDefaultTimeout(180_000);
     await page.getByRole("main", { name: "Start" }).waitFor();
+    const op = opFrom(page, port);
     const omc = omcFrom(page, port);
     for (const [cls, uses] of CASES) {
       const short = cls.slice(cls.lastIndexOf(".") + 1);
@@ -45,6 +46,9 @@ test("The copy of a class that names its package's members by short names passes
         fs.writeFileSync(user, `model ${checked}\n${uses(`My${short}`)}end ${checked};\n`);
         await omc(`loadFile(${JSON.stringify(user)})`);
       }
+      // A copy of an external object class lives in the project folder, so checkModel is held until allowed.
+      const code = await op<{ held: boolean; key: string }>("code", {});
+      if (code.held) await op("allow_code", { key: code.key });
       const reply = await omc(`checkModel(${checked})`);
       assert.match(reply, /completed successfully/, `${cls}:\n${written}${await omc("getErrorString()")}`);
     }

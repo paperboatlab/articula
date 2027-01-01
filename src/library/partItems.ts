@@ -1,8 +1,7 @@
 // The parts as rows of a search: quick add's on the canvas and Ctrl K's. A part is found by its name, its other words
-// (shell/searchWords.ts) and its sentence; its package stands beside its name.
+// (the kit's PART_WORDS) and its sentence; its package stands beside its name.
 import type { SearchItem } from "@paperboatlab/ui";
-import { PART_WORDS } from "../shell/searchWords.ts";
-import { KNOWN_METADATA } from "./classes.ts";
+import { KNOWN_METADATA, PART_WORDS } from "@paperboatlab/ui/modelica";
 import type { Part } from "./found.ts";
 
 /** The Standard Library's examples, interfaces and types that aren't placed: rows that open, read-only, under their own

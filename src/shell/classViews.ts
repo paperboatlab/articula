@@ -4,7 +4,7 @@
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 import type { StudioModel } from "../model/types.ts";
 import type { OmcClient } from "../omc/omc.ts";
-import { atom, parseValue } from "../omc/parse.ts";
+import { atom, parseValue } from "@paperboatlab/ui/modelica";
 import type { ShapeRun } from "../viewport3d/Viewport3D.tsx";
 import type { Stage } from "./commands.ts";
 import { type Doc, openClassKind, type Workspace, type WorkspaceEntry } from "./workspace.ts";

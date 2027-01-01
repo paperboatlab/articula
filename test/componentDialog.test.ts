@@ -1,21 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  classRows,
+  arrayValued,
   dialogRows,
   elementNames,
   elementTree,
-  enabled,
+  type Inst,
   layout,
-  modifierExample,
   modifierParts,
   parseModifiers,
   scalarNames,
-  shownUnit,
-  type Inst,
-  unitsOf,
-} from "../src/component/dialog.ts";
-import { arrayValued, modifierExprs, setParamExprs } from "../src/store/plans.ts";
+} from "@paperboatlab/ui/modelica";
+import { classRows } from "../src/component/dialog.ts";
+import { modifierExprs, setParamExprs } from "../src/store/plans.ts";
 
 // The shapes omc 1.27.1's getModelInstance gives for MSL 4.1.0's Revolute, cut to what the dialog reads
 const SI = (name: string, unit: string) => ({
@@ -102,68 +99,6 @@ const REVOLUTE = {
     { $kind: "component", name: "world", type: "Modelica.Mechanics.MultiBody.World", prefixes: { outer: true } },
   ],
 } as Inst;
-
-test("a parameter's unit is what its class declares, inherited too: the dialog's and the popover's (#677)", () => {
-  const base = {
-    name: "Base",
-    elements: [{ $kind: "component", name: "c", type: SI("RotationalSpringConstant", "N.m/rad") }],
-  };
-  const units = unitsOf({
-    name: "Spring",
-    elements: [
-      { $kind: "extends", baseClass: base },
-      { $kind: "component", name: "area", type: "Real", modifiers: { unit: '"m2"' } },
-      { $kind: "component", name: "k", type: "Real", modifiers: { unit: '"1"' } },
-      { $kind: "component", name: "x", type: "Real" },
-    ],
-  });
-  assert.deepEqual(units, { c: "N.m/rad", area: "m2", k: "1", x: "" });
-  assert.equal(shownUnit(units.k), "", "Modelica's 1 is no unit");
-});
-
-test("the component dialog: a class's rows as its Dialog annotations lay them out (gap 01)", () => {
-  const rows = dialogRows(REVOLUTE);
-  // no connector, no plain variable, nothing protected, final or outer
-  assert.deepEqual(
-    rows.map((r) => r.name),
-    ["useAxisFlange", "animation", "n", "cylinderLength", "cylinderColor", "stateSelect"],
-  );
-  const at = (n: string) => rows.find((r) => r.name === n)!;
-  assert.deepEqual(
-    [at("useAxisFlange").kind, at("n").kind, at("cylinderColor").kind, at("stateSelect").kind],
-    ["bool", "expr", "color", "enum"],
-  );
-  assert.deepEqual(at("stateSelect").options, ["StateSelect.never", "StateSelect.prefer"]);
-  assert.deepEqual(
-    [
-      at("cylinderLength").tab,
-      at("cylinderLength").group,
-      at("cylinderLength").unit,
-      at("cylinderLength").dflt,
-      at("cylinderLength").value,
-    ],
-    ["Animation", "if animation = true", "m", "world.defaultJointLength", "0.1"],
-  );
-  assert.equal(at("cylinderColor").value, "{255, 0, 0}");
-  assert.deepEqual([at("n").tab, at("n").group, at("n").unit], ["General", "Parameters", "1"]);
-  assert.deepEqual(
-    layout(rows).map((t) => t.tab),
-    ["General", "Animation", "Advanced"],
-  );
-
-  // untick animation: the Animation group greys (enable = animation)
-  const value = (part: Record<string, string>) => (n: string) => part[n] ?? "";
-  assert.equal(enabled(at("cylinderLength"), rows, value({})), true, "the class's animation = true");
-  assert.equal(enabled(at("cylinderLength"), rows, value({ animation: "false" })), false);
-  assert.equal(
-    enabled(
-      { ...at("n"), enable: { text: "not animation", expr: { $kind: "unary_op", op: "not", exp: animated.enable } } },
-      rows,
-      value({ animation: "false" }),
-    ),
-    true,
-  );
-});
 
 test("the component dialog: OK writes each changed modifier, × goes back to the class's, the live line merges", () => {
   const now = { n: "{-1, 0, 0}", useAxisFlange: "true", "phi.fixed": "true", "phi.start": "alpha0" };
@@ -445,112 +380,6 @@ test("the Modifiers field: a Real's attributes are checked; final, each, redecla
   );
 });
 
-test("the component dialog evaluates enable = controllerType == …PD or …PID, over enumeration literals and Booleans (#151)", () => {
-  const is = (lit: string, index: number) => ({
-    $kind: "binary_op",
-    lhs: { $kind: "cref", parts: [{ name: "controllerType" }] },
-    op: "==",
-    rhs: { $kind: "enum", name: `Modelica.Blocks.Types.SimpleController.${lit}`, index },
-  });
-  const pid = {
-    name: "Modelica.Blocks.Continuous.LimPID",
-    elements: [
-      {
-        $kind: "component",
-        name: "controllerType",
-        type: {
-          name: "Modelica.Blocks.Types.SimpleController",
-          restriction: "type",
-          elements: [
-            { $kind: "extends", baseClass: "enumeration" },
-            { $kind: "component", name: "PI" },
-            { $kind: "component", name: "PD" },
-            { $kind: "component", name: "PID" },
-          ],
-        },
-        modifiers: "Modelica.Blocks.Types.SimpleController.PID",
-        prefixes: { variability: "parameter" },
-      },
-      {
-        $kind: "component",
-        name: "Td",
-        type: "Real",
-        modifiers: "0.1",
-        prefixes: { variability: "parameter" },
-        annotation: { Dialog: { enable: { $kind: "binary_op", lhs: is("PD", 3), op: "or", rhs: is("PID", 4) } } },
-      },
-      {
-        $kind: "component",
-        name: "withFeedForward",
-        type: "Boolean",
-        modifiers: "false",
-        prefixes: { variability: "parameter" },
-      },
-      {
-        $kind: "component",
-        name: "kFF",
-        type: "Real",
-        modifiers: "1",
-        prefixes: { variability: "parameter" },
-        annotation: {
-          Dialog: {
-            enable: {
-              $kind: "binary_op",
-              lhs: { $kind: "cref", parts: [{ name: "withFeedForward" }] },
-              op: "and",
-              rhs: { $kind: "unary_op", op: "not", exp: is("PI", 2) },
-            },
-          },
-        },
-      },
-    ],
-  } as Inst;
-  const rows = dialogRows(pid),
-    td = rows.find((r) => r.name === "Td")!,
-    kff = rows.find((r) => r.name === "kFF")!;
-  assert.equal(
-    td.enable && td.enable.text,
-    "controllerType == SimpleController.PD or controllerType == SimpleController.PID",
-  );
-  const value = (part: Record<string, string>) => (n: string) => part[n] ?? "";
-  assert.equal(enabled(td, rows, value({})), true, "the class's PID");
-  assert.equal(
-    enabled(td, rows, value({ controllerType: "Modelica.Blocks.Types.SimpleController.PI" })),
-    false,
-    "PI: Td greys",
-  );
-  assert.equal(enabled(td, rows, value({ controllerType: "SimpleController.PD" })), true, "as the text may write it");
-  assert.equal(enabled(kff, rows, value({})), false, "withFeedForward = false");
-  assert.equal(enabled(kff, rows, value({ withFeedForward: "true" })), true);
-  assert.equal(
-    enabled(kff, rows, value({ withFeedForward: "true", controllerType: "Modelica.Blocks.Types.SimpleController.PI" })),
-    false,
-  );
-  // bound to a parameter (controllerType = ctype, withFeedForward = useFF): not evaluated here, so on
-  assert.equal(enabled(td, rows, value({ controllerType: "ctype" })), true);
-  assert.equal(enabled(kff, rows, value({ withFeedForward: "useFF" })), true);
-  assert.equal(
-    enabled(kff, rows, value({ withFeedForward: "useFF", controllerType: "SimpleController.PI" })),
-    false,
-    "and with a false side is false",
-  );
-  // what it can't evaluate (a call, a number) stays on
-  assert.equal(
-    enabled(
-      {
-        ...td,
-        enable: {
-          text: "n > 1",
-          expr: { $kind: "binary_op", lhs: { $kind: "cref", parts: [{ name: "n" }] }, op: ">", rhs: 1 },
-        },
-      },
-      rows,
-      value({}),
-    ),
-    true,
-  );
-});
-
 test("the component dialog's Modifiers field: merged as written, checked before anything is written (gap 07)", () => {
   const names = elementNames(REVOLUTE);
   assert.deepEqual(
@@ -587,22 +416,4 @@ test("the component dialog's Modifiers field: merged as written, checked before 
     "an empty phi() would drop phi's modifier",
   );
   assert.match(parseModifiers("phi + 1", names, "Revolute").error!, /not name\(…\) or name = value/);
-});
-
-test("the Modifiers field's example names a variable, never a connector (#155)", () => {
-  const inertia = {
-    ...INERTIA,
-    elements: [
-      ...INERTIA.elements!,
-      {
-        $kind: "component",
-        name: "flange_a",
-        type: { name: "Modelica.Mechanics.Rotational.Interfaces.Flange_a", restriction: "connector" },
-      },
-    ],
-  } as Inst;
-  const of = (inst: Inst) =>
-    modifierExample({ rows: dialogRows(inst), names: elementNames(inst), tree: elementTree(inst) });
-  assert.equal(of(inertia), "phi(nominal = 0.1)", "every variable on a tab: its start row's");
-  assert.equal(of(REVOLUTE), "phi(nominal = 0.1)", "on no tab");
 });

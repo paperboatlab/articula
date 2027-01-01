@@ -12,7 +12,7 @@ import { indexWords } from "./classIndex.ts";
 import { derivation } from "./extend.ts";
 import { holding, type Parts, readInstalled } from "./found.ts";
 import { MSL } from "./needs.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, type ComponentPortSummary, list, parseValue } from "@paperboatlab/ui/modelica";
 import {
   children,
   flat,
@@ -22,7 +22,6 @@ import {
   searchComponents,
   treeCounts,
   type ComponentCardItem,
-  type ComponentPortSummary,
 } from "./classes.ts";
 
 /** A library class dragged onto the canvas. */

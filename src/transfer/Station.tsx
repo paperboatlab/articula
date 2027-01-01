@@ -4,7 +4,7 @@
 import { SettingsSection, valueText } from "@paperboatlab/ui";
 import type { IconPort } from "@paperboatlab/ui/canvas";
 import { type KeyboardEvent, type PointerEvent as ReactPointer, useEffect, useRef, useState } from "react";
-import { shownUnit } from "../component/dialog.ts";
+import { shownUnit } from "@paperboatlab/ui/modelica";
 import { pinsOf, snapTo5, syncPortsWithEntries } from "../icon/look.ts";
 import { hasBoard, type ModelVar, type StudioApi, type StudioModel } from "../model/types.ts";
 import { belongsTo } from "../simulate/SetupRows.tsx";

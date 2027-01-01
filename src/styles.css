@@ -1524,14 +1524,6 @@ body.dragging-card .library {
 .split.stage-figure.dragging .panel.side {
   transition: none;
 }
-.panel.side.figure.away {
-  border-width: 0;
-  visibility: hidden;
-  transition:
-    width var(--slide),
-    border-width 0s var(--slide-time),
-    visibility 0s var(--slide-time);
-}
 .figure .panel-body {
   display: flex;
   flex-direction: column;

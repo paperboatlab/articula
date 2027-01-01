@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { KNOWN_METADATA } from "@paperboatlab/ui/modelica";
 import {
   categoriesOf,
   domainOf,
-  KNOWN_METADATA,
   makeComponentItem,
   searchComponents,
   packageCounts,

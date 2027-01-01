@@ -1,7 +1,7 @@
 // What a part is, in its library's own words, in the search's line of help: asked as the row is picked, once for each.
 import { useEffect, useState } from "react";
 import type { OmcCalls } from "../omc/omc.ts";
-import { atom, parseValue } from "../omc/parse.ts";
+import { atom, parseValue } from "@paperboatlab/ui/modelica";
 
 const said = new Map<string, string>();
 

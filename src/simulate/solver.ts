@@ -5,7 +5,7 @@
 import { writeStored } from "@paperboatlab/ui";
 import { say } from "../messages.ts";
 import { isOtherFile } from "../omc/omc.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue } from "@paperboatlab/ui/modelica";
 import type { SolverInfo, SolverOptionInfo } from "./SolverSettings.tsx";
 
 export type SolverChoice = {

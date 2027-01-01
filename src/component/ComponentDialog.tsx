@@ -2,19 +2,19 @@
 // Dialog with Tabs and settings sections. Nothing is written until OK: then every change is one edit, one undo step.
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { composing, Dialog, Key, Select, SettingRow, Tabs } from "@paperboatlab/ui";
-import { useStudio } from "../model/types.ts";
 import {
-  classRows,
+  type ClassDialog,
   enabled,
   layout,
   modifierExample,
-  shownUnit,
   modifierParts,
   parseModifiers,
   rgb,
-  type ClassDialog,
   type Row,
-} from "./dialog.ts";
+  shownUnit,
+} from "@paperboatlab/ui/modelica";
+import { useStudio } from "../model/types.ts";
+import { classRows } from "./dialog.ts";
 import { arraysOf } from "../store/plans.ts";
 import "./popover.css";
 import { HELP } from "../shell/docs.ts";

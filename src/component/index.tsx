@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { NumberField, pageZoom, Segmented, useDismiss } from "@paperboatlab/ui";
 import { useStudio } from "../model/types.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, arrayValued, list, parseValue, shownUnit } from "@paperboatlab/ui/modelica";
 import { short } from "../store/looks.ts";
-import { arraysOf, arrayValued } from "../store/plans.ts";
+import { arraysOf } from "../store/plans.ts";
 import {
   bindParamToTopLevel,
   commitParamValue,
@@ -16,7 +16,7 @@ import {
   siNumber,
   VAR_DRAG,
 } from "./popover.ts";
-import { classRows, shownUnit } from "./dialog.ts";
+import { classRows } from "./dialog.ts";
 import { isPinKind, PinsInUse } from "./pins.tsx";
 import "./popover.css";
 

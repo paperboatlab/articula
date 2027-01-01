@@ -20,6 +20,7 @@ import {
   type NodeProps,
   MiniMap,
   Panel,
+  type FitViewOptions,
 } from "@xyflow/react";
 import { Key } from "@paperboatlab/ui";
 import {
@@ -38,6 +39,7 @@ import {
   type NamedConnection,
   type Point as WirePoint,
   type WireOrigin,
+  useFitAfterArrange,
 } from "@paperboatlab/ui/canvas";
 import {
   useCallback,
@@ -322,24 +324,16 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
   // else it is the user's. Asked for as soon as the canvas has the model's nodes, the first is done before they show: a
   // click on a part is where the part stays
   const fit = useRef({ of: "", due: false });
-  // of an Arrange pressed with all of the drawing in view: "asked" once it is written, "built" with nodes made of that
-  const arrangement = useRef<"" | "asked" | "built">("");
-  const allInView = useCallback(() => {
-    const { width, height, transform } = store.getState();
-    const [left, top, zoom] = transform;
-    const box = flow.getNodesBounds(flow.getNodes());
-    const [x, y] = [left + box.x * zoom, top + box.y * zoom];
-    return x >= -1 && y >= -1 && x + box.width * zoom <= width + 1 && y + box.height * zoom <= height + 1;
-  }, [flow, store]);
+  // of an Arrange pressed with all of the drawing in view: what to call once nodes are made of its new places
+  const arranged = useRef<((fit: FitViewOptions) => void) | null>(null);
+  const fitAfterArrange = useFitAfterArrange();
   useEffect(() => {
-    if (arrangement.current === "built") {
-      arrangement.current = "";
-      if (!allInView()) void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 200 });
-    }
+    arranged.current?.({ padding: 0.25, maxZoom: 1 });
+    arranged.current = null;
     if (!fit.current.due || !nodes.length) return;
     fit.current.due = false;
     void flow.fitView({ padding: 0.25, maxZoom: 1 });
-  }, [nodes, flow, allInView]);
+  }, [nodes, flow]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `laid` asks for the nodes where the model has them
   useEffect(() => {
     const wired = new Set(model.connections.flatMap((c) => [c.a, c.b]));
@@ -376,7 +370,6 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
     ]);
     if (fit.current.of !== model.name)
       fit.current = { of: model.name, due: !!(model.components.length || model.diagram?.length) };
-    if (arrangement.current === "asked") arrangement.current = "built";
   }, [model, plates, selection, laid]);
 
   const edges = useMemo<Wire[]>(() => {
@@ -686,10 +679,9 @@ export function Canvas({ api, actions, classes, onOpen, onEdit, front = true }: 
       })),
     });
     if (!plan) return;
-    const whole = allInView();
+    const after = fitAfterArrange();
     void actions.arrange(plan).then(() => {
-      if (!whole) return;
-      arrangement.current = "asked";
+      arranged.current = after;
       relay();
     });
   };

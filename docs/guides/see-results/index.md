@@ -6,9 +6,9 @@ A run leaves a value of every variable at every point in time: of the model's ow
 
 When a result surprises you, the flat model helps: it is the list of all equations that OpenModelica solves, with every part opened up.
 
-![The diagram of a speed controller, a plot of its speed beside it, and the card of the run.](../../shots/articula-see-results-plot-light.webp)
+![The diagram of a speed controller, a plot of its set point and speed beside it, and the card of the run.](../../shots/articula-see-results-plot-light.webp)
 
-*A speed controller: the diagram, and the speed, which settles at its set point of 10 rad/s.*
+*A speed controller: the diagram, and the speed that follows its set point.*
 
 ## Topics
 

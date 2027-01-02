@@ -23,7 +23,8 @@ export function useFollowTree(
     const look = async () => {
       if (document.visibilityState !== "visible") return;
       const began = performance.now();
-      const next = await omc.op<Workspace>("tree").catch(() => null); // unread: the rail keeps what it shows
+      // aside while omc works: a file saved during a run shows then (#1064). Unread: the rail keeps what it shows
+      const next = await omc.read<Workspace>("tree").catch(() => null);
       [took, before] = [performance.now() - began, took];
       // the same folder again leaves the rail alone
       if (live && next) setWorkspace((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));

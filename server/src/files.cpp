@@ -1156,6 +1156,49 @@ json op_catch_up(Omc& omc, const json& in) {
   return omc.edits(file).text == edits.text && omc.changed_outside(file) ? unread(true) : is("read");
 }
 
+namespace {
+
+// The Text view's typed text (`content`) into `file`, over the `base` it was typed over, by `write`. A file that says
+// something else by now was written by another view or program, and writing over it would take that back (#418).
+void write_typed(const json& in, const fs::path& file, bool there,
+                 const std::function<bool(const std::function<bool()>&)>& write) {
+  const bool based = in.contains("base") && in["base"].is_string();
+  std::optional<std::string> was;
+  if (based && there) was = read_whole(file);
+  if (was && as_utf8(*was) != in["base"].get<std::string>())
+    throw say("articula.msg.changed-on-disk", {{"path", file.string()}});
+  if (!there) fs::create_directories(fs::absolute(file).parent_path());
+  const auto text = in["content"].get<std::string>();
+  if (!write([&] { return based ? write_over(file, was, text) : (write_file(file, text), true); }))
+    throw say("articula.msg.changed-on-disk", {{"path", file.string()}});
+}
+
+}  // namespace
+
+// The Text view's save while a run or an export holds omc (#1064): the disk alone, so it is answered meanwhile, and omc
+// reads the file afterwards. {written: false} where nothing holds omc, or for a Save as out of the open folder, which
+// only omc can judge: `save` writes it then.
+json op_save_typed(const json& in) {
+  const std::string name = in.value("file", "");
+  const bool save_as = in.value("save_as", false);
+  if (!server_state().stops.any() || name.empty() || !in.contains("content") || !in["content"].is_string())
+    return {{"written", false}};
+  const fs::path file = fs::absolute(name);
+  const fs::path root = workspace_root();
+  if (root.empty() || file.extension() != ".mo" || (save_as && !at_or_inside(real_path(file), real_path(root))))
+    return {{"written", false}};
+  refuse_in_example(file);
+  std::error_code ec;
+  refuse_outside_workspace(fs::is_symlink(file, ec) ? real_path(file) : file);
+  const bool there = fs::exists(file, ec);
+  const bool again = in.contains("base") && in["base"].is_null();
+  if (!there && !again && !save_as) throw say("articula.msg.file-removed", {{"path", name}});
+  write_typed(in, file, there, [](const std::function<bool()>& write) { return write(); });
+  const std::lock_guard lock(server_state().typed.mutex);
+  server_state().typed.files[file] = in["content"].get<std::string>();
+  return {{"written", true}};
+}
+
 json op_save(Omc& omc, const json& in) {
   const std::string model = user_model(in);
   std::string file = in.value("file", "");
@@ -1192,16 +1235,7 @@ json op_save(Omc& omc, const json& in) {
   json out{{"file", file}};
   if (!there) out["made"] = true;
   if (content) {
-    // A file that says something else by now was written by another view or program, and writing over it would take
-    // that back (#418).
-    std::optional<std::string> was;
-    if (based && there) was = read_whole(file);
-    if (was && as_utf8(*was) != in["base"].get<std::string>())
-      throw say("articula.msg.changed-on-disk", {{"path", file}});
-    if (!there) fs::create_directories(fs::absolute(file).parent_path());
-    const auto text = in["content"].get<std::string>();
-    if (!omc.saves(of, false, [&] { return based ? write_over(file, was, text) : (write_file(file, text), true); }))
-      throw say("articula.msg.changed-on-disk", {{"path", file}});
+    write_typed(in, file, there, [&](const std::function<bool()>& write) { return omc.saves(of, false, write); });
   } else if (!in_place) {
     // Save as: omc's save() only writes the class's own file, so the server writes the new one
     // (it may be outside the workspace omc sees: a hub's folder).

@@ -335,6 +335,61 @@ TEST_CASE("A run the person asks for allows the folder's code", "[articula][omc]
   CHECK(held(omc)["held"] == true);
 }
 
+// save_typed writes without omc while a run holds it (#1064): what is saved then is the window's own, as any save is.
+TEST_CASE("Code allowed as a run began stays allowed with what is saved while it goes", "[articula][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const Fresh f("saved-while-running");
+  const fs::path file = f.dir / "Rig" / "package.mo";
+  // a function that runs as omc reads the model, and one that makes the run last some seconds
+  const std::string text = R"(package Rig
+  function Read
+    output Integer n;
+    external "C" n = system("touch ran") annotation(Include="#include <stdlib.h>");
+  end Read;
+  function busy
+    input Real t;
+    output Real y;
+  protected
+    Real s = 0;
+  algorithm
+    for i in 1:3000000 loop
+      s := s + sin(i * t);
+    end for;
+    y := s * 1e-7;
+  end busy;
+  model M
+    Real y[Read() + 1] = {1};
+    Real x(start = 0, fixed = true);
+  equation
+    der(x) = busy(time) - x;
+  end M;
+end Rig;
+)";
+  put(file, text);
+  mo::Omc omc(mo::Omc::Options{.project = f.dir});
+  open(omc, f.dir, file);
+  std::promise<void> began;
+  std::atomic<bool> told = false, over = false;
+  const mo::Session session{[&](const std::string& push) {
+    const bool goes =
+        push.find("\"compiling\"") != std::string::npos || push.find("\"simulating\"") != std::string::npos;
+    if (goes && !told.exchange(true)) began.set_value();
+  }};
+  std::jthread run([&] {
+    op(omc, {{"id", 1}, {"op", "simulate"}, {"model", "Rig.M"}, {"stop", 200.0}, {"intervals", 20}}, session);
+    over = true;
+  });
+  REQUIRE(began.get_future().wait_for(std::chrono::minutes(5)) == std::future_status::ready);
+  const json saved = ask(
+      omc,
+      {{"op", "save_typed"}, {"file", file.string()}, {"content", text + "// typed during the run\n"}, {"base", text}});
+  CHECK_FALSE(over);
+  REQUIRE(saved["result"]["written"] == true);
+  run.join();
+  CHECK(held(omc)["held"] == false);
+  CHECK(read_model(omc, "Rig.M")["ok"] == true);
+}
+
 TEST_CASE("A file the code takes in by another name is part of it", "[articula][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const Fresh f("included");

@@ -312,8 +312,17 @@ export function useStudioCommands(o: StudioCommandsOf) {
             } catch (e) {
               return fail(e as Error, "articula.msg.not-saved");
             }
+            // what is typed while it is made goes into the model that shows, before that one goes (#1064)
+            const letGo = () =>
+              saveCurrent().then(
+                () => true,
+                (e: Error) => {
+                  fail(e, "articula.msg.not-saved");
+                  return false;
+                },
+              );
             await actions
-              .newModel(name.endsWith(".mo") ? name : `${name}.mo`)
+              .newModel(name.endsWith(".mo") ? name : `${name}.mo`, undefined, letGo)
               .catch((e) => fail(e, "articula.msg.model-not-made"));
             await readPlace();
             refreshWorkspace();

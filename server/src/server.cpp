@@ -557,6 +557,7 @@ const std::map<std::string, Op>& ops() {
       {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
       {"read_file", {.run = route(op_read_file), .disk_only = true}},
       {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
+      {"save_typed", {.run = route(op_save_typed), .disk_only = true}},
       {"prepare_save", {.run = route(op_prepare_save), .disk_only = false}},
       {"save_prepared", {.run = route(op_save_prepared), .disk_only = true}},
       {"saved_prepared", {.run = route(op_saved_prepared), .disk_only = false}},
@@ -672,6 +673,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   auto& switching = server_state().workspace.moving;
   std::unique_lock<std::shared_mutex> alone(switching, std::defer_lock);
   std::shared_lock<std::shared_mutex> staying(switching, std::defer_lock);
+  // An open waits for the run or export that holds omc before it holds the folder: it would keep every other request
+  // waiting that long, a window's save of its text too (#1064).
+  if (op == "open" && server_state().stops.any()) omc.alone();
   if (entry && entry->moves) alone.lock();
   else if (!entry || !(entry->anywhere || entry->runs)) staying.lock();
   // A page names the folder or hub it is on (`workspace`: its root, "" on the Start page): for another than the open

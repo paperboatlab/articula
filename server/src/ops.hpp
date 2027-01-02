@@ -174,6 +174,7 @@ json op_config();
 json op_read_file(Omc& omc, const json& in);
 json op_move_class(const json& in);
 json op_save(Omc& omc, const json& in);
+json op_save_typed(const json& in);  // the Text view's save while a run holds omc: the disk alone
 json op_prepare_save(Omc& omc, const json& in);
 json op_save_prepared(const json& in);
 json op_saved_prepared(Omc& omc, const json& in);

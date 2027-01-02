@@ -193,6 +193,7 @@ const std::map<std::string, std::set<std::string>> kOps = {
       "prepare_save",
       "recent_forget",
       "save_prepared",
+      "save_typed",
       "saved_prepared",
       "sessions",
       "settings_write"}},

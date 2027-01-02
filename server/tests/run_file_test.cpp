@@ -545,6 +545,95 @@ TEST_CASE("the results file of a run of a million rows and a hundred variables",
   CHECK(home.results(true).empty());
 }
 
+// A save of the Text view while a run holds omc is written at once, and the run keeps the text it was made from (#1064).
+TEST_CASE("text saved while a run goes is in its file at once, and none of the run's", "[run-file][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  const fs::path dir = fs::temp_directory_path() / ("articula-run-saved-" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "Busy.mo";
+  // a run of some seconds: the function is called at each step
+  const std::string before = R"(model Busy
+  function busy
+    input Real t;
+    output Real y;
+  protected
+    Real s = 0;
+  algorithm
+    for i in 1:3000000 loop
+      s := s + sin(i * t);
+    end for;
+    y := s * 1e-7;
+  end busy;
+  Real x(start = 0, fixed = true);
+equation
+  der(x) = busy(time) - x;
+end Busy;
+)";
+  std::ofstream(file) << before;
+  const auto text = [&] {
+    std::ifstream in(file);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  std::vector<mo::RunFile> written;
+  std::mutex mutex;
+  mo::server_state().kept.write = [&](const std::string&, const mo::RunFile& run, const mo::Values&,
+                                      const std::function<bool()>&) -> std::optional<fs::path> {
+    const std::lock_guard lock(mutex);
+    written.push_back(run);
+    return std::nullopt;
+  };
+  {
+    mo::Omc omc(mo::Omc::Options{.project = dir});
+    std::promise<void> began;
+    std::atomic<bool> told = false;
+    // the run's own progress: it has read the model by then, and holds omc
+    const mo::Session session{[&](const std::string& push) {
+                                const bool goes = push.find("\"compiling\"") != std::string::npos ||
+                                                  push.find("\"simulating\"") != std::string::npos;
+                                if (goes && !told.exchange(true)) began.set_value();
+                              },
+                              file};
+    REQUIRE(op(omc, {{"id", 1}, {"op", "open_folder"}, {"path", dir.string()}})["ok"] == true);
+    REQUIRE(op(omc, {{"id", 2}, {"op", "open"}, {"file", file.string()}}, session)["ok"] == true);
+    const auto save = [&](const std::string& content, const std::string& base) {
+      return op(omc, {{"id", 3}, {"op", "save_typed"}, {"file", file.string()}, {"content", content}, {"base", base}});
+    };
+    // with nothing holding omc, `save` writes it: nothing is written here
+    CHECK(save(before + "// idle\n", before)["result"]["written"] == false);
+    CHECK(text() == before);
+
+    std::atomic<bool> over = false;
+    json sim;
+    std::jthread run([&] {
+      sim = op(omc, {{"id", 4}, {"op", "simulate"}, {"model", "Busy"}, {"stop", 200.0}, {"intervals", 20}}, session);
+      over = true;
+    });
+    REQUIRE(began.get_future().wait_for(std::chrono::minutes(5)) == std::future_status::ready);
+    // another window opens the file meanwhile, which waits for omc: it keeps no save waiting
+    std::jthread second([&] { op(omc, {{"id", 5}, {"op", "open"}, {"file", file.string()}}); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    const std::string typed = before + "// typed during the run\n";
+    const json saved = save(typed, before);
+    CHECK_FALSE(over);  // answered while the run still goes
+    CHECK(saved["result"]["written"] == true);
+    CHECK(text() == typed);
+    // over another text than the file's: said, and not written
+    CHECK(save(before + "// other\n", before)["msg"] == "articula.msg.changed-on-disk");
+    CHECK(text() == typed);
+    run.join();
+    INFO(sim.dump().substr(0, 2000));
+    REQUIRE(sim["ok"] == true);
+  }
+  mo::server_state().kept.written();
+  mo::server_state().kept.write = nullptr;
+  mo::server_state().kept.clear();
+  mo::server_state().workspace.place = {};
+  REQUIRE(written.size() == 1);
+  REQUIRE(written[0].facts.sources.size() == 1);
+  CHECK(written[0].facts.sources[0].second == before);  // the model as it was when the run began
+  fs::remove_all(dir);
+}
+
 TEST_CASE("a run of omc says what its results file holds beside", "[run-file][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   const fs::path dir = fs::temp_directory_path() / ("articula-run-facts-" + std::to_string(::getpid()));

@@ -80,13 +80,10 @@ The block of such a station has a port for each pin that is in use, under the bo
 | --- | --- |
 | A wired pin that drives: **PWM output** or **Digital output** | An input with the pin's name |
 | A wired pin that reads: **Analog input**, **Digital input** or **Digital input with pull-up** | An output with the pin's name |
-| The pin of a servo | An input for its angle, in degrees |
-| The first pin of an encoder | An output with its speed, in rad/s |
-| The trigger pin of a distance sensor | An output with its distance, in metres |
 
-What a wired pin does is set on the [[guides/run/drive-inputs#try-a-boards-pins|board's card]]. Simplicial draws the wired pins first on the block and, below a line, the other ports: those of a servo, an encoder or a distance sensor, and the model's own inputs and outputs. Inputs are at the left and outputs at the right, wherever the icon of the model has them. The flow that the station opens with has nothing on the wired pins, so they stay off until you wire them.
+What a wired pin does is set on the [[guides/run/drive-inputs#try-a-boards-pins|board's card]]. Simplicial draws the wired pins first on the block and, below a line, the model's own inputs and outputs. Inputs are at the left and outputs at the right, wherever the icon of the model has them. The flow that the station opens with puts a Graph on each output and nothing on a pin that is an input, so such a pin stays off until you wire it.
 
-The board and the parts on its pins must stand in the model itself. A model has one board, and each pin does one thing: it is wired, or one part names it. Else the export says what is in the way, such as *pin D2 is wired and also set in encoder: use it one way*, and writes no file.
+The board has to stand in the model itself, not inside a part, and a model has one board. A model that already has an input or an output with the name of a wired pin, such as `D9`, is refused too. The export says what is in the way and writes no file.
 
 ## Library parts in a station
 

@@ -71,7 +71,7 @@ What you can't do is grey and says why, or says so when you press it. Your setti
 | Problem | Cause and fix |
 | --- | --- |
 | *The host hasn't let you run code in this hub. Ask the host to allow it.* | The host gives you **Edit and run code** [under **People**](pb:paperboat/guides/hubs/invite#what-a-guest-may-do). |
-| *Access ended. Copy what you need, then sign in again.* | Your sign-in has ended: with a developer code it lasts a week, and no longer than the host shares the hub. Sign in again in another tab. When you come back to this one, the text goes on with what you typed. |
+| *Access ended. Copy what you need, then sign in again.* | Your sign-in has ended: with a developer code it lasts a week, and no longer than the host shares the hub. A window says so too: press **Sign in, in a new tab** there. When you come back to this tab, the text goes on with what you typed. |
 | *Taken out of this hub* | The host has removed you, and the window says who. Copy what you need. To come in again, ask for a new link. |
 | *The hub is joining again* when you press {kbd}`Ctrl S` | The connection broke and is coming back. Wait a moment, and save again. |
 | A file can't be changed | It belongs to a package of the hub, and only the host changes those. |

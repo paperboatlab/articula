@@ -40,11 +40,13 @@ A Boolean input is always true, always false, or true from a time on.
 
 The signals belong to the open window, not to the model. Nobody else sees them, and when you open the window again, they are gone. For a signal that belongs to the model, place a source from `Modelica.Blocks.Sources` on the diagram and wire it to the input of the part. To drive a model with values that you measured, [[guides/share/import-data|import a data table]].
 
+Every input of the model has such a row: a connector such as `RealInput`, a plain `input Real u`, and one that the model inherits.
+
 An input can be optional, declared with an `if` at its end, such as `RealInput v if useV`. While its condition is false, the model has no such input, and it has no row here. Its signal is kept for the day it comes back.
 
 ## Try a board's pins
 
-A model can have a board in it, such as an Arduino Uno from the package `arduino` (`paperboat package install arduino`). Each pin of the board that a wire reaches does one thing. Click the board, and choose it for each pin under **Pins in use**:
+A model can have a board in it, such as an Arduino Uno from the package `arduino` (`paperboat package install arduino`). Each pin of the board that a wire reaches does one thing. Click the board, and choose it for each pin under **Pins in use**, where each choice has a small drawing. On the diagram, such a pin is an arrow: into the board where it reads, and out of it where it drives.
 
 | The pin is | In a run of Articula |
 | --- | --- |
@@ -54,24 +56,24 @@ A model can have a board in it, such as an Arduino Uno from the package `arduino
 | **Digital input** | A result with the pin's name: 1 while the pin is high |
 | **Digital input with pull-up** | The same, with the board's pull-up on: 1 until a switch to ground closes, then 0. A flow in Simplicial gets 1 while the switch is closed |
 
-The list of a pin offers what that pin can do. A pin that you don't set reads a voltage if it is an analog pin, drives if it is a PWM pin, and else reads a level. A row starts at 0, which holds the pin low. A servo has a row too, which takes its angle in degrees.
+The list of a pin offers what that pin can do. A pin that you don't set reads a voltage if it is an analog pin, drives if it is a PWM pin, and else reads a level. A row starts at 0, which holds the pin low. The rest of a rig, such as a motor, its switches and its sensors, you build around the board from parts of the Modelica Standard Library. `PaperboatHardware` holds boards only: a model that names another part of it, such as `PaperboatHardware.Parts.Driver`, doesn't check until you build that part yourself.
 
-A **PWM output** switches on and off as often as the board's file says for the pin, as the real board does, so a motor on a bridge of switches follows the share. The run records a point at each switching, so a long run takes longer and its results are larger. Where the file doesn't say how often, the pin gives its mean voltage all the time, which a bridge of switches takes as off up to half and as full above it.
+A **PWM output** switches on and off as often as the board's file says for the pin, as the real board does, so a motor behind a switch follows the share. The run records a point at each switching, so a long run takes longer and its results are larger. Where the file doesn't say how often, the pin gives its mean voltage all the time, which a bridge of switches takes as off up to half and as full above it.
 
-The package brings an example, a motor with a gear on pin D9. Copy it into the folder you are in:
+The package brings an example: a small motor with a propeller, which two pins, `D9` and `D10`, drive through two switches. A potentiometer on `A0` asks for a current, and a sensor on `A1` measures it. Copy it into the folder you are in:
 
 ```sh
 paperboat example copy arduino/motor-rig --to .
 ```
 
-1. Open the folder `motor-rig`. The board (1) drives the motor through the wire at D9 (2), and the row `D9` (3) stands at 0.
-2. Type `1` into the row and press {kbd}`Ctrl R`.
+1. Open the folder `motor-rig` and the model `MotorRig`. The board (1) drives the motor from `D9` (2) and `D10`. Under **Inputs** stand the rows `D9` (3) and `D10`, and `angle` and `load`, which are inputs of the model.
+2. Type `1` into the row `D9` and press {kbd}`Ctrl R`.
 
-The motor turns, and its speed, `load.w`, reaches about 18 rad/s.
+The propeller turns, and its speed, `speed`, reaches about 385 rad/s. With `0.5` in the row it reaches about 240 rad/s.
 
-![A diagram of an Arduino board wired to a motor, beside a plot of a speed that rises and the input row D9.](../../shots/articula-drive-inputs-rig-light.webp)
+![A diagram of a motor rig with an Arduino board, beside a plot of a speed that rises and the input row D9.](../../shots/articula-drive-inputs-rig-light.webp)
 
-*Pin D9 at 1: the motor turns up to 18 rad/s.*
+*Pin D9 at 1: the propeller turns up to 385 rad/s.*
 
 Only a board that stands in the model itself has rows, not one inside a part. A [[guides/share/export-a-station#export-a-model-with-a-board|station]] of the model has the same pins on its block.
 

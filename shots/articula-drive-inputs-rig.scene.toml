@@ -1,7 +1,7 @@
 version = 1
 app = "articula"
 name = "articula-drive-inputs-rig"
-size = [1440, 700]
+size = [1840, 760]
 
 [open]
 launch = "articula"
@@ -39,10 +39,16 @@ eval = "new Promise((ok) => { const t = setInterval(() => { const f = document.q
 sleep = 3
 
 [[step]]
-eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const add = document.querySelector('.run-plot .chip.add'); add.click(); await s(); const picker = document.querySelector('[aria-label=\"Variables of the plot\"]'); const input = picker.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const names = () => [...document.querySelectorAll('.run-plot .chip b')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...names()])]) { await set(n); const box = picker.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); add.click(); await s(); if (names().sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + names().join()); })(['load.w'])"
+eval = "(async (want) => { const s = () => new Promise((ok) => setTimeout(ok, 900)); const add = document.querySelector('.run-plot .chip.add'); add.click(); await s(); const picker = document.querySelector('[aria-label=\"Variables of the plot\"]'); const input = picker.querySelector('input[placeholder^=\"Filter\"]'); const set = async (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); await s(); }; const names = () => [...document.querySelectorAll('.run-plot .chip b')].map((b) => b.textContent.trim()); for (const n of [...new Set([...want, ...names()])]) { await set(n); const box = picker.querySelector('.vars-list label[title=\"' + n + '\"] input'); if (!box) throw new Error('no variable ' + n); if (box.checked !== want.includes(n)) box.click(); await s(); } await set(''); add.click(); await s(); if (names().sort().join() !== [...want].sort().join()) throw new Error('plotted: ' + names().join()); })(['speed'])"
 
 [[step]]
 sleep = 5
+
+[[step]]
+click = { label = "Hide motor-rig" }
+
+[[step]]
+sleep = 2
 
 [[step]]
 click = { label = "Fit to view" }
@@ -70,8 +76,8 @@ kind = "number"
 n = 2
 on = { css = '.react-flow__node[data-id="uno"]' }
 place = "top"
-dx = 48
-dy = -29
+dx = 115
+dy = -18
 
 [[mark]]
 kind = "number"

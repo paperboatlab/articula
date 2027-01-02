@@ -236,7 +236,7 @@ The panel at the right has two sides, and the switch at its head goes from one t
 | In the panel | What it does |
 | --- | --- |
 | **Simulate**, **Variables** (1) | Switches between the two sides |
-| **Inputs** | One row for each input of the model: its name, the kind of its signal and its value. A step and a ramp ask for a time below, a sine for a frequency. A model with a board also has a row for [[guides/run/drive-inputs#try-a-boards-pins\|each of its pins that the run drives]] |
+| **Inputs** | One row for each input of the model, also a plain `input Real` and one that the model inherits: its name, the kind of its signal and its value. A step and a ramp ask for a time below, a sine for a frequency. A model with a board also has a row for [[guides/run/drive-inputs#try-a-boards-pins\|each of its pins that the run drives]] |
 | **Parameters** (2) | One row for each number at the top of the model: its name, the part that it is given to, and the value that the next run takes. The heading counts the values that differ from those of the run you see |
 | A changed row (3) | The value of the run you see is struck through, beside the new one. When you have typed a value, a right click on the row, or the {kbd}`Menu` key in its field, offers **Keep in model** and **The model's …** |
 | The name of a model (4) | Folds its runs away. The × beside it deletes all of them that aren't pinned |
@@ -405,7 +405,7 @@ Task: [[guides/write/use-a-library-class|Start from a library class]].
 
 ## A part's parameters
 
-A double click on a part opens all its parameters, in the tabs and groups that the authors of its class chose. A single click opens its card. A board's card also has **Pins in use**, where you [[guides/run/drive-inputs#try-a-boards-pins|choose what each wired pin does]].
+A double click on a part opens all its parameters, in the tabs and groups that the authors of its class chose. A single click opens its card. A board's card also has **Pins in use**, where you [[guides/run/drive-inputs#try-a-boards-pins|choose what each wired pin does]]. On the diagram such a pin is an arrow that says which way it goes.
 
 ![The dialog of an inertia with its moment of inertia and the start values of its angle and speed.](../shots/articula-set-parameters-dialog-light.webp)
 
@@ -566,6 +566,12 @@ When the file of the open model goes to the trash, or another program removes it
 
 Comes when you choose an example of a package that you don't have. It lists what the package brings. **Install and open** gets the package and then opens the example.
 
+## Update Articula
+
+Comes when an example, or a library that a model uses, needs a newer Articula. **Update and open** saves your work, closes Articula, updates it and opens it again where you were. Before that, the question says what would end: a run that is still going, and how many people are in a hub that you share. If the update fails, the version you had opens again.
+
+Two other keys can stand there. **Update Paperboat** comes when the new Articula needs a newer Paperboat first. **Open Launcher** comes when Paperboat can't close Articula and open it again for you: close Articula and update it in the Launcher. A guest of a shared hub has none of these keys. [Update Paperboat and the apps](pb:paperboat/guides/install/update) in the Paperboat guide has more.
+
 ## Install the Modelica Standard Library
 
 Comes once, at the first start. **Install** gets the Modelica Standard Library, **Not now** goes on without it. When you have a copy from somewhere else, the question is whether to put the one of the index in its place: **Replace** or **Keep mine**.
@@ -576,7 +582,7 @@ Task: [[guides/organise/manage-libraries|Install Modelica libraries]].
 
 {kbd}`Alt A` lists the other apps that run on this folder or hub, and the files opened in it last. Choose one, and it comes to this window; {kbd}`Alt Left` goes back.
 
-[Switch to another app](pb:paperboat/guides/organise/switch-app) in the Paperboat guide has more.
+The app you switched away from stays for the minutes set in Paperboat, and as long as a run goes in it. [Switch to another app](pb:paperboat/guides/organise/switch-app) in the Paperboat guide has more.
 
 ## Articula stopped
 

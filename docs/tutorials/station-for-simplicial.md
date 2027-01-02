@@ -62,7 +62,7 @@ Articula writes the equations as a program and packs it into the file `stations/
 
 1. In **Files**, open the folder `stations` and click `tank.pst`. A card opens over the model.
 2. Press **Open in Simplicial**. The window turns into Simplicial and stays in the same folder; {kbd}`Alt Left` takes you back.
-3. Press **New blank flow**.
+3. Press **New flow**.
 
 The new flow already holds your first test: a Step on the input of the tank, and a Graph of its level. It needs the same numbers as before.
 

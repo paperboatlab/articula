@@ -30,6 +30,8 @@ You seldom lose work by forgetting it. Articula also saves the model when you go
 
 If you close Articula's window before some of your typing or drawing is saved, it asks *Save changes to Coffee.mo?*, with **Save**, **Don't save** and **Cancel**. For more than one file the title gives their number, and their names stand below it. When a file can't be written, the window stays open and the question says why. When Articula runs in a tab of a browser, the browser shows a warning of its own, which names no file.
 
+When you close the last window on a folder or a hub, Articula ends, with all that it started. If you have unsaved changes and something still runs, one question covers both. An Articula that you started in a terminal goes on until you stop it there. [See and stop what runs](pb:paperboat/guides/launcher/sessions#close-the-last-window) in the Paperboat guide has more.
+
 {menu}`File > Save as…` ({kbd}`Ctrl Shift S`) writes the model under another name and goes on with the new file.
 
 ## When another program changes the file

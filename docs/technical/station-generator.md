@@ -86,9 +86,11 @@ For a model with a board, the generator first wraps it in a class with a port at
 | `digital_in` | Output | 1 above half the board's voltage |
 | `pullup_in` | Output | The same, with the pull-up on |
 
-Without a setting, an analog pin is `analog_in`, a PWM pin `pwm_out` and any other `digital_in`. The servo, encoder and distance sensor parts give their ports from the pins that are set in their cards. `server/src/rig.cpp` says which port each pin gets.
+Without a setting, an analog pin is `analog_in`, a PWM pin `pwm_out` and any other `digital_in`. `server/src/rig.cpp` says which port each pin gets. `PaperboatHardware` holds boards only, so all else in a rig is ordinary Modelica.
 
-The port of a wired pin says its kind, as `pin` in the description of the block and in `model.json`, so Simplicial knows which pins the station uses. A station with such a port asks in `station.toml` and `CMakeLists.txt` for an engine of Simplicial that knows pins. Its block draws the wired pins first, hollow, then a line and the other ports, each with its name. The flow that the station opens with wires nothing to the pins.
+The port of a wired pin says its kind, as `pin` in the description of the block and in `model.json`, so Simplicial knows which pins the station uses. A station with such a port asks in `station.toml` and `CMakeLists.txt` for an engine of Simplicial that knows pins. Its block draws the wired pins first, hollow, then a line and the other ports, each with its name. The flow that the station opens with wires nothing to a pin that is an input.
+
+A rig with states reads its pins as a board does, from what drove them in the step before. So a loop through a controller is never an algebraic one. An input of the model that an output reads directly is still read in its own step, and so from t = 0.
 
 A PWM output switches. `server/modelica/PaperboatHardware/package.mo` turns the pin on at the start of each period and off after its share of it, at the frequency that the board file gives for the pin in `pwm_hz`, as `analogWrite` does. Each switching is an [event](#events). Without `pwm_hz` the pin gives the mean voltage.
 

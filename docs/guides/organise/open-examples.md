@@ -24,7 +24,7 @@ Press the key at the right of the line *This example is read-only. Copy it to ma
 
 ## Get more examples
 
-The Modelica Standard Library has examples of its own, which you [[guides/write/use-a-library-class#open-an-example-of-the-standard-library|open from the Library]]. Packages of other people bring examples too. {kbd}`Ctrl K` lists those you don't have under **Examples in packages to install**. When you choose one, Articula shows what its package adds, and **Install and open** gets it.
+The Modelica Standard Library has examples of its own, which you [[guides/write/use-a-library-class#open-an-example-of-the-standard-library|open from the Library]]. Packages of other people bring examples too. {kbd}`Ctrl K` lists those you don't have under **Examples in packages to install**. When you choose one, Articula shows what its package adds, and **Install and open** gets it. An example that needs a newer Articula offers [[reference/interface#update-articula|Update and open]].
 
 ## Troubleshooting
 

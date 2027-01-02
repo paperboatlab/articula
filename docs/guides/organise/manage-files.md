@@ -56,7 +56,7 @@ A model is the exception: `Tank.mo` and `Tank 2.mo` would both hold `model Tank`
 | *Nothing is renamed: Plant.mo can't be changed, as it has a mistake in it* | Every model that uses the class is renamed, or none. Mend that file, or make it writable, and rename again. |
 | *Nothing is renamed: there are more than 20,000 model files here, too many to look through* | Open the folder that holds the models you work on, and rename there. |
 | A row has no **Rename…** or **Move to trash** | The folder is an example, which is read-only. [[guides/organise/open-examples\|Copy it]] to change it. |
-| *Couldn't add …* | The message says why. A file can have 2 GiB at most, so copy a larger one with your file manager. Nothing goes into `.git`, `.paperboat` or `.articula`, and a guest of a shared hub can't add to its packages, or a name that begins with a dot. |
+| *Couldn't add …* | The message says why. A file over 2 GiB is refused at once: copy such a file with your file manager. Nothing goes into `.git`, `.paperboat` or `.articula`, and a guest of a shared hub can't add to its packages, or a name that begins with a dot. |
 | Nothing lights up under what you drag | The folder is an example, which is read-only. |
 | A class isn't in the trash any more | It was there for longer than the 30 days of a folder, or the time that the hub's settings give. Or somebody emptied the trash. |
 

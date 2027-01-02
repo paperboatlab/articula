@@ -17,7 +17,7 @@ The example is the tank of [[guides/write/choose-the-interface|Choose inputs and
 
 Articula translates the equations to C++ and has them built in a container. For the tank this takes about ten seconds on a computer with 20 cores, and longer for a large model or one with moving bodies. The very first export on a computer also downloads the image that builds stations, which takes some minutes. [[guides/see-results/shape-from-a-file|Shapes from files]] go into the station too. Then a message names the file, `stations/tank.pst` in your folder, and says which parameters of the model [[reference/export-station#what-arrives-in-simplicial|became no property]], if there are any. **Stop** in the dialog ends an export that you don't want to wait for.
 
-To open it, click the file in **Files** and press **Open in Simplicial**. The window turns into Simplicial, in the same folder. There, press **New blank flow**. The flow starts with a test that is ready to run: a Step on the input `q_in`, the tank, and a Graph of its level `h`.
+To open it, click the file in **Files** and press **Open in Simplicial**. The window turns into Simplicial, in the same folder. There, press **New flow**. The flow starts with a test that is ready to run: a Step on the input `q_in`, the tank, and a Graph of its level `h`.
 
 The parameters `A` and `k` are properties of the tank on the Station page, and so is `h_start`, the level at the start. You can change them there without a new export. [[tutorials/station-for-simplicial|Control a model in Simplicial]] goes on from here and builds a controller around the tank.
 

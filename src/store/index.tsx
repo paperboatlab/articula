@@ -317,7 +317,8 @@ export type Actions = {
    *  opening makes is refused and left to the line above the diagram. One that is gone is refused with
    *  `articula.msg.file-removed`, and written again with `base` null, once the person was asked. */
   save(file?: string, asked?: boolean, base?: string | null): Promise<void>;
-  saveAs(file: string): Promise<void>;
+  /** Whether the window is on the new file already: written while a run held omc, which reads it later (#1064). */
+  saveAs(file: string): Promise<boolean>;
   /** The shown model's file isn't in its place: what was last read stays, and every change is refused. */
   gone: Gone | null;
   /** What this window's own saves from outside the Text view wrote into `file` since this was last asked: its text
@@ -331,8 +332,10 @@ export type Actions = {
   bringBack(): Promise<void>;
   /** The text to keep of a file that is gone: as it was last read, with what is unsaved here. */
   lastText(): string;
-  /** A fresh model; a bare name lands in the workspace (none: Articula's own folder). */
-  newModel(name: string, file?: string): Promise<void>;
+  /** A fresh model; a bare name lands in the workspace (none: Articula's own folder). `letGo`: asked once it is made,
+   *  as the model that shows still takes changes till then (a run may hold omc for minutes); false, and that one
+   *  stays. */
+  newModel(name: string, file?: string, letGo?: () => Promise<boolean>): Promise<void>;
   /** `onStep`: what the open waits on (omc's session, the MSL, the file, the parts read so far), for the page to say.
    *  `letGo`: asked once the file is read, as the model before still takes changes till then; false, and that one stays.
    *  Answers whether the file shows. */
@@ -410,7 +413,7 @@ export type Actions = {
    *  from; a file that says something else by now isn't written (`articula.msg.changed-on-disk`), nor one that is gone
    *  (`articula.msg.file-removed`) but with null, once the person was asked. `as` (Save as): into that file instead, the
    *  model's own left as it is; refused while another view has unsaved edits. */
-  saveText(text: string, base: string | null, as?: string): Promise<void>;
+  saveText(text: string, base: string | null, as?: string, unread?: (e: Error) => void): Promise<void>;
   loadLibrary(lib: string, version?: string): Promise<void>;
   /** The installed boards' parts are other ones (a toolkit installed, updated or removed): what shows of them is read
    *  again. */
@@ -564,6 +567,9 @@ export function useStudioStore(
   const ownWrites = useRef<(Wrote & { file: string })[]>([]); // what saves here wrote that Text hasn't taken in
   const editing = useRef<Ahead | null>(null); // of the job that changes the model now
   const lastChange = useRef<Ahead | null>(null); // of the last one asked for, which may wait its turn
+  /** What a save of the diagram's unsaved changes would write, worked out as a run began: a save asked for while it
+   *  goes writes that, as omc is the run's till it ends (#1064). */
+  const heldForRun = useRef<{ of: Of; token: Promise<string> } | null>(null);
   const readTook = useRef(new Map<string, number>()); // the last reading of each model, in ms
   /** The model's text after the last of them. */
   const changed = useRef<string | null>(null);
@@ -1398,6 +1404,46 @@ export function useStudioStore(
     [live, own, refresh],
   );
 
+  /** The files that omc has still to read, as a run held it while they were written (#1064). */
+  const toRead = useRef(new Set<string>());
+  /** What was typed is in `file`, written while a run or an export holds omc: the window is on that file at once, and omc
+   *  reads it as soon as it is free. `of`: the model as it was shown; `unread`: told when omc can't read the text. */
+  const readLater = useCallback(
+    (of: Of, file: string, unread?: (e: Error) => void) => {
+      const m = current.current;
+      if (!m || !shows(of)) return;
+      forgetOwn();
+      const as = file !== of.from;
+      // Both asked now, so that they are answered in this order and ahead of all that is asked from here on: the class
+      // as it was, for an undo of what was typed, and the file for omc to read
+      const was = as || m.unread || toRead.current.has(file) ? Promise.resolve(null) : textOfModel(of);
+      const opened = toRead.current.has(file) ? null : omc.op<{ file: string; model: string }>("open", { file });
+      // Save as: this window's file from here on, so that what is typed next is saved into it
+      if (as) setModel({ ...m, file });
+      setDirty(false);
+      say(`Saved ${of.model}`);
+      if (!opened) return; // one that is asked already reads the file as it is by then
+      toRead.current.add(file);
+      const answered = () => void toRead.current.delete(file);
+      void opened.then(answered, answered);
+      // behind what holds omc: not one of the jobs that a read of the file waits for
+      void ask(async () => {
+        const got = await opened;
+        const before = await was;
+        const next = await read(omc, got.model, got.file);
+        const had = current.current;
+        // another file shows by now, or something here is newer: the next save, or look at the file, joins them
+        if (!had || had.file !== file || dirtyNow.current || drawn.current?.model === had.name) return;
+        if (before !== null)
+          keepEdited({ ...{ was: before, after: null, had: asGraph(had) }, ...{ sent: [], took: [], anew: true } });
+        setModel({ ...had, params: next.params });
+        setModel(next, true);
+        setSelection([]);
+      }).catch((e: Error) => unread?.(e));
+    },
+    [omc, ask, forgetOwn, keepEdited, read, say, setDirty, setModel, shows, textOfModel],
+  );
+
   /** `exprs`: the edits, or what makes them once their turn comes, of the model with every edit before them in it. */
   const edit = useCallback(
     (exprs: Edit[] | ((now: StudioModel) => Edit[] | Promise<Edit[]>)): Promise<void> => {
@@ -1840,6 +1886,13 @@ export function useStudioStore(
         await write(m, destination, asked, base);
         saved();
       };
+      // a run holds omc: what was worked out as it began is written now, where nothing was changed since (#1064)
+      const held = heldForRun.current;
+      if (held && held.of.model === m.name && held.of.from === m.file && !destination && base === undefined) {
+        heldForRun.current = null;
+        const token = await held.token;
+        if (token && !changingNow.current && !drawn.current && (await writeAhead(held.of.from!, token))) return saved();
+      }
       // omc is reading the model that the one change on its way made: what was kept of it is written meanwhile (#597)
       const ahead = lastChange.current;
       if (
@@ -2099,29 +2152,45 @@ export function useStudioStore(
         // its name, which Stop says: the server may still be answering the one before
         const job = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
         jobs.current.add(job);
-        const run = onFile(of, async () => {
-          if (stops.current !== before) throw new Error("cancelled"); // while its file was loaded
-          const asked = !omc.down;
-          const answer = omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
-            "simulate",
-            {
-              ...of,
-              job,
-              stop,
-              inputs,
-              ...(solver && forOmc(solver)),
-              ...(Object.keys(overrides).length ? { overrides } : {}),
-              ...(hand.length ? { hand } : {}),
-              ...(rerun ? { rerun } : {}),
-            },
-            onStage && ((stage, _, said, time) => onStage(stage, said, time)),
-          );
-          return answer.catch((e: Error) => {
-            // a shared hub's page lost its line with the run under way (its right was changed, the network went): the
-            // run goes on at the server, which says how once the line is back
-            throw asked && omc.down ? Object.assign(e, { goesOn: true }) : e;
+        // a change just made is in the run, and in what is held for it. Taken now: onFile may queue the job itself
+        const changes = changingNow.current && shows(of) ? trackQueue.tail() : undefined;
+        const start = () =>
+          onFile(of, async () => {
+            if (stops.current !== before) throw new Error("cancelled"); // while its file was loaded
+            const asked = !omc.down;
+            // ahead of the run, which omc takes one call after another. A drawn icon isn't in omc's class yet
+            if (dirtyNow.current && !live && !drawn.current && shows(of))
+              heldForRun.current = {
+                of,
+                token: omc.op<{ token?: string }>("prepare_save", { ...of, calls: calls() }).then(
+                  (kept) => kept.token ?? "",
+                  () => "",
+                ),
+              };
+            const answer = omc.op<Awaited<ReturnType<Actions["simulate"]>>>(
+              "simulate",
+              {
+                ...of,
+                job,
+                stop,
+                inputs,
+                ...(solver && forOmc(solver)),
+                ...(Object.keys(overrides).length ? { overrides } : {}),
+                ...(hand.length ? { hand } : {}),
+                ...(rerun ? { rerun } : {}),
+              },
+              onStage && ((stage, _, said, time) => onStage(stage, said, time)),
+            );
+            return answer.catch((e: Error) => {
+              // a shared hub's page lost its line with the run under way (its right was changed, the network went): the
+              // run goes on at the server, which says how once the line is back
+              throw asked && omc.down ? Object.assign(e, { goesOn: true }) : e;
+            });
           });
-        }).finally(() => jobs.current.delete(job));
+        const run = (changes ? changes.then(start) : start()).finally(() => {
+          jobs.current.delete(job);
+          if (!jobs.current.size) heldForRun.current = null;
+        });
         // its answer isn't kept
         runs.current = Promise.allSettled([runs.current, run]).then(() => undefined);
         return run;
@@ -2184,15 +2253,25 @@ export function useStudioStore(
       },
       async saveAs(filePath: string) {
         const m = current.current;
-        if (!m) return;
+        if (!m) return false;
         const target = filePath.trim();
-        if (!target) return;
+        if (!target) return false;
+        // while a run holds omc, a model with nothing unsaved is copied as its file has it (#1064)
+        if (m.file && !live && !dirtyNow.current && !drawn.current && !changingNow.current) {
+          const content = await omc.readFile(m.file);
+          const got = await omc.once<{ written: boolean }>("save_typed", { file: target, save_as: true, content });
+          if (got.written) {
+            readLater({ model: m.name, from: m.file }, target, (e) => setNotice({ text: e.message, failed: true }));
+            return true;
+          }
+        }
         // Save as goes anywhere but the example (the server refuses that): a copy of the model the user keeps
         await enqueue(async () => {
           await write(m, target, true);
           await refresh();
           say(`Saved ${m.name} to ${target}`);
         });
+        return false;
       },
       gone: away,
       lose() {
@@ -2250,20 +2329,25 @@ export function useStudioStore(
         });
       },
       ready,
-      async newModel(name: string, file?: string) {
+      async newModel(name: string, file?: string, letGo?: () => Promise<boolean>) {
         const raw = name.trim();
         if (!raw) return;
         const target = file?.trim() || (raw.endsWith(".mo") ? raw : `${raw}.mo`);
         await writable(); // a bare name lands in the workspace: the example
-        await enqueue(async () => {
-          const opened = await omc.op<{ file: string; model: string }>("open", { file: target, new: true });
-          const m = await read(omc, opened.model, opened.file);
+        const show = (m: StudioModel, named: string) => {
           setModel(m);
           setDirty(false);
           setDrawn(null);
           setSelection([]);
-          say(`Created model ${opened.model}`);
+          say(`Created model ${named}`);
+        };
+        const next = await enqueue(async () => {
+          const opened = await omc.op<{ file: string; model: string }>("open", { file: target, new: true });
+          const m = await read(omc, opened.model, opened.file);
+          if (!letGo) show(m, opened.model);
+          return { m, named: opened.model };
         });
+        if (letGo && (await letGo())) show(next.m, next.named);
       },
       createClass(spec) {
         return writable().then(() => enqueue(() => omc.op<{ file: string; model: string }>("create_class", spec)));
@@ -2334,10 +2418,23 @@ export function useStudioStore(
         ownWrites.current = ownWrites.current.filter((w) => w.file !== file);
         return its;
       },
-      saveText(text, base, as) {
+      saveText(text, base, as, unread) {
         const m = current.current;
         if (!m?.file) return Promise.reject(new Error("the model has no file yet"));
-        return writable(true).then(() =>
+        const into = as ? { file: as, save_as: true } : { file: m.file, base };
+        /** Whether the server wrote it without omc, which a run or an export holds, minutes maybe (#1064). Not over a
+         *  change of another view that waits for omc itself: that one is written with it, in its turn. */
+        const atOnce = async () => {
+          if (dirtyNow.current || drawn.current?.model === m.name || changingNow.current) return false;
+          const got = await omc
+            .once<{ written: boolean }>("save_typed", { ...into, content: text })
+            .catch((e: Error) => {
+              throw Object.assign(e, { notWritten: true });
+            });
+          if (got.written) readLater({ model: m.name, from: m.file }, into.file!, unread);
+          return got.written;
+        };
+        const inTurn = () =>
           enqueue(async () => {
             // another view's edit that isn't in the file yet goes there first: the text is then made from an older
             // file and is asked about, where writing it now would drop the edit (#418)
@@ -2352,7 +2449,6 @@ export function useStudioStore(
               });
             }
             const was = as || m.unread ? null : await catchUp({ model: m.name, from: m.file });
-            const into = as ? { file: as, save_as: true } : { file: m.file, base };
             await omc.op("save", { model: m.name, ...into, content: text }).catch((e: Error) => {
               throw Object.assign(e, { notWritten: true });
             });
@@ -2379,8 +2475,10 @@ export function useStudioStore(
             setDirty(false);
             setSelection([]);
             say(`Saved ${opened.model}`);
-          }),
-        );
+          });
+        return writable(true)
+          .then(atOnce)
+          .then((written) => (written ? undefined : inTurn()));
       },
       async openFile(file, content, onStep, letGo) {
         const target = file.trim();
@@ -2486,6 +2584,7 @@ export function useStudioStore(
       back,
       isGone,
       lose,
+      readLater,
     ],
   );
 

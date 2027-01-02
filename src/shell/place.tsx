@@ -197,8 +197,11 @@ export function usePlace(o: PlaceOf) {
     for (const f of [...modelCache.current.keys()]) if (!keep(f)) modelCache.current.delete(f);
     if (next?.kind === "hub") void readHubs();
   };
-  const readPlace = () =>
-    omc.op<Place | { kind: null }>("workspace").then((w) => applyPlace(w.kind ? (w as Place) : null));
+  /** `beside`: answered while omc works (a run), which the connection would otherwise wait for. */
+  const readPlace = (beside = false) =>
+    (beside ? omc.read<Place | { kind: null }>("workspace") : omc.op<Place | { kind: null }>("workspace")).then((w) =>
+      applyPlace(w.kind ? (w as Place) : null),
+    );
   useEffect(() => void readPlace().catch((e: Error) => fail(e, "articula.msg.workspace-unreadable")), [omc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The file on its way to be shown, and whether it came: the one asked for last. */
@@ -470,6 +473,8 @@ export function usePlace(o: PlaceOf) {
     const editor = editorHandle.current;
     const from = guest || old === path ? undefined : old;
     if (from) docStates.rename(from, path); // the new file takes its place, and its undo
+    // what is typed while it is on its way goes with the window into the new file (#1064)
+    if (old !== path) editor?.goingTo(path);
     try {
       if (actions.gone) {
         // there is no file to save from: the text is written into the new one, as a dropped file is (never over another)
@@ -484,16 +489,18 @@ export function usePlace(o: PlaceOf) {
             throw e;
           });
         else if (path === old) await saveCurrent(true);
-        else await actions.saveAs(path);
-        if (!editor?.dirty) await actions.openFile(path);
+        // written while a run holds omc: the window is on the new file already
+        const there = !editor?.dirty && path !== old && (await actions.saveAs(path));
+        if (!editor?.dirty && !there) await actions.openFile(path);
       }
-      await readPlace();
+      await readPlace(true);
       // last: the save as of the diagram's changes shows the old file once more, and keeps it, before the new one
       if (old && old !== path) {
         modelCache.current.delete(old);
         setDocs((list) => list.filter((d) => d.file !== old));
       }
     } catch (e) {
+      editor?.goingTo(undefined);
       if (from) docStates.rename(path, from);
       const id =
         e instanceof Error && "copyWritten" in e ? "articula.msg.save-as-copy-written" : "articula.msg.not-saved";

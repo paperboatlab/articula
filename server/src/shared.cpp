@@ -457,6 +457,7 @@ const std::map<std::string, Rule>& rules() {
                            "prepare_save",  // no shared hub saves: its live text has every edit
                            "recent_forget",
                            "save_prepared",
+                           "save_typed",
                            "saved_prepared",
                            "sessions",
                            "settings_write"})

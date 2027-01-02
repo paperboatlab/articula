@@ -13,6 +13,7 @@
 #include "common.hpp"
 #include "articula/posix.hpp"
 #include "articula/guard.hpp"
+#include "articula/write.hpp"
 
 namespace articula {
 
@@ -1047,6 +1048,39 @@ json op_run_pin(const json& in) {
   return json::object();
 }
 
+namespace {
+
+// What the Text view saved while a run held omc (save_typed, #1064) is the window's own typing: code that was allowed
+// as the run began stays allowed with it, as after any other save of theirs. Made and gone while omc is held.
+class CarriesTyped {
+ public:
+  explicit CarriesTyped(Omc& omc) : omc_(omc) {
+    take();
+    before_ = omc.may_carry(true);
+  }
+  ~CarriesTyped() {
+    const auto typed = take();
+    if (!before_ || typed.size() != 1) return;
+    const auto& [file, text] = *typed.begin();
+    try {
+      if (read_whole(file) == text) omc_.carry(*before_, file);  // not where somebody else wrote it since
+    } catch (const std::exception&) {                            // not kept: it asks
+    }
+  }
+  CarriesTyped(const CarriesTyped&) = delete;
+  CarriesTyped& operator=(const CarriesTyped&) = delete;
+
+ private:
+  static std::map<fs::path, std::string> take() {
+    const std::lock_guard lock(server_state().typed.mutex);
+    return std::exchange(server_state().typed.files, {});
+  }
+  Omc& omc_;
+  std::optional<Omc::Before> before_;
+};
+
+}  // namespace
+
 json op_simulate(Omc& omc, const json& in, const Session& session) {
   auto& runs = server_state().runs;
   const std::string model = user_model(in), from = in.value("from", "");
@@ -1134,7 +1168,13 @@ json op_simulate(Omc& omc, const json& in, const Session& session) {
         refuse_other_file(omc, in);  // the page has it read again, with what isn't saved of it
       }
       since = std::chrono::steady_clock::now(), at = std::chrono::system_clock::now();
-      return simulate_run(omc, in, log, gone, going, stopped);
+      // the model's files as the run reads it: a save made meanwhile (#1064) is none of the run's
+      auto sources = files_of(omc, model);
+      std::optional<CarriesTyped> carries;
+      if (!shared) carries.emplace(omc);
+      Simulated run = simulate_run(omc, in, log, gone, going, stopped);
+      run.facts.sources = std::move(sources);
+      return run;
     }();
     json& result = sim.result;
     watch.request_stop();
@@ -1461,7 +1501,6 @@ Simulated simulate_run(Omc& omc, const json& in, RunLog& run_log, const std::ato
     }
     out["version"] = version_of(omc, model, fingerprint);
     facts.components = made_with(omc);
-    facts.sources = files_of(omc, model);
     omc.errors();  // nothing of these is the run's to say
     if (!unused.empty()) out["unused"] = unused;
     json fixed = json::object();

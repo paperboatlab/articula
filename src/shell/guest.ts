@@ -64,6 +64,7 @@ export const UNOFFERED = [
   "prepare_save", // and saves nothing ahead of omc
   "save_prepared",
   "saved_prepared",
+  "save_typed",
 ];
 
 /** Why `id` is off for this window's guest; undefined: it works, as everything does on the desktop. */

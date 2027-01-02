@@ -51,8 +51,14 @@ import type { Coming } from "../shell/hubs.ts";
 import { CopyKey, type Generated, useGenerated } from "../source/generated.tsx";
 
 /** `save` rejects when the text didn't reach the file (what leaves the page waits for it: a morph). `as`: Save as,
- *  the typed text goes into that file, which the window then shows. `text` is what stands typed now. */
-export type TextEditorHandle = { dirty: boolean; text: () => string; save: (as?: string) => Promise<void> };
+ *  the typed text goes into that file, which the window then shows. `text` is what stands typed now. `goingTo`: a Save as
+ *  has begun (undefined: it failed): what is typed from now on goes with the window into that file (#1064). */
+export type TextEditorHandle = {
+  dirty: boolean;
+  text: () => string;
+  save: (as?: string) => Promise<void>;
+  goingTo: (file: string | undefined) => void;
+};
 
 // The kit makes a read-only editor unfocusable; an example's takes the focus while its state stays read-only, so
 // Vim's and Helix's keys move about it and `:w` reaches Save, which says why not (the kit's Editor puts `extra`
@@ -61,6 +67,7 @@ const FOCUSABLE = EditorView.editable.of(true);
 
 /** The editor's lines end in "\n", whatever the file's do. */
 const lines = (s: string) => s.replace(/\r\n?/g, "\n");
+const slashes = (file: string) => file.replace(/\\/g, "/");
 /** How the file ends its lines, as its first one does. */
 const ending = (s: string) => /\r\n?|\n/.exec(s)?.[0];
 /** How often Text reads the file: another program's change has no other way to say itself. A large one, whose reading
@@ -569,8 +576,17 @@ function FileStage({
   const nowFile = useRef(model.file);
   nowFile.current = model.file;
   const turns = useRef<Promise<unknown>>(Promise.resolve());
+  /** The file of a Save as on its way, and the text that goes into it. */
+  const going = useRef<{ file: string; sent: string }>(undefined);
   const viewNow = useRef<EditorView | null>(null);
   viewNow.current = view;
+  // the caret and the focus as another file shows, while its editor is still there
+  const shownFile = useRef(model.file);
+  const left = useRef<Handed>(undefined);
+  if (shownFile.current !== model.file) {
+    shownFile.current = model.file;
+    left.current = viewNow.current ? handed(viewNow.current, model.file) : undefined;
+  }
   // what the file holds now, when it changed in lines that were typed in here too: the person says which stay
   const [theirs, setTheirs] = useState<string | null>(null);
   const declined = useRef(false); // "Not now": not asked again until a save, whatever they go on to write
@@ -687,13 +703,22 @@ function FileStage({
 
   useEffect(() => {
     let live = true;
+    // a Save as that the window is on now: what was typed since it was asked for is unsaved text of the new file, and
+    // not what that file holds, over which it would be lost
+    const saveAs = going.current;
+    going.current = undefined;
+    const typed = nowText.current;
+    const onIt = !!saveAs && !!model.file && slashes(saveAs.file) === slashes(model.file);
+    const newer = onIt && typed !== null && lines(typed) !== lines(saveAs.sent);
+    // and the person goes on where they were
+    if (onIt) handOver.current = left.current;
     setText(null);
     nowText.current = null;
     since.current = null;
     setTheirs(null);
     declined.current = false;
     setError("");
-    const over = model.file ? carriedOf(model.file) : undefined;
+    const over = newer ? { sent: [saveAs.sent], typed } : model.file ? carriedOf(model.file) : undefined;
     carried.current = over?.typed;
     read
       .current()
@@ -773,7 +798,17 @@ function FileStage({
         setBusy(true);
         setError("");
         try {
-          await write.current(text, nowSaved.current, as);
+          // written while a run held omc, which reads it later and then can't: said here, if that file still shows
+          await write.current(text, nowSaved.current, as, (why) => {
+            if (slashes(nowFile.current ?? "") !== slashes(as ?? file ?? "")) return;
+            void parse
+              .current(text)
+              .catch(() => [] as Message[])
+              .then((messages) => {
+                said.current?.(messages);
+                setError(messages.length ? notLoaded(messages) : why.message);
+              });
+          });
           declined.current = false;
           nowSaved.current = text;
           setSaved(text);
@@ -838,6 +873,9 @@ function FileStage({
       save: async (as) => {
         const why = await saveRef.current(as);
         if (why) throw why;
+      },
+      goingTo: (file) => {
+        going.current = file ? { file, sent: nowText.current ?? "" } : undefined;
       },
     });
   }, [dirty]);

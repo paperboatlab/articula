@@ -95,6 +95,7 @@ test("after a Save as nothing asked about the old file is sent, and it isn't ope
       if (op === "save") asked = [actions!.flatModel(), actions!.checkModel(), actions!.preview()].map(reason);
       return answer(op, args.from, { file: args.file, model: "Tank", text: "" }, args.from ?? args.file);
     },
+    once: async () => ({ written: false }), // no run goes: `save` writes it
     readFile: async () => "",
   } as unknown as OmcClient;
   let actions: Actions | undefined;

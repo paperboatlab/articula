@@ -104,6 +104,12 @@ struct ServerState {
     std::map<int, ServedStation> stations;  // by port
   } served;
 
+  // The text that save_typed wrote of each file while omc was held (#1064), for the run that holds it (op_simulate).
+  struct {
+    std::mutex mutex;
+    std::map<std::filesystem::path, std::string> files;
+  } typed;
+
   std::filesystem::path install;  // the app's folder this server serves (Paperboat's install of Articula), set at start
 };
 

@@ -557,6 +557,7 @@ const std::map<std::string, Op>& ops() {
       {"allow_code", {.run = route(op_allow_code), .disk_only = false}},
       {"read_file", {.run = route(op_read_file), .disk_only = true}},
       {"save", {.run = route(op_save), .disk_only = false, .writes = true}},
+      {"save_typed", {.run = route(op_save_typed), .disk_only = true}},
       {"prepare_save", {.run = route(op_prepare_save), .disk_only = false}},
       {"save_prepared", {.run = route(op_save_prepared), .disk_only = true}},
       {"saved_prepared", {.run = route(op_saved_prepared), .disk_only = false}},
@@ -672,6 +673,9 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
   auto& switching = server_state().workspace.moving;
   std::unique_lock<std::shared_mutex> alone(switching, std::defer_lock);
   std::shared_lock<std::shared_mutex> staying(switching, std::defer_lock);
+  // An open waits for the run or export that holds omc before it holds the folder: it would keep every other request
+  // waiting that long, a window's save of its text too (#1064).
+  if (op == "open" && server_state().stops.any()) omc.alone();
   if (entry && entry->moves) alone.lock();
   else if (!entry || !(entry->anywhere || entry->runs)) staying.lock();
   // A page names the folder or hub it is on (`workspace`: its root, "" on the Start page): for another than the open
@@ -702,19 +706,26 @@ std::string handle(Omc& omc, const std::string& message, const Session& session)
     }
   };
   try {
+    std::unique_lock<std::recursive_timed_mutex> its_turn;
     Theirs theirs{omc};
     if (shared) {
       const bool writes = guest_op(*shared, in);
+      const bool others = writes && guests_may_not_run();
       // the writer of the live text also hears what leaves the trash for good, as the hold ends
-      if (writes || op == "trash_delete" || op == "trash_empty") held.emplace(*shared);
-      if (writes && guests_may_not_run()) omc.wrote_without_run(), theirs.writes = true;
+      if (writes || op == "trash_delete" || op == "trash_empty") {
+        // While the text is held, nobody's typing is taken. So it is held once omc is free, not while this waits for a
+        // run, which has omc for minutes (#1064).
+        if (!(entry && entry->disk_only) || others) its_turn = omc.alone();
+        held.emplace(*shared);
+      }
+      if (others) omc.wrote_without_run(), theirs.writes = true;
+      if (its_turn && entry && entry->asked) its_turn.unlock();  // an export takes long: the others go on
     }
     // omc reads a shared hub's files as they are now: what the live text wrote since is loaded again first. A run's once
     // it is its turn (op_simulate): one that is refused waits for nothing.
     if (shared && !errors_read && !(entry && (entry->disk_only || entry->runs))) omc.read_again();
     // an edit, a save or a check of a class names the file the page read it from
     // (catch_up looks for that file itself, first; a run once it is its turn)
-    std::unique_lock<std::recursive_timed_mutex> its_turn;
     if (in.contains("from") && in["from"].is_string() && !(entry && entry->runs)) {
       // nothing of a shared hub is in a window alone: omc reads the file again where it has another one's class, and
       // keeps it until this is answered. So two people at two files with a class of one name don't take it from each other.

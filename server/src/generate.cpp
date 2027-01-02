@@ -5131,7 +5131,9 @@ std::string descriptor(const Spec& s, bool scene = false) {
   std::string edges;
   int y = 0;
   for (const auto& p : s.inputs) {
-    if (!p.pin.empty()) continue;  // a pin is wired on the block; with nothing on it the pin is low
+    // With a board, no input has a Step: 1 may be far outside what the rig takes (articula#1062). A pin is wired on the
+    // block (with nothing on it the pin is low), and another input left unwired is 0, whatever its start value.
+    if (s.pins) break;
     const std::string from = "step-" + p.id;
     nodes += "  { id = " + toml_string(from) + ", type = \"step\", pos = [0, " + std::to_string(y) + "] },\n";
     edges += "  { from = [" + toml_string(from) + ", \"y\"], to = [" + toml_string(s.name + "-1") + ", " +
@@ -5163,9 +5165,9 @@ std::string descriptor(const Spec& s, bool scene = false) {
                   "[station]\nview = \"graph\"\nobjects = [") +
          "\n  { id = " + toml_string(s.name + "-1") + ", type = " + toml_string(s.name) +
          " },\n]\n\n"
-         "# Starter: a step on each input" +
-         (s.pins ? " that is no pin of the board" : "") + ", a graph on each output.\n[graph]\nnodes = [\n" + nodes +
-         "]\nedges = [\n" + edges + "]\n";
+         "# Starter: " +
+         (s.pins ? "every input left unwired" : "a step on each input") +
+         ", a graph on each output.\n[graph]\nnodes = [\n" + nodes + "]\nedges = [\n" + edges + "]\n";
 }
 
 std::string station_toml(const Spec& s, int port) {

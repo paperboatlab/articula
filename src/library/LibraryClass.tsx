@@ -10,7 +10,7 @@ import { composing, Dialog, Icon, Key, Segmented, Select } from "@paperboatlab/u
 import type { EditorSettings } from "@paperboatlab/ui/editor";
 import type { Workspace } from "../shell/workspace.ts";
 import type { OmcCalls } from "../omc/omc.ts";
-import { atom, parseValue } from "../omc/parse.ts";
+import { atom, parseValue } from "@paperboatlab/ui/modelica";
 import { extension, fileFor, packageOptions, type NewClassSpec } from "../shell/newClass.ts";
 import { CodeView } from "../source/CodeView.tsx";
 import { NO_PARTS } from "./found.ts";

@@ -2,7 +2,7 @@
 // come from paperboatlab.org when somebody types), the canvas gestures, and every Modelica class omc has loaded, with
 // its documentation annotation (Documentation(info=…)).
 import { combineHelp, keyWords, matches, type HelpItem, type HelpPage, type HelpProvider } from "@paperboatlab/ui";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue } from "@paperboatlab/ui/modelica";
 import type { OmcCalls } from "../omc/omc.ts";
 import { flat, search } from "../library/classes.ts";
 import { GESTURES } from "../canvas/gestures.ts";

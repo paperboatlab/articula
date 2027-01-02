@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { say } from "../messages.ts";
 import type { OmcClient } from "../omc/omc.ts";
-import { atom, parseValue } from "../omc/parse.ts";
+import { atom, parseValue } from "@paperboatlab/ui/modelica";
 import { type ClassIndex, NO_INDEX } from "./classIndex.ts";
 import { isPart } from "./classes.ts";
 import { calm, forgetIcons } from "./classIcon.ts";

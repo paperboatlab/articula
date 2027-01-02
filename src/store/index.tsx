@@ -30,7 +30,7 @@ import type { Curves, Read } from "../simulate/plots.ts";
 import type { OpenRun } from "../simulate/runFiles.ts";
 import { resultsService } from "../shell/results.ts";
 import type { Wrote } from "../text/steps.ts";
-import { parseValue } from "../omc/parse.ts";
+import { parseValue } from "@paperboatlab/ui/modelica";
 import { markedLine } from "../text/textLint.ts";
 import { createFileQueue } from "./queue.ts";
 import {

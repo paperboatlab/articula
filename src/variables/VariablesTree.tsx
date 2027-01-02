@@ -13,7 +13,7 @@ import {
   VariableRow,
 } from "@paperboatlab/ui";
 import type { OmcClient } from "../omc/omc.ts";
-import { atom, list, parseValue } from "../omc/parse.ts";
+import { atom, list, parseValue } from "@paperboatlab/ui/modelica";
 import type { ComponentInst, EntryPoint, ModelVar, Param } from "../model/types.ts";
 import { useStudio } from "../model/types.ts";
 import "./variables.css";

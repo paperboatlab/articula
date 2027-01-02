@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Command, indexRows, type SearchItem, searchRows } from "@paperboatlab/ui";
 import { DEFAULT_EDITOR_SETTINGS } from "@paperboatlab/ui/editor";
+import { PART_WORDS } from "@paperboatlab/ui/modelica";
 import { partItems } from "../src/library/partItems.ts";
 import { articulaCommands, type CommandsOf } from "../src/shell/commands.ts";
 import { commandRows, startWith } from "../src/shell/menus.ts";
-import { COMMAND_WORDS, PART_WORDS } from "../src/shell/searchWords.ts";
+import { COMMAND_WORDS } from "../src/shell/searchWords.ts";
 import { exportKinds, importKinds } from "../src/transfer/Transfer.tsx";
 
 const none = () => {};

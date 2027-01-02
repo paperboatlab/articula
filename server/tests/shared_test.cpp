@@ -447,6 +447,71 @@ TEST_CASE("while one person's run goes, another's run is refused at once, and wh
   CHECK(fs::exists(marker));
 }
 
+TEST_CASE("the live text isn't held while a write waits for a run", "[shared][omc]") {
+  if (!have_omc()) SKIP("omc not installed");
+  ix::initNetSystem();
+  const Hub hub(true);
+  const fs::path slow = hub.root / "Slow.mo", tank = hub.root / "Tank.mo";
+  std::ofstream(slow) << "model Slow\n  Real x(start = 1, fixed = true);\n  Real y(start = 0, fixed = true);\n"
+                         "equation\n  der(x) = y;\n  der(y) = -x;\nend Slow;\n";
+  std::mutex mutex;
+  std::vector<std::string> heard;  // what the writer of the live text was told of the hold
+  const int port = mo::free_port();
+  ix::HttpServer writer(port, "127.0.0.1");
+  writer.setOnConnectionCallback([&](ix::HttpRequestPtr request, std::shared_ptr<ix::ConnectionState>) {
+    std::lock_guard lock(mutex);
+    if (json::parse(request->body).contains("held")) heard.push_back(request->body);
+    return std::make_shared<ix::HttpResponse>(200, "", ix::HttpErrorCode::Ok, ix::WebSocketHttpHeaders{}, "");
+  });
+  REQUIRE(writer.listen().first);
+  writer.start();
+  const auto said = [&] {
+    std::lock_guard lock(mutex);
+    return heard;
+  };
+  mo::Omc omc(mo::Omc::Options{.project = hub.root});
+  struct Served {
+    ~Served() { mo::server_state().shared.reset(); }
+  } served;
+  REQUIRE(op(omc, {{"op", "open_folder"}, {"path", hub.root.string()}})["ok"] == true);
+  for (const fs::path& file : {slow, tank}) REQUIRE(omc.call("loadFile(" + mo::quote(file.string()) + ")") == "true");
+  mo::server_state().shared = hub.shared;
+  mo::server_state().shared->hold_url = "http://127.0.0.1:" + std::to_string(port) + "/_hold";
+  std::atomic<bool> simulating = false;
+  const mo::Session ada{[&](const std::string& text) {
+                          if (json::parse(text).value("stage", "") == "simulating") simulating = true;
+                        },
+                        {},
+                        {"a1", "Ada", 2, {}, "s1"}},
+      bo{{}, {}, {"b1", "Bo", 3}};
+  auto run = std::async(std::launch::async, [&] {
+    return op(
+        omc,
+        {{"id", 1}, {"op", "simulate"}, {"model", "Slow"}, {"stop", 1e9}, {"intervals", 1000000}, {"tolerance", 1e-10}},
+        ada);
+  });
+  for (int i = 0; i < 1200 && !simulating; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(simulating);
+
+  auto renames = std::async(std::launch::async, [&] {
+    return op(omc, {{"id", 2}, {"op", "rename_class"}, {"file", tank.string()}, {"name", "Tank"}, {"newName", "Pond"}},
+              bo);
+  });
+  CHECK(renames.wait_for(std::chrono::seconds(2)) == std::future_status::timeout);
+  CHECK(said().empty());  // held, it would take nobody's typing until the run ends
+  REQUIRE(op(omc, {{"id", 3}, {"op", "cancel"}}, ada)["ok"] == true);
+  REQUIRE(run.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  run.get();
+  REQUIRE(renames.wait_for(std::chrono::seconds(60)) == std::future_status::ready);
+  const json renamed = renames.get();
+  INFO(renamed.dump().substr(0, 400));
+  CHECK(renamed["ok"] == true);
+  CHECK(said() == std::vector<std::string>{R"({"held":true})", R"({"held":false,"moved":[["Tank.mo","Pond.mo"]]})"});
+  mo::server_state().shared.reset();
+  op(omc, {{"op", "close_workspace"}});
+  writer.stop();
+}
+
 TEST_CASE("a shared hub's simulation ends with the sign-in of who started it", "[shared][omc]") {
   if (!have_omc()) SKIP("omc not installed");
   ix::initNetSystem();

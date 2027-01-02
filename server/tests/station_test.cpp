@@ -4186,6 +4186,7 @@ TEST_CASE("a rig's station has a port at each wired pin, and turns the motor as 
   const std::string ideal = read_text(dir / "ideal" / "descriptor.toml");
   CHECK(ideal.find("\"pins\"") == std::string::npos);
   CHECK(ideal.find("constant") == std::string::npos);
+  CHECK(ideal.find("step-D9") != std::string::npos);  // without a board, a Step on each input
   CHECK(read_text(dir / "ideal" / "station.toml").find("engine = \">=0.1\"") != std::string::npos);
   // a kept starter's wire out of a pin that the board now drives is said
   const std::string kept = read_text(dir / "moved" / "descriptor.toml");
@@ -4287,6 +4288,11 @@ end Rigs;
 )");
   mo::Omc omc(in_tmp());
   mo::generate(omc, {.source = dir / "Pot.mo", .model = "Rigs.Pot", .out = dir / "pot"});
+  // articula#1062: with a board, the first flow wires no input, and keeps the graphs on the outputs
+  const std::string flow = read_text(dir / "pot" / "descriptor.toml");
+  CHECK(flow.find("step") == std::string::npos);
+  CHECK(flow.find("\"angle\"]") == std::string::npos);
+  CHECK(flow.find("graph-speed") != std::string::npos);
   const std::string code = read_text(dir / "pot" / "domain" / "model.cpp");
   CHECK(code.find("feedthrough() const override { return false; }") != std::string::npos);
   CHECK(code.find("#ifdef PAPERBOAT_MODEL_FEEDTHROUGH_FROM") != std::string::npos);
